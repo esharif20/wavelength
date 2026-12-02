@@ -260,6 +260,13 @@
       "items": {
         "type": "string"
       }
+    },
+    "guard_flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "set by ingest's posting guard (hidden text, zero-width chars, injection lines) when it stripped something"
     }
   }
 }

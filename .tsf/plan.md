@@ -144,7 +144,7 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 # M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
-lane jobs: JR-1 JR-2 JR-3 JR-4
+lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-17
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13
 review: JR-5 JR-8 JR-9
@@ -155,7 +155,7 @@ seat profile: lane-builder (CV data deletion, isolated LaTeX compile = security,
 Lead owns: deploy/**, docker-compose.yml, deploy/local/pubsub-init.sh, firestore.rules, README.md, docs/**, GLOSSARY.md, schemas/** (lanes ask the Lead for changes; say what you need in your ready line).
 
 ## M5 files owned
-- jobs: services/ingest/**, services/router/**, services/matcher/**, proto/**, gen/**, radars/**, seed/**
+- jobs: services/ingest/**, services/router/**, services/matcher/**, proto/**, gen/**, radars/**, seed/**, services/api/internal/index/** (placement), deploy/**, docker-compose.yml, deploy/local/** (moved from Lead 2026-12-03)
 - profile: services/api/**, services/tailor/** (new, Python), services/latex/** (new)
 - ui: web/**
 
@@ -193,3 +193,7 @@ JR-10 (ui) Radar switch (Job | Research) in the shell; onboarding: upload .tex, 
 JR-11 (ui) Inbox: top N cards with score, one-line why, requirement ↔ bullet fit, keep/skip with one-tap reasons, "below the line" fold, posted-within filter (24 h / 3 d / 7 d), paste-a-job dialog. Verify: vitest + build.
 JR-12 (ui) Apply queue board: columns per state, drag or keys to move, closes_at nudge. Verify: vitest + build.
 JR-13 (ui) Tailor editor: .tex source (read-only view with changed bullets highlighted) | PDF preview; per-bullet Job ↔ Me slider over the 5-step ladder (instant, no network), why + guard flags + fit change, accept/reject, render and download. Verify: vitest + build; axe 0 on the new views.
+JR-15 (jobs) Sponsor rule safety: sponsor=true only on a register match (normalise legal suffixes: ltd, limited, plc, llp, bank, group, uk, holdings), otherwise null; never false until legal names are filled. Verify: go test with Monzo / Monzo Bank Ltd style cases.
+JR-16 (jobs) Bounded-load placement: today's rendezvous puts 10/10/4 shard replicas on matcher-0/1/2. Keep rendezvous ranking but cap each worker at ceil(S*R/W) replicas (next worker in rank when full) in services/api/internal/index; meta.json placement stays the format readers use. Verify: go test asserts 8/8/8 for S=12,R=2,W=3 and that adding a 4th worker moves at most ceil(S*R/W) replicas.
+JR-17 (jobs) M5 local stack and deploy: compose + pubsub-init gain tailor (8005), latex (8006), topic tailor.requests (+DLQ); deploy scripts for tailor, latex (permissionless runtime SA, ingress internal, no egress), ingest Scheduler job POST /tick every 15 min and its Firestore IAM, Vertex AI user role for tailor; e2e: a fixture job through events.raw reaches a profile delivery in the emulator. Verify: `make e2e` (run once profile's JR-5/JR-6 land; until then build the parts that don't need them).
+Concept vectors for radars: `cd lab && uv run python ../radars/build_vectors.py tech` writes radars/vectors/tech/*.embed.f32.
