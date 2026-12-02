@@ -1,0 +1,119 @@
+// Package steer implements embedding steering: a subscription's steered
+// vector is normalise(base + Σ wᵢ·dᵢ), and an Explanation splits a score into
+// base and per-Concept contributions that add exactly to it.
+package steer
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// Concept is one curated Concept with its embedding direction dᵢ.
+type Concept struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	MaxWeight   float64   `json:"max_weight"`
+	Dir         []float64 `json:"-"`
+}
+
+type Set struct {
+	list []Concept
+	byID map[string]int
+}
+
+func NewSet(cs []Concept) *Set {
+	s := &Set{list: cs, byID: map[string]int{}}
+	for i, c := range cs {
+		s.byID[c.ID] = i
+	}
+	return s
+}
+
+// Load reads dir/curated.json and dir/vectors/{id}.embed.f32.
+func Load(dir string) (*Set, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "curated.json"))
+	if err != nil {
+		return nil, err
+	}
+	var cs []Concept
+	if err := json.Unmarshal(b, &cs); err != nil {
+		return nil, fmt.Errorf("curated.json: %w", err)
+	}
+	for i := range cs {
+		raw, err := os.ReadFile(filepath.Join(dir, "vectors", cs[i].ID+".embed.f32"))
+		if err != nil {
+			return nil, err
+		}
+		rows, err := vec.DecodeF32(raw, vec.Dim)
+		if err != nil || len(rows) != 1 {
+			return nil, fmt.Errorf("concept %s vector: %v", cs[i].ID, err)
+		}
+		cs[i].Dir = rows[0]
+	}
+	return NewSet(cs), nil
+}
+
+func (s *Set) List() []Concept { return s.list }
+
+// Validate checks every weight names a known Concept and is within ±max_weight.
+func (s *Set) Validate(w map[string]float64) error {
+	for id, x := range w {
+		i, ok := s.byID[id]
+		if !ok {
+			return fmt.Errorf("unknown concept %q", id)
+		}
+		if math.IsNaN(x) || math.Abs(x) > s.list[i].MaxWeight+1e-9 {
+			return fmt.Errorf("weight %s=%g outside ±%g", id, x, s.list[i].MaxWeight)
+		}
+	}
+	return nil
+}
+
+func (s *Set) ids(w map[string]float64) []string {
+	ids := make([]string, 0, len(w))
+	for id, x := range w {
+		if _, ok := s.byID[id]; ok && x != 0 {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids) // fixed summation order, so results are reproducible
+	return ids
+}
+
+// Steer returns the unit steered vector and Z = ‖base + Σ wᵢ·dᵢ‖.
+func (s *Set) Steer(base []float64, w map[string]float64) ([]float64, float64) {
+	sum := append([]float64(nil), base...)
+	for _, id := range s.ids(w) {
+		d, x := s.list[s.byID[id]].Dir, w[id]
+		for j := range sum {
+			sum[j] += x * d[j]
+		}
+	}
+	return vec.Normalize(sum)
+}
+
+// Explain returns score = e·steered and its decomposition:
+// contributions["base"] = e·base/Z and contributions[id] = wᵢ·(e·dᵢ)/Z.
+// The parts add to the score because the steered vector is linear in them.
+func (s *Set) Explain(event, base []float64, w map[string]float64) (float64, map[string]float64) {
+	_, z := s.Steer(base, w)
+	out := map[string]float64{}
+	if z == 0 {
+		return 0, out
+	}
+	out["base"] = vec.Dot(event, base) / z
+	score := out["base"]
+	for _, id := range s.ids(w) {
+		c := w[id] * vec.Dot(event, s.list[s.byID[id]].Dir) / z
+		out[id] = c
+		score += c
+	}
+	return score, out
+}
