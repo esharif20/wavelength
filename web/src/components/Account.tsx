@@ -5,21 +5,21 @@ import type { Subscription } from "../lib/types";
 
 export function AccountBar() {
   const { role, user, signIn, signOut, notAllowlisted } = useSession();
-  if (role === "loading") return <span className="text-sm text-soft">Checking sign-in</span>;
+  if (role === "loading") return <span className="t-meta">Checking sign-in</span>;
   if (!user) {
     return (
-      <button type="button" onClick={() => void signIn()} className="border border-ink bg-transparent px-3 py-1.5 text-sm text-ink hover:bg-ink hover:text-on-match">
+      <button type="button" onClick={() => void signIn()} className="btn t-tab">
         Sign in with Google
       </button>
     );
   }
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="text-soft">
+    <div className="flex items-center gap-3">
+      <span className="t-meta">
         {user.email ?? user.uid} · {role === "owner" ? "allowlisted" : notAllowlisted ? "not on the allowlist, sandbox only" : "sandbox"}
       </span>
       {config.authMode === "firebase" && (
-        <button type="button" onClick={() => void signOut()} className="border-0 bg-transparent text-soft underline hover:text-ink">Sign out</button>
+        <button type="button" onClick={() => void signOut()} className="btn ghost t-tab">Sign out</button>
       )}
     </div>
   );
@@ -55,11 +55,11 @@ export function Onboarding({ active }: { active: Active & { reload(): void } }):
   const { api, startSandbox, sandboxError, user, signIn, notAllowlisted } = useSession();
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  if (active.kind === "loading") return <p className="text-soft">Loading.</p>;
+  if (active.kind === "loading") return <p className="t-meta">Loading.</p>;
   if (active.kind === "none" && active.reason === "owner-empty") {
     return (
       <form
-        className="max-w-xl bg-panel p-6"
+        className="panel m-auto max-w-xl gap-3 p-6"
         onSubmit={async (e) => {
           e.preventDefault();
           try {
@@ -70,24 +70,24 @@ export function Onboarding({ active }: { active: Active & { reload(): void } }):
           }
         }}
       >
-        <h2 className="m-0 mb-2 text-lg font-semibold">What do you want to hear about?</h2>
-        <label htmlFor="new-sub" className="text-sm text-soft">Describe it in a sentence</label>
-        <textarea id="new-sub" rows={3} required value={text} onChange={(e) => setText(e.target.value)} className="mt-1 block w-full border-0 bg-sunken p-2 text-base text-ink" />
-        <button type="submit" disabled={!text.trim()} className="mt-3 border-0 bg-match-strong px-4 py-2 text-sm font-semibold text-on-match disabled:opacity-50">Create subscription</button>
+        <h2 className="t-panel">What do you want to hear about?</h2>
+        <label htmlFor="new-sub" className="t-meta">Describe it in a sentence</label>
+        <textarea id="new-sub" rows={3} required value={text} onChange={(e) => setText(e.target.value)} className="field t-body" />
+        <button type="submit" disabled={!text.trim()} className="btn primary t-tab self-start">Create subscription</button>
         {err && <p className="text-fault" role="alert">{err}</p>}
       </form>
     );
   }
   return (
-    <div className="max-w-xl bg-panel p-6">
-      <h2 className="m-0 mb-2 text-lg font-semibold">Try it without an account</h2>
-      <p className="mt-0 text-soft">
+    <div className="panel m-auto max-w-xl gap-3 p-6">
+      <h2 className="t-panel">Try it without an account</h2>
+      <p className="t-body m-0">
         The sandbox gives you one unsaved Subscription for an hour, the live Feed, and the recorded Lab runs.
         {notAllowlisted && " Your Google account is not on the allowlist, so saved Subscriptions and the Lab are off."}
       </p>
-      <button type="button" onClick={() => void startSandbox()} className="border-0 bg-match-strong px-4 py-2 text-sm font-semibold text-on-match">Start a sandbox</button>
+      <button type="button" onClick={() => void startSandbox()} className="btn primary t-tab">Start a sandbox</button>
       {!user && (
-        <button type="button" onClick={() => void signIn()} className="ml-3 border-0 bg-transparent text-sm text-soft underline">I have an account</button>
+        <button type="button" onClick={() => void signIn()} className="btn ghost t-tab ml-2">I have an account</button>
       )}
       {sandboxError && <p className="text-fault" role="alert">{sandboxError}</p>}
     </div>

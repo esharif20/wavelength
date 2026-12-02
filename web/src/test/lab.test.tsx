@@ -44,6 +44,8 @@ describe("Lab", () => {
 
   it("charts recorded runs and disables starting for public visitors", async () => {
     render(<SessionProvider auth={publicAuth} live={live}><Lab /></SessionProvider>);
+    // Public visitors open on the recorded runs; the form is one tab over, visible but disabled.
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "New run" }));
     expect(await screen.findByRole("note")).toHaveTextContent("allowlisted account");
     expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
     expect(screen.getAllByTestId("chart")[0]).toHaveTextContent("Latency per run:1");
@@ -72,5 +74,17 @@ describe("Inspector timeline", () => {
     render(<Inspector deliveries={[delivery]} />);
     expect(screen.getByRole("table", { name: "Trace" })).toHaveTextContent("possible cold start");
     expect(screen.getByRole("img")).toHaveAccessibleName(/matcher-0, matcher-1/);
+  });
+});
+
+describe("Lab finding", () => {
+  it("states what the fastest run bought and cost against sharded", async () => {
+    const { finding } = await import("../components/Lab");
+    const mk = (mode: Run["config"]["mode"], p95: number, recall: number, k?: number): Run => ({
+      id: mode, status: "done", config: { mode, rate_per_s: 5, count: 50, ...(k ? { k } : {}) },
+      results: { events: 50, p50_ms: 1, p95_ms: p95, p99_ms: 1, msgs_per_event: 1, recall_vs_exact: recall, throughput_per_s: 1, degraded_events: 0 },
+    });
+    expect(finding([mk("sharded", 62, 1), mk("nearest-k", 38, 0.71, 2)])).toBe(
+      "Sharded keeps recall at 1.000; nearest-k k=2 is 39% faster at p95 and misses 29% of matches.");
   });
 });

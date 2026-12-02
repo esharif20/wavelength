@@ -57,6 +57,8 @@ export interface Delivery {
   index_version: number;
   feedback?: 1 | -1 | 0 | null;
   sandbox?: boolean;
+  /** Client only: route and hop timings are sample values, not measured (demo mode). */
+  sample?: boolean;
 }
 
 export interface ReplayMatch {

@@ -1,56 +1,65 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSession } from "./lib/session";
-import { SteerView } from "./components/SteerView";
-import { Inspector } from "./components/Inspector";
+import { SteerBench } from "./components/SteerView";
+import { InspectView } from "./components/Inspector";
 import { Briefing } from "./components/Briefing";
 import { Lab } from "./components/Lab";
-import { useDeliveries } from "./lib/hooks";
-import { AccountBar, Onboarding, useActiveSubscription } from "./components/Account";
+import { Onboarding, useActiveSubscription } from "./components/Account";
+import { BottomNav, TopBar } from "./components/shell/Shell";
+import { useRoute, type View } from "./lib/route";
+import { DemoWorkbench, LiveWorkbench, useWorkbench } from "./lib/workbench";
 
-const TABS = ["Steer", "Inspector", "Lab", "Briefing"] as const;
-type Tab = (typeof TABS)[number];
+/** First visit only: the four panels rise in, staggered 60 ms. Later visits and reduced motion skip it. */
+function useEntrance(): boolean {
+  const [on] = useState(() => {
+    try { return !sessionStorage.getItem("wl-seen"); } catch { return false; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem("wl-seen", "1"); } catch { /* private mode */ }
+  }, []);
+  return on;
+}
 
 export function App() {
   const { api } = useSession();
-  const [tab, setTab] = useState<Tab>("Steer");
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  const route = useRoute();
   const active = useActiveSubscription();
+  const entering = useEntrance();
 
   // Opening the app wakes the scale-to-zero services so the first Event doesn't pay every cold start.
   useEffect(() => { api.wake().catch(() => {}); }, [api]);
+  // Moving between views puts focus on the new view for screen reader users.
+  useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); }, [route.view]);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    localStorage.setItem("wl-theme", dark ? "dark" : "light");
-  }, [dark]);
+  let content: ReactNode;
+  if (route.view === "lab") content = <Lab />;
+  else if (active.kind === "loading") content = <LoadingBench />;
+  else if (active.kind === "ready") content = <LiveWorkbench sub={active.sub}><ViewFor view={route.view} arg={route.arg} /></LiveWorkbench>;
+  else if (active.kind === "none" && active.reason === "owner-empty") content = <Onboarding active={active} />;
+  else content = <DemoWorkbench fallback={<Onboarding active={active} />}><ViewFor view={route.view} arg={route.arg} /></DemoWorkbench>;
 
   return (
-    <div className="grid min-h-full grid-rows-[auto_1fr] gap-3 p-4 lg:h-full lg:p-6">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h1 className="m-0 text-xl font-bold tracking-tight">Wavelength</h1>
-        <nav role="tablist" aria-label="Views" className="flex flex-wrap gap-1">
-          {TABS.map((t) => (
-            <button
-              key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-              className={`border-0 px-3 py-1.5 text-sm ${tab === t ? "bg-ink text-ground" : "bg-transparent text-soft hover:text-ink"}`}
-            >{t}</button>
-          ))}
-        </nav>
-        <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
-          <AccountBar />
-          <button type="button" onClick={() => setDark((d) => !d)} aria-pressed={dark} className="border-0 bg-transparent text-sm text-soft hover:text-ink">
-            {dark ? "Light" : "Dark"}
-          </button>
-        </div>
-      </header>
-      <main className="lg:min-h-0">
-        {tab === "Lab" ? <Lab /> : active.kind !== "ready" ? <Onboarding active={active} /> : tab === "Steer" ? <SteerView sub={active.sub} /> : tab === "Inspector" ? <InspectorTab subId={active.sub.id} /> : <Briefing sub={active.sub} />}
-      </main>
+    <div className="app">
+      <a href="#main" className="skip t-tab">Skip to the workbench</a>
+      <TopBar view={route.view} />
+      <main id="main" tabIndex={-1} className={`main ${entering ? "entering" : ""}`}>{content}</main>
+      <BottomNav view={route.view} />
     </div>
   );
 }
 
-function InspectorTab({ subId }: { subId: string }) {
-  const { deliveries } = useDeliveries(subId);
-  return <Inspector deliveries={deliveries} />;
+function ViewFor({ view, arg }: { view: View; arg?: string }) {
+  const wb = useWorkbench();
+  if (view === "inspect") return <InspectView pinned={arg} />;
+  if (view === "briefing") return <Briefing sub={wb.sub} demo={wb.mode === "demo"} concepts={wb.concepts} />;
+  return <SteerBench />;
+}
+
+/** The final layout with empty frames while sign-in resolves: no loader screen, no layout jump. */
+function LoadingBench() {
+  return (
+    <div className="bench" aria-busy="true">
+      {["a-list", "a-stage", "a-details", "a-dock"].map((a) => <div key={a} className={`panel ${a}`} />)}
+    </div>
+  );
 }

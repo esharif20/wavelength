@@ -29,3 +29,14 @@ export const delivery: Delivery = {
   },
   index_version: 3,
 };
+
+/** A two-Concept demo export: b and d are orthonormal-ish so the scores are easy to check by hand. */
+export const demo = {
+  recorded_at: "2026-12-02T18:00:00Z", window_days: 7, concepts: concepts.slice(0, 2),
+  subscription: { ...sub, id: "demo", owner_uid: "demo", text: "demo text", threshold: 0.6, weights: { practical: 0.2 } },
+  dots: { bb: 1, bd: [0, 0], dd: [[1, 0], [0, 1]] },
+  events: [
+    { event_id: "d1", title: "Demo above", url: "u1", source: "arxiv", published_at: "2026-12-01T10:00:00Z", eb: 0.7, ed: [0.3, 0] },
+    { event_id: "d2", title: "Demo below", url: "u2", source: "hn", published_at: "2026-12-01T11:00:00Z", eb: 0.4, ed: [-0.2, 0.1] },
+  ],
+};
