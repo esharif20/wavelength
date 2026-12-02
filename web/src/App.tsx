@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useSession } from "./lib/session";
 import { SteerView } from "./components/SteerView";
+import { Inspector } from "./components/Inspector";
+import { Lab } from "./components/Lab";
+import { useDeliveries } from "./lib/hooks";
 import { AccountBar, Onboarding, useActiveSubscription } from "./components/Account";
 
 const TABS = ["Steer", "Inspector", "Lab", "Briefing"] as const;
@@ -40,7 +43,7 @@ export function App() {
         </div>
       </header>
       <main className="min-h-0">
-        {tab === "Lab" ? <Placeholder tab={tab} /> : active.kind !== "ready" ? <Onboarding active={active} /> : tab === "Steer" ? <SteerView sub={active.sub} /> : <Placeholder tab={tab} />}
+        {tab === "Lab" ? <Lab /> : active.kind !== "ready" ? <Onboarding active={active} /> : tab === "Steer" ? <SteerView sub={active.sub} /> : tab === "Inspector" ? <InspectorTab subId={active.sub.id} /> : <Placeholder tab={tab} />}
       </main>
     </div>
   );
@@ -48,4 +51,9 @@ export function App() {
 
 function Placeholder({ tab }: { tab: Tab }) {
   return <p className="text-soft">{tab} is not built yet.</p>;
+}
+
+function InspectorTab({ subId }: { subId: string }) {
+  const { deliveries } = useDeliveries(subId);
+  return <Inspector deliveries={deliveries} />;
 }

@@ -6,7 +6,7 @@ function useFlip(keys: string[]) {
   const nodes = useRef(new Map<string, HTMLElement>());
   const prev = useRef(new Map<string, number>());
   useEffect(() => {
-    const reduce = matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const next = new Map<string, number>();
     nodes.current.forEach((el, k) => next.set(k, el.getBoundingClientRect().top));
     if (!reduce) {
