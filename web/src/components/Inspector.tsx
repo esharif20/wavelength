@@ -177,7 +177,7 @@ function Trip({ d, deliveries, onPin }: { d: Delivery; deliveries: Delivery[]; o
             <Tabs<"network" | "sequence"> idPrefix="net" label="Stage view" value={tab} onChange={setTab}
               tabs={[{ id: "network", label: "Network" }, { id: "sequence", label: "Sequence", disabled: true }]} />
           </div>
-          <div {...tabPanelProps("net", "network")} className="netwrap absolute inset-0 pt-12">
+          <div {...tabPanelProps("net", "network")} tabIndex={0} className="netwrap absolute inset-0 pt-12">
             <Network d={d} hops={hops} step={step} phase={phase} playing={playing} current={current} reduce={reduce} totalMs={totalMs} />
           </div>
         </div>
@@ -345,7 +345,7 @@ function HopDetails({ d, hops, step, current, totalMs }: { d: Delivery; hops: Ho
     return (
       <Panel title="Hop details" area="a-details" titleId="hop-title">
         <div className="scroll flex-1 p-4">
-          <h3 className="t-object clamp-4 m-0 text-[19px] leading-[23px]">{d.event.title}</h3>
+          <h3 className="t-object clamp-4 m-0 t-item">{d.event.title}</h3>
           <p className="mt-3"><span className={`pill t-label ${d.score >= d.threshold ? "match" : "below"}`}>{d.score >= d.threshold ? "Matched" : "Below the bar"}</span></p>
           <div className="t-figure"><Figure value={totalMs} decimals={0} suffix={<span className="t-meta ml-1">ms</span>} /></div>
           <p className="t-meta m-0">end to end{d.sample && <> · <SampleNote>Sample</SampleNote></>}</p>

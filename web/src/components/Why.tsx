@@ -29,7 +29,7 @@ export function Why({ item, concepts, area = "a-details", onFollow }: { item: Fe
               tabs={[{ id: "why", label: "Why" }, { id: "route", label: "Route" }, { id: "raw", label: "Raw" }]} />
           </div>
           <div {...tabPanelProps("why", tab)} tabIndex={0} key={item.id} className="scroll swap-in flex-1 border-t px-4 pb-4 pt-3" style={{ borderColor: "var(--line-soft)" }}>
-            <h3 className="t-object clamp-4 m-0 text-[19px] leading-[23px]" style={{ textTransform: "none" }} title={item.event.title}>
+            <h3 className="t-object clamp-4 m-0 t-item" style={{ textTransform: "none" }} title={item.event.title}>
               <a href={item.event.url} target="_blank" rel="noreferrer" className="no-underline hover:underline">
                 {item.event.title}<External size={14} className="ml-1 inline-block align-[-1px] text-soft" />
                 <span className="sr-only"> (opens the source)</span>

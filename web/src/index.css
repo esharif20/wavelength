@@ -23,7 +23,7 @@
   --line-mid: #c8d6ec;
   --line-soft: #e3e9f3;
 
-  --primary: #003ca8;
+  --primary: #003ca8; --primary-hover: #1f5fe0;
   --active: #1f5fe0;
 
   --match: #00a86b; --match-text: #0a7a50; --match-tint: #d8f5e8;
@@ -44,6 +44,8 @@
   --ink: #afc4f2; --ink-strong: #b7c6f3; --ink-soft: #acb8d3; --ink-faint: #5d6f95;
   --line: #3c649f; --line-mid: #1d304e; --line-soft: #1a283e;
   --primary: #1f5fe0; --active: #3a8bf5;
+  /* Hover goes deeper, not brighter: white on #3a8bf5 is 3.4:1, on #1a4fc0 it is 6.9:1. */
+  --primary-hover: #1a4fc0;
   --match: #00ef98; --match-text: #00ef98; --match-tint: #0e2a22;
   --publish: #3a8bf5; --publish-text: #3a8bf5;
   --embed: #3cc3cf; --embed-text: #3cc3cf;
@@ -137,6 +139,8 @@ a { color: inherit; text-underline-offset: 3px; }
 .t-brand { font: 700 26px/28px var(--font-cond); font-stretch: 85%; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-strong); }
 .t-object { font: 700 24px/28px var(--font-cond); font-stretch: 85%; letter-spacing: .02em; color: var(--ink-strong); }
 .t-object.caps { text-transform: uppercase; }
+/* Item titles (paper names) inside panels: a step below panel objects, at every width. */
+.t-object.t-item { font-size: 19px; line-height: 23px; }
 .t-panel { font: 700 17px/22px var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-strong); margin: 0; }
 .t-tab { font: 600 14px/18px var(--font-cond); font-stretch: 85%; letter-spacing: .05em; text-transform: uppercase; }
 .t-label { font: 600 12px/16px var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; }
@@ -168,7 +172,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .btn:not(:disabled):active { transform: scale(.96); }
 @media (hover: hover) {
   .btn:not(:disabled):hover { border-color: var(--line); background: var(--tint); }
-  .btn.primary:not(:disabled):hover { background: var(--active); border-color: var(--active); }
+  .btn.primary:not(:disabled):hover { background: var(--primary-hover); border-color: var(--primary-hover); }
   .btn.stop:not(:disabled):hover { filter: brightness(1.08); background: var(--stop-bg); }
 }
 .field {
@@ -264,7 +268,7 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 @media (prefers-reduced-motion: reduce) { .entering .bench > * { animation: fade-in 160ms linear both; animation-delay: 0ms !important; } }
 
 .tourstep { transition: background-color var(--d-instant) linear; }
-.tourstep[aria-current="step"] { background: var(--select); box-shadow: var(--ring-selected); }
+.tourstep[aria-current="step"] { background: var(--select); outline: 2px solid var(--line-mid); outline-offset: -2px; }
 @media (hover: hover) { .tourstep:hover { background: var(--tint); } }
 
 /* Stage toolbar (LA): a floating pill at the bottom centre. */
@@ -341,3 +345,6 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .main, .bench, .panel { min-width: 0; }
 /* On phones the network keeps a readable size (node labels near 12px) and pans sideways instead of shrinking. */
 @media (max-width: 899px) { .netwrap { overflow-x: auto; } .netwrap > svg { min-width: 820px; } }
+
+/* The loader's stopwatch is information, so it gets full text contrast rather than the published 60% opacity. */
+.working .font-mono { opacity: 1; color: var(--ink-soft); }

@@ -47,12 +47,12 @@ export function TourCard() {
   const n = done.length;
   return (
     <a href={href("steer") } onClick={() => setTimeout(() => document.getElementById("tour")?.focus(), 0)}
-      className="tourcard hide-phone" aria-label={`Tour, ${n} of ${TOUR.length} steps done`}>
-      <span className="t-label">Tour</span>
+      className="tourcard hide-phone">
+      <span className="t-label">Tour</span>{" "}
       <span className="flex gap-[2px]" aria-hidden="true">
         {TOUR.map((s) => <span key={s.id} className="h-[6px] w-[22px]" style={{ background: done.includes(s.id) ? "var(--match)" : "var(--line-mid)" }} />)}
       </span>
-      <span className="t-data">{n}/{TOUR.length}</span>
+      {" "}<span className="t-data">{n}/{TOUR.length}</span><span className="sr-only"> steps done</span>
     </a>
   );
 }

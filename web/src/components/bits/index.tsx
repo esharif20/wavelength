@@ -1,6 +1,6 @@
 // One adapter per React Bits pick. Call sites use these, so the skill overrides (no bounce, no blur, token
 // colours, 2px structural radius) are set once here and the vendored files stay as published.
-import type { ReactElement, ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import Counter from "./Counter";
 import ScrubField from "./ScrubField";
 import StatusMark, { type StatusMarkStatus } from "./StatusMark";
@@ -9,13 +9,34 @@ import LatticeLoader, { type LatticeStatus } from "./LatticeLoader";
 import WarmTooltip, { WarmTooltipGroup } from "./WarmTooltip";
 import { useToken } from "../../lib/theme";
 
-/** Rolling figure: score, threshold, ms. No intro roll, no bounce, no blur. */
+/**
+ * Rolling figure: score, threshold, ms. No intro roll, no bounce, no blur. At rest it is plain text; the
+ * Counter mounts only while a value changes, because its stacked digit strips are ten lines of text to
+ * anything that reads the page (find-in-page, copy, layout meters).
+ */
 export function Figure({ value, decimals = 2, prefix, suffix, className }: {
   value: number; decimals?: number; prefix?: ReactNode; suffix?: ReactNode; className?: string;
 }) {
+  const [shown, setShown] = useState(value);
+  const [rolling, setRolling] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => {
+    if (value === shown) return;
+    setRolling(true);
+    // Mount on the old value first, then hand it the new one, so the digits roll rather than appear.
+    const raf = requestAnimationFrame(() => setShown(value));
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setRolling(false), 700);
+    return () => cancelAnimationFrame(raf);
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  if (!rolling) {
+    const text = value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    return <span className={`t-num inline-flex items-baseline ${className ?? ""}`}>{prefix}{text}{suffix}</span>;
+  }
   return (
     <Counter
-      value={value} decimals={decimals} prefix={prefix} suffix={suffix}
+      value={shown} decimals={decimals} prefix={prefix} suffix={suffix}
       bounce={0} motionBlur={false} intro={false} duration={0.4} fontSize="1em" fontWeight="inherit"
       className={`t-num ${className ?? ""}`}
     />
@@ -64,10 +85,12 @@ export function Working({ status, label, doneLabel, errorLabel, showTimer = true
   status: LatticeStatus; label: string; doneLabel?: string; errorLabel?: string; showTimer?: boolean;
 }) {
   return (
+    <span className="working inline-flex">
     <LatticeLoader
       status={status} label={label} doneLabel={doneLabel} errorLabel={errorLabel} showTimer={showTimer}
       color="var(--active)" doneColor="var(--match)" errorColor="var(--fault)" fontSize={13} cellSize={4} gap={2}
     />
+    </span>
   );
 }
 
