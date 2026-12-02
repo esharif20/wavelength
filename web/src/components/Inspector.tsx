@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useWorkbench } from "../lib/workbench";
 import { buildTimeline, NODES, segmentProgress, type Segment } from "../lib/timeline";
 import type { Delivery } from "../lib/types";
 
@@ -142,4 +143,11 @@ function TraceTable({ segments, t }: { segments: Segment[]; t: number }) {
       <p className="mb-0 mt-1 text-xs text-soft">* Matcher calls start at routed_at; only their latency is recorded.</p>
     </div>
   );
+}
+
+export function InspectView({ pinned }: { pinned?: string }) {
+  void pinned;
+  const wb = useWorkbench();
+  const ds = wb.items.filter((i) => i.above && i.delivery).map((i) => i.delivery!);
+  return <Inspector deliveries={ds} />;
 }

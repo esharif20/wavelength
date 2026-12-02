@@ -45,3 +45,19 @@ describe("splitLabel", () => {
     expect(splitLabel("Hype vs substance")).toEqual(["Hype vs", "substance"]);
   });
 });
+
+describe("demo re-scoring", () => {
+  it("matches the steered cosine and its contributions add to the score", async () => {
+    const { rescore } = await import("../lib/rescore");
+    const { scoreDemo } = await import("../lib/demo");
+    const { demo } = await import("./fixtures");
+    const ids = demo.concepts.map((c) => c.id);
+    const r = rescore(ids, demo.dots, demo.events[0], { practical: 0.2 });
+    expect(r.score).toBeCloseTo(0.76 / Math.sqrt(1.04), 9);
+    expect(Object.values(r.contributions).reduce((a, b) => a + b, 0)).toBeCloseTo(r.score, 12);
+    const items = scoreDemo(demo as never, { practical: 0.2 }, 0.6);
+    expect(items.map((i) => [i.id, i.above])).toEqual([["d1", true], ["d2", false]]);
+    // Pulling hard away from "practical" drops the first item under the bar.
+    expect(scoreDemo(demo as never, { practical: -0.6 }, 0.6)[0].above).toBe(false);
+  });
+});

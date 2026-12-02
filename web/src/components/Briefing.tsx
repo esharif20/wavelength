@@ -5,7 +5,8 @@ import { useSession } from "../lib/session";
 import type { Subscription, Weights } from "../lib/types";
 import { Radar } from "./Radar";
 
-export function Briefing({ sub, factory }: { sub: Subscription; factory?: SocketFactory }) {
+export function Briefing({ sub, factory, demo }: { sub: Subscription; factory?: SocketFactory; demo?: boolean }) {
+  void demo;
   const { concepts } = useConcepts();
   const { role, wsQuery } = useSession();
   const [weights, setWeights] = useState<Weights>(sub.weights ?? {});

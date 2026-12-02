@@ -1,10 +1,11 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { API, concepts, sub } from "./fixtures";
+import { API, concepts, demo, sub } from "./fixtures";
 
 export const patches: unknown[] = [];
 
 export const handlers = [
+  http.get("*/demo/steer.json", () => HttpResponse.json(demo)),
   http.post(`${API}/wake`, () => new HttpResponse(null, { status: 204 })),
   http.get(`${API}/concepts`, () => HttpResponse.json(concepts)),
   http.get(`${API}/subscriptions`, () => HttpResponse.json([sub])),

@@ -1,0 +1,107 @@
+{
+ "sample": true,
+ "note": "Sample runs to show the Lab's shape. Not measured; real runs replace them when the runs collection has any.",
+ "runs": [
+  {
+   "id": "sample1",
+   "status": "done",
+   "started_at": "2026-12-02T11:00:00Z",
+   "config": {
+    "mode": "exact",
+    "rate_per_s": 5,
+    "count": 200
+   },
+   "results": {
+    "events": 200,
+    "p50_ms": 13.3,
+    "p95_ms": 40,
+    "p99_ms": 60.0,
+    "msgs_per_event": 1,
+    "recall_vs_exact": 1,
+    "throughput_per_s": 4.8,
+    "degraded_events": 0
+   }
+  },
+  {
+   "id": "sample2",
+   "status": "done",
+   "started_at": "2026-12-02T12:00:00Z",
+   "config": {
+    "mode": "sharded",
+    "rate_per_s": 5,
+    "count": 200
+   },
+   "results": {
+    "events": 200,
+    "p50_ms": 20.7,
+    "p95_ms": 62,
+    "p99_ms": 93.0,
+    "msgs_per_event": 3,
+    "recall_vs_exact": 1,
+    "throughput_per_s": 4.8,
+    "degraded_events": 0
+   }
+  },
+  {
+   "id": "sample3",
+   "status": "done",
+   "started_at": "2026-12-02T13:00:00Z",
+   "config": {
+    "mode": "broadcast",
+    "rate_per_s": 5,
+    "count": 200
+   },
+   "results": {
+    "events": 200,
+    "p50_ms": 23.7,
+    "p95_ms": 71,
+    "p99_ms": 106.5,
+    "msgs_per_event": 3,
+    "recall_vs_exact": 1,
+    "throughput_per_s": 4.8,
+    "degraded_events": 0
+   }
+  },
+  {
+   "id": "sample4",
+   "status": "done",
+   "started_at": "2026-12-02T14:00:00Z",
+   "config": {
+    "mode": "nearest-k",
+    "rate_per_s": 5,
+    "count": 200,
+    "k": 2
+   },
+   "results": {
+    "events": 200,
+    "p50_ms": 12.7,
+    "p95_ms": 38,
+    "p99_ms": 57.0,
+    "msgs_per_event": 2,
+    "recall_vs_exact": 0.71,
+    "throughput_per_s": 4.8,
+    "degraded_events": 0
+   }
+  },
+  {
+   "id": "sample5",
+   "status": "done",
+   "started_at": "2026-12-02T15:00:00Z",
+   "config": {
+    "mode": "bounded",
+    "rate_per_s": 5,
+    "count": 200
+   },
+   "results": {
+    "events": 200,
+    "p50_ms": 21.3,
+    "p95_ms": 64,
+    "p99_ms": 96.0,
+    "msgs_per_event": 3,
+    "recall_vs_exact": 1,
+    "throughput_per_s": 4.8,
+    "degraded_events": 0
+   }
+  }
+ ]
+}

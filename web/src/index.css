@@ -210,10 +210,6 @@ select.field { height: var(--control-h); padding: 0 8px; }
 /* Motion (§7.9). Gated per component; reduced motion keeps colour and opacity that carry state. */
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-.entering > * { animation: enter var(--d-panel) var(--ease-out) both; }
-.entering > :nth-child(2) { animation-delay: 60ms; }
-.entering > :nth-child(3) { animation-delay: 120ms; }
-.entering > :nth-child(4) { animation-delay: 180ms; }
 @keyframes flash-up { from { background-color: var(--match-tint); } to { background-color: transparent; } }
 @keyframes flash-down { from { background-color: var(--select); } to { background-color: transparent; } }
 .flash-up { animation: flash-up 900ms ease-out; }
@@ -229,7 +225,6 @@ select.field { height: var(--control-h); padding: 0 8px; }
 .tok { transition: opacity 180ms ease-out; @starting-style { opacity: 0; } }
 .swap-in { animation: enter var(--d-swap) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
-  .entering > * { animation: fade-in 160ms linear both; animation-delay: 0ms !important; }
   .swap-in { animation: fade-in 120ms linear both; }
   .halo, .flow { animation: none; }
   .btn:not(:disabled):active { transform: none; }
@@ -240,3 +235,73 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 /* uPlot */
 .uplot { font-family: var(--font-text); }
 .u-legend { display: none; }
+
+/* Shell (§7.2): top bar, then list | stage | details over a dock that spans stage + details (PE grammar). */
+.app { height: 100%; display: grid; grid-template-rows: var(--topbar-h) minmax(0, 1fr); padding: 0 var(--margin) var(--margin); gap: 8px; }
+.skip { position: absolute; left: 16px; top: -60px; z-index: 60; background: var(--primary); color: var(--on-primary); padding: 8px 12px; text-decoration: none; }
+.skip:focus { top: 8px; }
+.main { min-height: 0; outline: none; display: flex; flex-direction: column; }
+.main > * { flex: 1; min-height: 0; }
+.topbar { display: flex; align-items: center; gap: var(--s5); min-width: 0; }
+.viewnav { display: flex; gap: var(--s5); height: 100%; align-items: stretch; }
+.viewnav a { display: flex; align-items: center; color: var(--ink-soft); text-decoration: none; border-bottom: 2px solid transparent; padding-top: 2px; transition: color var(--d-instant) linear; }
+.viewnav a[aria-current="page"] { color: var(--ink-strong); border-bottom-color: var(--active); font-weight: 700; }
+@media (hover: hover) { .viewnav a:hover { color: var(--ink-strong); } }
+.tourcard { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border: 1px solid var(--line-mid); border-radius: var(--r-struct); background: var(--panel); color: var(--ink-strong); text-decoration: none; }
+@media (hover: hover) { .tourcard:hover { border-color: var(--line); } }
+.bottomnav { display: none; }
+
+.bench { display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr) var(--details-w); grid-template-rows: minmax(0, 1fr) var(--dock-h); gap: var(--gutter); min-height: 0; }
+.bench.no-dock { grid-template-rows: minmax(0, 1fr); }
+.a-list { grid-column: 1; grid-row: 1 / -1; }
+.a-stage { grid-column: 2; grid-row: 1; }
+.a-details { grid-column: 3; grid-row: 1; }
+.a-dock { grid-column: 2 / 4; grid-row: 2; }
+.entering .bench > * { animation: enter var(--d-panel) var(--ease-out) both; }
+.entering .bench > :nth-child(2) { animation-delay: 60ms; }
+.entering .bench > :nth-child(3) { animation-delay: 120ms; }
+.entering .bench > :nth-child(4) { animation-delay: 180ms; }
+@media (prefers-reduced-motion: reduce) { .entering .bench > * { animation: fade-in 160ms linear both; animation-delay: 0ms !important; } }
+
+.tourstep { transition: background-color var(--d-instant) linear; }
+.tourstep[aria-current="step"] { background: var(--select); box-shadow: var(--ring-selected); }
+@media (hover: hover) { .tourstep:hover { background: var(--tint); } }
+
+/* Stage toolbar (LA): a floating pill at the bottom centre. */
+.toolbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 4px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
+.keyhelp { position: absolute; bottom: 48px; left: 50%; transform: translateX(-50%); width: 340px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
+.callout { position: absolute; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); animation: callout-in 450ms var(--ease-callout) both; }
+@keyframes callout-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.leader path { stroke-dashoffset: 0; animation: fade-in 350ms var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .callout { animation: fade-in 200ms linear both; } }
+
+/* PE fact list */
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 0; border-top: var(--rule); }
+.facts dt, .facts dd { margin: 0; padding: 7px 0; border-bottom: var(--rule); }
+.facts dt { font: 600 12px/18px var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); padding-right: 16px; }
+.facts dd { font: 500 13px/18px var(--font-data); font-variant-numeric: tabular-nums; color: var(--ink); }
+
+.feed .title-cell { max-width: 0; width: 100%; }
+.feed tbody tr { cursor: pointer; }
+.group-row td { background: var(--tint); }
+
+/* 900-1099: narrower side panels. Below 900: stacked, the page scrolls, stage first. */
+@media (max-width: 1099px) { :root { --list-w: 248px; --details-w: 260px; } .topbar .t-meta { display: none; } }
+@media (max-width: 899px) {
+  html, body, #root { height: auto; }
+  body { overflow: auto; }
+  .app { height: auto; grid-template-rows: 48px auto; padding: 0 12px calc(72px + env(safe-area-inset-bottom)); }
+  .topbar { gap: 12px; }
+  .brand-size { font-size: 18px; line-height: 20px; }
+  .viewnav, .hide-phone { display: none !important; }
+  .bench { display: flex; flex-direction: column; gap: 12px; }
+  .a-stage { order: 1; height: min(100vw, 480px); flex: none; }
+  .a-dock { order: 2; max-height: 70vh; }
+  .a-details { order: 3; }
+  .a-list { order: 4; }
+  .bottomnav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-dock); height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: var(--hairline); }
+  .bottomnav a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--ink-soft); text-decoration: none; font: 600 11px/14px var(--font-cond); font-stretch: 85%; letter-spacing: .04em; text-transform: uppercase; }
+  .bottomnav a[aria-current="page"] { color: var(--ink-strong); box-shadow: inset 0 2px 0 var(--active); }
+  .toolbar { bottom: 8px; }
+}
+.clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
