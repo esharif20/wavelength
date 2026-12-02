@@ -60,6 +60,7 @@ type Posting struct {
 	Location    Location
 	Remote      string // onsite|hybrid|remote|unknown
 	Seniority   string // structured hint from the source, "" if none
+	Category    string // source department/category/team, "" if none
 	Salary      *Salary
 	PublishedAt time.Time
 	ClosesAt    *time.Time
@@ -85,6 +86,7 @@ type Event struct {
 	Location         Location  `json:"location"`
 	Remote           string    `json:"remote"`
 	Seniority        string    `json:"seniority"`
+	Field            string    `json:"field,omitempty"`
 	Salary           *Salary   `json:"salary"`
 	ClosesAt         *string   `json:"closes_at"`
 	ApplyURL         *string   `json:"apply_url"`

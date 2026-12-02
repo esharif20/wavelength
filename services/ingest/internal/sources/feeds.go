@@ -29,6 +29,7 @@ type workableJob struct {
 	Remote      string `xml:"remote"`
 	Description string `xml:"description"`
 	Experience  string `xml:"experience"`
+	Category    string `xml:"category"`
 }
 
 // ParseWorkable streams the Workable feed and keeps UK rows. The full feed is
@@ -66,7 +67,7 @@ func ParseWorkable(r io.Reader, s Source) ([]jobs.Posting, error) {
 			ATS:     &jobs.ATS{Type: Workable, Slug: slug, JobID: j.Ref},
 			Company: jobs.Company{ID: slug, Name: j.Company},
 			Title:   j.Title, HTML: j.Description,
-			Location: loc, Remote: jobs.RemoteFrom(j.Remote), Seniority: j.Experience,
+			Location: loc, Remote: jobs.RemoteFrom(j.Remote), Seniority: j.Experience, Category: j.Category,
 			PublishedAt: parseTime([]string{time.RFC1123, time.RFC1123Z, time.RFC3339}, j.Date),
 			URL:         j.URL, ApplyURL: j.URL,
 		})

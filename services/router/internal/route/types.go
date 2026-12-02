@@ -64,6 +64,7 @@ type Event struct {
 		Country *string `json:"country"`
 	} `json:"location"`
 	Seniority string `json:"seniority"`
+	Field     string `json:"field"`
 	Remote    string `json:"remote"`
 	Sponsor   *bool  `json:"sponsor"`
 }
@@ -82,6 +83,7 @@ func (e *Event) Attrs() map[string]string {
 	}
 	put("seniority", e.Seniority)
 	put("remote", e.Remote)
+	put("field", e.Field)
 	if e.Sponsor != nil {
 		put("sponsor", strconv.FormatBool(*e.Sponsor))
 	}

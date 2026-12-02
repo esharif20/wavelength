@@ -32,6 +32,7 @@ func Build(p jobs.Posting, sponsor *bool) jobs.Event {
 		Company:     p.Company, Location: p.Location,
 		Remote:    orUnknown(p.Remote),
 		Seniority: jobs.Seniority(p.Seniority, p.Title),
+		Field:     jobs.Field(p.Title, p.Category),
 		Salary:    p.Salary, ApplyURL: jobs.Str(p.ApplyURL), ATS: p.ATS,
 		Sponsor:      p.Sponsor,
 		CanonicalKey: key, Lifecycle: "opened",
