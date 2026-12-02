@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
@@ -167,6 +168,8 @@ type Entry struct {
 	SubID     string    `json:"sub_id"`
 	Threshold float64   `json:"threshold"`
 	Vec       []float64 `json:"-"`
+	// Rules are the matcher's hard filters for job Events; nil never filters.
+	Rules *store.Rules `json:"rules,omitempty"`
 }
 
 // Change is a batch of upserts and deletes applied as one version bump.
@@ -369,7 +372,7 @@ func writeShard(ctx context.Context, st blob.Store, file string, rows []Entry) e
 	ids := make([]Entry, len(rows))
 	for i, r := range rows {
 		vs[i] = r.Vec
-		ids[i] = Entry{SubID: r.SubID, Threshold: r.Threshold}
+		ids[i] = Entry{SubID: r.SubID, Threshold: r.Threshold, Rules: r.Rules}
 	}
 	idb, err := json.Marshal(ids)
 	if err != nil {

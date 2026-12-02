@@ -19,12 +19,16 @@ type Mem struct {
 	dels  map[string]Delivery
 	evs   map[string]Event
 	runs  map[string]Run
+	profs map[string]Profile
+	apps  map[string]Application
+	tails map[string]Tailoring
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error
 }
 
 func NewMem() *Mem {
-	return &Mem{users: map[string]User{}, subs: map[string]Subscription{}, dels: map[string]Delivery{}, evs: map[string]Event{}, runs: map[string]Run{}}
+	return &Mem{users: map[string]User{}, subs: map[string]Subscription{}, dels: map[string]Delivery{}, evs: map[string]Event{}, runs: map[string]Run{},
+		profs: map[string]Profile{}, apps: map[string]Application{}, tails: map[string]Tailoring{}}
 }
 
 func cp[T any](v T) T {

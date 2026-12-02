@@ -1,0 +1,114 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	"google.golang.org/api/iterator"
+)
+
+func (f Firestore) GetProfile(ctx context.Context, uid string) (Profile, error) {
+	p, err := get[Profile](ctx, f.C.Collection("profiles").Doc(uid))
+	p.UID = uid
+	return p, err
+}
+
+func (f Firestore) PutProfile(ctx context.Context, p Profile) error {
+	_, err := f.C.Collection("profiles").Doc(p.UID).Set(ctx, p)
+	return err
+}
+
+func (f Firestore) DeleteProfile(ctx context.Context, uid string) error {
+	_, err := f.C.Collection("profiles").Doc(uid).Delete(ctx)
+	return mapErr(err)
+}
+
+func (f Firestore) ListInactiveProfiles(ctx context.Context, before time.Time) ([]string, error) {
+	it := f.C.Collection("profiles").Where("last_active_at", "<", before).Select().Documents(ctx)
+	defer it.Stop()
+	var out []string
+	for {
+		snap, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, snap.Ref.ID)
+	}
+}
+
+func (f Firestore) GetApplication(ctx context.Context, id string) (Application, error) {
+	a, err := get[Application](ctx, f.C.Collection("applications").Doc(id))
+	a.ID = id
+	return a, err
+}
+
+func (f Firestore) PutApplication(ctx context.Context, a Application) error {
+	_, err := f.C.Collection("applications").Doc(a.ID).Set(ctx, a)
+	return err
+}
+
+// byUID selects {uid}__* documents by id range, so it needs no uid field
+// and no composite index.
+func (f Firestore) byUID(coll, uid string) firestore.Query {
+	c := f.C.Collection(coll)
+	return c.OrderBy(firestore.DocumentID, firestore.Asc).
+		StartAt(c.Doc(uid + "__")).EndBefore(c.Doc(uid + "_`"))
+}
+
+func (f Firestore) ListApplications(ctx context.Context, uid string) ([]Application, error) {
+	return all(f.byUID("applications", uid).Documents(ctx), func(a *Application, id string) { a.ID = id })
+}
+
+func (f Firestore) deleteAll(ctx context.Context, q firestore.Query) error {
+	it := q.Select().Documents(ctx)
+	defer it.Stop()
+	bw := f.C.BulkWriter(ctx)
+	var jobs []*firestore.BulkWriterJob
+	for {
+		snap, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			bw.End()
+			return err
+		}
+		j, err := bw.Delete(snap.Ref)
+		if err != nil {
+			bw.End()
+			return err
+		}
+		jobs = append(jobs, j)
+	}
+	bw.End()
+	for _, j := range jobs {
+		if _, err := j.Results(); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (f Firestore) DeleteApplications(ctx context.Context, uid string) error {
+	return f.deleteAll(ctx, f.byUID("applications", uid))
+}
+
+func (f Firestore) CreateTailoring(ctx context.Context, t Tailoring) error {
+	_, err := f.C.Collection("tailorings").Doc(t.ID).Create(ctx, t)
+	return mapErr(err)
+}
+
+func (f Firestore) GetTailoring(ctx context.Context, id string) (Tailoring, error) {
+	t, err := get[Tailoring](ctx, f.C.Collection("tailorings").Doc(id))
+	t.ID = id
+	return t, err
+}
+
+func (f Firestore) DeleteTailorings(ctx context.Context, uid string) error {
+	return f.deleteAll(ctx, f.byUID("tailorings", uid))
+}
