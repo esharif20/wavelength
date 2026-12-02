@@ -29,3 +29,16 @@
 **Briefing.** A short text written by a small language model that summarises a subscription's recent deliveries, steered live by the subscription's Concepts.
 
 **Feed.** A subscription's deliveries in order. It is shown in the app and also published as an RSS/Atom URL.
+
+## Job Radar (M5)
+**Radar.** A pack of sources, Concept dials and hard-rule fields in `radars/{id}.json`. Job Radar (tech roles) and Research Radar run on the same engine.
+**Profile.** One user's parsed CV: bullets, skills, seniority, locations, visa need, target role, Stretch. It owns one Subscription of kind profile.
+**Bullet.** One line of the CV, identified by a hash of its text.
+**Requirement.** One line of a job ad's requirements; matched against Bullets to give the requirement fit.
+**Hard rule.** A yes/no filter (country, seniority, visa sponsorship, remote) applied in the matcher before any score.
+**Stretch.** How far the profile vector moves from the CV towards the target role, 0 to 1.
+**Inbox.** The day's top deliveries (default 8) after hard rules; the rest sit below the line.
+**Application.** A job's state for one user: new, shortlist, tailoring, ready, applied, interview or skipped.
+**Tailoring.** For one shortlisted job, a Ladder per Bullet, guarded and length-budgeted, rendered into the user's own `.tex`.
+**Ladder.** Five rewrites of one Bullet from Me (own wording) to Job (the ad's vocabulary), written in advance so the slider is instant.
+**Truth guard.** Rejects a rewrite that adds a number, tool, name or claim not in the source Bullet.

@@ -140,3 +140,56 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 - Only one lane at a time runs a heavy local job: the compose stack, the Briefing model on MPS, or an Ollama model. Stop it (`make down`, Ctrl-C the briefing, `ollama stop <model>`) as soon as the run is done.
 - Docker Desktop is capped at 5 GiB RAM + 1 GiB swap; compose services keep their mem_limit.
 - Ollama keeps at most 1 model loaded and unloads it after 2 minutes idle.
+
+# M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
+Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
+
+lane jobs: JR-1 JR-2 JR-3 JR-4
+lane profile: JR-5 JR-8 JR-6 JR-7 JR-9
+lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13
+review: JR-5 JR-8 JR-9
+skills jobs: backend
+skills profile: backend
+seat jobs: lane-builder (dedupe/lifecycle idempotency, routing filter)
+seat profile: lane-builder (CV data deletion, isolated LaTeX compile = security, truth guard)
+Lead owns: deploy/**, docker-compose.yml, deploy/local/pubsub-init.sh, firestore.rules, README.md, docs/**, GLOSSARY.md, schemas/** (lanes ask the Lead for changes; say what you need in your ready line).
+
+## M5 files owned
+- jobs: services/ingest/**, services/router/**, services/matcher/**, proto/**, gen/**, radars/**, seed/**
+- profile: services/api/**, services/tailor/** (new, Python), services/latex/** (new)
+- ui: web/**
+
+## M5 shared contract
+Ports: tailor 8005, latex 8006. New topic tailor.requests → push tailor:8005/push/tailor (DLQ tailor.dlq, 5 attempts). Gemini: Vertex AI only (GOOGLE_CLOUD_PROJECT, VERTEX_LOCATION=europe-west1, GEMINI_MODEL=gemini-2.5-flash); no API keys, never the AI Studio free tier for CV text.
+Event (schemas/event.json) gains, for source ∈ greenhouse|lever|ashby|workable|hn_hiring|paste: kind "job", company {id,name}, location {raw,country,city}, remote onsite|hybrid|remote|unknown, seniority intern|grad|junior|mid|senior|unknown, salary {min,max,currency}|null, closes_at|null, apply_url, ats {type,slug,job_id}, sponsor true|false|null, canonical_key, lifecycle opened|edited|closed, requirements [string], responsibilities [string]. kind defaults to "research" for old sources. `text` = title + responsibilities + requirements (the cleaned embed text; boilerplate dropped). event_id for jobs = first 16 hex of sha256("job:" + canonical_key), stable across edits; canonical_key = "{ats.type}:{ats.slug}:{ats.job_id}" when known, else "simhash:" + 64-bit SimHash of normalised company|title|city.
+gRPC: MatchRequest gains `map<string,string> attrs = 5` (country, seniority, remote, sponsor); router copies them from the Event. Index ids.json rows gain optional "rules": {"country":"GB","seniority_max":"junior","visa_needed":true,"remote_ok":true}. Matcher filter, applied before scoring: seniority order intern<grad<junior<mid<senior, drop if attr seniority > seniority_max; drop if country known and != rules.country unless remote_ok and remote=="remote"; drop if visa_needed and sponsor=="false"; unknown attrs pass. Rows without rules (research subs) never filter.
+Firestore (approved): profiles/{uid} {radar_id, skills[], seniority, locations[], visa_needed, remote_ok, target_role, target_vector_uri, stretch 0..1, weights{}, threshold, daily_cap=8, sub_id, bullets[{id, section, text}], cv_uri, last_active_at} · subscriptions gain kind profile|research and rules{} · companies/{company_id} {name, domain, ats{type,slug}, stage, sponsor, tags[], watched_by[]} · events (job fields above) · deliveries gain kind and requirement_fit [{requirement, bullet_id, score}] · applications/{uid}__{event_id} {state new|shortlist|tailoring|ready|applied|interview|skipped, skip_reason too_senior|wrong_stack|location|company|other|null, shortlisted_at, applied_at, closes_at, updated_at} · tailorings/{uid}__{event_id} {model, status pending|ready|failed, bullets[{bullet_id, original, ladder[5]{text, why, adds_facts, guard{ok, new_tokens[], claim_ok}, fit}, lines_budget}], created_at} · GCS private/{uid}/cv.tex, private/{uid}/tailored/{event_id}.pdf.
+Bullet id = first 12 hex of sha1(normalised bullet text). Profile subscription = one Subscription (kind profile) whose base = normalize((1−stretch)·E(CV text) + stretch·E(target_role)); Concept steering then applies as before. Explanation contributions gain "cv" and "target" (base split) and still sum exactly to the score.
+api REST additions (auth as before; profile endpoints owner-only, never sandbox):
+- POST /profile/cv {tex} → Profile (api calls tailor POST /parse; stores tex in GCS private; creates/updates the profile subscription with rules)
+- GET /profile · PATCH /profile {target_role?, stretch?, weights?, threshold?, daily_cap?, rules?} → {profile, index_version} · DELETE /profile → 204 and cascades: cv + tailored PDFs in GCS, subscription + its deliveries, applications, tailorings, profile
+- GET /inbox → {top:[InboxItem], below:{count, items:[InboxItem]}}: deliveries for the profile sub from the last 24 h, rules applied, ordered by score, top = daily_cap; InboxItem = Delivery + {application state}
+- POST /jobs/paste {title, company, text, url?} → {event_id} (publishes a job Event, source paste)
+- POST /applications/{event_id} {state, skip_reason?} → Application; state shortlist publishes tailor.requests {uid, event_id}
+- GET /applications → [Application with event summary]
+- GET /tailorings/{event_id} → Tailoring · POST /tailorings/{event_id}/render {choices:{bullet_id: 0..4}} → {pdf_url (signed, 10 min), pages, overflow_lines}
+- POST /admin/expire (scheduler) deletes profiles with last_active_at older than 90 days, same cascade as DELETE
+Delivery writer: for kind job deliveries to a profile sub, computes requirement_fit by embedding requirements (embedder /embed, cached) against the profile's bullet vectors (best bullet per requirement).
+tailor (Python FastAPI, 8005): POST /parse {tex} → {bullets[], skills[], seniority, locations[], visa_needed|null} (pylatexenc/TexSoup, never runs TeX; Gemini extracts the profile fields from bullet text) · POST /push/tailor → ladder per bullet via Gemini (5 steps Me→Job, output {text, why, adds_facts}), guards (posting guard on the job text first; mechanical new number/tool/name check ported from Resume-Matcher Apache-2.0 with attribution; Gemini claim check vs the source bullet), lines_budget from latex /measure; writes tailorings.
+latex (8006, isolated): POST /compile {tex} → application/pdf · POST /measure {tex, bullet_ids[]} → {pages, lines{bullet_id: n}, overflow}. pdfLaTeX with -no-shell-escape, openin_any=p, openout_any=p, 10 s timeout, non-root, no network egress, no credentials; Cloud Run ingress internal, invoked only by tailor/api with OIDC.
+Web reads: GET endpoints above; inbox may also listen to deliveries (owner_uid == me, kind == job). firestore.rules (Lead): profiles, applications, tailorings owner-read only; no client writes.
+
+## M5 issues (acceptance; verify)
+JR-1 (jobs) Sources: ingest polls Greenhouse, Lever, Ashby boards for companies in `companies` (watched_by non-empty or seeded tech list), the Workable UK XML feed, and HN "Who is hiring" (current month, Algolia); POST /tick (Cloud Scheduler every 15 min) picks due sources, per-host politeness (≥1 s between calls, ETag/If-Modified-Since, 304 = no writes), publishes job Events to events.raw. Verify: `cd services/ingest && go test ./...` with recorded fixtures for each source (no live calls in tests).
+JR-2 (jobs) Clean, guard, dedupe, lifecycle: HTML → text; requirements/responsibilities extracted by headings and bullet lists; boilerplate (benefits, about us, EEO) dropped; posting guard (hidden text, zero-width chars, injection lines; port ai-job-search posting_guard.py MIT with attribution) strips and flags; canonical_key + SimHash dedupe; lifecycle opened/edited/closed by content hash vs the stored events doc; unchanged jobs publish nothing. Verify: go test with fixtures incl. the same job from two sources → one event_id, an edit → lifecycle edited, a removal → closed.
+JR-3 (jobs) Seed: radars/tech.json (sources, Concept dials for tech jobs: startup↔big company, research↔product, infra/platform, ML/AI, security, frontend, data; each with ≥12 positive and negative job-ad lines) + a seed command loading tech companies with their ATS slugs (from the Workable feed and MIT slug lists in repos-to-steal.md) and the Home Office sponsor register CSV (OGL) into `companies` (sponsor true/false). Verify: go test for the CSV and slug parsers; concept vectors built with the existing lab tooling (`cd lab && uv run python -m concepts build --radar tech` or equivalent; coordinate the command in your ready line).
+JR-4 (jobs) Hard-rule filter: proto attrs, router copies Event attrs, matcher filter per contract. Verify: matcher + router go tests incl. a table test of every rule.
+JR-5 (profile) CV → profile: tailor /parse (fixtures: a Jake's Resume .tex, a messy one, an injection attempt in a bullet), api POST/GET/PATCH/DELETE /profile, profile subscription with rules and stretch base, DELETE cascade, /admin/expire. Verify: tailor pytest + api go test incl. a cascade test that every collection and GCS object for the uid is gone.
+JR-8 (profile) latex service per contract (Dockerfile with TeX Live basic + Jake's packages). Verify: pytest compiles Jake's template, measure returns line counts, and rejects \write18, \input{/etc/passwd}, \openout and a 20 s loop (timeout).
+JR-6 (profile) Inbox, applications, paste, requirement_fit. Verify: api go test: inbox top/below split by daily_cap, skip reasons stored, shortlist publishes tailor.requests once (idempotent), requirement_fit best-bullet per requirement.
+JR-7 (profile) Stretch: base mix + contributions cv/target that sum to the score (golden test to 1e-5). Verify: api go test.
+JR-9 (profile) Tailoring consumer: ladder, guards, budgets, render endpoint; Gemini mocked in tests; one opt-in live test (skipped without credentials). Verify: tailor pytest incl. a fabricated number and a fabricated employer both rejected, a claim-check failure kept as the original, a bullet over budget shortened or rejected.
+JR-10 (ui) Radar switch (Job | Research) in the shell; onboarding: upload .tex, see parsed bullets and profile fields, set target role + Stretch slider, delete my data. Verify: vitest + build.
+JR-11 (ui) Inbox: top N cards with score, one-line why, requirement ↔ bullet fit, keep/skip with one-tap reasons, "below the line" fold, posted-within filter (24 h / 3 d / 7 d), paste-a-job dialog. Verify: vitest + build.
+JR-12 (ui) Apply queue board: columns per state, drag or keys to move, closes_at nudge. Verify: vitest + build.
+JR-13 (ui) Tailor editor: .tex source (read-only view with changed bullets highlighted) | PDF preview; per-bullet Job ↔ Me slider over the 5-step ladder (instant, no network), why + guard flags + fit change, accept/reject, render and download. Verify: vitest + build; axe 0 on the new views.

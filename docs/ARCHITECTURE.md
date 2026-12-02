@@ -125,3 +125,7 @@ Hop timestamps live in the envelope for the MVP, which is enough for the Inspect
 - **Firestore schema (§5):** approve or change.
 - **The Sunday cut line:** see `issues/README.md`.
 - **Lead decision (open to veto):** routing is rendezvous hash-sharding with 2 replicas (the default), plus exact, nearest-k and bounded as Lab modes. Changed after the M0 pruning check showed lossless semantic pruning skips 0% on real embeddings.
+
+## 10. Job Radar (M5)
+
+The main product since 2026-12-02: a personal tech-job radar on the same pipeline. New sources (company ATS feeds, Workable UK, HN Who is hiring, pasted jobs) enter `events.raw`; hard rules filter inside the matchers; deliveries to a profile carry requirement-to-bullet fit; shortlisting publishes `tailor.requests`, and the tailor service writes guarded rewrite ladders with Gemini on Vertex AI; an isolated LaTeX service compiles the user's own CV. Schema, contract and the reasons behind each choice: `.tsf/plan.md` (M5) and `.tsf/job-radar-plan.md`.
