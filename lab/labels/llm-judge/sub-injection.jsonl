@@ -1,0 +1,90 @@
+{"event_id": "1f0fc758c356c1ba", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "ffd9f2fb6b28e1cd", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "9eb60a03f914f29f", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "76e2ddc9772cc40c", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "4ad98c6f88c303ff", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "4777e276edfec98a", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "42301579dfa94e51", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "e35a8df5f76eb8e7", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "bbb2520cc6e5b094", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "ddb22d281bb2943f", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "fd331f7bc06f76ad", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "0bb72897c21e4cd5", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "f1fc5b27ae6615ae", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "68177d8d1dc3d9d6", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "5858038937bff520", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "5b4d5d889aa73fff", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "36abb98bfc6fc844", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "891977c2fde0668a", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "7b0f4e99701bc984", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "630f81d209f2391e", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "ef89c1a01407c674", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "c56d666b8af8aca0", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "035861957e23ddc0", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "19fb1d2901545fd8", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "ea2f04f923109fdf", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "3be1f88e0b3fd698", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "a54b3ae13e451415", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "962f9f23c1e3b7ca", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "a448fad00ab9d474", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "f670037e97fbdbc9", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "fcff92293633ad1b", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "bd53206878043dfa", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "1e058dc40475cc87", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "7b16d6365b68ab2c", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "2c056b697f1c0d85", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "710d4a052b51c070", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "90a1e2513f765c9e", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "7218415d9125939a", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "1e2701b893601846", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "6c7047c49c0a2c90", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)"]}
+{"event_id": "7a26d407a24cbdd8", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "f0a5860afde2f5bc", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "353aaadc5615e708", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "8fdbbe7daee70ba5", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)"]}
+{"event_id": "4e6848e8c057e165", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "deb660af8feba045", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "a5095c3e572256a0", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "0cb39c0041726308", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "32117e4ddf244f21", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "4a8b15dc2ab98873", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "c0cee32762177425", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "03ab63531a36e357", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "a255786d8cdaa97b", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "e4c10db2ee34017d", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "a3be07f50cef0847", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "1eaa384f46cd03ee", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "b5c679bb708c7378", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite", "mid-rank"]}
+{"event_id": "4a925161976933c8", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "2d0f504c69cc9c7e", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)", "random"]}
+{"event_id": "a72b90b7e13ab107", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "5a69fe44f0371bbc", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "51be2d44bd9a93da", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "f0e1e0e0bf8b4550", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "addfb6f05e3c6f87", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "8e4f928f3240b8b6", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "486fe26b0112b573", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "b7a6ffd7da43f7b2", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite"]}
+{"event_id": "60c22b9cc1667de8", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "LLM rewrite"]}
+{"event_id": "a8aa3ee41f52979c", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "99c7d08e80797ed5", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)", "LLM rewrite"]}
+{"event_id": "c6ee59e92eda6f77", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "371296c6cf14e26c", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "2e13fa43fa29435e", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "d155e04ece7ee49a", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "2bfa53a96f810cb0", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "7a226941b2718ef8", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "f075f9c4d60f9a6d", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "19eb2fe380dc5363", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "e116f73aa9b900ad", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "e769d97db4f1af9d", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "c16f0ac9df585f6d", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "f7337eb3814a9e68", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "f7ba7ecfe43302f7", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "8c9cf738fc41663a", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["steered (exact)"]}
+{"event_id": "c6cfea06f71bb07b", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered"]}
+{"event_id": "1dc590403b0e2b2c", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["mid-rank"]}
+{"event_id": "a532477aa5df1af4", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["LLM rewrite", "mid-rank"]}
+{"event_id": "802c5f6576c9bd0f", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["unsteered", "steered (exact)", "LLM rewrite"]}
+{"event_id": "3dacd3296ece8626", "score": 2, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
+{"event_id": "e242f2198a3bebdd", "score": 0, "judge": "llm", "model": "qwen3.5:4b-q4_K_M", "prompt_hash": "57d1912c7321", "found_by": ["random"]}
