@@ -8,11 +8,12 @@ cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 # Build context per image. Go services build from the repo root because
-# they need gen/go; Python services build from their own directory.
+# they need gen/go, and briefing because it copies concepts/; the
+# embedder builds from its own directory.
 context() {
   case "$1" in
-    router | matcher | api | ingest) echo . ;;
-    embedder | briefing) echo "services/$1" ;;
+    router | matcher | api | ingest | briefing) echo . ;;
+    embedder) echo "services/$1" ;;
     gpu-hello) echo deploy/gpu-hello ;;
     *) echo "unknown image $1" >&2; return 1 ;;
   esac
@@ -42,6 +43,6 @@ for s in ${images[@]+"${images[@]}"}; do
   cache=()
   # In GitHub Actions, reuse layers between runs (per-image scope).
   [ -n "${GITHUB_ACTIONS:-}" ] && cache=(--cache-from "type=gha,scope=$s" --cache-to "type=gha,mode=max,scope=$s")
-  docker buildx build --platform linux/amd64 -f "$df" ${cache[@]+"${cache[@]}"} \
+  docker buildx build --platform linux/amd64 --provenance=false -f "$df" ${cache[@]+"${cache[@]}"} \
     -t "${REGISTRY}/${s}:${IMAGE_TAG}" -t "${REGISTRY}/${s}:latest" --push "$(context "$s")"
 done

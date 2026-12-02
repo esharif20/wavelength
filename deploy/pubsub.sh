@@ -11,15 +11,15 @@ g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
 PROJECT_NUMBER="$(g projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
 PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
 
-push() { # name topic service path audience [dlq]
-  local name="$1" topic="$2" svc="$3" path="$4" aud="$5" dlq="${6:-}" base
+push() { # name topic service path audience [dlq] [ack-deadline-s]
+  local name="$1" topic="$2" svc="$3" path="$4" aud="$5" dlq="${6:-}" ack="${7:-60}" base
   base="$(url "$svc")"
   if [ -z "$base" ]; then
     echo "skip ${name}: ${svc} is not deployed" >&2
     return
   fi
   local args=(--push-endpoint "${base}${path}" --push-auth-service-account "$PUSH_SA"
-    --push-auth-token-audience "$aud" --ack-deadline 60 --min-retry-delay 1s --max-retry-delay 30s)
+    --push-auth-token-audience "$aud" --ack-deadline "$ack" --min-retry-delay 1s --max-retry-delay 30s)
   [ -n "$dlq" ] && args+=(--dead-letter-topic "$dlq" --max-delivery-attempts 5)
   log "subscription ${name}: ${topic} -> ${base}${path}"
   if g pubsub subscriptions describe "$name" >/dev/null 2>&1; then
@@ -42,7 +42,9 @@ push() { # name topic service path audience [dlq]
 push embedder-push events.raw embedder /push "$(url embedder)"
 push router-push events.embedded router /push "$(url router)"
 push api-matches matches api /push/matches "$API_PUSH_AUDIENCE" matches.dlq
-push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)"
+# A Lab run's push returns only after the replay is published, which takes
+# count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
+push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600
 
 g pubsub subscriptions describe matches-dlq-pull >/dev/null 2>&1 ||
   g pubsub subscriptions create matches-dlq-pull --topic matches.dlq --message-retention-duration 7d >/dev/null

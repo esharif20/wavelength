@@ -44,7 +44,7 @@ g firestore databases describe --database '(default)' >/dev/null 2>&1 ||
 # TTL deletes within about 24 h after expires_at, so the 1 h sandbox
 # expiry bounds lifetime from below, not exactly. expires_at must be a
 # Firestore timestamp for TTL to apply.
-for group in events deliveries; do
+for group in events deliveries briefing_visitors; do
   g firestore fields ttls update expires_at --collection-group "$group" --enable-ttl --async >/dev/null || true
 done
 
@@ -54,9 +54,16 @@ for t in events.raw events.embedded matches matches.dlq lab.runs; do
 done
 
 log "service accounts"
+# Projects may create only a few service accounts per minute; on a 429
+# wait out the quota window and retry.
 for name in api ingest embedder router matcher briefing push deployer; do
-  g iam service-accounts describe "$(sa "$name")" >/dev/null 2>&1 ||
-    g iam service-accounts create "wl-${name}" --display-name "wavelength ${name}"
+  for attempt in 1 2 3 4 5; do
+    g iam service-accounts describe "$(sa "$name")" >/dev/null 2>&1 && break
+    g iam service-accounts create "wl-${name}" --display-name "wavelength ${name}" >/dev/null 2>&1 && break
+    [ "$attempt" = 5 ] && { echo "could not create wl-${name}" >&2; exit 1; }
+    echo "  wl-${name}: create failed (likely the per-minute quota), retrying in 65 s" >&2
+    sleep 65
+  done
 done
 
 project_role() { g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$1" --role "$2" --condition None >/dev/null; }
@@ -85,6 +92,8 @@ bucket_role "$(sa briefing)" roles/storage.objectViewer
 
 log "Pub/Sub service agent: sign push OIDC tokens, forward to the DLQ"
 PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
+# The agent is created lazily on first use; create it now so it can be granted roles.
+g beta services identity create --service pubsub.googleapis.com >/dev/null
 g iam service-accounts add-iam-policy-binding "$PUSH_SA" \
   --member "serviceAccount:${PUBSUB_AGENT}" --role roles/iam.serviceAccountTokenCreator >/dev/null
 topic_pub matches.dlq "$PUBSUB_AGENT"
@@ -113,12 +122,19 @@ done
 log "Workload Identity Federation for ${GITHUB_REPO}"
 g iam workload-identity-pools describe "$WIF_POOL" --location global >/dev/null 2>&1 ||
   g iam workload-identity-pools create "$WIF_POOL" --location global --display-name "GitHub Actions"
-g iam workload-identity-pools providers describe "$WIF_PROVIDER" --location global \
-  --workload-identity-pool "$WIF_POOL" >/dev/null 2>&1 ||
+# Only workflows running on main of this repo can mint tokens: pull
+# requests and other branches are refused before any IAM check.
+WIF_CONDITION="assertion.repository == '${GITHUB_REPO}' && assertion.ref == 'refs/heads/main'"
+WIF_MAPPING='google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref'
+if g iam workload-identity-pools providers describe "$WIF_PROVIDER" --location global \
+  --workload-identity-pool "$WIF_POOL" >/dev/null 2>&1; then
+  g iam workload-identity-pools providers update-oidc "$WIF_PROVIDER" --location global \
+    --workload-identity-pool "$WIF_POOL" --attribute-mapping "$WIF_MAPPING" --attribute-condition "$WIF_CONDITION" >/dev/null
+else
   g iam workload-identity-pools providers create-oidc "$WIF_PROVIDER" --location global \
     --workload-identity-pool "$WIF_POOL" --issuer-uri https://token.actions.githubusercontent.com \
-    --attribute-mapping 'google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref' \
-    --attribute-condition "assertion.repository == '${GITHUB_REPO}'"
+    --attribute-mapping "$WIF_MAPPING" --attribute-condition "$WIF_CONDITION"
+fi
 g iam service-accounts add-iam-policy-binding "$DEPLOYER_SA" --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${WIF_POOL}/attribute.repository/${GITHUB_REPO}" >/dev/null
 
@@ -134,6 +150,19 @@ if [ -z "$APP_ID" ]; then
   firebase apps:create WEB wavelength-web --project "$PROJECT_ID" >/dev/null
   APP_ID="$(web_app_id)"
 fi
+log "hosting site ${HOSTING_SITE}"
+firebase hosting:sites:list --project "$PROJECT_ID" --json | grep -q "/sites/${HOSTING_SITE}\"" ||
+  firebase hosting:sites:create "$HOSTING_SITE" --project "$PROJECT_ID" >/dev/null
+
+log "Firebase Auth authorized domains += ${HOSTING_SITE}.web.app, ${HOSTING_SITE}.firebaseapp.com"
+IDT="https://identitytoolkit.googleapis.com/admin/v2/projects/${PROJECT_ID}/config"
+TOKEN="$(gcloud auth print-access-token)"
+domains="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" -H "x-goog-user-project: ${PROJECT_ID}" "$IDT" |
+  python3 -c 'import json,sys; d=json.load(sys.stdin).get("authorizedDomains",[]); add=sys.argv[1:]; print(json.dumps({"authorizedDomains": d+[x for x in add if x not in d]}))' \
+    "${HOSTING_SITE}.web.app" "${HOSTING_SITE}.firebaseapp.com")"
+curl -fsS -X PATCH -H "Authorization: Bearer ${TOKEN}" -H "x-goog-user-project: ${PROJECT_ID}" \
+  -H 'Content-Type: application/json' "${IDT}?updateMask=authorizedDomains" -d "$domains" >/dev/null
+
 FIREBASE_API_KEY="$(firebase apps:sdkconfig WEB "$APP_ID" --project "$PROJECT_ID" --json | python3 -c \
   'import json,sys; print(json.load(sys.stdin)["result"]["sdkConfig"]["apiKey"])')"
 
@@ -155,8 +184,8 @@ cat <<EOF
 
 Bootstrap done. Remaining manual steps:
 1. Firebase console > Authentication > Sign-in method: enable Google.
-   ${PROJECT_ID}.web.app is already an authorized domain. PR preview
-   channel domains are not; add one there to test sign-in on a preview.
+   ${HOSTING_SITE}.web.app is an authorized domain (added above). PR
+   preview channel domains are not; add one to test sign-in on a preview.
 2. After your first sign-in, allowlist yourself: Firestore
    users/{uid}.allowlisted = true.
 3. GitHub repo variables (not secrets; none of these grant access alone):

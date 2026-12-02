@@ -24,10 +24,18 @@ log "build web (api ${api:-not deployed}, briefing ${briefing:-not deployed})"
     npm run build
 )
 
+# firebase.json names no site, so it stays project-independent; deploy
+# from a copy that sets the site. It sits next to firebase.json so the
+# relative paths in it still resolve.
+cfg=".firebase-deploy.json"
+trap 'rm -f "$cfg"' EXIT
+python3 -c 'import json,sys; c=json.load(open("firebase.json")); c["hosting"]["site"]=sys.argv[1]; json.dump(c,open(sys.argv[2],"w"),indent=2)' \
+  "$HOSTING_SITE" "$cfg"
+
 if [ -n "${1:-}" ]; then
-  log "deploy preview channel $1"
-  firebase hosting:channel:deploy "$1" --expires 7d --project "$PROJECT_ID" --json
+  log "deploy preview channel $1 on ${HOSTING_SITE}"
+  firebase hosting:channel:deploy "$1" --expires 7d --project "$PROJECT_ID" --config "$cfg" --json
 else
-  log "deploy hosting + firestore rules/indexes"
-  firebase deploy --only hosting,firestore:rules,firestore:indexes --project "$PROJECT_ID" --non-interactive
+  log "deploy hosting (${HOSTING_SITE}) + firestore rules/indexes"
+  firebase deploy --only hosting,firestore:rules,firestore:indexes --project "$PROJECT_ID" --config "$cfg" --non-interactive
 fi

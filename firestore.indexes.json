@@ -4,8 +4,14 @@
       "collectionGroup": "deliveries",
       "queryScope": "COLLECTION",
       "fields": [
-        {"fieldPath": "sub_id", "order": "ASCENDING"},
-        {"fieldPath": "hops.delivered", "order": "DESCENDING"}
+        {
+          "fieldPath": "sub_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "hops.delivered",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],
@@ -18,6 +24,12 @@
     },
     {
       "collectionGroup": "events",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "briefing_visitors",
       "fieldPath": "expires_at",
       "ttl": true,
       "indexes": []

@@ -39,7 +39,8 @@ service cloud.firestore {
       allow read: if true;
     }
 
-    // Everything else (events, counters, ...) is server-only.
+    // Everything else is server-only, including events and the briefing
+    // service's gpu_usage, briefing_visitors and briefings.
     match /{document=**} {
       allow read, write: if false;
     }
