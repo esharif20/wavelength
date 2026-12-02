@@ -107,7 +107,7 @@ func TestSteerPatchAfterDeleteIsNotFound(t *testing.T) {
 	in, _, ev := steerFixture(t, e)
 	sub, _ := e.Core.CreateSubscription(ctx, "u1", in)
 	stale := sub
-	if err := e.Core.DeleteSubscription(ctx, sub); err != nil {
+	if err := e.Core.DeleteSubscription(ctx, sub.ID, sub.OwnerUID); err != nil {
 		t.Fatal(err)
 	}
 	_, err := e.Core.PatchSubscription(ctx, stale, core.Input{Weights: map[string]float64{"practical": 0.6}})

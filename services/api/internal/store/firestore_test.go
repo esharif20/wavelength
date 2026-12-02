@@ -86,7 +86,11 @@ func TestFirestoreEmulator(t *testing.T) {
 	if d, _ := f.GetDelivery(ctx, DeliveryID("s1", "e1")); d.Feedback == nil || *d.Feedback != -1 {
 		t.Fatalf("feedback %+v", d.Feedback)
 	}
-	if n, err := f.DeleteDeliveries(ctx, "s1"); err != nil || n != 3 {
+	_ = f.CreateDelivery(ctx, Delivery{ID: DeliveryID("s1", "bob-e"), SubID: "s1", OwnerUID: "bob"})
+	if n, err := f.DeleteDeliveries(ctx, "s1", "bob"); err != nil || n != 1 {
+		t.Fatalf("delete bob's deliveries %d %v", n, err)
+	}
+	if n, err := f.DeleteDeliveries(ctx, "s1", ""); err != nil || n != 3 {
 		t.Fatalf("delete deliveries %d %v", n, err)
 	}
 	if err := f.DeleteSubscription(ctx, "s1"); err != nil {

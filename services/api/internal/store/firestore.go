@@ -121,10 +121,14 @@ func (f Firestore) SetFeedback(ctx context.Context, id string, v int) error {
 	return mapErr(err)
 }
 
-func (f Firestore) DeleteDeliveries(ctx context.Context, subID string) (int, error) {
+func (f Firestore) DeleteDeliveries(ctx context.Context, subID, owner string) (int, error) {
 	n := 0
 	bw := f.C.BulkWriter(ctx)
-	it := f.C.Collection("deliveries").Where("sub_id", "==", subID).Select().Documents(ctx)
+	q := f.C.Collection("deliveries").Where("sub_id", "==", subID)
+	if owner != "" {
+		q = q.Where("owner_uid", "==", owner)
+	}
+	it := q.Select().Documents(ctx)
 	defer it.Stop()
 	var jobs []*firestore.BulkWriterJob
 	for {

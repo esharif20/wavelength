@@ -35,6 +35,8 @@ type Mem struct {
 	mu   sync.Mutex
 	objs map[string]memObj
 	gen  int64
+	// FailDelete, if set, is returned by the next Delete (tests).
+	FailDelete error
 }
 
 type memObj struct {
@@ -76,6 +78,10 @@ func (m *Mem) PutIfGeneration(_ context.Context, key string, data []byte, gen in
 func (m *Mem) Delete(_ context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.FailDelete; err != nil {
+		m.FailDelete = nil
+		return err
+	}
 	delete(m.objs, key)
 	return nil
 }

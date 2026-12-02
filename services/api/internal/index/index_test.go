@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -117,7 +118,7 @@ func TestApplyBumpsVersionAndRewritesOnlyChangedShards(t *testing.T) {
 	for k, f := range m2.ShardFiles {
 		if f != m.ShardFiles[k] {
 			changed++
-			if f != fmt.Sprintf("index/v2/shard-%s", k) {
+			if !strings.HasPrefix(f, "index/v2-") || !strings.HasSuffix(f, "/shard-"+k) {
 				t.Fatalf("changed shard path %s", f)
 			}
 		}
@@ -198,5 +199,48 @@ func TestApplyRejectsWrongDim(t *testing.T) {
 	}
 	if _, _, err := w.ReadMeta(context.Background()); !errors.Is(err, blob.ErrNotFound) {
 		t.Fatal("failed apply must not write meta")
+	}
+}
+
+// clobberOnce runs fn the first time a shard file is written, before the write.
+type clobberOnce struct {
+	*blob.Mem
+	once sync.Once
+	fn   func()
+}
+
+func (c *clobberOnce) Put(ctx context.Context, key string, data []byte) error {
+	c.once.Do(c.fn)
+	return c.Mem.Put(ctx, key, data)
+}
+
+// Review GH-9 H1: a writer that read an old version (a racing or crashed
+// process) must not overwrite shard files that a published meta.json names.
+func TestApplyStaleWriterCannotClobberPublishedShards(t *testing.T) {
+	ctx := context.Background()
+	mem := blob.NewMem()
+	_, _ = (&Writer{Blob: mem}).Init(ctx)
+	// Two subs in the same shard.
+	a, b := "a0", ""
+	for i := 1; ; i++ {
+		b = fmt.Sprint("b", i)
+		if ShardOf(b, 12) == ShardOf(a, 12) {
+			break
+		}
+	}
+	other := &Writer{Blob: mem}
+	stale := &Writer{Blob: &clobberOnce{Mem: mem, fn: func() {
+		// Another writer publishes v2 between the stale writer's read of v1
+		// and its shard writes.
+		if _, err := other.Apply(ctx, Change{Upserts: []Entry{{SubID: a, Vec: unit(1)}}}); err != nil {
+			t.Error(err)
+		}
+	}}}
+	if _, err := stale.Apply(ctx, Change{Upserts: []Entry{{SubID: b, Vec: unit(2)}}}); err != nil {
+		t.Fatal(err)
+	}
+	m, all := readAll(t, mem)
+	if m.Version != 3 || len(all) != 2 {
+		t.Fatalf("v%d has %d rows, want v3 with both a and b: %v", m.Version, len(all), all)
 	}
 }

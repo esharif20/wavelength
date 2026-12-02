@@ -178,7 +178,7 @@ func TestDeleteCascadesToDeliveriesAndIndex(t *testing.T) {
 	if ds, _ := e.Store.ListDeliveries(ctx, sub.ID, 50); len(ds) != 2 {
 		t.Fatalf("setup: %d deliveries", len(ds))
 	}
-	if err := e.Core.DeleteSubscription(ctx, sub); err != nil {
+	if err := e.Core.DeleteSubscription(ctx, sub.ID, sub.OwnerUID); err != nil {
 		t.Fatal(err)
 	}
 	if ds, _ := e.Store.ListDeliveries(ctx, sub.ID, 50); len(ds) != 0 {

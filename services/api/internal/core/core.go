@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"strconv"
 	"strings"
@@ -58,6 +59,9 @@ type Service struct {
 
 	mu    sync.Mutex
 	cache map[string]cached // sub_id → subscription state for the delivery path
+	gone  map[string]bool   // tombstones: subscriptions with a DELETE started
+
+	locks [lockStripes]sync.Mutex // per-subscription (striped) locks
 
 	archMu     sync.Mutex
 	arch       map[string]archived
@@ -277,23 +281,43 @@ func (s *Service) loadBase(ctx context.Context, id string) ([]float64, error) {
 // PatchSubscription recomputes the steered vector and writes index v(N+1).
 // When it returns, meta.json already names v(N+1), so the next event the
 // router handles is matched against the new vector (read-your-writes).
-func (s *Service) PatchSubscription(ctx context.Context, sub store.Subscription, in Input) (store.Subscription, error) {
+//
+// It holds the subscription's lock and re-reads the document under it, so
+// concurrent PATCHes apply one after another on the latest state (no lost
+// fields, document and index agree), and a DELETE either runs entirely
+// before (PATCH returns not_found) or after.
+func (s *Service) PatchSubscription(ctx context.Context, snap store.Subscription, in Input) (out store.Subscription, err error) {
 	if err := s.validate(in); err != nil {
-		return sub, err
+		return snap, err
 	}
-	var base []float64
-	var err error
-	if in.Text != nil && strings.TrimSpace(*in.Text) != sub.Text {
-		sub.Text = strings.TrimSpace(*in.Text)
-		base, sub.BaseVectorURI, err = s.embedBase(ctx, sub.ID, sub.Text)
-	} else {
-		base, err = s.loadBase(ctx, sub.ID)
+	defer s.lockSub(snap.ID)()
+	if s.isGone(snap.ID) {
+		return snap, errf("not_found", "subscription %s was deleted", snap.ID)
 	}
+	sub, err := s.GetSubscription(ctx, snap.ID)
+	if err != nil {
+		return snap, err
+	}
+	base, err := s.loadBase(ctx, sub.ID)
 	if errors.Is(err, blob.ErrNotFound) {
 		return sub, errf("not_found", "subscription %s was deleted", sub.ID)
 	}
 	if err != nil {
 		return sub, err
+	}
+	if in.Text != nil && strings.TrimSpace(*in.Text) != sub.Text {
+		old := base
+		sub.Text = strings.TrimSpace(*in.Text)
+		if base, sub.BaseVectorURI, err = s.embedBase(ctx, sub.ID, sub.Text); err != nil {
+			return sub, err
+		}
+		defer func() {
+			if err != nil {
+				// The new text was not saved: put its base vector back so
+				// base.f32 keeps describing the stored text.
+				_ = s.Blob.Put(context.WithoutCancel(ctx), baseKey(sub.ID), vec.EncodeF32(old))
+			}
+		}()
 	}
 	if in.Threshold != nil {
 		sub.Threshold = *in.Threshold
@@ -319,11 +343,6 @@ func (s *Service) PatchSubscription(ctx context.Context, sub store.Subscription,
 	} else {
 		err = s.Store.UpdateSubscription(ctx, sub)
 	}
-	if errors.Is(err, store.ErrNotFound) {
-		// Deleted while we patched: take the row back out.
-		_, _ = s.Index.Apply(context.WithoutCancel(ctx), index.Change{Deletes: []string{sub.ID}})
-		return sub, errf("not_found", "subscription %s was deleted", sub.ID)
-	}
 	if err != nil {
 		return sub, err
 	}
@@ -331,34 +350,69 @@ func (s *Service) PatchSubscription(ctx context.Context, sub store.Subscription,
 	return sub, nil
 }
 
-// DeleteSubscription removes the index row, the deliveries and the document.
-// Index first, so no new match is routed; document after the deliveries so a
-// failed delete can be retried; then deliveries again to catch any written by
-// an in-flight event between the two steps.
-func (s *Service) DeleteSubscription(ctx context.Context, sub store.Subscription) error {
-	s.forget(sub.ID)
-	if _, err := s.Index.Apply(ctx, index.Change{Deletes: []string{sub.ID}}); err != nil {
+// DeleteSubscription removes the subscription's index row, its deliveries
+// owned by owner, its base vector and finally its document. It holds the
+// subscription's lock and tombstones the id first, so no PATCH or delivery
+// can run in between or after. Every step tolerates work already done, and
+// the document goes last, so a DELETE that failed part-way can be retried;
+// if the document is already gone it still cleans up the rest.
+func (s *Service) DeleteSubscription(ctx context.Context, subID, owner string) error {
+	defer s.lockSub(subID)()
+	s.tombstone(subID)
+	if _, err := s.Index.Apply(ctx, index.Change{Deletes: []string{subID}}); err != nil {
 		return err
 	}
-	if _, err := s.Store.DeleteDeliveries(ctx, sub.ID); err != nil {
+	if _, err := s.Store.DeleteDeliveries(ctx, subID, owner); err != nil {
 		return err
 	}
-	s.markMissing(sub.ID)
-	if err := s.Store.DeleteSubscription(ctx, sub.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err := s.Blob.Delete(ctx, baseKey(subID)); err != nil {
 		return err
 	}
-	if _, err := s.Store.DeleteDeliveries(ctx, sub.ID); err != nil {
+	if err := s.Store.DeleteSubscription(ctx, subID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	return s.Blob.Delete(ctx, baseKey(sub.ID))
+	return nil
 }
 
-// --- delivery path cache. The api runs as one Cloud Run instance; the TTL
-// bounds staleness if it ever runs as more.
+// --- per-subscription locks, tombstones and the delivery-path cache.
+// The api is deployed as one Cloud Run instance (--max-instances 1), so
+// these in-process structures see every PATCH, DELETE and delivery: the
+// cache is updated under the subscription's lock and is never stale here.
+// The TTL only bounds memory. After a restart the cache is empty and the
+// tombstones are gone, but by then the documents they guarded are deleted.
+
+const lockStripes = 64
+
+func (s *Service) lockSub(id string) func() {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(id))
+	m := &s.locks[h.Sum32()%lockStripes]
+	m.Lock()
+	return m.Unlock
+}
+
+func (s *Service) tombstone(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gone == nil {
+		s.gone = map[string]bool{}
+	}
+	s.gone[id] = true
+	delete(s.cache, id)
+}
+
+func (s *Service) isGone(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gone[id]
+}
 
 func (s *Service) remember(sub store.Subscription, base []float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.gone[sub.ID] {
+		return // a DELETE has started; never re-cache the subscription as present
+	}
 	if s.cache == nil {
 		s.cache = map[string]cached{}
 	}
@@ -384,7 +438,7 @@ func (s *Service) forget(id string) {
 // ok=false for ids with no subscription (deleted, expired sandbox, or the
 // Lab's synthetic subscriptions).
 func (s *Service) lookup(ctx context.Context, id string) (cached, bool, error) {
-	if IsSynthetic(id) {
+	if IsSynthetic(id) || s.isGone(id) {
 		return cached{}, false, nil
 	}
 	s.mu.Lock()

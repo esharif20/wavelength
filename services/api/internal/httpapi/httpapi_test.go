@@ -406,3 +406,93 @@ func TestAuthLabRunPublicRead(t *testing.T) {
 		t.Fatalf("missing run: %d", w.Code)
 	}
 }
+
+// Review GH-20 m2: a failed POST /sandbox does not use up the visitor's slot.
+func TestSandboxFailedCreateKeepsSlot(t *testing.T) {
+	h := newHarness(t, "dev")
+	ip := creds{ip: "198.51.100.4"}
+	if w := h.do("POST", "/sandbox", map[string]any{"text": ""}, ip); w.Code != 400 {
+		t.Fatalf("bad body: %d", w.Code)
+	}
+	if w := h.do("POST", "/sandbox", map[string]any{"text": "fixed"}, ip); w.Code != 201 {
+		t.Fatalf("retry after a 400: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("POST", "/sandbox", map[string]any{"text": "again"}, ip); w.Code != 429 {
+		t.Fatalf("second success in the window: %d", w.Code)
+	}
+}
+
+// Review GH-20 M2: addresses in one IPv6 /64 share the sandbox limit.
+func TestSandboxIPv6SharesLimitPer64(t *testing.T) {
+	h := newHarness(t, "dev")
+	if w := h.do("POST", "/sandbox", map[string]any{"text": "a"}, creds{ip: "2001:db8:5:5::1"}); w.Code != 201 {
+		t.Fatalf("first: %d", w.Code)
+	}
+	if w := h.do("POST", "/sandbox", map[string]any{"text": "b"}, creds{ip: "2001:db8:5:5::2"}); w.Code != 429 {
+		t.Fatalf("same /64: %d", w.Code)
+	}
+}
+
+// Review GH-20 m3: POST /wake is throttled per client, so a loop cannot keep
+// every service warm.
+func TestAuthWakeIsThrottled(t *testing.T) {
+	h := newHarness(t, "dev")
+	pings := 0
+	h.srv.Wake = func(context.Context) { pings++ }
+	h.h = h.srv.Handler()
+	ip := creds{ip: "192.0.2.10"}
+	if w := h.do("POST", "/wake", nil, ip); w.Code != 204 {
+		t.Fatalf("first wake: %d", w.Code)
+	}
+	if w := h.do("POST", "/wake", nil, ip); w.Code != 429 {
+		t.Fatalf("second wake within a minute: %d", w.Code)
+	}
+	// Another client inside the global cooldown is acked without new pings.
+	if w := h.do("POST", "/wake", nil, creds{ip: "192.0.2.11"}); w.Code != 204 {
+		t.Fatalf("other client: %d", w.Code)
+	}
+	if pings != 1 {
+		t.Fatalf("%d pings, want 1", pings)
+	}
+	h.e.Clock.Add(time.Minute)
+	if w := h.do("POST", "/wake", nil, ip); w.Code != 204 || pings != 2 {
+		t.Fatalf("after a minute: %d, %d pings", w.Code, pings)
+	}
+}
+
+// Review GH-9 M3: a DELETE that failed part-way can be retried.
+func TestAuthDeleteIsRetryable(t *testing.T) {
+	h := newHarness(t, "dev")
+	sub, del, _, _ := h.setup(creds{user: "alice"})
+	h.e.Blob.FailDelete = errors.New("gcs unavailable")
+	if w := h.do("DELETE", "/subscriptions/"+sub, nil, creds{user: "alice"}); w.Code != 500 {
+		t.Fatalf("failing delete: %d", w.Code)
+	}
+	if w := h.do("DELETE", "/subscriptions/"+sub, nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	if _, err := h.e.Store.GetDelivery(ctx, del); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("delivery left after retried DELETE")
+	}
+	if len(h.e.Blob.Keys("subs/"+sub)) != 0 {
+		t.Fatal("base vector left")
+	}
+}
+
+// Review GH-9 M3: once the document is gone, DELETE still cleans up the
+// caller's leftovers, and only the caller's.
+func TestAuthDeleteOfMissingDocCleansOnlyCallersDeliveries(t *testing.T) {
+	h := newHarness(t, "dev")
+	for _, owner := range []string{"alice", "bob"} {
+		_ = h.e.Store.CreateDelivery(ctx, store.Delivery{ID: store.DeliveryID("gone", owner), SubID: "gone", OwnerUID: owner, EventID: owner})
+	}
+	if w := h.do("DELETE", "/subscriptions/gone", nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("delete orphan: %d %s", w.Code, w.Body)
+	}
+	if _, err := h.e.Store.GetDelivery(ctx, store.DeliveryID("gone", "alice")); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("caller's orphan delivery left")
+	}
+	if _, err := h.e.Store.GetDelivery(ctx, store.DeliveryID("gone", "bob")); err != nil {
+		t.Fatal("another user's delivery was deleted")
+	}
+}

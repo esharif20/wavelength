@@ -138,7 +138,10 @@ func main() {
 	ctx := context.Background()
 	project := env("GOOGLE_CLOUD_PROJECT", "wavelength-local")
 	bucket := env("GCS_BUCKET", "wavelength-local")
-	authMode := env("AUTH_MODE", "dev")
+	authMode, err := auth.ModeFromEnv(os.Getenv)
+	if err != nil {
+		fatal("auth mode", err)
+	}
 
 	// JSON reads: fake-gcs-server only serves XML-API downloads when the Host
 	// header matches its -public-host, which differs inside compose.
@@ -219,8 +222,6 @@ func main() {
 			secret = make([]byte, 32)
 			_, _ = rand.Read(secret)
 		}
-	default:
-		fatal("AUTH_MODE must be dev or firebase", nil)
 	}
 	// The api is public, so Cloud Run IAM cannot protect /push/matches: in
 	// firebase (cloud) mode it checks the Pub/Sub OIDC token itself. The

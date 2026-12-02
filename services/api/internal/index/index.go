@@ -5,6 +5,8 @@ package index
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -157,7 +159,7 @@ func (w *Writer) Init(ctx context.Context) (int, error) {
 	return w.Apply(ctx, Change{})
 }
 
-// Apply writes the changed shards under index/v{N+1}/ and then meta.json with
+// Apply writes the changed shards under index/v{N+1}-{rand}/ and then meta.json with
 // a generation precondition. Shard files are new paths, so a reader holding
 // vN never sees a half-written file, and meta.json last means a reader that
 // sees v(N+1) can load every file it names.
@@ -219,6 +221,9 @@ func (w *Writer) apply(ctx context.Context, ch Change) (int, error) {
 	}
 
 	next := m.Version + 1
+	// A fresh directory per attempt: a writer that lost the meta.json race,
+	// or crashed before it, can never overwrite files a published meta names.
+	dir := fmt.Sprintf("index/v%d-%s", next, randHex(4))
 	files := map[string]string{}
 	for k, v := range m.ShardFiles {
 		files[k] = v
@@ -246,7 +251,7 @@ func (w *Writer) apply(ctx context.Context, ch Change) (int, error) {
 				kept = append(kept, u)
 			}
 		}
-		file := fmt.Sprintf("index/v%d/shard-%d", next, s)
+		file := fmt.Sprintf("%s/shard-%d", dir, s)
 		if err := writeShard(ctx, w.Blob, file, kept); err != nil {
 			return 0, err
 		}
@@ -289,4 +294,10 @@ func writeShard(ctx context.Context, st blob.Store, file string, rows []Entry) e
 		return err
 	}
 	return st.Put(ctx, file+".ids.json", idb)
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
