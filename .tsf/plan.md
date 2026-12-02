@@ -77,12 +77,12 @@ Delivery = Firestore deliveries doc (below).
 
 ### Firestore (approved schema; ARCHITECTURE §5)
 users/{uid} {email, allowlisted, created_at} · subscriptions/{sub_id} {owner_uid, text, weights, threshold, base_vector_uri, index_version, created_at, updated_at} · concepts/{id} (mirror of curated.json, optional) · events/{event_id} {source, source_id, url, title, summary, published_at, content_hash, embed_model, vector_uri, expires_at (TTL 30 d)} · deliveries/{sub_id}__{event_id} {sub_id, owner_uid, event_id, event{title,url,source,published_at}, score, threshold, contributions{base, concept_id: Δ}, route{mode, shards, calls, degraded}, hops{published, embedded, routed, matched, delivered}, index_version, feedback, sandbox?, expires_at?} · runs/{run_id} {config, status: pending|running|done, started_at, finished_at, results{events, p50_ms, p95_ms, p99_ms, msgs_per_event, recall_vs_exact, throughput_per_s, degraded_events, per_hop_ms{...}}}
-The web app reads deliveries (where owner_uid == me, or sandbox token) and runs via Firestore listeners; firestore.rules (lane brief) enforce that.
+The web app reads deliveries (where owner_uid == me, or sub_id == X and sandbox == true) and runs (ordered by started_at desc; api sets started_at when it creates the run) via Firestore listeners; firestore.rules (lane brief) allow owner reads, public reads of sandbox == true deliveries (random sub ids, 1 h TTL via expires_at), and public reads of runs. Hop timestamps are RFC3339Nano strings.
 
 ### Briefing WebSocket (ws://:8004/ws)
 client→server: {"type":"start","sub_id","weights":{concept_id: w},"max_tokens":300} then any number of {"type":"weights","weights":{...}} and {"type":"stop"}.
 server→client: {"type":"token","text":"...","i":n} · {"type":"weights_applied","at_token":n} · {"type":"done","tokens":n,"tok_per_s":x} · {"type":"budget","remaining_s":x} · {"type":"error","code","message"}.
-Weights apply from the next token (per-stream tensor; never global state). GPU guard: ≤10 GPU-min/day and ≤180 GPU-min/month (Firestore counter), max 1 instance, sandbox 3 briefings/visitor/day; when spent, send error code budget_exhausted plus the last cached briefing text.
+budget_exhausted error frames carry "text": the last cached briefing (optional). Weights apply from the next token (per-stream tensor; never global state). GPU guard: ≤10 GPU-min/day and ≤180 GPU-min/month (Firestore counter), max 1 instance, sandbox 3 briefings/visitor/day; when spent, send error code budget_exhausted plus the last cached briefing text.
 
 ## Issues: acceptance and verify
 
