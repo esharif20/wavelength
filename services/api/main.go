@@ -1,0 +1,250 @@
+// Command api serves subscriptions, deliveries, the Lab and the matches push
+// endpoint. Configuration is env only (plan "Ports and env").
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	"cloud.google.com/go/pubsub/v2"
+	"cloud.google.com/go/storage"
+	firebase "firebase.google.com/go/v4"
+	"google.golang.org/api/idtoken"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials/oauth"
+
+	wavelengthv1 "github.com/esharif20/wavelength/gen/go/wavelength/v1"
+	"github.com/esharif20/wavelength/services/api/internal/auth"
+	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/httpapi"
+	"github.com/esharif20/wavelength/services/api/internal/index"
+	"github.com/esharif20/wavelength/services/api/internal/lab"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func fatal(msg string, err error) {
+	slog.Error(msg, "err", err)
+	os.Exit(1)
+}
+
+// matchers parses MATCHERS="matcher-0=host:9000,...".
+func matchers() (names []string, addrs map[string]string) {
+	addrs = map[string]string{}
+	for _, kv := range strings.Split(env("MATCHERS", "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000"), ",") {
+		name, addr, ok := strings.Cut(strings.TrimSpace(kv), "=")
+		if ok {
+			names = append(names, name)
+			addrs[name] = addr
+		}
+	}
+	return names, addrs
+}
+
+type psPublisher struct{ p *pubsub.Publisher }
+
+func (p psPublisher) Publish(ctx context.Context, data []byte) error {
+	_, err := p.p.Publish(ctx, &pubsub.Message{Data: data}).Get(ctx)
+	return err
+}
+
+// client returns an HTTP client for a service URL. Private Cloud Run services
+// (https) need a Google ID token whose audience is the service URL; local
+// http services need none.
+func client(ctx context.Context, url string, timeout time.Duration) *http.Client {
+	if !strings.HasPrefix(url, "https://") {
+		return &http.Client{Timeout: timeout}
+	}
+	c, err := idtoken.NewClient(ctx, url)
+	if err != nil {
+		fatal("id token client for "+url, err)
+	}
+	c.Timeout = timeout
+	return c
+}
+
+// matcherConn dials a matcher. On Cloud Run (port 443) it uses TLS and an ID
+// token for https://host, since matchers are private services.
+func matcherConn(ctx context.Context, addr string) (*grpc.ClientConn, error) {
+	if !strings.HasSuffix(addr, ":443") {
+		return grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	}
+	ts, err := idtoken.NewTokenSource(ctx, "https://"+strings.TrimSuffix(addr, ":443"))
+	if err != nil {
+		return nil, err
+	}
+	return grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{})),
+		grpc.WithPerRPCCredentials(oauth.TokenSource{TokenSource: ts}))
+}
+
+// waker pings the services that scale to zero so a demo's first event does
+// not pay every cold start in series. Best effort: errors are logged only.
+func waker(embedder, router string, embedderHC, routerHC *http.Client, matcherAddrs map[string]string) func(context.Context) {
+	return func(ctx context.Context) {
+		var wg sync.WaitGroup
+		for u, hc := range map[string]*http.Client{embedder + "/healthz": embedderHC, router + "/healthz": routerHC} {
+			wg.Add(1)
+			go func(u string, hc *http.Client) {
+				defer wg.Done()
+				req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
+				if resp, err := hc.Do(req); err != nil {
+					slog.Warn("wake", "url", u, "err", err)
+				} else {
+					resp.Body.Close()
+				}
+			}(u, hc)
+		}
+		for name, addr := range matcherAddrs {
+			wg.Add(1)
+			go func(name, addr string) {
+				defer wg.Done()
+				cc, err := matcherConn(ctx, addr)
+				if err != nil {
+					slog.Warn("wake", "matcher", name, "err", err)
+					return
+				}
+				defer cc.Close()
+				cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				if _, err := wavelengthv1.NewMatcherClient(cc).Health(cctx, &wavelengthv1.HealthRequest{}); err != nil {
+					slog.Warn("wake", "matcher", name, "err", err)
+				}
+			}(name, addr)
+		}
+		wg.Wait()
+	}
+}
+
+func main() {
+	ctx := context.Background()
+	project := env("GOOGLE_CLOUD_PROJECT", "wavelength-local")
+	bucket := env("GCS_BUCKET", "wavelength-local")
+	authMode := env("AUTH_MODE", "dev")
+
+	// JSON reads: fake-gcs-server only serves XML-API downloads when the Host
+	// header matches its -public-host, which differs inside compose.
+	gcs, err := storage.NewClient(ctx, storage.WithJSONReads())
+	if err != nil {
+		fatal("storage client", err)
+	}
+	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
+		// fake-gcs-server starts empty; real buckets are created by deploy/.
+		_ = gcs.Bucket(bucket).Create(ctx, project, nil)
+	}
+	fs, err := firestore.NewClient(ctx, project)
+	if err != nil {
+		fatal("firestore client", err)
+	}
+	ps, err := pubsub.NewClient(ctx, project)
+	if err != nil {
+		fatal("pubsub client", err)
+	}
+	labTopic := ps.Publisher(env("LAB_TOPIC", "lab.runs"))
+	defer labTopic.Stop()
+
+	concepts, err := steer.Load(env("CONCEPTS_DIR", "/concepts"))
+	if err != nil {
+		// Concepts come from GH-10; until they exist, subscriptions work unsteered.
+		slog.Warn("no concepts loaded; weights will be rejected", "err", err)
+		concepts = steer.NewSet(nil)
+	}
+
+	names, addrs := matchers()
+	embedderURL := env("EMBEDDER_URL", "http://embedder:8001")
+	routerURL := env("ROUTER_URL", "http://router:8002")
+	// The embedder scales to zero; a cold start loads the model, so allow it time.
+	embedderHC := client(ctx, embedderURL, 60*time.Second)
+	routerHC := client(ctx, routerURL, 30*time.Second)
+	st := blob.GCS{Bucket: gcs.Bucket(bucket), Name: bucket}
+	idx := &index.Writer{Blob: st, Shards: index.DefaultShards, Workers: names}
+	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC}}
+	idx.Drop = svc.SandboxExpired
+
+	// The GCS emulator may still be starting under compose.
+	for i := 0; ; i++ {
+		v, err := idx.Init(ctx)
+		if err == nil {
+			slog.Info("index ready", "version", v)
+			break
+		}
+		if i == 10 {
+			fatal("index init", err)
+		}
+		slog.Warn("index init, retrying", "err", err)
+		time.Sleep(time.Duration(i+1) * time.Second)
+	}
+
+	faults := lab.RouterFaults{URL: routerURL, HTTP: routerHC}
+	lb := &lab.Lab{Store: svc.Store, Pub: psPublisher{labTopic}, Faults: faults}
+	svc.Lab = lb
+
+	a := &auth.Authenticator{Mode: authMode, Users: svc.Store}
+	secret := []byte(os.Getenv("SANDBOX_HMAC_KEY"))
+	switch authMode {
+	case "firebase":
+		app, err := firebase.NewApp(ctx, &firebase.Config{ProjectID: project})
+		if err != nil {
+			fatal("firebase app", err)
+		}
+		fa, err := app.Auth(ctx)
+		if err != nil {
+			fatal("firebase auth", err)
+		}
+		a.Tokens = auth.Firebase{Client: fa}
+		if len(secret) < 32 {
+			fatal("SANDBOX_HMAC_KEY must be at least 32 bytes in firebase mode", nil)
+		}
+	case "dev":
+		if len(secret) == 0 {
+			// Dev only: sandbox tokens stop working when the process restarts.
+			secret = make([]byte, 32)
+			_, _ = rand.Read(secret)
+		}
+	default:
+		fatal("AUTH_MODE must be dev or firebase", nil)
+	}
+	// The api is public, so Cloud Run IAM cannot protect /push/matches: in
+	// firebase (cloud) mode it checks the Pub/Sub OIDC token itself. The
+	// local emulator sends no token.
+	var push auth.PushVerifier
+	if authMode == "firebase" {
+		push = auth.PushVerifier{Audience: os.Getenv("PUSH_AUDIENCE"), ServiceAccount: os.Getenv("PUSH_SA")}
+		if push.Audience == "" || push.ServiceAccount == "" {
+			fatal("PUSH_AUDIENCE and PUSH_SA are required in firebase mode", nil)
+		}
+	}
+	signer := &auth.Signer{Key: secret}
+	a.Sandbox = signer
+
+	srv := &httpapi.Server{
+		Core: svc, Lab: lb, Faults: faults, Auth: a, Sandbox: signer, Limits: &auth.Limiter{},
+		Push:         push,
+		SyntheticDir: env("SYNTHETIC_DIR", "/lab-out"),
+		Origins:      strings.Split(env("ALLOWED_ORIGINS", "*"), ","),
+		Wake:         waker(embedderURL, routerURL, client(ctx, embedderURL, 20*time.Second), client(ctx, routerURL, 20*time.Second), addrs),
+	}
+	addr := ":" + env("PORT", "8000")
+	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
+	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
+		fatal("serve", err)
+	}
+}

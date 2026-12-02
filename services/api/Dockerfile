@@ -1,0 +1,14 @@
+# Build from the repo root: docker build -f services/api/Dockerfile .
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY gen/go gen/go
+COPY services/api services/api
+# GOWORK=off: go.work lists every module, and only this one and gen/go are
+# copied. The replace directive in go.mod finds gen/go.
+RUN cd services/api && GOWORK=off CGO_ENABLED=0 go build -trimpath -o /api .
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /api /api
+ENV PORT=8000
+EXPOSE 8000
+ENTRYPOINT ["/api"]
