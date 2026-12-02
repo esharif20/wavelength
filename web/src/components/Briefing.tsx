@@ -20,10 +20,10 @@ export function Briefing({ sub, factory }: { sub: Subscription; factory?: Socket
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(320px,5fr)_minmax(0,7fr)] gap-3">
+    <div className="grid grid-cols-1 gap-3 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(320px,5fr)_minmax(0,7fr)]">
       <section aria-label="Briefing weights" className="rise flex min-h-0 flex-col bg-panel">
         <p className="m-0 px-4 pt-3 text-sm text-soft">Drag while the text is streaming. New weights apply from the next token.</p>
-        <div className="min-h-0 flex-1 p-2"><Radar concepts={concepts} weights={weights} onChange={change} /></div>
+        <div className="h-[420px] min-h-0 p-2 lg:h-auto lg:flex-1"><Radar concepts={concepts} weights={weights} onChange={change} /></div>
       </section>
 
       <section aria-label="Briefing" className="rise flex min-h-0 flex-col bg-panel" style={{ animationDelay: "70ms" }}>
@@ -32,7 +32,7 @@ export function Briefing({ sub, factory }: { sub: Subscription; factory?: Socket
           {live ? (
             <button type="button" onClick={stop} className="border border-ink bg-transparent px-3 py-1 text-sm text-ink">Stop</button>
           ) : (
-            <button type="button" onClick={() => start(weights)} disabled={exhausted} className="border-0 bg-match px-3 py-1 text-sm font-semibold text-ground disabled:opacity-50">
+            <button type="button" onClick={() => start(weights)} disabled={exhausted} className="border-0 bg-match-strong px-3 py-1 text-sm font-semibold text-on-match disabled:opacity-50">
               {state.status === "idle" ? "Write a briefing" : "Write again"}
             </button>
           )}
@@ -55,13 +55,13 @@ export function Briefing({ sub, factory }: { sub: Subscription; factory?: Socket
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 leading-relaxed" aria-live="polite" aria-label="Briefing text">
+        <div role="log" tabIndex={0} className="min-h-[200px] flex-1 lg:min-h-0 overflow-auto px-4 pb-4 leading-relaxed" aria-live="polite" aria-label="Briefing text">
           {state.tokens.length === 0 && !exhausted && state.status === "idle" && <p className="m-0 text-soft">The Briefing summarises this Subscription's recent deliveries, written by a small model you steer with the Concepts.</p>}
           {exhausted && state.cachedText && <p className="m-0 whitespace-pre-wrap">{state.cachedText}</p>}
           {segments(state.tokens, state.markers).map((s, i) => (
             <span key={i}>
               {s.marker && (
-                <mark className="num mx-1 inline-block bg-sunken px-1 text-xs text-match" title={weightLine(s.marker.weights, names)}>
+                <mark className="num mx-1 inline-block bg-sunken px-1 text-xs text-match-strong" title={weightLine(s.marker.weights, names)}>
                   weights changed at token {s.marker.atToken}
                 </mark>
               )}

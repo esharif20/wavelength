@@ -14,8 +14,8 @@ export function Inspector({ deliveries }: { deliveries: Delivery[] }) {
   const d = deliveries.find((x) => x.id === pinId) ?? deliveries[0] ?? null;
   if (!d) return <p className="p-4 text-soft">No deliveries to inspect yet. Start a replay from the Lab, then pin a delivery here.</p>;
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(240px,1fr)_minmax(0,3fr)] gap-3">
-      <section aria-label="Deliveries" className="min-h-0 overflow-auto bg-panel">
+    <div className="grid grid-cols-1 gap-3 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(240px,1fr)_minmax(0,3fr)]">
+      <section aria-label="Deliveries" tabIndex={0} className="max-h-48 min-h-0 overflow-auto bg-panel lg:max-h-none">
         <h2 className="m-0 px-4 pb-1 pt-3 text-base font-semibold">Pin a delivery</h2>
         <ul className="m-0 list-none p-0">
           {deliveries.map((x) => (
@@ -64,7 +64,7 @@ function Stage({ d }: { d: Delivery }) {
 
   return (
     <section aria-label="Network inspector" className="rise flex min-h-0 flex-col bg-panel">
-      <svg viewBox={`0 0 ${W} ${H}`} className="min-h-0 flex-1" role="img"
+      <svg viewBox={`0 0 ${W} ${H}`} className="aspect-[760/300] min-h-0 w-full lg:aspect-auto lg:flex-1" role="img"
         aria-label={`Route of "${d.event.title}" through ${[...called].join(", ") || "no matchers"}, ${Math.round(totalMs)} ms`}>
         {segments.map((s) => <Link key={s.id} s={s} t={t} />)}
         {([...NODES, ...[...called].filter((c) => !(NODES as readonly string[]).includes(c))] as string[]).map((n) => {
@@ -119,8 +119,8 @@ function Dot({ s, t }: { s: Segment; t: number }) {
 
 function TraceTable({ segments, t }: { segments: Segment[]; t: number }) {
   return (
-    <div className="max-h-52 overflow-auto px-4 pb-3">
-      <table className="num w-full border-collapse text-xs" aria-label="Trace">
+    <div className="max-h-52 overflow-auto px-4 pb-3" tabIndex={0} aria-label="Trace table scroll area">
+      <table className="num w-full border-collapse text-xs [&_td]:px-2 [&_td]:py-0.5 [&_th]:px-2 [&_th]:py-1" aria-label="Trace">
         <thead><tr className="text-left text-soft"><th>Span</th><th>From → to</th><th className="text-right">Start ms</th><th className="text-right">Duration ms</th><th>Status</th></tr></thead>
         <tbody>
           {segments.map((s) => {

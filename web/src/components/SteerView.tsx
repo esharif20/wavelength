@@ -22,7 +22,7 @@ export function SteerView({ sub }: { sub: Subscription }) {
   const sandbox = role !== "owner";
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(320px,5fr)_minmax(300px,4fr)_minmax(300px,3fr)] gap-3">
+    <div className="grid grid-cols-1 gap-3 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(320px,5fr)_minmax(300px,4fr)_minmax(300px,3fr)]">
       <section aria-label="Steer" className="rise flex min-h-0 flex-col bg-panel">
         <div className="p-4 pb-0">
           <label htmlFor="sub-text" className="text-sm text-soft">Subscription</label>
@@ -43,7 +43,7 @@ export function SteerView({ sub }: { sub: Subscription }) {
             {steer.save === "saved" && ` · index v${steer.indexVersion}`}
           </p>
         </div>
-        <div className="min-h-0 flex-1 p-2">
+        <div className="h-[420px] min-h-0 p-2 lg:h-auto lg:flex-1">
           {cState === "error" ? <p className="p-2 text-fault">Could not load Concepts.</p> : (
             <Radar concepts={concepts} weights={steer.weights} onChange={steer.setWeights} />
           )}
@@ -53,7 +53,7 @@ export function SteerView({ sub }: { sub: Subscription }) {
 
       <section aria-label="Feed" className="rise flex min-h-0 flex-col bg-panel" style={{ animationDelay: "70ms" }}>
         <h2 className="m-0 px-4 pb-1 pt-3 text-base font-semibold">Feed{sandbox && <span className="ml-2 text-sm font-normal text-soft">sandbox</span>}</h2>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="max-h-[60vh] min-h-0 flex-1 overflow-auto lg:max-h-none" tabIndex={0} aria-label="Feed list">
           <Feed deliveries={deliveries} selectedId={selected} onSelect={setSelected} state={state} />
         </div>
       </section>
@@ -67,10 +67,10 @@ export function SteerView({ sub }: { sub: Subscription }) {
 
 function Preview({ steer }: { steer: ReturnType<typeof useSteer> }) {
   return (
-    <div className="max-h-44 overflow-auto border-t border-miss/30 px-4 py-2" aria-label="Replay preview">
-      <h3 className="m-0 mb-1 text-sm font-semibold">
+    <div tabIndex={0} className="max-h-44 overflow-auto border-t border-miss/30 px-4 py-2" aria-label="Replay preview">
+      <h2 className="m-0 mb-1 text-sm font-semibold">
         Last 7 days with these weights{steer.previewing && <span className="ml-2 font-normal text-soft">updating</span>}
-      </h3>
+      </h2>
       {steer.preview === null ? (
         <p className="m-0 text-sm text-soft">Drag a spoke to preview which archived Events would match.</p>
       ) : steer.preview.length === 0 ? (
@@ -80,7 +80,7 @@ function Preview({ steer }: { steer: ReturnType<typeof useSteer> }) {
           {steer.preview.slice(0, 8).map((m, i) => (
             <li key={i} className="flex justify-between gap-3 py-0.5">
               <span className="truncate">{m.event.title}</span>
-              <span className="num text-match">{m.score.toFixed(2)}</span>
+              <span className="num text-match-strong">{m.score.toFixed(2)}</span>
             </li>
           ))}
         </ol>
