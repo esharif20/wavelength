@@ -100,24 +100,44 @@ const defaultFactory: SocketFactory = (url) => new WebSocket(url) as unknown as 
 
 export const WEIGHTS_DEBOUNCE_MS = 150;
 
-export function useBriefing(subId: string | undefined, factory: SocketFactory = defaultFactory, url = config.briefingWs) {
+/** Browsers cannot set headers on a WebSocket, so identity travels as query parameters (?dev_user= or ?token=). */
+export function withQuery(url: string, query: string): string {
+  return query ? url + (url.includes("?") ? "&" : "?") + query : url;
+}
+
+export function useBriefing(
+  subId: string | undefined,
+  factory: SocketFactory = defaultFactory,
+  url = config.briefingWs,
+  /** Query string that identifies the viewer, without the leading "?"; empty for sandbox visitors. */
+  authQuery?: () => Promise<string>,
+) {
   const [state, dispatch] = useReducer(briefingReducer, initialBriefing);
   const sock = useRef<BriefingSocket | null>(null);
+  /** Bumped by every start and stop, so a start that is still fetching its token can tell it was superseded. */
+  const attempt = useRef(0);
 
   const stop = useCallback(() => {
+    attempt.current++;
     const s = sock.current;
-    if (!s) return;
+    if (!s) {
+      dispatch({ type: "closed" });
+      return;
+    }
     if (s.readyState === OPEN) s.send(JSON.stringify({ type: "stop" }));
     s.close();
     sock.current = null;
     dispatch({ type: "closed" });
   }, [dispatch]);
 
-  const start = useCallback((weights: Weights, maxTokens = 300) => {
+  const start = useCallback(async (weights: Weights, maxTokens = 300) => {
     if (!subId) return;
+    const mine = ++attempt.current;
     sock.current?.close();
     dispatch({ type: "connect" });
-    const s = factory(url);
+    const query = authQuery ? await authQuery().catch(() => "") : "";
+    if (mine !== attempt.current) return;
+    const s = factory(withQuery(url, query));
     sock.current = s;
     s.onopen = () => s.send(JSON.stringify({ type: "start", sub_id: subId, weights: compactWeights(weights), max_tokens: maxTokens }));
     s.onmessage = (e) => {
@@ -125,7 +145,7 @@ export function useBriefing(subId: string | undefined, factory: SocketFactory = 
     };
     s.onerror = () => dispatch({ type: "frame", frame: { type: "error", code: "connection", message: "Could not reach the briefing service." } });
     s.onclose = () => { if (sock.current === s) sock.current = null; dispatch({ type: "closed" }); };
-  }, [subId, factory, url, dispatch]);
+  }, [subId, factory, url, authQuery, dispatch]);
 
   // Spider drags arrive faster than tokens; only the latest weights matter, so coalesce them.
   const send = useMemo(() => debounce((weights: Weights) => {
@@ -136,6 +156,6 @@ export function useBriefing(subId: string | undefined, factory: SocketFactory = 
     dispatch({ type: "sent_weights", weights: w });
   }, WEIGHTS_DEBOUNCE_MS), [dispatch]);
 
-  useEffect(() => () => { send.cancel(); sock.current?.close(); }, [send]);
+  useEffect(() => () => { attempt.current++; send.cancel(); sock.current?.close(); }, [send]);
   return { state, start, stop, setWeights: send };
 }
