@@ -5,7 +5,7 @@
 #
 # Creates: APIs, Artifact Registry repo with cleanup policy, GCS bucket,
 # Firestore (native, $REGION) with TTL policies, Pub/Sub topics, runtime
-# service accounts and their roles, the sandbox HMAC secret, Workload
+# service accounts and their roles, the VPC that isolates latex, the sandbox HMAC secret, Workload
 # Identity Federation for GitHub Actions, Firebase on the project with a
 # web app, and a budget alert. Services, push subscriptions, rules and
 # hosting are deployed afterwards by deploy/deploy.sh or GitHub Actions.
@@ -23,7 +23,8 @@ g services enable \
   iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
   cloudresourcemanager.googleapis.com cloudbilling.googleapis.com billingbudgets.googleapis.com \
   firebase.googleapis.com firebasehosting.googleapis.com firebaserules.googleapis.com \
-  identitytoolkit.googleapis.com
+  identitytoolkit.googleapis.com aiplatform.googleapis.com cloudscheduler.googleapis.com \
+  compute.googleapis.com
 
 log "Artifact Registry ${AR_REPO}"
 g artifacts repositories describe "$AR_REPO" --location "$REGION" >/dev/null 2>&1 ||
@@ -49,14 +50,14 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 
 log "service accounts"
 # Projects may create only a few service accounts per minute; on a 429
 # wait out the quota window and retry.
-for name in api ingest embedder router matcher briefing push deployer; do
+for name in api ingest embedder router matcher briefing push deployer tailor latex scheduler; do
   for attempt in 1 2 3 4 5; do
     g iam service-accounts describe "$(sa "$name")" >/dev/null 2>&1 && break
     g iam service-accounts create "wl-${name}" --display-name "wavelength ${name}" >/dev/null 2>&1 && break
@@ -75,9 +76,21 @@ log "runtime roles"
 project_role "$(sa api)" roles/datastore.user
 bucket_role "$(sa api)" roles/storage.objectAdmin
 topic_pub lab.runs "$(sa api)"
-# ingest replays the snapshot onto events.raw.
+# ingest replays the snapshot onto events.raw and, for the Job Radar
+# poll, keeps per-source state and job lifecycle in Firestore.
 bucket_role "$(sa ingest)" roles/storage.objectViewer
 topic_pub events.raw "$(sa ingest)"
+project_role "$(sa ingest)" roles/datastore.user
+# api publishes a shortlisted job for tailoring.
+topic_pub tailor.requests "$(sa api)"
+# tailor reads the profile and job, writes tailorings, reads the user's
+# cv.tex and calls Gemini on Vertex AI (no API keys).
+project_role "$(sa tailor)" roles/datastore.user
+project_role "$(sa tailor)" roles/aiplatform.user
+bucket_role "$(sa tailor)" roles/storage.objectViewer
+# latex compiles untrusted TeX: its identity gets no roles at all, and
+# scheduler only signs the OIDC token for POST /tick (invoker on ingest,
+# granted in deploy/scheduler.sh).
 # embedder: events.raw -> events.embedded.
 bucket_role "$(sa embedder)" roles/storage.objectViewer
 topic_pub events.embedded "$(sa embedder)"
@@ -97,6 +110,25 @@ g beta services identity create --service pubsub.googleapis.com >/dev/null
 g iam service-accounts add-iam-policy-binding "$PUSH_SA" \
   --member "serviceAccount:${PUBSUB_AGENT}" --role roles/iam.serviceAccountTokenCreator >/dev/null
 topic_pub matches.dlq "$PUBSUB_AGENT"
+topic_pub tailor.dlq "$PUBSUB_AGENT"
+
+log "VPC ${VPC_NETWORK}: latex has no route out"
+# latex runs in a subnet with no Private Google Access, no Cloud NAT and an
+# egress deny-all firewall on its network tag, so compiled TeX cannot reach
+# anything. tailor sends all its traffic through the callers subnet so it
+# can reach latex's internal-only ingress; Private Google Access there
+# keeps Vertex AI, Firestore, GCS and run.app reachable without NAT.
+g compute networks describe "$VPC_NETWORK" >/dev/null 2>&1 ||
+  g compute networks create "$VPC_NETWORK" --subnet-mode custom >/dev/null
+g compute networks subnets describe "$SANDBOX_SUBNET" --region "$REGION" >/dev/null 2>&1 ||
+  g compute networks subnets create "$SANDBOX_SUBNET" --network "$VPC_NETWORK" --region "$REGION" \
+    --range 10.8.0.0/26 --no-enable-private-ip-google-access >/dev/null
+g compute networks subnets describe "$CALLERS_SUBNET" --region "$REGION" >/dev/null 2>&1 ||
+  g compute networks subnets create "$CALLERS_SUBNET" --network "$VPC_NETWORK" --region "$REGION" \
+    --range 10.8.1.0/26 --enable-private-ip-google-access >/dev/null
+g compute firewall-rules describe wl-sandbox-deny-egress >/dev/null 2>&1 ||
+  g compute firewall-rules create wl-sandbox-deny-egress --network "$VPC_NETWORK" --direction EGRESS \
+    --action DENY --rules all --destination-ranges 0.0.0.0/0 --target-tags "$SANDBOX_TAG" --priority 100 >/dev/null
 
 log "sandbox HMAC secret"
 if ! g secrets describe SANDBOX_HMAC_KEY >/dev/null 2>&1; then
@@ -114,7 +146,7 @@ g artifacts repositories add-iam-policy-binding "$AR_REPO" --location "$REGION" 
   --member "serviceAccount:${DEPLOYER_SA}" --role roles/artifactregistry.writer >/dev/null
 bucket_role "$DEPLOYER_SA" roles/storage.objectAdmin
 # Deploying a service as a runtime identity needs actAs on that identity.
-for name in api ingest embedder router matcher briefing push; do
+for name in api ingest embedder router matcher briefing push tailor latex scheduler; do
   g iam service-accounts add-iam-policy-binding "$(sa "$name")" \
     --member "serviceAccount:${DEPLOYER_SA}" --role roles/iam.serviceAccountUser >/dev/null
 done

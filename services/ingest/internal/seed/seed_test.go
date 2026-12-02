@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"sort"
@@ -49,7 +50,7 @@ func TestParseSponsors(t *testing.T) {
 			t.Errorf("want %q on register", n)
 		}
 	}
-	for _, n := range []string{"Farm Hands", "Circus Acts", "Stripe", "Monzo"} {
+	for _, n := range []string{"Farm Hands", "Circus Acts", "Stripe", "Wise"} {
 		if reg.Has(n) {
 			t.Errorf("%q should not match", n)
 		}
@@ -180,7 +181,7 @@ func TestRun(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"graphcore", "hugging-face", "monzo"}) {
 		t.Errorf("ids %v", ids)
 	}
-	if !w["graphcore"].Sponsor || !w["monzo"].Sponsor || w["hugging-face"].Sponsor {
+	if !isTrue(w["graphcore"].Sponsor) || !isTrue(w["monzo"].Sponsor) || w["hugging-face"].Sponsor != nil {
 		t.Errorf("sponsor flags wrong: %+v", w)
 	}
 	if st != (Stats{3, 2}) {
@@ -189,4 +190,59 @@ func TestRun(t *testing.T) {
 	if !reflect.DeepEqual(w["monzo"].Tags, []string{"tech"}) {
 		t.Errorf("default tag: %v", w["monzo"].Tags)
 	}
+}
+
+func isTrue(b *bool) bool { return b != nil && *b }
+
+// Brand names on the boards against legal names on the register: a match
+// is true, a miss is null, and nothing is ever false.
+func TestSponsorBrandVsLegalName(t *testing.T) {
+	f, err := os.Open("testdata/sponsors.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	reg, err := ParseSponsors(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]*bool{
+		"Monzo":          ptr(true), // Monzo Bank Ltd
+		"Monzo Bank":     ptr(true),
+		"monzo bank ltd": ptr(true),
+		"Snyk":           ptr(true), // Snyk UK Ltd
+		"Deliveroo":      ptr(true),
+		"Acme & Sons":    ptr(true), // Acme & Sons Group PLC
+		"Wise":           nil,       // Wise Payments Ltd: brand differs, so unknown
+		"Stripe":         nil,       // Stripe Payments UK Limited
+		"Farm Hands":     nil,       // Seasonal Worker route only
+		"Nobody":         nil,
+	}
+	companies := map[string]Company{}
+	for name := range cases {
+		companies[CompanyID(name)] = Company{Name: name}
+	}
+	w := fakeWriter{}
+	if _, err := Run(context.Background(), w, companies, reg); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range cases {
+		got := w[CompanyID(name)].Sponsor
+		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+			t.Errorf("%q: got %v want %v", name, fmtB(got), fmtB(want))
+		}
+	}
+	// Ids are unchanged by the wider sponsor suffix list.
+	if CompanyID("Monzo Bank Ltd") != "monzo-bank" {
+		t.Error("CompanyID changed")
+	}
+}
+
+func ptr(b bool) *bool { return &b }
+
+func fmtB(b *bool) string {
+	if b == nil {
+		return "null"
+	}
+	return fmt.Sprint(*b)
 }

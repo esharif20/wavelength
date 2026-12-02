@@ -60,6 +60,7 @@ type Posting struct {
 	Location    Location
 	Remote      string // onsite|hybrid|remote|unknown
 	Seniority   string // structured hint from the source, "" if none
+	Category    string // source department/category/team, "" if none
 	Salary      *Salary
 	PublishedAt time.Time
 	ClosesAt    *time.Time
@@ -85,6 +86,7 @@ type Event struct {
 	Location         Location  `json:"location"`
 	Remote           string    `json:"remote"`
 	Seniority        string    `json:"seniority"`
+	Field            string    `json:"field,omitempty"`
 	Salary           *Salary   `json:"salary"`
 	ClosesAt         *string   `json:"closes_at"`
 	ApplyURL         *string   `json:"apply_url"`
@@ -94,6 +96,7 @@ type Event struct {
 	Lifecycle        string    `json:"lifecycle"`
 	Requirements     []string  `json:"requirements"`
 	Responsibilities []string  `json:"responsibilities"`
+	Skills           []string  `json:"skills"`
 	// GuardFlags lists what the posting guard stripped; not in the schema's
 	// required set, kept so the UI and tailor can warn about the ad.
 	GuardFlags []string `json:"guard_flags,omitempty"`

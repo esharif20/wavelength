@@ -103,9 +103,9 @@ func setup(t *testing.T) (*Ticker, *memStore, *memPub, *time.Time) {
 	c := fetch.New("test")
 	c.Interval = 0
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	no := false
+	yes := true
 	st := &memStore{states: map[string]SourceState{}, companies: []CompanyRow{
-		{ID: "gocardless", Name: "GoCardless", ATSType: "greenhouse", ATSSlug: "gocardless", Sponsor: &no},
+		{ID: "gocardless", Name: "GoCardless", ATSType: "greenhouse", ATSSlug: "gocardless", Sponsor: &yes},
 		{ID: "palantir", Name: "Palantir", ATSType: "lever", ATSSlug: "palantir"},
 		{ID: "synthesia", Name: "Synthesia", ATSType: "ashby", ATSSlug: "synthesia"},
 		{ID: "northwind", Name: "Northwind", ATSType: "workable", ATSSlug: "northwind"},
@@ -137,6 +137,9 @@ func TestTickPollsEverySourceThenOnlyDueOnes(t *testing.T) {
 	if st.states["greenhouse:gocardless"].Validators.ETag == "" {
 		t.Fatal("validators not stored")
 	}
+	if gs := st.states["greenhouse:gocardless"]; gs.Outcome != "published" || gs.Published != 2 || !gs.NextDueAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("sweep state %+v", gs)
+	}
 
 	// 30 minutes later nothing is due.
 	*now = now.Add(30 * time.Minute)
@@ -148,6 +151,9 @@ func TestTickPollsEverySourceThenOnlyDueOnes(t *testing.T) {
 	res, _ = tk.Tick(context.Background())
 	if res.Due != 3 || res.NotModified != 3 || res.Published != 0 {
 		t.Fatalf("%+v", res)
+	}
+	if gs := st.states["greenhouse:gocardless"]; gs.Outcome != "unchanged" || gs.Published != 0 {
+		t.Fatalf("sweep state after 304 %+v", gs)
 	}
 	if len(pub.msgs) != 10 {
 		t.Fatal("304 published")
@@ -171,7 +177,7 @@ func TestSponsorRegisterUsedWhenAdSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range pub.msgs {
-		if e.Source == sources.Greenhouse && (e.Sponsor == nil || *e.Sponsor) {
+		if e.Source == sources.Greenhouse && (e.Sponsor == nil || !*e.Sponsor) {
 			t.Fatalf("greenhouse sponsor %v", e.Sponsor)
 		}
 	}

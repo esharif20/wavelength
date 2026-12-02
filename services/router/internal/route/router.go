@@ -164,26 +164,14 @@ func (r *Router) Route(ctx context.Context, ev *Event) (*Matches, error) {
 	}
 
 	var res result
-	switch mode {
-	case ModeExact:
-		res = r.exact(ix, ev.Vector, ev.Attrs())
-	case ModeSharded:
-		res = r.sharded(ctx, ix, ev)
-	case ModeBroadcast:
-		res = r.broadcast(ctx, ix, ev)
-	case ModeNearestK, ModeBounded:
-		parts, err := r.partitions(ctx, ix)
-		if err != nil {
-			return nil, err
-		}
-		if mode == ModeNearestK {
-			if k <= 0 {
-				return nil, fmt.Errorf("%w: nearest-k needs run.k > 0", ErrPermanent)
-			}
-			res = nearestK(parts, ev.Vector, ev.Attrs(), k)
-		} else {
-			res = bounded(parts, ev.Vector, ev.Attrs())
-		}
+	switch {
+	case ev.Closed():
+		res.matchedAt = r.now()
+	default:
+		res = r.scan(ctx, ix, ev, mode, k)
+	}
+	if res.err != nil {
+		return nil, res.err
 	}
 	res.route.Mode = mode
 	trace["matched_at"] = res.matchedAt.UTC().Format(time.RFC3339Nano)
@@ -191,7 +179,7 @@ func (r *Router) Route(ctx context.Context, ev *Event) (*Matches, error) {
 	out := &Matches{
 		EventID: ev.EventID,
 		Event: EventInfo{Source: ev.Source, SourceID: ev.SourceID, URL: ev.URL, Title: ev.Title,
-			Text: ev.Text, PublishedAt: ev.PublishedAt},
+			Text: ev.Text, PublishedAt: ev.PublishedAt, JobFields: ev.JobFields},
 		Vector:       ev.Vector,
 		Run:          ev.Run,
 		IndexVersion: ix.Meta.Version,
@@ -211,10 +199,40 @@ func (r *Router) Route(ctx context.Context, ev *Event) (*Matches, error) {
 	return out, nil
 }
 
+// scan matches the Event's vector in the given mode.
+func (r *Router) scan(ctx context.Context, ix *snapshot.Index, ev *Event, mode string, k int) result {
+	var res result
+	switch mode {
+	case ModeExact:
+		res = r.exact(ix, ev.Vector, ev.Attrs())
+	case ModeSharded:
+		res = r.sharded(ctx, ix, ev)
+	case ModeBroadcast:
+		res = r.broadcast(ctx, ix, ev)
+	case ModeNearestK, ModeBounded:
+		parts, err := r.partitions(ctx, ix)
+		if err != nil {
+			res.err = err
+			return res
+		}
+		if mode == ModeNearestK {
+			if k <= 0 {
+				res.err = fmt.Errorf("%w: nearest-k needs run.k > 0", ErrPermanent)
+				return res
+			}
+			res = nearestK(parts, ev.Vector, ev.Attrs(), k)
+		} else {
+			res = bounded(parts, ev.Vector, ev.Attrs())
+		}
+	}
+	return res
+}
+
 type result struct {
 	matches   []Match
 	route     Route
 	matchedAt time.Time
+	err       error
 }
 
 func (r *Router) exact(ix *snapshot.Index, v []float32, attrs map[string]string) result {

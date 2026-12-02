@@ -11,5 +11,6 @@ bash deploy/assets.sh
 bash deploy/build.sh
 bash deploy/services.sh
 bash deploy/pubsub.sh
+bash deploy/scheduler.sh
 bash deploy/web.sh
 bash deploy/smoke.sh --full

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -42,26 +43,110 @@ func ShardOf(subID string, shards int) int {
 	return int(fnv1a64(subID) % uint64(shards))
 }
 
-// Placement assigns each shard to its top-rf workers by rendezvous hashing:
-// rank workers by fnv1a64("shard:worker") descending. Adding or removing a
-// worker moves only the shards it wins or loses.
+// Placement assigns each shard rf workers by rendezvous hashing with bounded
+// load. Every (shard, worker) pair has the weight fnv1a64("shard:worker");
+// pairs are taken heaviest first while the shard needs a replica and the
+// worker holds fewer than ceil(shards*rf/workers). Plain rendezvous put
+// 10/10/4 replicas on three matchers for 12 shards; the cap gives 8/8/8, and
+// because the order is still the rendezvous weights, a worker joining or
+// leaving moves a bounded number of replicas. Within a shard, workers are
+// listed heaviest first.
 func Placement(shards int, workers []string, rf int) map[string][]string {
+	if rf > len(workers) {
+		rf = len(workers)
+	}
+	type pair struct {
+		s int
+		w string
+		h uint64
+	}
+	pairs := make([]pair, 0, shards*len(workers))
+	for s := 0; s < shards; s++ {
+		for _, w := range workers {
+			pairs = append(pairs, pair{s, w, weight(s, w)})
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].h != pairs[j].h {
+			return pairs[i].h > pairs[j].h
+		}
+		if pairs[i].s != pairs[j].s {
+			return pairs[i].s < pairs[j].s
+		}
+		return pairs[i].w < pairs[j].w
+	})
+	limit := 0
+	if len(workers) > 0 {
+		limit = (shards*rf + len(workers) - 1) / len(workers)
+	}
+	load := make(map[string]int, len(workers))
+	got := make([][]string, shards)
+	for _, p := range pairs {
+		if len(got[p.s]) < rf && load[p.w] < limit {
+			got[p.s] = append(got[p.s], p.w)
+			load[p.w]++
+		}
+	}
+	// A shard can be left short when the only workers with room already
+	// hold it. Swap: a worker w the shard lacks gives one of its replicas
+	// (on a shard that lacks the roomy worker r) to r, and w takes this
+	// shard instead. Loads stay within the cap.
+	for s := 0; s < shards; s++ {
+		for len(got[s]) < rf && repair(s, got, load, workers, limit) {
+		}
+	}
 	out := make(map[string][]string, shards)
 	for s := 0; s < shards; s++ {
-		ws := append([]string(nil), workers...)
-		sort.SliceStable(ws, func(i, j int) bool {
-			hi, hj := fnv1a64(fmt.Sprintf("%d:%s", s, ws[i])), fnv1a64(fmt.Sprintf("%d:%s", s, ws[j]))
-			if hi != hj {
-				return hi > hj
-			}
-			return ws[i] < ws[j]
-		})
-		if rf < len(ws) {
-			ws = ws[:rf]
+		ws := got[s]
+		if ws == nil {
+			ws = []string{}
 		}
+		sort.SliceStable(ws, func(i, j int) bool { return weight(s, ws[i]) > weight(s, ws[j]) })
 		out[strconv.Itoa(s)] = ws
 	}
 	return out
+}
+
+func repair(s int, got [][]string, load map[string]int, workers []string, limit int) bool {
+	for _, r := range workers {
+		if load[r] >= limit {
+			continue
+		}
+		if !slices.Contains(got[s], r) {
+			got[s] = append(got[s], r)
+			load[r]++
+			return true
+		}
+		for _, w := range rank(s, workers) {
+			if slices.Contains(got[s], w) {
+				continue
+			}
+			for s2 := range got {
+				if i := slices.Index(got[s2], w); s2 != s && i >= 0 && !slices.Contains(got[s2], r) {
+					got[s2][i] = r
+					got[s] = append(got[s], w)
+					load[r]++
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func weight(s int, w string) uint64 { return fnv1a64(fmt.Sprintf("%d:%s", s, w)) }
+
+// rank orders workers for shard s by rendezvous weight, highest first.
+func rank(s int, workers []string) []string {
+	ws := append([]string(nil), workers...)
+	sort.SliceStable(ws, func(i, j int) bool {
+		hi, hj := weight(s, ws[i]), weight(s, ws[j])
+		if hi != hj {
+			return hi > hj
+		}
+		return ws[i] < ws[j]
+	})
+	return ws
 }
 
 // Meta is index/meta.json.

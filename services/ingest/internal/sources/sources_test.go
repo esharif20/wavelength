@@ -103,6 +103,9 @@ func TestLever(t *testing.T) {
 	if len(p.Sections) != 3 || p.Sections[2].Heading != "What We Require" || len(p.Sections[2].Items) != 4 {
 		t.Fatalf("sections %+v", p.Sections)
 	}
+	if !strings.Contains(p.Category, "Administrative") {
+		t.Fatalf("category %q", p.Category)
+	}
 	if !strings.Contains(p.HTML, "right to work in Singapore") {
 		t.Fatal("additional dropped")
 	}

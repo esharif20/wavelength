@@ -9,6 +9,7 @@ const (
 	AttrSeniority = "seniority"
 	AttrRemote    = "remote"
 	AttrSponsor   = "sponsor"
+	AttrField     = "field"
 )
 
 // Rules is a job subscription's hard filter, applied before scoring. Rows
@@ -18,6 +19,9 @@ type Rules struct {
 	SeniorityMax string `json:"seniority_max"`
 	VisaNeeded   bool   `json:"visa_needed"`
 	RemoteOK     bool   `json:"remote_ok"`
+	// Fields is an allow-list of job fields (software, data, ml, security,
+	// infra, ...); empty allows every field.
+	Fields []string `json:"fields,omitempty"`
 }
 
 var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
@@ -42,6 +46,15 @@ func (r *Rules) Allows(attrs map[string]string) bool {
 	}
 	if r.VisaNeeded && strings.EqualFold(attrs[AttrSponsor], "false") {
 		return false
+	}
+	if f := attrs[AttrField]; len(r.Fields) > 0 && f != "" && !strings.EqualFold(f, "unknown") {
+		allowed := false
+		for _, x := range r.Fields {
+			allowed = allowed || strings.EqualFold(x, f)
+		}
+		if !allowed {
+			return false
+		}
 	}
 	return true
 }

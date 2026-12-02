@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -29,7 +30,9 @@ func TestShardOfMatchesFNV1a(t *testing.T) {
 	}
 }
 
-func TestPlacementRendezvous(t *testing.T) {
+// JR-16: plain rendezvous gave 10/10/4 for 12 shards x 2 replicas on three
+// matchers; bounded load gives 8/8/8.
+func TestPlacementBoundedLoad(t *testing.T) {
 	p := Placement(12, DefaultWorkers, 2)
 	load := map[string]int{}
 	for s := 0; s < 12; s++ {
@@ -37,26 +40,68 @@ func TestPlacementRendezvous(t *testing.T) {
 		if len(ws) != 2 || ws[0] == ws[1] {
 			t.Fatalf("shard %d placed on %v", s, ws)
 		}
-		h0 := fnv1a64(fmt.Sprintf("%d:%s", s, ws[0]))
-		h1 := fnv1a64(fmt.Sprintf("%d:%s", s, ws[1]))
-		for _, w := range DefaultWorkers {
-			if w != ws[0] && w != ws[1] && fnv1a64(fmt.Sprintf("%d:%s", s, w)) > h1 {
-				t.Fatalf("shard %d: %s outranks the second replica", s, w)
-			}
-		}
-		if h0 < h1 {
-			t.Fatalf("shard %d: replicas not in descending order", s)
+		if weight(s, ws[0]) < weight(s, ws[1]) {
+			t.Fatalf("shard %d: replicas not heaviest first", s)
 		}
 		load[ws[0]]++
 		load[ws[1]]++
 	}
-	// Removing a worker moves only the shards it held.
-	p2 := Placement(12, []string{"matcher-0", "matcher-1"}, 2)
-	for s := 0; s < 12; s++ {
-		k := fmt.Sprint(s)
-		for _, w := range p[k] {
-			if w != "matcher-2" && !contains(p2[k], w) {
-				t.Fatalf("shard %d lost %s when matcher-2 left", s, w)
+	want := map[string]int{"matcher-0": 8, "matcher-1": 8, "matcher-2": 8}
+	if !reflect.DeepEqual(load, want) {
+		t.Fatalf("load %v, want %v", load, want)
+	}
+}
+
+// Adding a 4th worker moves at most ceil(S*R/W) replicas (W = 3 before).
+func TestPlacementAddWorkerMovesBounded(t *testing.T) {
+	before := Placement(12, DefaultWorkers, 2)
+	after := Placement(12, append(append([]string{}, DefaultWorkers...), "matcher-3"), 2)
+	moved := 0
+	for k, ws := range before {
+		for _, w := range ws {
+			if !contains(after[k], w) {
+				moved++
+			}
+		}
+	}
+	if limit := (12*2 + 2) / 3; moved > limit {
+		t.Fatalf("moved %d replicas, limit %d", moved, limit)
+	}
+}
+
+// Every shard gets rf distinct workers and no worker exceeds the cap, across
+// shard counts, worker counts and replication factors.
+func TestPlacementInvariants(t *testing.T) {
+	for shards := 1; shards <= 64; shards++ {
+		for nw := 1; nw <= 6; nw++ {
+			var ws []string
+			for i := 0; i < nw; i++ {
+				ws = append(ws, fmt.Sprintf("matcher-%d", i))
+			}
+			for rf := 1; rf <= 3; rf++ {
+				eff := min(rf, nw)
+				limit := (shards*eff + nw - 1) / nw
+				p := Placement(shards, ws, rf)
+				load := map[string]int{}
+				for s := 0; s < shards; s++ {
+					got := p[fmt.Sprint(s)]
+					if len(got) != eff {
+						t.Fatalf("S=%d W=%d R=%d shard %d: %v", shards, nw, rf, s, got)
+					}
+					seen := map[string]bool{}
+					for _, w := range got {
+						if seen[w] {
+							t.Fatalf("S=%d W=%d R=%d shard %d: duplicate %s", shards, nw, rf, s, w)
+						}
+						seen[w] = true
+						load[w]++
+					}
+				}
+				for w, n := range load {
+					if n > limit {
+						t.Fatalf("S=%d W=%d R=%d: %s holds %d > %d", shards, nw, rf, w, n, limit)
+					}
+				}
 			}
 		}
 	}

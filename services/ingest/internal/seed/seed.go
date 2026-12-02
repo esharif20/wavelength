@@ -22,7 +22,7 @@ type Company struct {
 	Domain    string   `json:"domain" firestore:"domain"`
 	ATS       ATS      `json:"ats" firestore:"ats"`
 	Stage     string   `json:"stage" firestore:"stage"`
-	Sponsor   bool     `json:"-" firestore:"sponsor"`
+	Sponsor   *bool    `json:"-" firestore:"sponsor"` // true on a register match, else nil; never false
 	Tags      []string `json:"tags" firestore:"tags"`
 }
 
@@ -113,13 +113,19 @@ func unionTags(a, b []string) []string {
 // Stats counts what a run did.
 type Stats struct{ Companies, Sponsors int }
 
-// Run sets the sponsor flag from reg (nil means no register, all false) and
-// writes every company. A name matches if either its name or legal name is
-// on the register.
+// Run sets the sponsor flag from reg and writes every company. A name
+// matches if either its name or legal name is on the register. No match is
+// null, not false: brand and legal names differ ("Wise" vs "Wise Payments
+// Ltd"), so a miss does not mean the company cannot sponsor, and the visa
+// filter drops only sponsor == false.
 func Run(ctx context.Context, w Writer, companies map[string]Company, reg *Register) (Stats, error) {
 	var st Stats
 	for id, c := range companies {
-		c.Sponsor = reg.Has(c.Name) || (c.LegalName != "" && reg.Has(c.LegalName))
+		c.Sponsor = nil
+		if reg.Has(c.Name) || (c.LegalName != "" && reg.Has(c.LegalName)) {
+			yes := true
+			c.Sponsor = &yes
+		}
 		if c.Tags == nil {
 			c.Tags = []string{"tech"}
 		}
@@ -129,7 +135,7 @@ func Run(ctx context.Context, w Writer, companies map[string]Company, reg *Regis
 			}
 		}
 		st.Companies++
-		if c.Sponsor {
+		if c.Sponsor != nil {
 			st.Sponsors++
 		}
 	}
