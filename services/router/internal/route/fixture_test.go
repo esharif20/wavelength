@@ -207,7 +207,7 @@ func (f *fakeMatchers) Match(ctx context.Context, worker string, req *wavelength
 	var found []snapshot.Match
 	for _, id := range req.GetShardIds() {
 		if sh, ok := ix.Shards[id]; ok {
-			found = sh.Scan(req.GetVector(), found)
+			found = sh.Scan(req.GetVector(), req.GetAttrs(), found)
 		}
 	}
 	resp := &wavelengthv1.MatchResponse{WorkerId: worker, IndexVersion: ix.Meta.Version, MatchedAtUnixNanos: time.Now().UnixNano()}

@@ -16,13 +16,13 @@ import (
 
 const localWorker = "local"
 
-func scanPartitions(p *snapshot.Partitions, v []float32, chosen []int) result {
+func scanPartitions(p *snapshot.Partitions, v []float32, attrs map[string]string, chosen []int) result {
 	var found []snapshot.Match
 	calls := make([]Call, 0, len(chosen))
 	ids := make([]int32, 0, len(chosen))
 	for _, i := range chosen {
 		start := time.Now()
-		found = snapshot.ScanRows(v, p.Rows[i], found)
+		found = snapshot.ScanRows(v, attrs, p.Rows[i], found)
 		calls = append(calls, Call{Worker: localWorker, Shards: []int32{int32(i)}, Status: StatusOK,
 			Role: RolePartition, LatencyUs: time.Since(start).Microseconds()})
 		ids = append(ids, int32(i))
@@ -32,7 +32,7 @@ func scanPartitions(p *snapshot.Partitions, v []float32, chosen []int) result {
 
 // nearestK scans the k partitions whose centroids are closest to the
 // event. Lossy by design.
-func nearestK(p *snapshot.Partitions, v []float32, k int) result {
+func nearestK(p *snapshot.Partitions, v []float32, attrs map[string]string, k int) result {
 	order := make([]int, p.P)
 	sims := make([]float32, p.P)
 	for i := range p.P {
@@ -40,16 +40,16 @@ func nearestK(p *snapshot.Partitions, v []float32, k int) result {
 		sims[i] = snapshot.Dot(v, p.Centroids[i])
 	}
 	sort.SliceStable(order, func(a, b int) bool { return sims[order[a]] > sims[order[b]] })
-	return scanPartitions(p, v, order[:min(k, p.P)])
+	return scanPartitions(p, v, attrs, order[:min(k, p.P)])
 }
 
 // bounded scans every partition the lossless angular bound cannot rule out.
-func bounded(p *snapshot.Partitions, v []float32) result {
+func bounded(p *snapshot.Partitions, v []float32, attrs map[string]string) result {
 	var keep []int
 	for i := range p.P {
 		if !p.CanSkip(i, v) {
 			keep = append(keep, i)
 		}
 	}
-	return scanPartitions(p, v, keep)
+	return scanPartitions(p, v, attrs, keep)
 }

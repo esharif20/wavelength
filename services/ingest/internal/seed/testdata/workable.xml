@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<source>
+  <publisher>Workable</publisher>
+  <jobs>
+    <job>
+      <title><![CDATA[Backend Engineer]]></title>
+      <company><![CDATA[Hugging Face]]></company>
+      <url>https://apply.workable.com/huggingface/j/ABC123/</url>
+      <country>GB</country>
+      <website>https://www.huggingface.co</website>
+      <description><![CDATA[<h3>Requirements</h3><ul><li>Go</li></ul>]]></description>
+    </job>
+    <job>
+      <title><![CDATA[ML Engineer]]></title>
+      <company><![CDATA[Hugging Face]]></company>
+      <url>https://apply.workable.com/huggingface/j/DEF456/</url>
+      <country>GB</country>
+    </job>
+    <job>
+      <title><![CDATA[Data Analyst]]></title>
+      <company><![CDATA[Shortcode Co]]></company>
+      <url>https://apply.workable.com/j/XYZ789/</url>
+      <country>GB</country>
+    </job>
+    <job>
+      <title><![CDATA[Sales Rep]]></title>
+      <company><![CDATA[US Only Inc]]></company>
+      <url>https://apply.workable.com/usonly/j/QQQ111/</url>
+      <country>US</country>
+    </job>
+    <job>
+      <title><![CDATA[Developer]]></title>
+      <company><![CDATA[Subdomain Ltd]]></company>
+      <url>https://subdomain.workable.com/jobs/1</url>
+      <country>GB</country>
+    </job>
+  </jobs>
+</source>

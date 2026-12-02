@@ -1,0 +1,169 @@
+// Package radar runs the Job Radar poll: on each tick it picks the sources
+// that are due, fetches them politely and hands each listing to the pipeline
+// that publishes job Events.
+package radar
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sort"
+	"time"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/sources"
+)
+
+// CompanyRow is the part of companies/{id} the poll needs.
+type CompanyRow struct {
+	ID      string
+	Name    string
+	ATSType string
+	ATSSlug string
+	Sponsor *bool
+}
+
+// SourceState is ingest_sources/{source id}: validators and the last poll.
+type SourceState struct {
+	Validators fetch.Validators `firestore:"validators"`
+	PolledAt   time.Time        `firestore:"polled_at"`
+	Error      string           `firestore:"error"`
+}
+
+// Store is what the tick reads and writes besides the events docs.
+type Store interface {
+	// PollableCompanies are companies with an ATS board that someone watches
+	// or that the seed tagged as tech.
+	PollableCompanies(ctx context.Context) ([]CompanyRow, error)
+	SourceStates(ctx context.Context, ids []string) (map[string]SourceState, error)
+	PutSourceState(ctx context.Context, id string, s SourceState) error
+}
+
+// Pipeline turns one fetched listing into published Events.
+type Pipeline interface {
+	Process(ctx context.Context, src sources.Source, res sources.Result, sponsor *bool) (published int, err error)
+}
+
+// Intervals per source kind. ATS boards answer 304 when unchanged, so polling
+// them hourly is cheap; the Workable feed answers 429 to a second download
+// within an hour and is one large file, and the HN thread changes slowly.
+var Intervals = map[string]time.Duration{
+	sources.Greenhouse: time.Hour,
+	sources.Lever:      time.Hour,
+	sources.Ashby:      time.Hour,
+	sources.Workable:   24 * time.Hour,
+	sources.HNHiring:   6 * time.Hour,
+}
+
+// Ticker holds the dependencies of a tick.
+type Ticker struct {
+	Store    Store
+	Getter   sources.Getter
+	Pipeline Pipeline
+	Now      func() time.Time
+	// Budget stops starting new sources once spent, so a tick finishes inside
+	// the scheduler's request timeout; the rest are oldest-first next time.
+	Budget time.Duration
+}
+
+// Result summarises a tick for the /tick response and logs.
+type Result struct {
+	Due         int      `json:"due"`
+	Polled      int      `json:"polled"`
+	NotModified int      `json:"not_modified"`
+	Published   int      `json:"published"`
+	Deferred    int      `json:"deferred"`
+	Errors      []string `json:"errors,omitempty"`
+}
+
+type due struct {
+	src     sources.Source
+	state   SourceState
+	sponsor *bool
+}
+
+// Tick polls every due source, oldest poll first. One source failing does not
+// stop the others; its error is stored and it is retried on its interval.
+func (t *Ticker) Tick(ctx context.Context) (Result, error) {
+	start := t.Now()
+	all, sponsors, err := t.sources(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	ids := make([]string, len(all))
+	for i, s := range all {
+		ids[i] = s.ID
+	}
+	states, err := t.Store.SourceStates(ctx, ids)
+	if err != nil {
+		return Result{}, err
+	}
+	var list []due
+	for _, s := range all {
+		st := states[s.ID]
+		if start.Sub(st.PolledAt) >= Intervals[s.Kind] {
+			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].state.PolledAt.Before(list[j].state.PolledAt) })
+	res := Result{Due: len(list)}
+	for i, d := range list {
+		if t.Budget > 0 && t.Now().Sub(start) >= t.Budget {
+			res.Deferred = len(list) - i
+			break
+		}
+		st := SourceState{Validators: d.state.Validators, PolledAt: t.Now()}
+		fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
+		switch {
+		case errors.Is(err, fetch.ErrNotModified):
+			res.NotModified++
+		case err != nil:
+			st.Error = err.Error()
+			res.Errors = append(res.Errors, d.src.ID+": "+err.Error())
+		default:
+			res.Polled++
+			n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
+			res.Published += n
+			if perr != nil {
+				// Keep the old validators so the next poll fetches the
+				// listing again instead of getting a 304 for it.
+				st.Error = perr.Error()
+				res.Errors = append(res.Errors, d.src.ID+": "+perr.Error())
+				break
+			}
+			st.Validators = fr.Validators
+		}
+		if err := t.Store.PutSourceState(ctx, d.src.ID, st); err != nil {
+			slog.Error("put source state", "source", d.src.ID, "err", err)
+		}
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+	}
+	return res, nil
+}
+
+func (t *Ticker) sources(ctx context.Context) ([]sources.Source, map[string]*bool, error) {
+	cs, err := t.Store.PollableCompanies(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := []sources.Source{sources.WorkableFeed(), sources.HNThread()}
+	sponsors := map[string]*bool{}
+	seen := map[string]bool{}
+	for _, c := range cs {
+		if _, ok := Intervals[c.ATSType]; !ok || c.ATSType == sources.Workable || c.ATSSlug == "" {
+			// Workable companies arrive through the feed, not per board.
+			continue
+		}
+		s := sources.Board(c.ATSType, c.ATSSlug, jobs.Company{ID: c.ID, Name: c.Name})
+		if seen[s.ID] {
+			continue
+		}
+		seen[s.ID] = true
+		sponsors[s.ID] = c.Sponsor
+		out = append(out, s)
+	}
+	return out, sponsors, nil
+}

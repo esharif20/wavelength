@@ -1,6 +1,9 @@
 package route
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // Modes. Sharded is production; the rest exist for the Experiment Lab.
 const (
@@ -55,6 +58,37 @@ type Event struct {
 	Vector      []float32         `json:"vector"`
 	Run         json.RawMessage   `json:"run,omitempty"`
 	Trace       map[string]string `json:"trace"`
+
+	// Job fields (schemas/event.json). Research events leave them empty.
+	Location *struct {
+		Country *string `json:"country"`
+	} `json:"location"`
+	Seniority string `json:"seniority"`
+	Remote    string `json:"remote"`
+	Sponsor   *bool  `json:"sponsor"`
+}
+
+// Attrs is the filter attributes sent in MatchRequest.attrs. Empty and
+// unknown values are omitted so the matcher treats them as "does not say".
+func (e *Event) Attrs() map[string]string {
+	attrs := map[string]string{}
+	put := func(k, v string) {
+		if v != "" && v != "unknown" {
+			attrs[k] = v
+		}
+	}
+	if e.Location != nil && e.Location.Country != nil {
+		put("country", *e.Location.Country)
+	}
+	put("seniority", e.Seniority)
+	put("remote", e.Remote)
+	if e.Sponsor != nil {
+		put("sponsor", strconv.FormatBool(*e.Sponsor))
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
 }
 
 // EventInfo is the part of the Event the api copies into a Delivery.

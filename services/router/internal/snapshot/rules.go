@@ -1,0 +1,47 @@
+package snapshot
+
+import "strings"
+
+// Attribute keys carried in MatchRequest.attrs. An absent key, an empty
+// value or "unknown" all mean the event does not say, and unknown passes.
+const (
+	AttrCountry   = "country"
+	AttrSeniority = "seniority"
+	AttrRemote    = "remote"
+	AttrSponsor   = "sponsor"
+)
+
+// Rules is a job subscription's hard filter, applied before scoring. Rows
+// without rules (research subscriptions) are never filtered.
+type Rules struct {
+	Country      string `json:"country"`
+	SeniorityMax string `json:"seniority_max"`
+	VisaNeeded   bool   `json:"visa_needed"`
+	RemoteOK     bool   `json:"remote_ok"`
+}
+
+var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
+
+// Allows reports whether an event with attrs may be matched against r. It
+// fails open on anything unknown: dropping a real job because the parser
+// could not read its location costs more than showing one extra.
+func (r *Rules) Allows(attrs map[string]string) bool {
+	if r == nil {
+		return true
+	}
+	if max, ok := seniorityRank[strings.ToLower(r.SeniorityMax)]; ok {
+		if got, ok := seniorityRank[strings.ToLower(attrs[AttrSeniority])]; ok && got > max {
+			return false
+		}
+	}
+	if c := attrs[AttrCountry]; r.Country != "" && c != "" && !strings.EqualFold(c, "unknown") && !strings.EqualFold(c, r.Country) {
+		// A remote role is open to candidates outside its listed country.
+		if !(r.RemoteOK && strings.EqualFold(attrs[AttrRemote], "remote")) {
+			return false
+		}
+	}
+	if r.VisaNeeded && strings.EqualFold(attrs[AttrSponsor], "false") {
+		return false
+	}
+	return true
+}

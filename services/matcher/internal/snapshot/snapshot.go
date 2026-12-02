@@ -52,6 +52,7 @@ func (m *Meta) Replicas(shard int32) []string {
 type Sub struct {
 	SubID     string  `json:"sub_id"`
 	Threshold float64 `json:"threshold"`
+	Rules     *Rules  `json:"rules,omitempty"`
 }
 
 // Shard is one shard's subscriptions, rows aligned with Vecs (n×Dim).
@@ -153,12 +154,15 @@ func LoadShard(ctx context.Context, st Store, id int32, file string, dim int) (*
 }
 
 // Scan appends every subscription in s whose score is at or above its
-// threshold. Every match, not top-k: a subscription's bar is absolute.
-func (s *Shard) Scan(v []float32, out []Match) []Match {
+// threshold and whose rules allow attrs. Every match, not top-k: a subscription's bar is absolute.
+func (s *Shard) Scan(v []float32, attrs map[string]string, out []Match) []Match {
 	if len(v) != s.Dim {
 		return out
 	}
 	for i, sub := range s.Subs {
+		if !sub.Rules.Allows(attrs) {
+			continue // filtered before scoring: a rule miss never costs a dot product
+		}
 		score := Dot(v, s.Vecs[i*s.Dim:(i+1)*s.Dim])
 		if float64(score) >= sub.Threshold {
 			out = append(out, Match{SubID: sub.SubID, Score: score, Threshold: float32(sub.Threshold)})

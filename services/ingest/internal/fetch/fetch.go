@@ -1,0 +1,129 @@
+// Package fetch is the polite HTTP client every job source goes through: at
+// least Interval between calls to one host, conditional GETs with the stored
+// validators, and ErrNotModified on 304 so callers write nothing.
+package fetch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+)
+
+// ErrNotModified means the server answered 304 to the stored validators.
+var ErrNotModified = errors.New("not modified")
+
+// Validators are the cache validators from the last 200 for one URL.
+type Validators struct {
+	ETag         string `firestore:"etag" json:"etag"`
+	LastModified string `firestore:"last_modified" json:"last_modified"`
+}
+
+// Client spaces calls per host. Sleep and Now are injected so tests can check
+// the spacing without waiting.
+type Client struct {
+	HTTP      *http.Client
+	Interval  time.Duration
+	UserAgent string
+	Now       func() time.Time
+	Sleep     func(context.Context, time.Duration) error
+
+	mu   sync.Mutex
+	next map[string]time.Time // earliest time the next call to a host may start
+}
+
+// New returns a Client with a 1 s per-host interval and a 60 s timeout.
+func New(userAgent string) *Client {
+	return &Client{
+		HTTP:      &http.Client{Timeout: 60 * time.Second},
+		Interval:  time.Second,
+		UserAgent: userAgent,
+		Now:       time.Now,
+		Sleep:     sleepCtx,
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// wait reserves the next slot for host and sleeps until it starts. Reserving
+// under the lock keeps concurrent callers to one host in a queue.
+func (c *Client) wait(ctx context.Context, host string) error {
+	c.mu.Lock()
+	if c.next == nil {
+		c.next = map[string]time.Time{}
+	}
+	now := c.Now()
+	start := c.next[host]
+	if start.Before(now) {
+		start = now
+	}
+	c.next[host] = start.Add(c.Interval)
+	c.mu.Unlock()
+	if d := start.Sub(now); d > 0 {
+		return c.Sleep(ctx, d)
+	}
+	return nil
+}
+
+// Response is an open 200 body plus the validators to store for next time.
+// The caller closes Body.
+type Response struct {
+	Body       io.ReadCloser
+	Validators Validators
+}
+
+// Get sends a conditional GET. It returns ErrNotModified on 304 and an error
+// for any other non-200 status.
+func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Response, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.wait(ctx, u.Host); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	if v.ETag != "" {
+		req.Header.Set("If-None-Match", v.ETag)
+	}
+	if v.LastModified != "" {
+		req.Header.Set("If-Modified-Since", v.LastModified)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return &Response{Body: resp.Body, Validators: Validators{
+			ETag:         resp.Header.Get("ETag"),
+			LastModified: resp.Header.Get("Last-Modified"),
+		}}, nil
+	case http.StatusNotModified:
+		resp.Body.Close()
+		return nil, ErrNotModified
+	default:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: %d %s", rawURL, resp.StatusCode, b)
+	}
+}
