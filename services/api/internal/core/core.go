@@ -55,13 +55,18 @@ type Service struct {
 	Concepts *steer.Set
 	Embed    Embedder
 	Lab      LabSink
+	Tailor   CVParser
 	Now      func() time.Time
 
 	mu    sync.Mutex
 	cache map[string]cached // sub_id → subscription state for the delivery path
 	gone  map[string]bool   // tombstones: subscriptions with a DELETE started
 
-	locks [lockStripes]sync.Mutex // per-subscription (striped) locks
+	locks  [lockStripes]sync.Mutex // per-subscription (striped) locks
+	ulocks [lockStripes]sync.Mutex // per-user (striped) locks for profile changes
+
+	// bvecs caches each profile's bullet vectors for requirement_fit.
+	bvecs map[string][][]float64
 
 	archMu     sync.Mutex
 	arch       map[string]archived
@@ -158,7 +163,7 @@ func (s *Service) embedBase(ctx context.Context, id, text string) ([]float64, st
 
 func (s *Service) entry(sub store.Subscription, base []float64) index.Entry {
 	st, _ := s.Concepts.Steer(base, sub.Weights)
-	return index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st}
+	return index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
 }
 
 func (s *Service) newSub(ctx context.Context, id, owner string, in Input) (store.Subscription, []float64, error) {

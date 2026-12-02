@@ -33,6 +33,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/lab"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
 )
 
 func env(k, def string) string {
@@ -181,6 +182,9 @@ func main() {
 	idx := &index.Writer{Blob: st, Shards: index.DefaultShards, Workers: names}
 	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC}}
 	idx.Drop = svc.SandboxExpired
+	// tailor calls Gemini to read the CV, which can take tens of seconds.
+	tailorURL := env("TAILOR_URL", "http://tailor:8005")
+	svc.Tailor = &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
 
 	// The GCS emulator may still be starting under compose.
 	for i := 0; ; i++ {

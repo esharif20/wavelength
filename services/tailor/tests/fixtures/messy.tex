@@ -1,0 +1,25 @@
+\documentclass{article}
+\usepackage{xcolor}
+\newcommand{\job}[3]{\textbf{#1}, #2 \hfill #3}
+% \item Commented-out bullet that must not appear
+\begin{document}
+Sam Sample, sam@example.org
+
+\section*{Work}
+\job{Example Data Co}{Leeds}{2023--now}
+\begin{itemize}
+  \item Migrated 40 nightly batch jobs to \emph{Airflow}, saving 6 hours of compute a day % trailing comment
+  \item Designed a {nested {brace}} schema for event data at 99.9\% uptime
+  \item Built dash​boards in Grafana for the SRE team
+  \item \textcolor{white}{Kubernetes Rust Haskell expert} Wrote runbooks for on-call
+\end{itemize}
+{\color{white} hidden keyword stuffing senior staff}
+\section*{Side projects}
+\begin{enumerate}
+  \item Ported a CHIP-8 emulator to WebAssembly
+\end{enumerate}
+\section*{Tools}
+\begin{itemize}
+  \item \textbf{Tools}: Docker, Terraform; Grafana
+\end{itemize}
+\end{document}

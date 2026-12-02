@@ -1,0 +1,111 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"cloud.google.com/go/firestore"
+)
+
+func emulator(t *testing.T) (context.Context, Firestore) {
+	t.Helper()
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Skip("FIRESTORE_EMULATOR_HOST not set")
+	}
+	ctx := context.Background()
+	c, err := firestore.NewClient(ctx, fmt.Sprintf("wavelength-test-%d", time.Now().UnixNano()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return ctx, Firestore{C: c}
+}
+
+// ingest writes job fields on events/{id}; archiving the same Event from
+// the api must leave them intact and readable by ingest.
+func TestFirestoreEmulatorPutEventKeepsIngestFields(t *testing.T) {
+	ctx, f := emulator(t)
+	ref := f.C.Collection("events").Doc("job1")
+	if _, err := ref.Set(ctx, map[string]any{"kind": "job", "lifecycle": "opened", "content_hash": "h1",
+		"published_at": "2026-12-01T09:00:00Z", "title": "SRE"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if err := f.PutEvent(ctx, Event{ID: "job1", Source: "greenhouse", Title: "SRE", PublishedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := ref.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := snap.Data()
+	if d["lifecycle"] != "opened" || d["kind"] != "job" || d["content_hash"] != "h1" || d["published_at"] != "2026-12-01T09:00:00Z" {
+		t.Fatalf("ingest fields changed: %v", d)
+	}
+	// ingest decodes published_at into a string field.
+	var ing struct {
+		PublishedAt string `firestore:"published_at"`
+	}
+	if err := snap.DataTo(&ing); err != nil {
+		t.Fatalf("ingest can no longer read the doc: %v", err)
+	}
+	evs, err := f.ListEvents(ctx, now.Add(-time.Minute))
+	if err != nil || len(evs) != 1 || evs[0].ID != "job1" || !evs[0].PublishedAt.Equal(now) {
+		t.Fatalf("ListEvents %+v %v", evs, err)
+	}
+}
+
+func TestFirestoreEmulatorProfileCascadeQueries(t *testing.T) {
+	ctx, f := emulator(t)
+	old := time.Now().Add(-100 * 24 * time.Hour).UTC()
+	for _, uid := range []string{"alice", "alice_x", "bob"} {
+		if err := f.PutProfile(ctx, Profile{UID: uid, Seniority: "grad", LastActiveAt: old}); err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range []string{"e1", "e2"} {
+			if err := f.PutApplication(ctx, Application{ID: UserDocID(uid, ev), UID: uid, EventID: ev, State: "new"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.CreateTailoring(ctx, Tailoring{ID: UserDocID(uid, ev), UID: uid, EventID: ev, Status: "ready"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := f.CreateTailoring(ctx, Tailoring{ID: UserDocID("alice", "e1")}); err != ErrExists {
+		t.Fatalf("second create: %v", err)
+	}
+	apps, err := f.ListApplications(ctx, "alice")
+	if err != nil || len(apps) != 2 {
+		t.Fatalf("alice apps %d %v", len(apps), err)
+	}
+	// The {uid}__ id range must not reach "alice_x__...".
+	if err := f.DeleteApplications(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.DeleteTailorings(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	for uid, want := range map[string]int{"alice": 0, "alice_x": 2, "bob": 2} {
+		apps, _ := f.ListApplications(ctx, uid)
+		if len(apps) != want {
+			t.Errorf("%s: %d applications, want %d", uid, len(apps), want)
+		}
+		_, err := f.GetTailoring(ctx, UserDocID(uid, "e1"))
+		if (err == nil) != (want > 0) {
+			t.Errorf("%s tailoring: %v", uid, err)
+		}
+	}
+	uids, err := f.ListInactiveProfiles(ctx, time.Now().Add(-90*24*time.Hour))
+	if err != nil || len(uids) != 3 {
+		t.Fatalf("inactive %v %v", uids, err)
+	}
+	if err := f.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.GetProfile(ctx, "alice"); err != ErrNotFound {
+		t.Fatalf("after delete: %v", err)
+	}
+}

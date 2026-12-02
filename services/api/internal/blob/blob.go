@@ -11,6 +11,7 @@ import (
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/iterator"
 )
 
 var (
@@ -27,6 +28,8 @@ type Store interface {
 	// gen 0 means the object must not exist yet.
 	PutIfGeneration(ctx context.Context, key string, data []byte, gen int64) error
 	Delete(ctx context.Context, key string) error
+	// DeletePrefix removes every object whose key starts with prefix.
+	DeletePrefix(ctx context.Context, prefix string) error
 	URI(key string) string
 }
 
@@ -83,6 +86,21 @@ func (m *Mem) Delete(_ context.Context, key string) error {
 		return err
 	}
 	delete(m.objs, key)
+	return nil
+}
+
+func (m *Mem) DeletePrefix(_ context.Context, prefix string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.FailDelete; err != nil {
+		m.FailDelete = nil
+		return err
+	}
+	for k := range m.objs {
+		if strings.HasPrefix(k, prefix) {
+			delete(m.objs, k)
+		}
+	}
 	return nil
 }
 
@@ -156,6 +174,22 @@ func (g GCS) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	return err
+}
+
+func (g GCS) DeletePrefix(ctx context.Context, prefix string) error {
+	it := g.Bucket.Objects(ctx, &storage.Query{Prefix: prefix})
+	for {
+		a, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := g.Delete(ctx, a.Name); err != nil {
+			return err
+		}
+	}
 }
 
 func (g GCS) URI(key string) string { return "gs://" + g.Name + "/" + key }
