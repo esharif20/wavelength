@@ -1,4 +1,4 @@
-lane go: GH-8 GH-12 GH-14 GH-3 GH-16
+lane go: GH-8 GH-12 GH-14 GH-3 GH-16 GH-25
 lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
 lane brief: GH-2 GH-17 GH-22
@@ -129,3 +129,5 @@ prose:
 - Comments explain why (the invariant or trade-off), not what the next line does. No em dashes.
 - UI copy is plain and specific: "Matched 0.71 ≥ threshold 0.62", not "Great match!".
 - Plain words: use, not utilize/leverage; is, not serves as.
+
+GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose up, wait for healthz, load a fixture index, publish 3 fixture Events to events.raw, assert deliveries in the Firestore emulator carry route + hops, kill matcher-1 and assert no lost matches. Verify: `make e2e`
