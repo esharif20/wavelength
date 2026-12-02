@@ -1,0 +1,36 @@
+[project]
+name = "briefing"
+version = "0.1.0"
+description = "Wavelength Briefing writer: activation-steered streaming over WebSocket"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "torch>=2.5",
+    "transformers>=4.46",
+    "accelerate>=1.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "google-cloud-firestore>=2.19",
+    "numpy>=1.26",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+build = [
+    "sentence-transformers>=3",
+]
+mlx = [
+    "mlx-lm>=0.20; sys_platform == 'darwin'",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["briefing"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
