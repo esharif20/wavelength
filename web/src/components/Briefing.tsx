@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { segments, useBriefing, type SocketFactory } from "../lib/briefing";
 import { useConcepts } from "../lib/hooks";
+import { useSession } from "../lib/session";
 import type { Subscription, Weights } from "../lib/types";
 import { Radar } from "./Radar";
 
 export function Briefing({ sub, factory }: { sub: Subscription; factory?: SocketFactory }) {
   const { concepts } = useConcepts();
+  const { role } = useSession();
   const [weights, setWeights] = useState<Weights>(sub.weights ?? {});
   const { state, start, stop, setWeights: sendWeights } = useBriefing(sub.id, factory);
   const live = state.status === "streaming" || state.status === "connecting";
@@ -41,6 +43,8 @@ export function Briefing({ sub, factory }: { sub: Subscription; factory?: Socket
             {state.budgetRemainingS !== null && ` · ${Math.floor(state.budgetRemainingS / 60)} GPU min left today`}
           </span>
         </div>
+
+        {role !== "owner" && <p className="mx-4 mb-2 mt-0 text-xs text-soft" role="note">Sandbox: 3 briefings per visitor per day, from a shared daily GPU budget.</p>}
 
         {state.error && (
           <div role="alert" className="mx-4 mb-2 bg-sunken p-3 text-sm">

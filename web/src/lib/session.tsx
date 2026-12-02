@@ -14,7 +14,11 @@ export type Role = "loading" | "owner" | "public";
 export interface Sandbox {
   token: string;
   subscription: Subscription;
+  /** ms epoch when the browser stored it; the server expires it after 1 h. */
+  savedAt?: number;
 }
+
+const SANDBOX_TTL_MS = 60 * 60 * 1000;
 
 export interface Session {
   role: Role;
@@ -42,7 +46,8 @@ const SANDBOX_KEY = "wl-sandbox";
 function loadSandbox(): Sandbox | null {
   try {
     const raw = sessionStorage.getItem(SANDBOX_KEY);
-    return raw ? (JSON.parse(raw) as Sandbox) : null;
+    const s = raw ? (JSON.parse(raw) as Sandbox) : null;
+    return s && s.savedAt && Date.now() - s.savedAt < SANDBOX_TTL_MS ? s : null;
   } catch {
     return null;
   }
@@ -101,7 +106,7 @@ export function SessionProvider({
     setSandboxError(null);
     try {
       const s = await api.sandbox();
-      const next = { token: s.token, subscription: s.subscription };
+      const next = { token: s.token, subscription: s.subscription, savedAt: Date.now() };
       sessionStorage.setItem(SANDBOX_KEY, JSON.stringify(next));
       setSandbox(next);
     } catch (e) {

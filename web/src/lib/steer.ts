@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Api } from "./api";
+import { ApiRequestError, type Api } from "./api";
 import { debounce } from "./debounce";
 import { compactWeights } from "./weights";
 import type { ReplayMatch, Subscription, Weights } from "./types";
@@ -67,7 +67,11 @@ export function useSteer(api: Api, sub: Subscription): Steer {
         } catch (e) {
           if (mine !== seq.current) return;
           setSave("error");
-          setError(e instanceof Error ? e.message : "Could not save");
+          setError(
+            e instanceof ApiRequestError && e.code === "rate_limited"
+              ? "Too many changes in a minute. The sandbox allows 10. Wait a moment."
+              : e instanceof Error ? e.message : "Could not save",
+          );
         }
       }, STEER_DEBOUNCE_MS),
     [api, sub.id],
