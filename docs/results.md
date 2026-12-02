@@ -25,3 +25,29 @@ PyTorch text, unsteered: '**Briefing: Three New Papers on Efficient Transformer 
 
 PyTorch text, steering on from token 50 (after the switch): '.\n\n**Key Points of the Briefing**\n\n1. **Introduction to the Transformers and their Environments**\n   - The vast expanses of the oceans and the vast expanses of the continents, the vast expanses of the icebergs, the'
 
+## Briefing steering directions
+
+Built 2026-12-02 by `python -m briefing.directions` on Apple M1 Pro (MPS, fp16, 1409 s under heavy machine load), from the ml lane's draft `concepts/curated.json` (8 Concepts, 14 positives and 14 negatives each). Full evidence, including sample texts per strength: `services/briefing/briefing/data/act.qwen2.5-1.5b.json`.
+
+Method: mean difference of layer outputs over positives vs negatives, each in two chat templates (token 0 excluded). Layer sweep at layers 8, 11, 14, 17, 20 of 28: for each Concept, steer greedy generation (48 tokens, 2 fixture prompts, both signs) up a ladder of strengths (0.15 to 0.6 of the layer's median residual norm) until incoherent, and score the best coherent shift as (E(text+) − E(text−))·d_embed with bge-small. Coherent means prompt-conditioned perplexity under the unsteered model ≤ 7.0× the unsteered text's and distinct-bigram ratio ≥ 0.5; the 7× gate was set by reading a full ladder (fluent at 5.4×, broken at 10.6×).
+
+Layer sweep, mean best shift: L8 0.213 · L11 0.212 · L14 0.245 · L17 0.255 · L20 0.241. Chosen: layer 17 (median residual norm 62.2).
+
+Directions were orthogonalised (Gram-Schmidt, curated order). Largest raw overlaps: practical·systems 0.55, systems·frontier −0.45, practical·frontier −0.42, beginner·substance −0.43.
+
+| Concept | Max strength (× residual norm) | Delta norm at full weight | bge shift at max | Max perplexity ratio at max | Cosine with raw direction after orthogonalisation |
+|---|---|---|---|---|---|
+| practical | 0.35 | 21.8 | 0.257 | 3.4 | 1.00 |
+| systems | 0.35 | 21.8 | 0.257 | 2.6 | 0.84 |
+| beginner | 0.5 | 31.1 | 0.134 | 5.7 | 0.93 |
+| substance | 0.5 | 31.1 | 0.296 | 4.4 | 0.89 |
+| open_code | 0.35 | 21.8 | 0.145 | 1.8 | 0.88 |
+| efficiency | 0.5 | 31.1 | 0.278 | 4.8 | 0.90 |
+| security | 0.5 | 31.1 | 0.364 | 3.0 | 0.91 |
+| frontier | 0.5 | 31.1 | 0.415 | 5.2 | 0.84 |
+
+Total delta norm is capped at 31.1 (the largest single maximum). All 8 Concepts at full weight under that cap stayed coherent on both prompts (perplexity ratios 3.0, 1.7).
+
+End to end (`try_ws.py`, real service, sampling at temperature 0.7, top-p 0.9, repetition penalty 1.1, same loaded machine): weights sent after token 40 applied at token 42 in both runs; decode 18.0 and 17.2 tok/s; the GPU guard's counter went from 600 s to 586.3 s for a 13.7 s stream. With security at +0.6 the text began calling the fixture items "vulnerabilities": steering changes framing and also invents claims, so the UI should label the Briefing as steered generation, not a factual summary.
+
+Not measured yet: the same on a Cloud Run L4; calibration against human judgement.

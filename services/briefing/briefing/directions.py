@@ -5,15 +5,15 @@
 Steps, each recorded in the output JSON so the choice can be checked:
 1. Mean difference of residual activations over templated positive vs negative texts,
    at every candidate layer (one forward pass per text captures all layers).
-2. Layer sweep: steer generation with each Concept at a fixed probe strength at each
-   candidate layer; judge the shift with bge-small (the embedder's model, independent of
+2. Layer sweep: steer generation with each Concept at each candidate layer, up a short
+   ladder of strengths until incoherent, keeping the best coherent shift; judge the shift with bge-small (the embedder's model, independent of
    the LM) as (E(steered+) - E(steered-)) . d_embed, where d_embed is the Concept's
    embedding-space direction. Incoherent samples score 0. Pick the best mean layer.
 3. Orthogonalise the unit directions at that layer (Gram-Schmidt, curated.json order) so
    one Concept's spoke doesn't silently move another's.
 4. Calibrate each Concept's max strength: the largest probe on a ladder where both signs
    stay coherent on every calibration prompt. Coherent = perplexity under the unsteered
-   model <= PPL_RATIO x the unsteered text's, and distinct-bigram ratio >= MIN_DISTINCT2
+   model <= PPL_RATIO x the unsteered text's (prompt-conditioned), and distinct-bigram ratio >= MIN_DISTINCT2
    (repetition has low perplexity, so perplexity alone misses it).
 5. norm_cap = the largest single calibrated strength; check all Concepts at +1 together.
 
@@ -36,10 +36,13 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from .prompt import build_messages, load_fixture, render
 from .steering import SteeringHook, decoder_layers, generate, layer_means, pick_device, typical_norm
 
-PPL_RATIO = 2.5
+# Set by reading a full ladder (practical, L14, 2026-12-02): text stayed fluent up to a
+# ratio of 5.4 (strength 0.5) and broke into fragments or left the topic at 10.6 (0.65).
+# Conditional perplexity rises with any style shift, so the gate sits between the two.
+PPL_RATIO = 7.0
 MIN_DISTINCT2 = 0.5
 SWEEP_FRACS = (0.3, 0.4, 0.5, 0.6, 0.7)
-SWEEP_PROBE = 0.6  # probe strength as a fraction of the layer's median residual norm
+SWEEP_LADDER = (0.15, 0.3, 0.45, 0.6)  # fractions of the layer's median residual norm
 LADDER = (0.2, 0.35, 0.5, 0.65, 0.8, 1.0, 1.2)
 GEN_TOKENS = 48
 
@@ -99,26 +102,61 @@ class Judge:
 
 
 class Runner:
+    """Greedy generation for several deltas x all calibration prompts in one batch.
+
+    The hook's delta has shape [rows, 1, hidden], so each row gets its own steering;
+    decode is memory-bound, so a batch of 4-8 rows costs about the same as one.
+    """
+
     def __init__(self, model, tok, device, prompts: list[str]):
         self.model, self.tok, self.device = model, tok, device
+        tok.padding_side = "left"
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        self.prompts = prompts
         self.prompt_ids = [tok(p, return_tensors="pt").input_ids.to(device) for p in prompts]
-        self.base = []
-        for ids in self.prompt_ids:
-            g = list(generate(model, None, ids, GEN_TOKENS))
-            self.base.append((g, perplexity(model, ids, g)))
+        self.stop_ids = {tok.eos_token_id, tok.pad_token_id, tok.convert_tokens_to_ids("<|im_end|>")}
+        self.base = [(g, perplexity(model, ids, g)) for g, ids in zip(self._generate(None, [None]), self.prompt_ids)]
 
-    def sample(self, layer: int, delta: torch.Tensor) -> list[dict]:
-        hook = SteeringHook(decoder_layers(self.model)[layer])
-        out = []
+    @torch.inference_mode()
+    def _generate(self, layer: int | None, deltas: list[torch.Tensor | None]) -> list[list[int]]:
+        n_p = len(self.prompts)
+        enc = self.tok(self.prompts * len(deltas), return_tensors="pt", padding=True).to(self.device)
+        hook = SteeringHook(decoder_layers(self.model)[layer]) if layer is not None else None
+        if hook is not None:
+            hidden = next(d for d in deltas if d is not None).shape[-1]
+            zero = torch.zeros(hidden, device=self.device, dtype=self.model.dtype)
+            rows = [d if d is not None else zero for d in deltas for _ in range(n_p)]
+            hook.delta = torch.stack(rows)[:, None, :]
         try:
-            for ids, (_, base_ppl) in zip(self.prompt_ids, self.base):
-                g = list(generate(self.model, hook, ids, GEN_TOKENS, delta_fn=lambda i: delta))
-                out.append({"ids": g, "ppl_ratio": perplexity(self.model, ids, g) / base_ppl, "distinct2": distinct2(g)})
+            out = self.model.generate(**enc, max_new_tokens=GEN_TOKENS, do_sample=False, pad_token_id=self.tok.pad_token_id)
         finally:
-            hook.remove()
-        for o in out:
-            o["coherent"] = o["ppl_ratio"] <= PPL_RATIO and o["distinct2"] >= MIN_DISTINCT2
-            o["text"] = self.tok.decode(o.pop("ids"), skip_special_tokens=True)
+            if hook is not None:
+                hook.remove()
+        res = []
+        for row in out[:, enc.input_ids.shape[1]:].tolist():
+            cut = next((i for i, t in enumerate(row) if t in self.stop_ids), len(row))
+            res.append(row[:cut] or row[:1])
+        return res
+
+    def sample_many(self, layer: int, deltas: list[torch.Tensor]) -> list[list[dict]]:
+        """For each delta, one result per calibration prompt."""
+        gens = self._generate(layer, deltas)
+        n_p = len(self.prompts)
+        out = []
+        for k in range(len(deltas)):
+            per = []
+            for j in range(n_p):
+                g = gens[k * n_p + j]
+                ppl_ratio = perplexity(self.model, self.prompt_ids[j], g) / self.base[j][1]
+                d2 = distinct2(g)
+                per.append({
+                    "text": self.tok.decode(g, skip_special_tokens=True),
+                    "ppl_ratio": ppl_ratio,
+                    "distinct2": d2,
+                    "coherent": ppl_ratio <= PPL_RATIO and d2 >= MIN_DISTINCT2,
+                })
+            out.append(per)
         return out
 
 
@@ -133,13 +171,16 @@ def gram_schmidt(vs: list[torch.Tensor]) -> list[torch.Tensor]:
 
 
 def main() -> None:
+    global PPL_RATIO
     ap = argparse.ArgumentParser()
     ap.add_argument("--concepts", type=Path, required=True, help="concepts/curated.json")
     ap.add_argument("--vectors-dir", type=Path, default=None, help="default: <concepts dir>/vectors")
     ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     ap.add_argument("--tag", default="qwen2.5-1.5b")
+    ap.add_argument("--ppl-ratio", type=float, default=PPL_RATIO)
     ap.add_argument("--layers", type=str, default=None, help="comma list; default from SWEEP_FRACS")
     args = ap.parse_args()
+    PPL_RATIO = args.ppl_ratio
     t_start = time.time()
 
     concepts = json.loads(args.concepts.read_text())
@@ -166,7 +207,7 @@ def main() -> None:
 
     def probe(L: int, cid: str, u: torch.Tensor, strength: float) -> dict:
         d = (u * strength * resid[L]).to(device=device, dtype=dtype)
-        pos, neg = runner.sample(L, d), runner.sample(L, -d)
+        pos, neg = runner.sample_many(L, [d, -d])
         shifts = [judge.shift(cid, p["text"], n["text"]) for p, n in zip(pos, neg)]
         coherent = all(s["coherent"] for s in pos + neg)
         return {
@@ -175,8 +216,8 @@ def main() -> None:
             "shift": float(np.mean(shifts)),
             "max_ppl_ratio": max(s["ppl_ratio"] for s in pos + neg),
             "min_distinct2": min(s["distinct2"] for s in pos + neg),
-            "sample_pos": pos[0]["text"][:200],
-            "sample_neg": neg[0]["text"][:200],
+            "sample_pos": pos[0]["text"][:300],
+            "sample_neg": neg[0]["text"][:300],
         }
 
     # 2. layer sweep
@@ -185,8 +226,15 @@ def main() -> None:
         scores = {}
         for c in concepts:
             u = raw[c["id"]][L] / raw[c["id"]][L].norm()
-            r = probe(L, c["id"], u, SWEEP_PROBE)
-            scores[c["id"]] = r["shift"] if r["coherent"] else 0.0
+            # Score each layer at its own best coherent strength: a fixed probe would favour
+            # whichever layer tolerates that strength, not the one that steers best.
+            best = 0.0
+            for strength in SWEEP_LADDER:
+                r = probe(L, c["id"], u, strength)
+                if not r["coherent"]:
+                    break
+                best = max(best, r["shift"])
+            scores[c["id"]] = best
         sweep[L] = {"mean_shift": float(np.mean(list(scores.values()))), "per_concept": scores, "resid_norm": resid[L]}
         print(f"sweep L{L} mean_shift={sweep[L]['mean_shift']:.4f}", flush=True)
     layer = max(layers, key=lambda L: sweep[L]["mean_shift"])
@@ -224,7 +272,7 @@ def main() -> None:
     norm_cap = max(v["max_scale"] for v in calib.values())
     combined = sum(u * calib[c["id"]]["max_scale"] for c, u in zip(concepts, ortho))
     combined = combined * min(1.0, norm_cap / float(combined.norm()))
-    comb = runner.sample(layer, combined.to(device=device, dtype=dtype))
+    comb = runner.sample_many(layer, [combined.to(device=device, dtype=dtype)])[0]
 
     vectors_dir.mkdir(parents=True, exist_ok=True)
     for c, u in zip(concepts, ortho):
@@ -243,7 +291,7 @@ def main() -> None:
         "method": {
             "ppl_ratio_max": PPL_RATIO,
             "min_distinct2": MIN_DISTINCT2,
-            "sweep_probe": SWEEP_PROBE,
+            "sweep_ladder": SWEEP_LADDER,
             "ladder": LADDER,
             "gen_tokens": GEN_TOKENS,
             "decode": "greedy",
