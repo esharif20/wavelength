@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "@fontsource-variable/schibsted-grotesk";
+@import "@fontsource/geist-mono/400.css";
+@import "@fontsource/geist-mono/500.css";
+
+/* Tokens from .tsf/research/ui-references.md. Vermilion means "matched / yours"; teal ramp means time; grey is everything else. */
+:root, :root[data-theme="light"] {
+  --ground: #E9ECE7;
+  --panel: #F4F6F2;
+  --sunken: #DDE1DB;
+  --ink: #101714;
+  --ink-soft: #4A5650;
+  --match: #E8431F;
+  --miss: #8A948E;
+  --t1: #BFD8D2; --t2: #6FB3A6; --t3: #2E8B7A; --t4: #145A4E;
+  --warn: #C98A00;
+  --fault: #B3261E;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+:root[data-theme="dark"] {
+  --ground: #0F1412;
+  --panel: #171D1A;
+  --sunken: #0B0F0D;
+  --ink: #E8ECE6;
+  --ink-soft: #9AA69F;
+  --match: #FF5C38;
+  --miss: #5C6761;
+  --t1: #1F3B36; --t2: #2F6B5F; --t3: #4FA392; --t4: #8ED6C3;
+  --warn: #E6A91A;
+  --fault: #FF7A70;
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-soft: var(--ink-soft);
+  --color-match: var(--match);
+  --color-miss: var(--miss);
+  --color-warn: var(--warn);
+  --color-fault: var(--fault);
+  --color-t1: var(--t1); --color-t2: var(--t2); --color-t3: var(--t3); --color-t4: var(--t4);
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  overflow: hidden; /* single-screen workbench: panels scroll, the page does not */
+}
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--match); outline-offset: 2px; }
+
+/* Panels enter once on mount; nothing loops. */
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise .3s var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* uPlot sits on the panel tone */
+.uplot { font-family: var(--font-mono); }
+.u-legend { color: var(--ink-soft); font-size: 12px; }
