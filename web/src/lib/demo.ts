@@ -1,3 +1,4 @@
+import { placement } from "./placement";
 import { useEffect, useState } from "react";
 import { rescore, type SubDots } from "./rescore";
 import type { Concept, Delivery, Run, Subscription, Weights } from "./types";
@@ -76,8 +77,10 @@ export function sampleDelivery(d: DemoData, it: FeedItem): Delivery {
   const t0 = Date.parse(it.event.published_at) + 60_000 * r(3, 2, 40);
   const embed = cold ? 3515 : r(5, 60, 120);
   const route = r(9, 30, 80);
+  // Sharded mode asks every shard once, from its first replica in the rendezvous placement.
+  const place = placement();
   const calls = [0, 1, 2].map((m) => ({
-    worker: `matcher-${m}`, shards: [m * 4, m * 4 + 1, m * 4 + 2, m * 4 + 3],
+    worker: `matcher-${m}`, shards: Object.keys(place).map(Number).filter((sh) => place[sh][0] === `matcher-${m}`),
     status: (m === 1 && h % 5 === 0 ? "hedged" : "ok") as Delivery["route"]["calls"][number]["status"],
     latency_us: (m === 1 && h % 5 === 0 ? 61 : r(13 + m, 3, 7)) * 1000,
   }));

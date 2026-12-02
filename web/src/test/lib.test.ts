@@ -1,3 +1,4 @@
+import { shardRuns, shardsByWorker } from "../lib/placement";
 import { hopSpans } from "../lib/hops";
 import { pointToWeight, spokeAngle, splitLabel, weightToRadius } from "../components/Radar";
 import { debounce } from "../lib/debounce";
@@ -59,5 +60,16 @@ describe("demo re-scoring", () => {
     expect(items.map((i) => [i.id, i.above])).toEqual([["d1", true], ["d2", false]]);
     // Pulling hard away from "practical" drops the first item under the bar.
     expect(scoreDemo(demo as never, { practical: -0.6 }, 0.6)[0].above).toBe(false);
+  });
+});
+
+describe("shard placement", () => {
+  it("reproduces the deployed rendezvous placement (12 shards, 2 replicas)", () => {
+    expect(shardsByWorker()).toEqual({
+      "matcher-0": [0, 1, 3, 4, 5, 7, 8, 9, 10, 11],
+      "matcher-1": [0, 1, 2, 4, 5, 6, 8, 9, 10, 11],
+      "matcher-2": [2, 3, 6, 7],
+    });
+    expect(shardRuns([0, 1, 3, 4, 5, 7, 8, 9, 10, 11])).toBe("0-1, 3-5, 7-11");
   });
 });
