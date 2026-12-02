@@ -54,12 +54,13 @@ def inject(tex: str) -> str:
 
 def _env(tmp: str) -> dict[str, str]:
     bin_dir = str(Path(pdflatex_bin()).parent)
+    # No HOME on purpose: with none set, TeX has no user tree to read config or files from.
     return {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "HOME": tmp,
         "TMPDIR": tmp,
+        "TEXMFOUTPUT": tmp,
         "TEXMFVAR": f"{tmp}/var",
-        "TEXMFCACHE": f"{tmp}/var",
+        "TEXMFCACHE": f"{tmp}/cache",
         "openin_any": "p",
         "openout_any": "p",
         "shell_escape": "f",
@@ -94,6 +95,8 @@ def _parse_lines(path: Path) -> dict[str, int]:
 def run(tex: str, want_lines: bool = False) -> Result:
     full = inject(tex)
     with _slots, tempfile.TemporaryDirectory(prefix="latex-") as tmp:
+        Path(tmp, "var").mkdir()
+        Path(tmp, "cache").mkdir()
         Path(tmp, "job.tex").write_text(full, encoding="utf-8")
         cmd = [pdflatex_bin(), "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error",
                "-jobname=job", "job.tex"]

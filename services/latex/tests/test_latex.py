@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+import guard
 from fastapi.testclient import TestClient
 
 import runner
@@ -51,7 +53,7 @@ def test_overflow():
     assert r.json()["pages"] > 1 and r.json()["overflow"] is True
 
 
-@pytest.mark.parametrize("body", [
+REJECTED = [
     "\\write18{id}",
     "\\immediate\\write18{id}",
     "\\input{/etc/passwd}",
@@ -65,7 +67,39 @@ def test_overflow():
     "\\directlua{os.execute('id')}",
     "\\usepackage{shellesc}",
     "\\usepackage[x]{minted}",
-])
+    "^^5cinput{/etc/passwd}",
+    "\\expandafter\\csname input\\endcsname{/etc/passwd}",
+    "\\lowercase{\\INPUT{/etc/passwd}}",
+    "\\uppercase{\\input{/etc/passwd}}",
+    "\\def\\x{\\input}\\x{/etc/passwd}",
+    "\\let\\x\\input \\x{/etc/passwd}",
+    "\\scantokens{\\input{/etc/passwd}}",
+    "\\directlua{os.execute(\"id\")}",
+    "\\luaescapestring{x}",
+    "\\usepackage{/etc/passwd}",
+    "\\usepackage{../x}",
+    "\\usepackage{~/x}",
+    "\\usepackage{ok,bashful}",
+    "\\RequirePackage{filecontents}",
+    "\\inp\\input{glyphtounicode}ut{/etc/passwd}",
+    "\\input{glyphtounicode.tex}",
+    "\\input{/usr/share/glyphtounicode}",
+]
+
+
+def test_glyphtounicode_is_the_one_input_allowed():
+    guard.check(mini("\\input{glyphtounicode}\n\\pdfgentounicode=1"))
+
+
+@pytest.mark.parametrize("body", REJECTED)
+def test_guard_itself_rejects(body):
+    # The endpoint also returns invalid when TeX errors, so this pins the
+    # rejection on the guard rather than on TeX happening to choke.
+    with pytest.raises(guard.Rejected):
+        guard.check(mini(body))
+
+
+@pytest.mark.parametrize("body", REJECTED)
 def test_rejected(body):
     r = client.post("/compile", json={"tex": mini(body)})
     assert r.status_code == 400 and r.json()["code"] == "invalid"
@@ -77,14 +111,14 @@ def test_too_large():
 
 
 def test_tex_error_has_log():
-    r = client.post("/compile", json={"tex": mini("\\undefinedmacro")})
+    r = client.post("/compile", json={"tex": mini("\\begin{nosuchenv}")})
     assert r.status_code == 400 and r.json()["code"] == "invalid"
-    assert "Undefined control sequence" in r.json()["message"]
+    assert "nosuchenv" in r.json()["message"]
 
 
 def test_timeout():
     t = time.time()
-    r = client.post("/compile", json={"tex": mini("\\def\\x{\\x}\\x")})
+    r = client.post("/compile", json={"tex": mini("\\newcommand{\\x}{\\x}\\x")})
     assert r.status_code == 422 and r.json()["code"] == "timeout"
     assert time.time() - t < 12
 
@@ -98,3 +132,35 @@ def test_runner_input_absolute_path_without_prefilter():
         assert e.code == "invalid"
     else:
         pytest.xfail(f"openin_any=p did not block the read ({res.pages} pages)")
+
+
+def test_env_has_no_home_and_texmf_dirs_in_job_dir():
+    env = runner._env("/work/job")
+    assert "HOME" not in env
+    for k in ("TEXMFOUTPUT", "TEXMFVAR", "TEXMFCACHE"):
+        assert env[k] == "/work/job" or env[k].startswith("/work/job/")
+    assert env["shell_escape"] == "f" and env["openin_any"] == "p" and env["openout_any"] == "p"
+
+
+def test_run_uses_empty_fresh_dir_with_only_our_files(monkeypatch):
+    seen = {}
+    real = runner.subprocess.Popen
+
+    def spy(cmd, cwd, **kw):
+        seen["before"] = sorted(p.name for p in Path(cwd).iterdir())
+        seen["env"] = kw["env"]
+        return real(cmd, cwd=cwd, **kw)
+
+    monkeypatch.setattr(runner.subprocess, "Popen", spy)
+    runner.run(mini("hi"))
+    assert seen["before"] == ["cache", "job.tex", "var"]
+    assert "HOME" not in seen["env"]
+
+
+@pytest.mark.parametrize("body", [
+    "\\textbf{a}\\\\ \\& \\% \\$ \\# \\_ \\{ \\} x\\-y \\'e \\`e \\\"o \\^o \\~n \\.e \\=e",
+    "% \\input{/etc/passwd} in a comment\ntext",
+])
+def test_allowed_syntax(body):
+    r = client.post("/compile", json={"tex": mini(body)})
+    assert r.status_code == 200, r.text
