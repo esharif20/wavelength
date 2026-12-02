@@ -13,6 +13,9 @@ export interface Identity {
   sandboxToken?: string;
 }
 
+/** Starting interest for sandbox visitors; they steer it from here. */
+export const SANDBOX_TEXT = "Efficient inference for small language models";
+
 export class ApiRequestError extends Error {
   constructor(public status: number, public code: ApiError["code"] | "network", message: string) {
     super(message);
@@ -82,7 +85,8 @@ export function createApi(getIdentity: () => Identity | Promise<Identity>, base 
     deliveries: (id, limit = 50) =>
       call("GET", `/subscriptions/${encodeURIComponent(id)}/deliveries?limit=${limit}`),
     feedback: (did, value) => call("POST", `/deliveries/${encodeURIComponent(did)}/feedback`, { value }),
-    sandbox: () => call("POST", "/sandbox"),
+    // The api requires a JSON body with the subscription text.
+    sandbox: () => call("POST", "/sandbox", { text: SANDBOX_TEXT }),
     startRun: (b) => call("POST", "/lab/runs", b),
     listRuns: () => call("GET", "/lab/runs"),
     getRun: (id) => call("GET", `/lab/runs/${encodeURIComponent(id)}`),
