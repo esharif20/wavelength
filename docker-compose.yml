@@ -21,7 +21,7 @@ services:
     mem_limit: 768m
   gcs:
     image: fsouza/fake-gcs-server
-    command: -scheme http -port 4443 -external-url http://gcs:4443 -backend memory
+    command: -scheme http -port 4443 -external-url http://gcs:4443 -public-host gcs:4443 -backend memory
     ports: ["4443:4443"]
     mem_limit: 256m
   pubsub-init:
@@ -32,6 +32,7 @@ services:
   embedder:
     build: services/embedder
     environment: *gcp-env
+    volumes: ["./snapshot:/snapshot:ro"]
     ports: ["8001:8001"]
     mem_limit: 1g
   router:

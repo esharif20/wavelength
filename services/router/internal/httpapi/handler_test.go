@@ -98,9 +98,11 @@ func TestPush(t *testing.T) {
 }
 
 func TestHealthz(t *testing.T) {
-	w := do(New(&fakeRouter{}, &fakePub{}), "GET", "/healthz", "")
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ok":true}` {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	for _, p := range []string{"/healthz", "/health"} {
+		w := do(New(&fakeRouter{}, &fakePub{}), "GET", p, "")
+		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ok":true}` {
+			t.Fatalf("%s: %d %s", p, w.Code, w.Body)
+		}
 	}
 }
 

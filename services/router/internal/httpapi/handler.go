@@ -29,9 +29,13 @@ type Router interface {
 func New(r Router, pub Publisher) http.Handler {
 	h := &handler{r: r, pub: pub}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	health := func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-	})
+	}
+	// Cloud Run's front end answers /healthz itself (paths ending in z are
+	// reserved), so /health is the path that reaches the container there.
+	mux.HandleFunc("GET /healthz", health)
+	mux.HandleFunc("GET /health", health)
 	mux.HandleFunc("POST /push", h.push)
 	mux.HandleFunc("POST /admin/faults", h.faults)
 	return mux

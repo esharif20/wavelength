@@ -24,7 +24,7 @@ def gpu() -> str:
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = {"ok": True} if self.path == "/healthz" else {
+        body = {"ok": True} if self.path in ("/health", "/healthz") else {
             "gpu": gpu(),
             "instance_uptime_s": round(time.time() - STARTED, 3),
             "revision": os.environ.get("K_REVISION", ""),

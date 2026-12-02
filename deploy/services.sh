@@ -80,7 +80,9 @@ deploy_service() {
       ENV_EXTRA="@AUTH_MODE=firebase@EMBEDDER_URL=$(url embedder)@ROUTER_URL=$(url router)@MATCHERS=${m}"
       ENV_EXTRA+="@PUSH_SA=${PUSH_SA}@PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
       ENV_EXTRA+="@ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
-      deploy api --port 8000 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 40 --cpu-boost \
+      # One instance: the api's in-process lock is the index writer lock
+      # (GH-9 review); a second instance could write a conflicting version.
+      deploy api --port 8000 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 40 --cpu-boost \
         --set-secrets SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest \
         $(gcs_mount concepts assets/concepts /concepts) \
         $(gcs_mount labout assets/lab-out /lab-out)

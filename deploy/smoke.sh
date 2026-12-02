@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check the deployed system.
-#   PROJECT_ID=... bash deploy/smoke.sh          # GH-3: every deployed service answers /healthz
+#   PROJECT_ID=... bash deploy/smoke.sh          # GH-3: every deployed service answers /health
+# (/health, not /healthz: Cloud Run's front end answers paths ending in z.)
 #   PROJECT_ID=... bash deploy/smoke.sh --full   # GH-16: every service deployed and healthy,
 #                                                #   push subscriptions point at them, hosting is live
 # Private services are called with your gcloud identity token, so the
@@ -28,16 +29,16 @@ healthz() { # service
   local auth=()
   case " ${PUBLIC_SERVICES} " in *" $1 "*) ;; *) [ -n "$tok" ] && auth=(-H "Authorization: Bearer ${tok}") ;; esac
   # A cold GPU instance can take tens of seconds; CPU ones a few.
-  body="$(curl -sS --max-time 180 -w '\n%{http_code} %{time_total}s' ${auth[@]+"${auth[@]}"} "$u/healthz" 2>&1 || true)"
+  body="$(curl -sS --max-time 180 -w '\n%{http_code} %{time_total}s' ${auth[@]+"${auth[@]}"} "$u/health" 2>&1 || true)"
   code="$(tail -n1 <<<"$body")"
   if [[ "$code" == 200* ]] && grep -q '"ok":[[:space:]]*true' <<<"$body"; then
-    ok "$1 /healthz ${code#200 } ($u)"
+    ok "$1 /health ${code#200 } ($u)"
   else
-    bad "$1 /healthz: $(tr '\n' ' ' <<<"$body" | cut -c1-200)"
+    bad "$1 /health: $(tr '\n' ' ' <<<"$body" | cut -c1-200)"
   fi
 }
 
-log "healthz"
+log "health"
 seen=0
 for s in ${CPU_SERVICES} briefing gpu-hello; do
   [ "$s" = gpu-hello ] && $full && continue

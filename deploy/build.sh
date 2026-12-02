@@ -42,6 +42,6 @@ for s in ${images[@]+"${images[@]}"}; do
   cache=()
   # In GitHub Actions, reuse layers between runs (per-image scope).
   [ -n "${GITHUB_ACTIONS:-}" ] && cache=(--cache-from "type=gha,scope=$s" --cache-to "type=gha,mode=max,scope=$s")
-  docker buildx build --platform linux/amd64 -f "$df" ${cache[@]+"${cache[@]}"} \
+  docker buildx build --platform linux/amd64 --provenance=false -f "$df" ${cache[@]+"${cache[@]}"} \
     -t "${REGISTRY}/${s}:${IMAGE_TAG}" -t "${REGISTRY}/${s}:latest" --push "$(context "$s")"
 done
