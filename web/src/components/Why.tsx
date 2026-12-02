@@ -21,7 +21,7 @@ export function Why({ delivery, concepts }: { delivery: Delivery | null; concept
           </button>
         ))}
       </div>
-      <div role="tabpanel" className="min-h-0 flex-1 overflow-auto p-4">
+      <div role="tabpanel" tabIndex={0} className="min-h-0 flex-1 overflow-auto p-4">
         <h3 className="m-0 mb-1 text-base font-semibold leading-snug">
           <a href={delivery.event.url} target="_blank" rel="noreferrer" className="text-ink underline decoration-miss">{delivery.event.title}</a>
         </h3>
@@ -40,7 +40,7 @@ function WhyTab({ d, concepts }: { d: Delivery; concepts: Concept[] }) {
   const max = Math.max(0.001, ...rows.map((r) => Math.abs(r.value)));
   return (
     <>
-      <p className="num m-0 mb-3 text-sm text-match">{matchLine(d)}</p>
+      <p className="num m-0 mb-3 text-sm text-match-strong">{matchLine(d)}</p>
       <ul className="m-0 list-none p-0" aria-label="Contributions">
         {rows.map((r) => (
           <li key={r.key} className="grid grid-cols-[9rem_1fr_4rem] items-center gap-2 py-1 text-sm">
@@ -74,7 +74,7 @@ function RouteTab({ d }: { d: Delivery }) {
         Mode <span className="num">{d.route.mode}</span>, {d.route.shards.length} shards, {d.route.calls.length} matcher calls
         {d.route.degraded && <strong className="ml-2 text-warn">degraded: a shard lost both replicas</strong>}
       </p>
-      <table className="num w-full border-collapse text-xs">
+      <table className="num w-full border-collapse text-xs [&_td]:px-2 [&_td]:py-0.5 [&_th]:px-2 [&_th]:py-1">
         <thead><tr className="text-left text-soft"><th>Worker</th><th>Shards</th><th>Status</th><th className="text-right">ms</th></tr></thead>
         <tbody>
           {d.route.calls.map((c, i) => (

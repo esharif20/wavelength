@@ -1,5 +1,5 @@
 import { hopSpans } from "../lib/hops";
-import { pointToWeight, spokeAngle, weightToRadius } from "../components/Radar";
+import { pointToWeight, spokeAngle, splitLabel, weightToRadius } from "../components/Radar";
 import { debounce } from "../lib/debounce";
 import { delivery } from "./fixtures";
 
@@ -17,9 +17,9 @@ describe("radar maths", () => {
   it("round-trips weight through position", () => {
     const a = spokeAngle(2, 8);
     const r = weightToRadius(0.3, 0.6);
-    const x = 220 + r * Math.cos(a), y = 220 + r * Math.sin(a);
+    const x = 270 + r * Math.cos(a), y = 220 + r * Math.sin(a);
     expect(pointToWeight(x, y, a, 0.6)).toBeCloseTo(0.3, 6);
-    expect(weightToRadius(0, 0.6)).toBe(75);
+    expect(weightToRadius(0, 0.6)).toBe(80);
   });
 });
 
@@ -35,5 +35,13 @@ describe("debounce", () => {
     expect(f).toHaveBeenCalledOnce();
     expect(f).toHaveBeenCalledWith(3);
     vi.useRealTimers();
+  });
+});
+
+describe("splitLabel", () => {
+  it("wraps long names near the middle and leaves short ones", () => {
+    expect(splitLabel("Security")).toEqual(["Security"]);
+    expect(splitLabel("Practical implementation")).toEqual(["Practical", "implementation"]);
+    expect(splitLabel("Hype vs substance")).toEqual(["Hype vs", "substance"]);
   });
 });

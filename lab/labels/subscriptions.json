@@ -1,0 +1,5 @@
+[
+  {"id": "sub-serving", "text": "Following efficient serving and inference of large language models", "weights": {"practical": 0.5, "efficiency": 0.4, "frontier": -0.3}},
+  {"id": "sub-security", "text": "Keep me posted on security problems in machine learning systems and tooling", "weights": {"security": 0.5, "substance": 0.3, "open_code": 0.3}},
+  {"id": "sub-research", "text": "I want new research on language model reasoning and training", "weights": {"frontier": 0.5, "beginner": -0.4, "practical": -0.2}}
+]

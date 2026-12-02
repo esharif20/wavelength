@@ -1,0 +1,156 @@
+// Command ingest replays the frozen snapshot onto events.raw: POST /replay for
+// demos and POST /push/lab-run (Pub/Sub lab.runs) for Lab runs.
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"cloud.google.com/go/pubsub/v2"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/replay"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+type psPublisher struct{ p *pubsub.Publisher }
+
+func (p psPublisher) Publish(ctx context.Context, data []byte) error {
+	_, err := p.p.Publish(ctx, &pubsub.Message{Data: data}).Get(ctx)
+	return err
+}
+
+type server struct {
+	pub     replay.Publisher
+	events  []replay.Event
+	loadErr error
+
+	mu   sync.Mutex
+	runs map[string]bool // Lab run ids already started, so a redelivered lab.runs message does not replay twice
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func errJSON(w http.ResponseWriter, code int, c, msg string) {
+	writeJSON(w, code, map[string]string{"code": c, "message": msg})
+}
+
+func (s *server) replay(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RatePerS float64 `json:"rate_per_s"`
+		Count    int     `json:"count"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.RatePerS <= 0 || req.Count <= 0 {
+		errJSON(w, 400, "invalid", "body must be {rate_per_s>0, count>0}")
+		return
+	}
+	if s.loadErr != nil {
+		errJSON(w, 503, "invalid", "snapshot not loaded: "+s.loadErr.Error())
+		return
+	}
+	res, err := replay.Replay(r.Context(), s.events, s.pub, replay.Config{RatePerS: req.RatePerS, Count: req.Count}, time.Now)
+	if err != nil {
+		errJSON(w, 500, "invalid", err.Error())
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+// labRun handles a lab.runs push. It replays synchronously because Cloud Run
+// throttles CPU after the response; the push subscription's ack deadline must
+// cover count/rate_per_s.
+func (s *server) labRun(w http.ResponseWriter, r *http.Request) {
+	var push struct {
+		Message struct {
+			Data string `json:"data"`
+		} `json:"message"`
+	}
+	var cfg struct {
+		RunID    string  `json:"run_id"`
+		Mode     string  `json:"mode"`
+		K        int     `json:"k"`
+		RatePerS float64 `json:"rate_per_s"`
+		Count    int     `json:"count"`
+	}
+	raw, err := func() ([]byte, error) {
+		if err := json.NewDecoder(r.Body).Decode(&push); err != nil {
+			return nil, err
+		}
+		return base64.StdEncoding.DecodeString(push.Message.Data)
+	}()
+	if err == nil {
+		err = json.Unmarshal(raw, &cfg)
+	}
+	if err != nil || cfg.RunID == "" || cfg.RatePerS <= 0 || cfg.Count <= 0 {
+		// Permanent: ack so a malformed message is not retried forever.
+		slog.Error("bad lab.runs message", "err", err, "cfg", cfg)
+		w.WriteHeader(204)
+		return
+	}
+	if s.loadErr != nil {
+		slog.Error("snapshot not loaded", "err", s.loadErr)
+		w.WriteHeader(503)
+		return
+	}
+	s.mu.Lock()
+	started := s.runs[cfg.RunID]
+	s.runs[cfg.RunID] = true
+	s.mu.Unlock()
+	if started {
+		w.WriteHeader(204)
+		return
+	}
+	res, err := replay.Replay(r.Context(), s.events, s.pub, replay.Config{
+		RatePerS: cfg.RatePerS, Count: cfg.Count,
+		Run: &replay.RunInfo{RunID: cfg.RunID, Mode: cfg.Mode, K: cfg.K},
+	}, time.Now)
+	slog.Info("lab run replayed", "run_id", cfg.RunID, "published", res.Published, "skipped", res.Skipped, "err", err)
+	// Ack even a partial replay: events already published carry the run id,
+	// and a retry would publish them again.
+	w.WriteHeader(204)
+}
+
+func main() {
+	ctx := context.Background()
+	client, err := pubsub.NewClient(ctx, env("GOOGLE_CLOUD_PROJECT", "wavelength-local"))
+	if err != nil {
+		slog.Error("pubsub client", "err", err)
+		os.Exit(1)
+	}
+	p := client.Publisher(env("EVENTS_TOPIC", "events.raw"))
+	// Small batching delay: published_at is stamped before Publish, so batching
+	// time would show up as published→embedded latency.
+	p.PublishSettings.DelayThreshold = time.Millisecond
+	defer p.Stop()
+
+	s := &server{pub: psPublisher{p}, runs: map[string]bool{}}
+	path := env("SNAPSHOT_EVENTS", "/snapshot/events.jsonl")
+	s.events, s.loadErr = replay.Load(path)
+	slog.Info("snapshot", "path", path, "events", len(s.events), "err", s.loadErr)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
+	mux.HandleFunc("POST /replay", s.replay)
+	mux.HandleFunc("POST /push/lab-run", s.labRun)
+	addr := ":" + env("PORT", "8003")
+	slog.Info("ingest listening", "addr", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		slog.Error("serve", "err", err)
+		os.Exit(1)
+	}
+}

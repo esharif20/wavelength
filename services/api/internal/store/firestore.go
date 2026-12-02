@@ -1,0 +1,185 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	"google.golang.org/api/iterator"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// Firestore is the production Store. The client honours FIRESTORE_EMULATOR_HOST.
+type Firestore struct{ C *firestore.Client }
+
+func mapErr(err error) error {
+	switch status.Code(err) {
+	case codes.NotFound:
+		return ErrNotFound
+	case codes.AlreadyExists:
+		return ErrExists
+	}
+	return err
+}
+
+func get[T any](ctx context.Context, ref *firestore.DocumentRef) (T, error) {
+	var v T
+	snap, err := ref.Get(ctx)
+	if err != nil {
+		return v, mapErr(err)
+	}
+	err = snap.DataTo(&v)
+	return v, err
+}
+
+func all[T any](it *firestore.DocumentIterator, setID func(*T, string)) ([]T, error) {
+	defer it.Stop()
+	out := []T{}
+	for {
+		snap, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		var v T
+		if err := snap.DataTo(&v); err != nil {
+			return nil, err
+		}
+		setID(&v, snap.Ref.ID)
+		out = append(out, v)
+	}
+}
+
+func (f Firestore) GetUser(ctx context.Context, uid string) (User, error) {
+	return get[User](ctx, f.C.Collection("users").Doc(uid))
+}
+
+func (f Firestore) PutUser(ctx context.Context, uid string, u User) error {
+	_, err := f.C.Collection("users").Doc(uid).Set(ctx, u)
+	return err
+}
+
+func (f Firestore) CreateSubscription(ctx context.Context, s Subscription) error {
+	_, err := f.C.Collection("subscriptions").Doc(s.ID).Create(ctx, s)
+	return mapErr(err)
+}
+
+func (f Firestore) GetSubscription(ctx context.Context, id string) (Subscription, error) {
+	s, err := get[Subscription](ctx, f.C.Collection("subscriptions").Doc(id))
+	s.ID = id
+	return s, err
+}
+
+func (f Firestore) ListSubscriptions(ctx context.Context, owner string) ([]Subscription, error) {
+	it := f.C.Collection("subscriptions").Where("owner_uid", "==", owner).Documents(ctx)
+	return all(it, func(s *Subscription, id string) { s.ID = id })
+}
+
+func (f Firestore) UpdateSubscription(ctx context.Context, s Subscription) error {
+	// Update, not Set: it fails on a missing document, so a PATCH racing a
+	// DELETE cannot resurrect the subscription.
+	_, err := f.C.Collection("subscriptions").Doc(s.ID).Update(ctx, []firestore.Update{
+		{Path: "text", Value: s.Text},
+		{Path: "weights", Value: s.Weights},
+		{Path: "threshold", Value: s.Threshold},
+		{Path: "base_vector_uri", Value: s.BaseVectorURI},
+		{Path: "index_version", Value: s.IndexVersion},
+		{Path: "updated_at", Value: s.UpdatedAt},
+	})
+	return mapErr(err)
+}
+
+func (f Firestore) DeleteSubscription(ctx context.Context, id string) error {
+	_, err := f.C.Collection("subscriptions").Doc(id).Delete(ctx)
+	return mapErr(err)
+}
+
+func (f Firestore) CreateDelivery(ctx context.Context, d Delivery) error {
+	_, err := f.C.Collection("deliveries").Doc(d.ID).Create(ctx, d)
+	return mapErr(err)
+}
+
+func (f Firestore) GetDelivery(ctx context.Context, id string) (Delivery, error) {
+	d, err := get[Delivery](ctx, f.C.Collection("deliveries").Doc(id))
+	d.ID = id
+	return d, err
+}
+
+// ListDeliveries needs the composite index deliveries(sub_id ASC, hops.delivered DESC).
+func (f Firestore) ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error) {
+	it := f.C.Collection("deliveries").Where("sub_id", "==", subID).
+		OrderBy("hops.delivered", firestore.Desc).Limit(limit).Documents(ctx)
+	return all(it, func(d *Delivery, id string) { d.ID = id })
+}
+
+func (f Firestore) SetFeedback(ctx context.Context, id string, v int) error {
+	_, err := f.C.Collection("deliveries").Doc(id).Update(ctx, []firestore.Update{{Path: "feedback", Value: v}})
+	return mapErr(err)
+}
+
+func (f Firestore) DeleteDeliveries(ctx context.Context, subID string) (int, error) {
+	n := 0
+	bw := f.C.BulkWriter(ctx)
+	it := f.C.Collection("deliveries").Where("sub_id", "==", subID).Select().Documents(ctx)
+	defer it.Stop()
+	var jobs []*firestore.BulkWriterJob
+	for {
+		snap, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			bw.End()
+			return n, err
+		}
+		j, err := bw.Delete(snap.Ref)
+		if err != nil {
+			bw.End()
+			return n, err
+		}
+		jobs = append(jobs, j)
+	}
+	bw.End()
+	for _, j := range jobs {
+		if _, err := j.Results(); err != nil && status.Code(err) != codes.NotFound {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (f Firestore) PutEvent(ctx context.Context, e Event) error {
+	_, err := f.C.Collection("events").Doc(e.ID).Set(ctx, e)
+	return err
+}
+
+func (f Firestore) ListEvents(ctx context.Context, since time.Time) ([]Event, error) {
+	it := f.C.Collection("events").Where("published_at", ">=", since).Documents(ctx)
+	return all(it, func(e *Event, id string) { e.ID = id })
+}
+
+func (f Firestore) CreateRun(ctx context.Context, r Run) error {
+	_, err := f.C.Collection("runs").Doc(r.ID).Create(ctx, r)
+	return mapErr(err)
+}
+
+func (f Firestore) GetRun(ctx context.Context, id string) (Run, error) {
+	r, err := get[Run](ctx, f.C.Collection("runs").Doc(id))
+	r.ID = id
+	return r, err
+}
+
+func (f Firestore) ListRuns(ctx context.Context, limit int) ([]Run, error) {
+	it := f.C.Collection("runs").OrderBy("started_at", firestore.Desc).Limit(limit).Documents(ctx)
+	return all(it, func(r *Run, id string) { r.ID = id })
+}
+
+func (f Firestore) PutRun(ctx context.Context, r Run) error {
+	_, err := f.C.Collection("runs").Doc(r.ID).Set(ctx, r)
+	return err
+}

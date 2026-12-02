@@ -1,0 +1,124 @@
+package steer
+
+import (
+	"encoding/json"
+	"math"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+func randUnit(r *rand.Rand) []float64 {
+	v := make([]float64, vec.Dim)
+	for i := range v {
+		v[i] = r.NormFloat64()
+	}
+	u, _ := vec.Normalize(v)
+	return u
+}
+
+func testSet(r *rand.Rand) *Set {
+	return NewSet([]Concept{
+		{ID: "practical", MaxWeight: 0.6, Dir: randUnit(r)},
+		{ID: "security", MaxWeight: 0.6, Dir: randUnit(r)},
+	})
+}
+
+func TestSteerTwoDimsByHand(t *testing.T) {
+	// base = e1, d = e2, w = 1: steered = (e1+e2)/√2, Z = √2.
+	base := make([]float64, vec.Dim)
+	d := make([]float64, vec.Dim)
+	base[0], d[1] = 1, 1
+	s := NewSet([]Concept{{ID: "c", MaxWeight: 1, Dir: d}})
+	st, z := s.Steer(base, map[string]float64{"c": 1})
+	if math.Abs(z-math.Sqrt2) > 1e-12 || math.Abs(st[0]-1/math.Sqrt2) > 1e-12 || math.Abs(st[1]-1/math.Sqrt2) > 1e-12 {
+		t.Fatalf("steered %v %v, z %v", st[0], st[1], z)
+	}
+	// event = e2 scores 1/√2, all of it from the Concept.
+	ev := make([]float64, vec.Dim)
+	ev[1] = 1
+	score, c := s.Explain(ev, base, map[string]float64{"c": 1})
+	if math.Abs(score-1/math.Sqrt2) > 1e-12 || c["base"] != 0 || math.Abs(c["c"]-1/math.Sqrt2) > 1e-12 {
+		t.Fatalf("score %v contributions %v", score, c)
+	}
+}
+
+func TestContributionsAddToScore(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	s := testSet(r)
+	for i := 0; i < 50; i++ {
+		base, ev := randUnit(r), randUnit(r)
+		w := map[string]float64{"practical": r.Float64()*1.2 - 0.6, "security": r.Float64()*1.2 - 0.6}
+		st, _ := s.Steer(base, w)
+		score, c := s.Explain(ev, base, w)
+		sum := 0.0
+		for _, x := range c {
+			sum += x
+		}
+		if math.Abs(sum-score) > 1e-12 || math.Abs(score-vec.Dot(ev, st)) > 1e-12 {
+			t.Fatalf("sum %v score %v dot %v", sum, score, vec.Dot(ev, st))
+		}
+		if math.Abs(vec.Norm(st)-1) > 1e-12 {
+			t.Fatal("steered not unit")
+		}
+	}
+}
+
+func TestValidate(t *testing.T) {
+	s := testSet(rand.New(rand.NewPCG(3, 4)))
+	if err := s.Validate(map[string]float64{"practical": 0.6, "security": -0.6}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Validate(map[string]float64{"practical": 0.61}) == nil {
+		t.Fatal("over max_weight accepted")
+	}
+	if s.Validate(map[string]float64{"nope": 0.1}) == nil {
+		t.Fatal("unknown concept accepted")
+	}
+}
+
+// TestGolden checks the Go maths against concepts/golden.json from GH-10, to
+// 1e-5. It skips until the ml lane has committed the file.
+func TestGolden(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "..", "concepts")
+	raw, err := os.ReadFile(filepath.Join(dir, "golden.json"))
+	if os.IsNotExist(err) {
+		t.Skip("concepts/golden.json not present yet (GH-10)")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g struct {
+		Base          []float64          `json:"base"`
+		Weights       map[string]float64 `json:"weights"`
+		Steered       []float64          `json:"steered"`
+		Event         []float64          `json:"event"`
+		Score         float64            `json:"score"`
+		Contributions map[string]float64 `json:"contributions"`
+	}
+	if err := json.Unmarshal(raw, &g); err != nil {
+		t.Fatalf("golden.json: %v", err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := s.Steer(g.Base, g.Weights)
+	for i := range st {
+		if math.Abs(st[i]-g.Steered[i]) > 1e-5 {
+			t.Fatalf("steered[%d] = %v, golden %v", i, st[i], g.Steered[i])
+		}
+	}
+	score, c := s.Explain(g.Event, g.Base, g.Weights)
+	if math.Abs(score-g.Score) > 1e-5 {
+		t.Fatalf("score %v, golden %v", score, g.Score)
+	}
+	for k, want := range g.Contributions {
+		if math.Abs(c[k]-want) > 1e-5 {
+			t.Fatalf("contribution %s = %v, golden %v", k, c[k], want)
+		}
+	}
+}

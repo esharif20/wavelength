@@ -10,3 +10,4 @@ snapshot/raw/
 .env
 .env.*
 *.local
+go.work.sum
