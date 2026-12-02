@@ -60,14 +60,37 @@ type Event struct {
 	Trace       map[string]string `json:"trace"`
 
 	// Job fields (schemas/event.json). Research events leave them empty.
-	Location *struct {
-		Country *string `json:"country"`
-	} `json:"location"`
-	Seniority string `json:"seniority"`
-	Field     string `json:"field"`
-	Remote    string `json:"remote"`
-	Sponsor   *bool  `json:"sponsor"`
+	JobFields
 }
+
+// JobFields are the job parts of an Event, copied unchanged into the
+// Matches payload so the api can write a job Delivery without a lookup.
+// Objects the router does not read stay raw so no field is lost.
+type JobFields struct {
+	Kind         string          `json:"kind,omitempty"`
+	Lifecycle    string          `json:"lifecycle,omitempty"`
+	Company      json.RawMessage `json:"company,omitempty"`
+	Location     *Location       `json:"location,omitempty"`
+	Remote       string          `json:"remote,omitempty"`
+	Seniority    string          `json:"seniority,omitempty"`
+	Salary       json.RawMessage `json:"salary,omitempty"`
+	ClosesAt     *string         `json:"closes_at,omitempty"`
+	ApplyURL     *string         `json:"apply_url,omitempty"`
+	Sponsor      *bool           `json:"sponsor,omitempty"`
+	Requirements []string        `json:"requirements,omitempty"`
+	Field        string          `json:"field,omitempty"`
+	Skills       []string        `json:"skills,omitempty"`
+}
+
+type Location struct {
+	Raw     string  `json:"raw"`
+	Country *string `json:"country"`
+	City    *string `json:"city"`
+}
+
+// Closed reports a job Event that says the job has gone. It is routed with
+// no scan: it exists to retire deliveries, not to make new ones.
+func (e *Event) Closed() bool { return e.Kind == "job" && e.Lifecycle == "closed" }
 
 // Attrs is the filter attributes sent in MatchRequest.attrs. Empty and
 // unknown values are omitted so the matcher treats them as "does not say".
@@ -101,6 +124,7 @@ type EventInfo struct {
 	Title       string `json:"title"`
 	Text        string `json:"text"`
 	PublishedAt string `json:"published_at"`
+	JobFields
 }
 
 // Call is one Match RPC (or one in-process partition scan).
