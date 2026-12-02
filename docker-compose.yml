@@ -24,6 +24,10 @@ services:
     command: -scheme http -port 4443 -external-url http://gcs:4443 -public-host gcs:4443 -backend memory
     ports: ["4443:4443"]
     mem_limit: 256m
+  gcs-init:
+    image: curlimages/curl
+    depends_on: [gcs]
+    entrypoint: ["sh", "-c", "until curl -sf http://gcs:4443/storage/v1/b >/dev/null; do sleep 1; done; curl -s -X POST 'http://gcs:4443/storage/v1/b?project=wavelength-local' -H 'Content-Type: application/json' -d '{\"name\":\"wavelength-local\"}' >/dev/null; echo bucket ready"]
   pubsub-init:
     image: curlimages/curl
     depends_on: [pubsub]
@@ -36,11 +40,13 @@ services:
     ports: ["8001:8001"]
     mem_limit: 1g
   router:
+    depends_on: {gcs-init: {condition: service_completed_successfully}}
     build: {context: ., dockerfile: services/router/Dockerfile}
     environment: {<<: *gcp-env, MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000"}
     ports: ["8002:8002"]
     mem_limit: 512m
   matcher-0: &matcher
+    depends_on: {gcs-init: {condition: service_completed_successfully}}
     build: {context: ., dockerfile: services/matcher/Dockerfile}
     environment: {<<: *gcp-env, WORKER_ID: matcher-0}
     mem_limit: 256m
@@ -51,6 +57,7 @@ services:
     <<: *matcher
     environment: {<<: *gcp-env, WORKER_ID: matcher-2}
   api:
+    depends_on: {gcs-init: {condition: service_completed_successfully}}
     build: {context: ., dockerfile: services/api/Dockerfile}
     environment: {<<: *gcp-env, EMBEDDER_URL: "http://embedder:8001", MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000"}
     volumes: ["./concepts:/concepts:ro", "./lab/out:/lab-out:ro"]

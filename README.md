@@ -10,7 +10,7 @@ contribution of each Concept, the shards and matchers it went through, and the m
 A Briefing writer (Qwen2.5-1.5B) summarises your recent matches, and the same spider steers its activations
 while it writes: drag a spoke and the next tokens change.
 
-Live: not deployed yet.
+Live: pending (not deployed yet).
 
 ## 30-second demo
 
@@ -24,25 +24,7 @@ Live: not deployed yet.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  R[ingest<br/>replayer · pollers] -->|Event| T1[(Pub/Sub<br/>events.raw)]
-  T1 -->|push| E[embedder<br/>Python · bge-small]
-  E -->|Event + vector| T2[(Pub/Sub<br/>events.embedded)]
-  T2 -->|push| RT[router<br/>Go]
-  RT -->|gRPC Match| W0[matcher-0<br/>Go]
-  RT -->|gRPC Match| W1[matcher-1<br/>Go]
-  RT -->|gRPC Match| W2[matcher-2<br/>Go]
-  RT -->|Matches| T3[(Pub/Sub<br/>matches)]
-  T3 -->|push| API[api<br/>Go]
-  API --> FS[(Firestore)]
-  API --> GCS[(Cloud Storage<br/>index snapshots)]
-  W0 & W1 & W2 -.load snapshot vN.-> GCS
-  UI[web<br/>Firebase Hosting] -->|REST| API
-  FS -.realtime listeners.-> UI
-  UI <-->|WebSocket: tokens down, weights up| B[briefing<br/>Python · Qwen2.5-1.5B · L4 GPU]
-  T3 -. dead letters .-> DLQ[(matches.dlq)]
-```
+![Wavelength high-level architecture: services, Pub/Sub topics and stores in one GCP project](docs/architecture/01-high-level.svg)
 
 - Ingestion is asynchronous over Pub/Sub (at-least-once; every handler is idempotent, and a delivery is written
   create-if-absent on `{sub_id}__{event_id}`, so redelivery is a no-op).
@@ -54,7 +36,7 @@ flowchart LR
 - The Briefing adds Σ wᵢ·vᵢ to the residual stream at one decoder layer from a tensor owned by that stream, so
   slider changes apply from the next token and concurrent streams never share weights.
 
-Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Terms: [GLOSSARY.md](GLOSSARY.md).
+Six diagrams (high level, ingestion, routing, steering, failure and recovery, GCP deployment) with a legend: [docs/architecture/README.md](docs/architecture/README.md). Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Terms: [GLOSSARY.md](GLOSSARY.md).
 
 ## Results
 
@@ -63,23 +45,25 @@ Details: [docs/results.md](docs/results.md) and `lab/out/results/`.
 
 | Question | Result |
 |---|---|
-| Recall vs fan-out per routing mode | not measured yet (GH-21) |
-| p50 / p95 / p99 per hop | not measured yet (GH-21) |
-| Kill one matcher mid-run | not measured yet (GH-21) |
-| Steering vs LLM query rewriting | not measured yet (GH-21) |
-| Briefing decode speed, M1 Pro | PyTorch MPS fp16 24.6 tok/s with the steering hook, 24.9 without; MLX 4-bit 64.2 / 75.7 (measured under heavy machine load; see docs/results.md) |
-| Briefing on Cloud Run L4 | not measured yet |
+| Local end to end, one matcher stopped | Passed: `make e2e` on the Docker Compose stack loads a fixture index, publishes 3 Events and checks every expected Delivery; it then stops matcher-1 and checks again. No Delivery was lost before or after the stop. |
+| Semantic routing, offline (3,000 synthetic subscriptions, P = 16 partitions) | Nearest-k recall vs exact: 56.8% at k = 1, 75.3% at k = 2, 88.3% at k = 4. At k = 2, 94.1% of Events miss at least one match. Lossless bounded pruning skips 0% of partitions. |
+| Briefing decode speed, M1 Pro, Qwen2.5-1.5B | PyTorch MPS fp16: 24.6 tok/s with the steering hook, 24.9 without. MLX 4-bit: 64.2 / 75.7. The service end to end with sampling: 17.2-18.0 tok/s. All measured under heavy machine load. |
+| Mid-stream steering | Weights sent after token 40 applied at token 42; the text before the switch is identical to an unsteered run. |
+| Steering directions | Layer 17 of 28 chosen by a sweep judged with bge-small; 8 Concepts orthogonalised, each calibrated to the largest strength that stays coherent (0.35-0.5 of the residual norm). |
+| Experiment Lab runs on the deployed system (latency per hop, msgs/event, worker kill) | pending |
+| Steering vs LLM query rewriting (hand-labelled set) | pending |
+| Briefing on a Cloud Run L4 | pending |
 
 ### The negative result: semantic routing doesn't save work here
 
-The original idea was to route each event only to the matchers whose subscriptions could plausibly match, by
-clustering subscriptions and skipping clusters that are provably too far away. On real bge-small embeddings it
-skips nothing. Clusters are 25-49° wide and realistic thresholds (cosine 0.66-0.74) sit at 42-49°, so the
-lossless bound skipped 0.0% of partitions at every partition count from 4 to 32 (3000 synthetic subscriptions,
-1350 real arXiv and HN events; method and tables in [.tsf/research/pruning-check.md](.tsf/research/pruning-check.md)).
-Lossy nearest-k routing does save work but loses matches: querying 12.5% of partitions recovered 70.8% of matches,
-and 94.6% of events missed at least one. So production routing is hash sharding with replicas, the same shape as
-the Elasticsearch percolator, and semantic routing stays in the Experiment Lab as a measured negative result.
+The original idea was to send each Event only to the matchers whose subscriptions could plausibly match, by
+clustering subscriptions and skipping clusters that are provably too far away. On real bge-small embeddings the
+lossless version skips nothing: clusters are 25-49° wide and realistic thresholds (cosine 0.66-0.74) sit at 42-49°,
+so no Event is far enough from any cluster to rule it out. The lossy version, nearest-k, saves work only by losing
+matches: on 3,000 synthetic subscriptions in 16 partitions, querying the 2 nearest partitions (12.5% of the work)
+recovers 75.3% of matches, and 94.1% of Events miss at least one. So production routing is hash sharding with 2
+replicas per shard, the same shape as the Elasticsearch percolator, and semantic routing stays in the Experiment
+Lab as a measured negative result. Method and numbers: [docs/results.md](docs/results.md#semantic-routing).
 
 ## What changes at 10× and 1000×
 
@@ -106,6 +90,7 @@ make up          # emulators (Pub/Sub, Firestore, GCS) + all services in Docker 
 make briefing    # the Briefing writer on :8004 (downloads Qwen2.5-1.5B-Instruct, about 3 GB, on first run)
 make web         # the web app on :5173
 make test        # Go, Python and web tests
+make e2e         # end-to-end smoke on the Compose stack, including a stopped matcher
 ```
 
 Briefing on its own, without the rest of the stack (uses a fixture prompt):

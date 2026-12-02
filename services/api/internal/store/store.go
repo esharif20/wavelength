@@ -57,6 +57,7 @@ type Call struct {
 	Worker    string `firestore:"worker" json:"worker"`
 	Shards    []int  `firestore:"shards" json:"shards"`
 	Status    string `firestore:"status" json:"status"`
+	Role      string `firestore:"role" json:"role"` // primary|hedge|failover|broadcast|partition (schemas/matches.json)
 	LatencyUS int64  `firestore:"latency_us" json:"latency_us"`
 }
 
@@ -163,7 +164,9 @@ type Store interface {
 	GetDelivery(ctx context.Context, id string) (Delivery, error)
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
 	SetFeedback(ctx context.Context, id string, value int) error
-	DeleteDeliveries(ctx context.Context, subID string) (int, error)
+	// DeleteDeliveries removes a subscription's deliveries; a non-empty owner
+	// limits it to deliveries with that owner_uid.
+	DeleteDeliveries(ctx context.Context, subID, owner string) (int, error)
 
 	PutEvent(ctx context.Context, e Event) error
 	ListEvents(ctx context.Context, since time.Time) ([]Event, error)

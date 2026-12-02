@@ -7,9 +7,9 @@ import { Radar } from "./Radar";
 
 export function Briefing({ sub, factory }: { sub: Subscription; factory?: SocketFactory }) {
   const { concepts } = useConcepts();
-  const { role } = useSession();
+  const { role, wsQuery } = useSession();
   const [weights, setWeights] = useState<Weights>(sub.weights ?? {});
-  const { state, start, stop, setWeights: sendWeights } = useBriefing(sub.id, factory);
+  const { state, start, stop, setWeights: sendWeights } = useBriefing(sub.id, factory, undefined, wsQuery);
   const live = state.status === "streaming" || state.status === "connecting";
   const exhausted = state.error?.code === "budget_exhausted";
   const names = new Map(concepts.map((c) => [c.id, c.name]));
@@ -44,6 +44,10 @@ export function Briefing({ sub, factory }: { sub: Subscription; factory?: Socket
           </span>
         </div>
 
+        <p className="mx-4 mb-2 mt-0 text-xs text-soft" role="note">
+          Steered text, not a factual summary. A small model writes it from this Subscription's recent deliveries, and the Concept weights steer it.
+        </p>
+
         {role !== "owner" && <p className="mx-4 mb-2 mt-0 text-xs text-soft" role="note">Sandbox: 3 briefings per visitor per day, from a shared daily GPU budget.</p>}
 
         {state.error && (
@@ -56,7 +60,7 @@ export function Briefing({ sub, factory }: { sub: Subscription; factory?: Socket
         )}
 
         <div role="log" tabIndex={0} className="min-h-[200px] flex-1 lg:min-h-0 overflow-auto px-4 pb-4 leading-relaxed" aria-live="polite" aria-label="Briefing text">
-          {state.tokens.length === 0 && !exhausted && state.status === "idle" && <p className="m-0 text-soft">The Briefing summarises this Subscription's recent deliveries, written by a small model you steer with the Concepts.</p>}
+          {state.tokens.length === 0 && !exhausted && state.status === "idle" && <p className="m-0 text-soft">Write a briefing to stream text about this Subscription's recent deliveries, then drag a spoke to steer it.</p>}
           {exhausted && state.cachedText && <p className="m-0 whitespace-pre-wrap">{state.cachedText}</p>}
           {segments(state.tokens, state.markers).map((s, i) => (
             <span key={i}>

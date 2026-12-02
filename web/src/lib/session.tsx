@@ -32,6 +32,8 @@ export interface Session {
   signIn(): Promise<void>;
   signOut(): Promise<void>;
   startSandbox(): Promise<void>;
+  /** Query string for the briefing WebSocket: the owner's identity, or "" for sandbox visitors. */
+  wsQuery(): Promise<string>;
 }
 
 const Ctx = createContext<Session | null>(null);
@@ -118,6 +120,14 @@ export function SessionProvider({
     }
   }, [api]);
 
+  const wsQuery = useCallback(async (): Promise<string> => {
+    const u = userRef.current;
+    if (!u || ownerRef.current !== true) return "";
+    if (config.authMode === "dev") return new URLSearchParams({ dev_user: u.uid }).toString();
+    const token = await auth.idToken();
+    return token ? new URLSearchParams({ token }).toString() : "";
+  }, [auth]);
+
   const session: Session = {
     role: user === undefined || (user && owner === undefined) ? "loading" : owner ? "owner" : "public",
     user: user ?? null,
@@ -133,6 +143,7 @@ export function SessionProvider({
       await auth.signOut();
     },
     startSandbox,
+    wsQuery,
   };
   return <Ctx.Provider value={session}>{children}</Ctx.Provider>;
 }

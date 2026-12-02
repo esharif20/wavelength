@@ -12,3 +12,4 @@
 - 2026-12-02: M0 pruning check: lossless bounded pruning skips 0% (radii 25-49°, thresholds 42-49°); nearest-k k=2/P=16 recall ~71%. Lead decision (veto-able, Q20 revised): default = rendezvous hash-sharding, RF=2, scatter to one replica per shard with failover/hedging; semantic routing modes = Lab negative result.
 - 2026-12-02: APPROVED plan (Q17 GPU rule, Q18 schema, Q19 cut line). Budget hard ceiling £5/month (ideally less) -> GPU guard also gets a monthly cap: 180 GPU-min/month (~£2.50), 10 min/day.
 - 2026-12-02: GCP project = demo1-ff0f7 (renamed Wavelength; project quota exhausted). Deleted 5 unused projects (30-day undelete). Public repo esharif20/wavelength created; landing stays local via land.sh (no CI checks yet) and main is pushed after each landing.
+- 2026-12-02: swap filled (5 builders + Docker + Ollama + MPS model). Limits: <=3 builders, one heavy local job at a time, Docker 5 GiB cap, Ollama 1 model / 2m keep-alive.

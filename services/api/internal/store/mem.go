@@ -178,14 +178,14 @@ func (m *Mem) SetFeedback(_ context.Context, id string, v int) error {
 	return nil
 }
 
-func (m *Mem) DeleteDeliveries(_ context.Context, subID string) (int, error) {
+func (m *Mem) DeleteDeliveries(_ context.Context, subID, owner string) (int, error) {
 	defer m.lock()()
 	if m.Fail != nil {
 		return 0, m.Fail
 	}
 	n := 0
 	for id, d := range m.dels {
-		if d.SubID == subID {
+		if d.SubID == subID && (owner == "" || d.OwnerUID == owner) {
 			delete(m.dels, id)
 			n++
 		}

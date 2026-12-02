@@ -2,6 +2,25 @@
 
 Measured numbers only. Anything not measured says so.
 
+## Local end to end
+
+`make e2e` (`deploy/local/e2e.sh`, lane go) brings up the Docker Compose stack (Pub/Sub, Firestore and GCS emulators, embedder, router, 3 matchers, api, ingest), loads a fixture index, publishes 3 Events and checks that every expected Match and Delivery arrives. It then stops matcher-1 and checks again. Result: passed; no Delivery was lost before or after matcher-1 stopped. Latency was not measured in this run.
+
+## Semantic routing
+
+Offline, on 3,000 synthetic subscriptions (lab/synthetic.py) in P = 16 semantic partitions (lab/partitions.py), compared with exact brute-force matching (lab/metrics.py). Measured by the ml lane's lab tooling; numbers reported to the Lead, raw output not yet committed under lab/out/results.
+
+| Mode | Partitions queried | Recall vs exact | Events missing at least one match |
+|---|---|---|---|
+| nearest-k, k = 1 | 1 of 16 (6.25%) | 56.8% | not reported |
+| nearest-k, k = 2 | 2 of 16 (12.5%) | 75.3% | 94.1% |
+| nearest-k, k = 4 | 4 of 16 (25%) | 88.3% | not reported |
+| bounded (lossless) | all 16 (skips 0%) | 100% | 0% |
+
+An earlier independent check (`.tsf/research/pruning-check.md`: 3,000 template subscriptions, 1,350 real arXiv and HN Events, 2% median match rate) found the same shape: bounded pruning skipped 0.0% of partitions at every P from 4 to 32, and nearest-k at k = 2 of 16 recovered 70.8% of matches with 94.6% of Events missing at least one. The two differ in subscription set and match rate, so their recall figures are not interchangeable.
+
+Not measured yet: recall vs fan-out from Lab runs on the deployed system (GH-21).
+
 ## Briefing speed
 
 Measured 2026-12-02 on Apple M1 Pro, by `services/briefing/spike.py --tokens 100 --runtime both` (greedy decode, 100 new tokens, batch 1, 5 runs each, median reported; tok/s counts tokens 2..n over the time after the first token, so prefill is excluded).

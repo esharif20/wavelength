@@ -22,10 +22,19 @@ class FakeSocket implements BriefingSocket {
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 
+const urls: string[] = [];
+
 function setup() {
   const sock = new FakeSocket();
-  render(<SessionProvider auth={devAuth} live={live}><Briefing sub={sub} factory={() => sock} /></SessionProvider>);
+  urls.length = 0;
+  render(<SessionProvider auth={devAuth} live={live}><Briefing sub={sub} factory={(url) => { urls.push(url); return sock; }} /></SessionProvider>);
   return sock;
+}
+
+/** start() fetches the viewer's identity before it opens the socket, so wait for the socket. */
+async function open(sock: FakeSocket) {
+  await waitFor(() => expect(sock.onopen).not.toBeNull());
+  sock.open();
 }
 
 describe("briefing reducer", () => {
@@ -41,11 +50,19 @@ describe("briefing reducer", () => {
 });
 
 describe("Briefing panel", () => {
+  it("identifies the owner in the socket URL and labels the text as steered", async () => {
+    const sock = setup();
+    expect(screen.getByText(/Steered text, not a factual summary/)).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Write a briefing" }));
+    await open(sock);
+    expect(urls).toEqual(["ws://localhost:8004/ws?dev_user=dev-user"]);
+  });
+
   it("sends start, streams tokens, sends coalesced weights mid-stream and marks the change", async () => {
     const sock = setup();
     const u = userEvent.setup();
     await u.click(screen.getByRole("button", { name: "Write a briefing" }));
-    sock.open();
+    await open(sock);
     expect(sock.sent[0]).toEqual({ type: "start", sub_id: "sub1", weights: {}, max_tokens: 300 });
 
     sock.push({ type: "token", text: "Hello ", i: 0 });
@@ -68,7 +85,7 @@ describe("Briefing panel", () => {
   it("shows the budget and, when spent, the cached briefing", async () => {
     const sock = setup();
     await userEvent.setup().click(screen.getByRole("button", { name: "Write a briefing" }));
-    sock.open();
+    await open(sock);
     sock.push({ type: "budget", remaining_s: 420 });
     expect(screen.getByRole("status", { name: "Briefing status" })).toHaveTextContent("7 GPU min left today");
     sock.push({ type: "error", code: "budget_exhausted", message: "Daily GPU limit reached.", text: "Yesterday's briefing text." });
@@ -80,7 +97,7 @@ describe("Briefing panel", () => {
   it("shows other errors as they are", async () => {
     const sock = setup();
     await userEvent.setup().click(screen.getByRole("button", { name: "Write a briefing" }));
-    sock.open();
+    await open(sock);
     sock.push({ type: "error", code: "not_found", message: "Subscription not found." });
     expect(screen.getByRole("alert")).toHaveTextContent("Subscription not found.");
   });
