@@ -70,3 +70,19 @@ Total delta norm is capped at 31.1 (the largest single maximum). All 8 Concepts 
 End to end (`try_ws.py`, real service, sampling at temperature 0.7, top-p 0.9, repetition penalty 1.1, same loaded machine): weights sent after token 40 applied at token 42 in both runs; decode 18.0 and 17.2 tok/s; the GPU guard's counter went from 600 s to 586.3 s for a 13.7 s stream. With security at +0.6 the text began calling the fixture items "vulnerabilities": steering changes framing and also invents claims, so the UI should label the Briefing as steered generation, not a factual summary.
 
 Not measured yet: the same on a Cloud Run L4; calibration against human judgement.
+
+## Steering vs LLM query rewriting
+
+Not established. The plan was nDCG@10 and precision@10 for unsteered, steered and LLM-rewritten queries on
+3 narrow subscriptions, graded by a local LLM judge (qwen3.5:4b) with blind pooled judging. A blind second
+judge (Claude Opus 5.5) then graded 30 random judged items (`lab/labels/claude-spotcheck.jsonl`):
+
+| | grade 2 | grade 1 | grade 0 |
+|---|---|---|---|
+| local judge | 27 | 0 | 3 |
+| second judge | 2 | 10 | 18 |
+
+Exact agreement was 4 of 30 and relevant-vs-not agreement 13 of 30; the local judge rated papers on robot
+reward models and neural tangent kernels fully relevant to MoE and KV-cache interests. A judge that says
+"relevant" to nearly everything cannot separate the three rankings, so the table it produced is not claimed.
+Next step: a human-labelled set of about 50 items per subscription, or a larger judge validated the same way.

@@ -51,7 +51,7 @@ Details: [docs/results.md](docs/results.md) and `lab/out/results/`.
 | Mid-stream steering | Weights sent after token 40 applied at token 42; the text before the switch is identical to an unsteered run. |
 | Steering directions | Layer 17 of 28 chosen by a sweep judged with bge-small; 8 Concepts orthogonalised, each calibrated to the largest strength that stays coherent (0.35-0.5 of the residual norm). |
 | Experiment Lab runs on the deployed system (latency per hop, msgs/event, worker kill) | pending |
-| Steering vs LLM query rewriting (hand-labelled set) | pending |
+| Steering vs LLM query rewriting | Not established. The local judge (qwen3.5:4b) failed a blind cross-check: it scored 27 of 30 sampled items fully relevant, and agreed with a stronger second judge (Claude) on only 4 of 30 exact grades and 13 of 30 relevant/not calls. Its table is kept in `lab/` but not claimed. See [docs/results.md](docs/results.md#steering-vs-llm-query-rewriting). |
 | Briefing on a Cloud Run L4 | pending |
 
 ### The negative result: semantic routing doesn't save work here
