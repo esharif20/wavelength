@@ -1,7 +1,7 @@
 lane go: GH-8 GH-12 GH-14 GH-3 GH-16 GH-25
 lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
-lane brief: GH-2 GH-17 GH-22
+lane brief: GH-2 GH-17 GH-22 (done; README.md + docs/results.md now Lead-owned)
 lane web: GH-15 GH-18 GH-19 GH-23
 skills web: frontend motion ui-proof
 seat go: lane-builder (concurrent scatter-gather, hedging/failover, versioned reload)
