@@ -72,16 +72,40 @@ func countryOf(locations []string) string {
 	return ""
 }
 
-func cvText(bs []store.Bullet) string {
-	parts := make([]string, len(bs))
+func bulletVecKey(uid string) string { return privatePrefix(uid) + "bullets.f32" }
+
+// embedBullets embeds each bullet on its own and returns the vectors and
+// their normalised mean, the CV vector. Embedding the CV as one text would
+// not work: bge-small truncates at 512 tokens, so it would only see the top
+// of the page.
+func (s *Service) embedBullets(ctx context.Context, bs []store.Bullet) ([][]float64, []float64, error) {
+	texts := make([]string, len(bs))
 	for i, b := range bs {
-		parts[i] = b.Text
+		texts[i] = b.Text
 	}
-	return strings.Join(parts, "\n")
+	vs, err := s.Embed.Embed(ctx, texts)
+	if err != nil {
+		return nil, nil, fmt.Errorf("embed: %w", err)
+	}
+	if len(vs) != len(bs) {
+		return nil, nil, fmt.Errorf("embed: %d vectors for %d bullets", len(vs), len(bs))
+	}
+	mean := make([]float64, vec.Dim)
+	for _, v := range vs {
+		if len(v) != vec.Dim {
+			return nil, nil, fmt.Errorf("embed: %d dims", len(v))
+		}
+		for j := range mean {
+			mean[j] += v[j]
+		}
+	}
+	cv, _ := vec.Normalize(mean)
+	return vs, cv, nil
 }
 
 // mixBase is the profile subscription's base vector:
-// normalize((1−stretch)·cv + stretch·target). Without a target it is cv.
+// normalize((1−stretch)·cv + stretch·target), where cv is the normalised
+// mean of the bullet vectors. Without a target it is cv.
 func mixBase(cv, target []float64, stretch float64) []float64 {
 	if target == nil {
 		stretch = 0
@@ -208,10 +232,15 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 		return p, err
 	}
 	p.CVURI = s.Blob.URI(cvTexKey(uid))
-	cv, err := s.embedOne(ctx, cvText(p.Bullets))
+	bvs, cv, err := s.embedBullets(ctx, p.Bullets)
 	if err != nil {
 		return p, err
 	}
+	// Row order = p.Bullets order; requirement_fit reads them back by index.
+	if err := s.Blob.Put(ctx, bulletVecKey(uid), vec.EncodeF32(bvs...)); err != nil {
+		return p, err
+	}
+	s.forgetBullets(uid)
 	if err := s.Blob.Put(ctx, cvVecKey(uid), vec.EncodeF32(cv)); err != nil {
 		return p, err
 	}

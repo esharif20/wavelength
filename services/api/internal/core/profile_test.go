@@ -16,11 +16,39 @@ import (
 
 const cvTex = `\documentclass{article}\begin{document}\resumeItem{x}\end{document}`
 
-// cvVector pins E(CV text) for the fake parser's default bullets.
+// cvVector gives both default bullets the same vector, so the CV vector
+// (their normalised mean) is exactly it.
 func cvVector(e *testutil.Env) []float64 {
 	c := testutil.RandUnit(11)
-	e.Embed.Vectors[testutil.CVBullets[0].Text+"\n"+testutil.CVBullets[1].Text] = c
+	for _, b := range testutil.CVBullets {
+		e.Embed.Vectors[b.Text] = c
+	}
 	return c
+}
+
+func TestCVVectorIsMeanOfBulletVectors(t *testing.T) {
+	e := testutil.New()
+	// Two orthogonal bullets: their normalised mean sits at 45 degrees to
+	// each, so the profile row (stretch 0, no weights) has dot 1/√2 with both.
+	b0 := testutil.RandUnit(21)
+	b1 := testutil.Toward(b0, 0, 22)
+	e.Embed.Vectors[testutil.CVBullets[0].Text] = b0
+	e.Embed.Vectors[testutil.CVBullets[1].Text] = b1
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, _ := indexRow(t, e, p.SubID)
+	if math.Abs(vec.Dot(row.Vec, b0)-math.Sqrt2/2) > 1e-6 || math.Abs(vec.Dot(row.Vec, b1)-math.Sqrt2/2) > 1e-6 {
+		t.Fatalf("row·b0=%v row·b1=%v, want 1/√2", vec.Dot(row.Vec, b0), vec.Dot(row.Vec, b1))
+	}
+	raw, _, err := e.Blob.Get(ctx, "private/alice/bullets.f32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := vec.DecodeF32(raw, vec.Dim); len(rows) != 2 || math.Abs(vec.Dot(rows[1], b1)-1) > 1e-6 {
+		t.Fatalf("bullet vectors not stored in bullet order")
+	}
 }
 
 // indexRow reads the profile subscription's row (vector + rules) back out of
