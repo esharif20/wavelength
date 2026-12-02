@@ -1,0 +1,298 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// Matches is the matches topic payload (schemas/matches.json).
+type Matches struct {
+	EventID       string      `json:"event_id"`
+	Event         EventInfo   `json:"event"`
+	Vector        []float64   `json:"vector"`
+	Run           *RunInfo    `json:"run"`
+	IndexVersion  int         `json:"index_version"`
+	Route         store.Route `json:"route"`
+	Matches       []Match     `json:"matches"`
+	ExactCount    *int        `json:"exact_count"`
+	RecallVsExact *float64    `json:"recall_vs_exact"`
+	Trace         Trace       `json:"trace"`
+}
+
+type EventInfo struct {
+	Source      string `json:"source"`
+	SourceID    string `json:"source_id"`
+	URL         string `json:"url"`
+	Title       string `json:"title"`
+	Text        string `json:"text"`
+	PublishedAt string `json:"published_at"`
+	ContentHash string `json:"content_hash"`
+	EmbedModel  string `json:"embed_model"`
+}
+
+type RunInfo struct {
+	RunID string `json:"run_id"`
+	Mode  string `json:"mode"`
+	K     int    `json:"k"`
+}
+
+type Match struct {
+	SubID     string  `json:"sub_id"`
+	Score     float64 `json:"score"`
+	Threshold float64 `json:"threshold"`
+}
+
+type Trace struct {
+	PublishedAt string `json:"published_at"`
+	EmbeddedAt  string `json:"embedded_at"`
+	RoutedAt    string `json:"routed_at"`
+	MatchedAt   string `json:"matched_at"`
+	DeliveredAt string `json:"delivered_at"`
+}
+
+// PermanentError marks a message that will never succeed; the push handler
+// acks it instead of letting Pub/Sub retry it into the DLQ.
+type PermanentError struct{ Err error }
+
+func (e PermanentError) Error() string { return "permanent: " + e.Err.Error() }
+
+// HandleMatches writes one Delivery per matched subscription. Each write is
+// create-if-absent on {sub_id}__{event_id}, so a redelivered message is a
+// no-op. Any transient error is returned so Pub/Sub retries the whole
+// message; the deliveries already written are skipped on the retry.
+func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
+	if m.EventID == "" {
+		return PermanentError{errors.New("matches message without event_id")}
+	}
+	if m.Run != nil && m.Run.RunID != "" {
+		if s.Lab == nil {
+			return nil
+		}
+		return s.Lab.Record(ctx, m)
+	}
+	if len(m.Vector) != vec.Dim {
+		return PermanentError{errors.New("matches message without a 384-d vector")}
+	}
+	if err := s.archive(ctx, m); err != nil {
+		return err
+	}
+	delivered := s.now().UTC().Format(time.RFC3339Nano)
+	for _, mt := range m.Matches {
+		c, ok, err := s.lookup(ctx, mt.SubID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		// Contributions use the subscription's current weights. If it was
+		// patched after the router matched this event (index_version older
+		// than the subscription's), they describe the new vector and may not
+		// add up to the recorded score; index_version records which one matched.
+		_, contrib := s.Concepts.Explain(m.Vector, c.base, c.sub.Weights)
+		d := store.Delivery{
+			ID:            store.DeliveryID(mt.SubID, m.EventID),
+			SubID:         mt.SubID,
+			OwnerUID:      c.sub.OwnerUID,
+			EventID:       m.EventID,
+			Event:         store.DeliveryEvent{Title: m.Event.Title, URL: m.Event.URL, Source: m.Event.Source, PublishedAt: m.Event.PublishedAt},
+			Score:         mt.Score,
+			Threshold:     mt.Threshold,
+			Contributions: contrib,
+			Route:         m.Route,
+			Hops: store.Hops{Published: m.Trace.PublishedAt, Embedded: m.Trace.EmbeddedAt, Routed: m.Trace.RoutedAt,
+				Matched: m.Trace.MatchedAt, Delivered: delivered},
+			IndexVersion: m.IndexVersion,
+		}
+		if IsSandbox(mt.SubID) {
+			d.Sandbox = true
+			e := s.now().Add(SandboxTTL).UTC()
+			d.ExpiresAt = &e
+		}
+		err = s.Store.CreateDelivery(ctx, d)
+		if errors.Is(err, store.ErrExists) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// archive keeps the event and its vector for replay: the vector goes to the
+// blob store, the metadata to events/{id} (TTL 30 d).
+func (s *Service) archive(ctx context.Context, m Matches) error {
+	pub, err := time.Parse(time.RFC3339Nano, m.Event.PublishedAt)
+	if err != nil {
+		pub = s.now()
+	}
+	summary := m.Event.Text
+	if r := []rune(summary); len(r) > 500 {
+		summary = string(r[:500])
+	}
+	e := store.Event{ID: m.EventID, Source: m.Event.Source, SourceID: m.Event.SourceID, URL: m.Event.URL,
+		Title: m.Event.Title, Summary: summary, PublishedAt: pub.UTC(), ContentHash: m.Event.ContentHash,
+		EmbedModel: m.Event.EmbedModel, VectorURI: s.Blob.URI(eventKey(m.EventID)),
+		ExpiresAt: s.now().Add(30 * 24 * time.Hour).UTC()}
+	s.archMu.Lock()
+	_, have := s.arch[m.EventID]
+	s.archMu.Unlock()
+	if !have {
+		if err := s.Blob.Put(ctx, eventKey(m.EventID), vec.EncodeF32(m.Vector)); err != nil {
+			return err
+		}
+		if err := s.Store.PutEvent(ctx, e); err != nil {
+			return err
+		}
+	}
+	s.archMu.Lock()
+	if s.arch == nil {
+		s.arch = map[string]archived{}
+	}
+	s.arch[m.EventID] = archived{ev: e, vec: m.Vector}
+	s.archMu.Unlock()
+	return nil
+}
+
+// loadArchive fills the in-memory archive from Firestore once per process,
+// so replay works after a cold start.
+func (s *Service) loadArchive(ctx context.Context) error {
+	s.archMu.Lock()
+	loaded := s.archLoaded
+	s.archMu.Unlock()
+	if loaded {
+		return nil
+	}
+	evs, err := s.Store.ListEvents(ctx, s.now().Add(-30*24*time.Hour))
+	if err != nil {
+		return err
+	}
+	type res struct {
+		e store.Event
+		v []float64
+	}
+	out := make(chan res, len(evs))
+	sem := make(chan struct{}, 16)
+	var wg sync.WaitGroup
+	for _, e := range evs {
+		s.archMu.Lock()
+		_, have := s.arch[e.ID]
+		s.archMu.Unlock()
+		if have {
+			continue
+		}
+		wg.Add(1)
+		go func(e store.Event) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			b, _, err := s.Blob.Get(ctx, eventKey(e.ID))
+			if err != nil {
+				slog.Warn("archive vector missing", "event_id", e.ID, "err", err)
+				return
+			}
+			rows, err := vec.DecodeF32(b, vec.Dim)
+			if err != nil || len(rows) != 1 {
+				return
+			}
+			out <- res{e, rows[0]}
+		}(e)
+	}
+	wg.Wait()
+	close(out)
+	s.archMu.Lock()
+	defer s.archMu.Unlock()
+	if s.arch == nil {
+		s.arch = map[string]archived{}
+	}
+	for r := range out {
+		s.arch[r.e.ID] = archived{ev: r.e, vec: r.v}
+	}
+	s.archLoaded = true
+	return nil
+}
+
+type ReplayMatch struct {
+	Event         store.Event        `json:"event"`
+	Score         float64            `json:"score"`
+	Contributions map[string]float64 `json:"contributions"`
+}
+
+const replayLimit = 100
+
+// Replay scores archived events against the subscription's current steered
+// vector (exact, in process) and returns those at or above its threshold,
+// best first. The window is the `days` before the newest archived event, not
+// before now: the demo replays a frozen snapshot whose dates are in the past.
+func (s *Service) Replay(ctx context.Context, sub store.Subscription, days int) ([]ReplayMatch, error) {
+	if days <= 0 || days > 30 {
+		return nil, errf("invalid", "days must be 1 to 30")
+	}
+	c, ok, err := s.lookup(ctx, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errf("not_found", "subscription %s not found", sub.ID)
+	}
+	if err := s.loadArchive(ctx); err != nil {
+		return nil, err
+	}
+	steered, _ := s.Concepts.Steer(c.base, c.sub.Weights)
+	s.archMu.Lock()
+	var newest time.Time
+	for _, a := range s.arch {
+		if a.ev.PublishedAt.After(newest) {
+			newest = a.ev.PublishedAt
+		}
+	}
+	since := newest.Add(-time.Duration(days) * 24 * time.Hour)
+	out := []ReplayMatch{}
+	for _, a := range s.arch {
+		if a.ev.PublishedAt.Before(since) {
+			continue
+		}
+		if score := vec.Dot(a.vec, steered); score >= c.sub.Threshold {
+			_, contrib := s.Concepts.Explain(a.vec, c.base, c.sub.Weights)
+			out = append(out, ReplayMatch{Event: a.ev, Score: score, Contributions: contrib})
+		}
+	}
+	s.archMu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	if len(out) > replayLimit {
+		out = out[:replayLimit]
+	}
+	return out, nil
+}
+
+// Deliveries lists a subscription's newest deliveries.
+func (s *Service) Deliveries(ctx context.Context, subID string, limit int) ([]store.Delivery, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	return s.Store.ListDeliveries(ctx, subID, limit)
+}
+
+// Feedback records +1, -1 or 0 on a delivery the caller may see.
+func (s *Service) Feedback(ctx context.Context, d store.Delivery, value int) error {
+	if value < -1 || value > 1 {
+		return errf("invalid", "value must be 1, -1 or 0")
+	}
+	return s.Store.SetFeedback(ctx, d.ID, value)
+}
+
+func (s *Service) GetDelivery(ctx context.Context, id string) (store.Delivery, error) {
+	d, err := s.Store.GetDelivery(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return d, errf("not_found", "delivery %s not found", id)
+	}
+	return d, err
+}

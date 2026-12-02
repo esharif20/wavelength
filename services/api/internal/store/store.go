@@ -1,0 +1,175 @@
+// Package store persists the api's Firestore documents (ARCHITECTURE §5):
+// users, subscriptions, events, deliveries and runs.
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var (
+	ErrNotFound = errors.New("store: not found")
+	ErrExists   = errors.New("store: already exists")
+)
+
+type User struct {
+	Email       string    `firestore:"email" json:"email"`
+	Allowlisted bool      `firestore:"allowlisted" json:"allowlisted"`
+	CreatedAt   time.Time `firestore:"created_at" json:"created_at"`
+}
+
+type Subscription struct {
+	ID            string             `firestore:"-" json:"id"`
+	OwnerUID      string             `firestore:"owner_uid" json:"owner_uid"`
+	Text          string             `firestore:"text" json:"text"`
+	Weights       map[string]float64 `firestore:"weights" json:"weights"`
+	Threshold     float64            `firestore:"threshold" json:"threshold"`
+	BaseVectorURI string             `firestore:"base_vector_uri" json:"-"`
+	IndexVersion  int                `firestore:"index_version" json:"index_version"`
+	CreatedAt     time.Time          `firestore:"created_at" json:"created_at"`
+	UpdatedAt     time.Time          `firestore:"updated_at" json:"updated_at"`
+}
+
+// Event is the archived copy of an Event, kept 30 days for replay.
+type Event struct {
+	ID          string    `firestore:"-" json:"event_id"`
+	Source      string    `firestore:"source" json:"source"`
+	SourceID    string    `firestore:"source_id" json:"source_id"`
+	URL         string    `firestore:"url" json:"url"`
+	Title       string    `firestore:"title" json:"title"`
+	Summary     string    `firestore:"summary" json:"summary"`
+	PublishedAt time.Time `firestore:"published_at" json:"published_at"`
+	ContentHash string    `firestore:"content_hash" json:"content_hash"`
+	EmbedModel  string    `firestore:"embed_model" json:"embed_model"`
+	VectorURI   string    `firestore:"vector_uri" json:"-"`
+	ExpiresAt   time.Time `firestore:"expires_at" json:"-"`
+}
+
+type DeliveryEvent struct {
+	Title       string `firestore:"title" json:"title"`
+	URL         string `firestore:"url" json:"url"`
+	Source      string `firestore:"source" json:"source"`
+	PublishedAt string `firestore:"published_at" json:"published_at"`
+}
+
+type Call struct {
+	Worker    string `firestore:"worker" json:"worker"`
+	Shards    []int  `firestore:"shards" json:"shards"`
+	Status    string `firestore:"status" json:"status"`
+	LatencyUS int64  `firestore:"latency_us" json:"latency_us"`
+}
+
+type Route struct {
+	Mode     string `firestore:"mode" json:"mode"`
+	Shards   []int  `firestore:"shards" json:"shards"`
+	Calls    []Call `firestore:"calls" json:"calls"`
+	Degraded bool   `firestore:"degraded" json:"degraded"`
+}
+
+// Hops are RFC3339Nano timestamps, copied from the Event trace.
+type Hops struct {
+	Published string `firestore:"published" json:"published"`
+	Embedded  string `firestore:"embedded" json:"embedded"`
+	Routed    string `firestore:"routed" json:"routed"`
+	Matched   string `firestore:"matched" json:"matched"`
+	Delivered string `firestore:"delivered" json:"delivered"`
+}
+
+type Delivery struct {
+	ID            string             `firestore:"-" json:"id"`
+	SubID         string             `firestore:"sub_id" json:"sub_id"`
+	OwnerUID      string             `firestore:"owner_uid" json:"owner_uid"`
+	EventID       string             `firestore:"event_id" json:"event_id"`
+	Event         DeliveryEvent      `firestore:"event" json:"event"`
+	Score         float64            `firestore:"score" json:"score"`
+	Threshold     float64            `firestore:"threshold" json:"threshold"`
+	Contributions map[string]float64 `firestore:"contributions" json:"contributions"`
+	Route         Route              `firestore:"route" json:"route"`
+	Hops          Hops               `firestore:"hops" json:"hops"`
+	IndexVersion  int                `firestore:"index_version" json:"index_version"`
+	Feedback      *int               `firestore:"feedback" json:"feedback"`
+	Sandbox       bool               `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
+	ExpiresAt     *time.Time         `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+}
+
+// DeliveryID is {sub_id}__{event_id}: one Delivery per (event, subscription)
+// however many times Pub/Sub redelivers.
+func DeliveryID(subID, eventID string) string { return subID + "__" + eventID }
+
+type Fault struct {
+	Kind    string `firestore:"kind" json:"kind"`
+	DelayMS int    `firestore:"delay_ms" json:"delay_ms"`
+}
+
+type RunConfig struct {
+	Mode     string           `firestore:"mode" json:"mode"`
+	K        int              `firestore:"k" json:"k"`
+	RatePerS float64          `firestore:"rate_per_s" json:"rate_per_s"`
+	Count    int              `firestore:"count" json:"count"`
+	Faults   map[string]Fault `firestore:"faults" json:"faults,omitempty"`
+}
+
+type RunResults struct {
+	Events         int                `firestore:"events" json:"events"`
+	P50MS          float64            `firestore:"p50_ms" json:"p50_ms"`
+	P95MS          float64            `firestore:"p95_ms" json:"p95_ms"`
+	P99MS          float64            `firestore:"p99_ms" json:"p99_ms"`
+	MsgsPerEvent   float64            `firestore:"msgs_per_event" json:"msgs_per_event"`
+	RecallVsExact  *float64           `firestore:"recall_vs_exact" json:"recall_vs_exact"`
+	ThroughputPerS float64            `firestore:"throughput_per_s" json:"throughput_per_s"`
+	DegradedEvents int                `firestore:"degraded_events" json:"degraded_events"`
+	PerHopMS       map[string]HopStat `firestore:"per_hop_ms" json:"per_hop_ms"`
+	// Histograms holds the raw latency bucket counts so percentiles are read
+	// from merged histograms, never averaged, and so an api restart mid-run
+	// resumes instead of starting over.
+	Histograms map[string][]int64 `firestore:"histograms" json:"-"`
+	MsgsTotal  int64              `firestore:"msgs_total" json:"-"`
+	RecallSum  float64            `firestore:"recall_sum" json:"-"`
+	RecallN    int                `firestore:"recall_n" json:"-"`
+	FirstPub   string             `firestore:"first_published" json:"-"`
+	LastDeliv  string             `firestore:"last_delivered" json:"-"`
+}
+
+type HopStat struct {
+	P50 float64 `firestore:"p50" json:"p50"`
+	P95 float64 `firestore:"p95" json:"p95"`
+	P99 float64 `firestore:"p99" json:"p99"`
+}
+
+type Run struct {
+	ID         string     `firestore:"-" json:"id"`
+	Config     RunConfig  `firestore:"config" json:"config"`
+	Status     string     `firestore:"status" json:"status"`
+	StartedAt  time.Time  `firestore:"started_at" json:"started_at"`
+	FinishedAt *time.Time `firestore:"finished_at" json:"finished_at"`
+	Results    RunResults `firestore:"results" json:"results"`
+}
+
+// Store is implemented by Firestore (production, emulator) and Mem (tests).
+// Errors other than ErrNotFound and ErrExists are treated as transient.
+type Store interface {
+	GetUser(ctx context.Context, uid string) (User, error)
+	PutUser(ctx context.Context, uid string, u User) error
+
+	CreateSubscription(ctx context.Context, s Subscription) error
+	GetSubscription(ctx context.Context, id string) (Subscription, error)
+	ListSubscriptions(ctx context.Context, ownerUID string) ([]Subscription, error)
+	UpdateSubscription(ctx context.Context, s Subscription) error
+	DeleteSubscription(ctx context.Context, id string) error
+
+	// CreateDelivery returns ErrExists if the document is already there.
+	CreateDelivery(ctx context.Context, d Delivery) error
+	GetDelivery(ctx context.Context, id string) (Delivery, error)
+	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
+	SetFeedback(ctx context.Context, id string, value int) error
+	DeleteDeliveries(ctx context.Context, subID string) (int, error)
+
+	PutEvent(ctx context.Context, e Event) error
+	ListEvents(ctx context.Context, since time.Time) ([]Event, error)
+
+	CreateRun(ctx context.Context, r Run) error
+	GetRun(ctx context.Context, id string) (Run, error)
+	ListRuns(ctx context.Context, limit int) ([]Run, error)
+	PutRun(ctx context.Context, r Run) error
+}
