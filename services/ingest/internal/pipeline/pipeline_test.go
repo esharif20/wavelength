@@ -168,4 +168,8 @@ func TestBuildGuardsAndAttrs(t *testing.T) {
 	if e := Build(q, &yes); e.Sponsor == nil || !*e.Sponsor {
 		t.Fatal("register sponsor not used when ad is silent")
 	}
+	// A register false (brand vs legal name miss) never reaches the Event.
+	if e := Build(q, &no); e.Sponsor != nil {
+		t.Fatalf("register false became %v", *e.Sponsor)
+	}
 }

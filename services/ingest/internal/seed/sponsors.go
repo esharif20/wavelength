@@ -9,17 +9,34 @@ import (
 	"strings"
 )
 
-// Register is the set of normalised organisation names licensed to sponsor
-// Skilled Worker visas.
+// Register is the set of organisation names licensed to sponsor Skilled
+// Worker visas, keyed by SponsorKey.
 type Register struct{ names map[string]struct{} }
 
-// Has reports whether the normalised name is on the register. A nil Register
-// has no names.
+// sponsorSuffixes are dropped from the end of a name before matching: the
+// register uses legal names ("Monzo Bank Ltd") and boards use brand names
+// ("Monzo"). Wider than CompanyID's list because a false match only costs a
+// "sponsors" hint, while ids must stay stable.
+var sponsorSuffixes = map[string]bool{
+	"ltd": true, "limited": true, "plc": true, "llp": true, "llc": true, "inc": true,
+	"bank": true, "group": true, "uk": true, "holdings": true, "co": true, "company": true,
+}
+
+// SponsorKey is the name used to match a company against the register.
+func SponsorKey(name string) string {
+	toks := normTokens(name)
+	for len(toks) > 1 && sponsorSuffixes[toks[len(toks)-1]] {
+		toks = toks[:len(toks)-1]
+	}
+	return strings.Join(toks, " ")
+}
+
+// Has reports whether name is on the register. A nil Register has no names.
 func (r *Register) Has(name string) bool {
 	if r == nil {
 		return false
 	}
-	_, ok := r.names[NormalizeName(name)]
+	_, ok := r.names[SponsorKey(name)]
 	return ok
 }
 
@@ -77,7 +94,7 @@ func ParseSponsors(r io.Reader) (*Register, error) {
 		if strings.TrimSpace(rec[routeCol]) != "Skilled Worker" {
 			continue
 		}
-		if n := NormalizeName(rec[nameCol]); n != "" {
+		if n := SponsorKey(rec[nameCol]); n != "" {
 			reg.names[n] = struct{}{}
 		}
 	}

@@ -103,9 +103,9 @@ func setup(t *testing.T) (*Ticker, *memStore, *memPub, *time.Time) {
 	c := fetch.New("test")
 	c.Interval = 0
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	no := false
+	yes := true
 	st := &memStore{states: map[string]SourceState{}, companies: []CompanyRow{
-		{ID: "gocardless", Name: "GoCardless", ATSType: "greenhouse", ATSSlug: "gocardless", Sponsor: &no},
+		{ID: "gocardless", Name: "GoCardless", ATSType: "greenhouse", ATSSlug: "gocardless", Sponsor: &yes},
 		{ID: "palantir", Name: "Palantir", ATSType: "lever", ATSSlug: "palantir"},
 		{ID: "synthesia", Name: "Synthesia", ATSType: "ashby", ATSSlug: "synthesia"},
 		{ID: "northwind", Name: "Northwind", ATSType: "workable", ATSSlug: "northwind"},
@@ -171,7 +171,7 @@ func TestSponsorRegisterUsedWhenAdSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range pub.msgs {
-		if e.Source == sources.Greenhouse && (e.Sponsor == nil || *e.Sponsor) {
+		if e.Source == sources.Greenhouse && (e.Sponsor == nil || !*e.Sponsor) {
 			t.Fatalf("greenhouse sponsor %v", e.Sponsor)
 		}
 	}

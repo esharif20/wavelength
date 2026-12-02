@@ -20,7 +20,7 @@ type Publisher interface {
 }
 
 // Build makes the job Event for a Posting. sponsor is the company's sponsor
-// register flag; the ad's own visa line wins over it when present.
+// register flag (true or nil); the ad's own visa line wins over it.
 func Build(p jobs.Posting, sponsor *bool) jobs.Event {
 	key := jobs.CanonicalKey(p)
 	c := clean.Clean(p.Title, p.HTML, p.Sections)
@@ -44,7 +44,10 @@ func Build(p jobs.Posting, sponsor *bool) jobs.Event {
 	if e.Sponsor == nil {
 		e.Sponsor = jobs.SponsorFromText(c.Visible)
 	}
-	if e.Sponsor == nil {
+	// Only a register match counts. A register miss is often a brand vs
+	// legal name mismatch, so a false here (from an older seed) is ignored;
+	// the ad's own "we cannot sponsor" above is the only source of false.
+	if e.Sponsor == nil && sponsor != nil && *sponsor {
 		e.Sponsor = sponsor
 	}
 	if e.Remote == "unknown" {
