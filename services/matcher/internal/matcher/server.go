@@ -23,6 +23,10 @@ type fault struct {
 	delay time.Duration
 }
 
+// reloadTimeout bounds one snapshot reload. It is far longer than a Match
+// deadline (150 ms) because a reload is several sequential GCS reads.
+const reloadTimeout = 30 * time.Second
+
 // Server holds the current index behind an atomic pointer so Match never
 // blocks on a reload it does not need.
 type Server struct {
@@ -32,8 +36,18 @@ type Server struct {
 	store    snapshot.Store
 	index    atomic.Pointer[snapshot.Index]
 	fault    atomic.Pointer[fault]
-	reloadMu sync.Mutex
 	now      func() time.Time
+
+	mu       sync.Mutex
+	inflight *reload
+}
+
+// reload is one snapshot load shared by every request that needs it.
+type reload struct {
+	started  time.Time
+	done     chan struct{}
+	reloaded bool
+	err      error
 }
 
 // New returns a Server with an empty index; call Reload to load the snapshot.
@@ -50,12 +64,46 @@ func (s *Server) Index() *snapshot.Index { return s.index.Load() }
 // Reload loads meta.json and this worker's placed shards if the stored
 // version is newer than the one served. It reports whether it swapped.
 func (s *Server) Reload(ctx context.Context) (bool, error) {
-	s.reloadMu.Lock()
-	defer s.reloadMu.Unlock()
-	return s.reloadLocked(ctx)
+	r, _ := s.startReload()
+	select {
+	case <-r.done:
+		return r.reloaded, r.err
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
 }
 
-func (s *Server) reloadLocked(ctx context.Context) (bool, error) {
+// startReload joins the reload in flight or starts one. The load runs on
+// its own context, not the caller's: a Match deadline is shorter than the
+// reads a changed shard needs, and a reload tied to it would be cancelled
+// and thrown away by every request in turn, so the matcher would never
+// reach the new version. A reload that outlives its request is kept for
+// the next one. started reports whether this caller began the load.
+func (s *Server) startReload() (r *reload, started bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inflight != nil {
+		return s.inflight, false
+	}
+	r = &reload{started: s.now(), done: make(chan struct{})}
+	s.inflight = r
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), reloadTimeout)
+		defer cancel()
+		r.reloaded, r.err = s.load(ctx)
+		if r.err != nil {
+			slog.Warn("index reload failed", "worker", s.workerID, "err", r.err)
+		}
+		s.mu.Lock()
+		s.inflight = nil
+		s.mu.Unlock()
+		close(r.done)
+	}()
+	return r, true
+}
+
+// load runs only inside startReload's goroutine, so loads never overlap.
+func (s *Server) load(ctx context.Context) (bool, error) {
 	cur := s.index.Load()
 	next, err := snapshot.Load(ctx, s.store, cur, func(_ int32, replicas []string) bool {
 		return slices.Contains(replicas, s.workerID)
@@ -73,20 +121,34 @@ func (s *Server) reloadLocked(ctx context.Context) (bool, error) {
 }
 
 // ensureVersion reloads before answering a request that carries a newer
-// index version, so the next event after a PATCH sees the new vector.
+// index version, so the next event after a PATCH sees the new vector. If
+// the request's deadline passes first it returns the context error; the
+// reload carries on and the next request finds it done.
 func (s *Server) ensureVersion(ctx context.Context, want int64) (*snapshot.Index, bool, error) {
-	ix := s.index.Load()
-	if want <= ix.Meta.Version {
-		return ix, false, nil
+	arrived := s.now()
+	triggered := false
+	for {
+		ix := s.index.Load()
+		if want <= ix.Meta.Version {
+			return ix, triggered, nil
+		}
+		r, started := s.startReload()
+		triggered = triggered || started
+		select {
+		case <-r.done:
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+		if r.err != nil {
+			return nil, false, r.err
+		}
+		// A reload that began before this request arrived may have read
+		// meta.json before the version it asks for was written; one that
+		// began after it has seen everything there is to see.
+		if !r.started.Before(arrived) {
+			return s.index.Load(), triggered && r.reloaded, nil
+		}
 	}
-	s.reloadMu.Lock()
-	defer s.reloadMu.Unlock()
-	// Another request may have reloaded while this one waited for the lock.
-	if ix = s.index.Load(); want <= ix.Meta.Version {
-		return ix, false, nil
-	}
-	reloaded, err := s.reloadLocked(ctx)
-	return s.index.Load(), reloaded, err
 }
 
 func (s *Server) Match(ctx context.Context, req *wavelengthv1.MatchRequest) (*wavelengthv1.MatchResponse, error) {
@@ -94,6 +156,9 @@ func (s *Server) Match(ctx context.Context, req *wavelengthv1.MatchRequest) (*wa
 		return nil, err
 	}
 	ix, reloaded, err := s.ensureVersion(ctx, req.GetIndexVersion())
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, status.FromContextError(ctxErr).Err()
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "reload index v%d: %v", req.GetIndexVersion(), err)
 	}

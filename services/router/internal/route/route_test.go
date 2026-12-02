@@ -135,6 +135,10 @@ func TestTimeoutFailsOver(t *testing.T) {
 
 func TestHedgeWinsOverSlowPrimary(t *testing.T) {
 	f := newFixture(t, Config{Deadline: time.Second, HedgeStart: 20 * time.Millisecond})
+	// Load the index first so the 0 -> 1 warm-up is not timed below.
+	if _, err := f.r.Refresh(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	f.m.fault("matcher-1", workerFault{delay: 300 * time.Millisecond})
 	start := time.Now()
 	m, err := f.r.Route(context.Background(), labEvent("e", f.events[0], ModeSharded, 0))
@@ -292,3 +296,23 @@ func TestFaultAppliedThenClearedRestoresPrimaryRoute(t *testing.T) {
 }
 
 func shardOfTest(id string) int32 { return int32(fnv64(id) % testShards) }
+
+// The first event after a version bump must not degrade while matchers
+// reload: a reload (here 180 ms) is longer than the Match deadline.
+func TestFirstEventAfterVersionBumpWaitsForReload(t *testing.T) {
+	f := newFixture(t, Config{})
+	f.m.reloadDelay = 180 * time.Millisecond
+	ctx := context.Background()
+	// Warm v1 everywhere first.
+	if _, err := f.r.Route(ctx, labEvent("e0", f.events[0], ModeSharded, 0)); err != nil {
+		t.Fatal(err)
+	}
+	writeIndex(f.st, 2, append(f.subs, sub{id: "steered", th: 0.9, vec: f.events[1]}))
+	m, err := f.r.Route(ctx, labEvent("e1", f.events[1], ModeSharded, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.IndexVersion != 2 || m.Route.Degraded || *m.RecallVsExact != 1 || !slices.Contains(ids(m.Matches), "steered") {
+		t.Fatalf("version %d degraded %v recall %v calls %+v", m.IndexVersion, m.Route.Degraded, *m.RecallVsExact, m.Route.Calls)
+	}
+}
