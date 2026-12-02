@@ -2,9 +2,11 @@ import { useRef } from "react";
 import type { Concept, Weights } from "../lib/types";
 import { clampWeight, roundWeight } from "../lib/weights";
 
-const SIZE = 440;
-const C = SIZE / 2;
-const R = 150; // spoke length; the zero ring sits at R/2 so negative weights have room to go inward
+const W = 540;
+const H = 440;
+const CX = W / 2;
+const CY = H / 2;
+const R = 160; // spoke length; the zero ring sits at R/2 so negative weights have room to go inward
 
 /** Spoke angle: first Concept at 12 o'clock, clockwise. */
 export function spokeAngle(i: number, n: number): number {
@@ -18,7 +20,7 @@ export function weightToRadius(w: number, max: number): number {
 
 /** Pointer position -> weight, by projecting onto the spoke axis. */
 export function pointToWeight(x: number, y: number, angle: number, max: number): number {
-  const proj = (x - C) * Math.cos(angle) + (y - C) * Math.sin(angle);
+  const proj = (x - CX) * Math.cos(angle) + (y - CY) * Math.sin(angle);
   return ((proj - R / 2) / (R / 2)) * max;
 }
 
@@ -43,8 +45,8 @@ export function Radar({
     (e.target as Element).setPointerCapture?.(e.pointerId);
     const move = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
-      const x = ((ev.clientX - r.left) / r.width) * SIZE;
-      const y = ((ev.clientY - r.top) / r.height) * SIZE;
+      const x = ((ev.clientX - r.left) / r.width) * W;
+      const y = ((ev.clientY - r.top) / r.height) * H;
       set(c, pointToWeight(x, y, spokeAngle(i, n), c.max_weight));
     };
     const up = () => {
@@ -74,24 +76,24 @@ export function Radar({
   const pts = concepts.map((c, i) => {
     const a = spokeAngle(i, n);
     const r = weightToRadius(weights[c.id] ?? 0, c.max_weight);
-    return [C + r * Math.cos(a), C + r * Math.sin(a)] as const;
+    return [CX + r * Math.cos(a), CY + r * Math.sin(a)] as const;
   });
 
   return (
     <svg
       ref={svg}
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      viewBox={`0 0 ${W} ${H}`}
       className="h-full max-h-full w-full touch-none select-none"
       role="group"
       aria-label="Concept weights"
     >
       {/* rings: outer = +max, mid = 0, inner = -max */}
-      <circle cx={C} cy={C} r={R} fill="none" stroke="var(--miss)" strokeOpacity=".4" />
-      <circle cx={C} cy={C} r={R / 2} fill="none" stroke="var(--miss)" strokeDasharray="3 4" />
+      <circle cx={CX} cy={CY} r={R} fill="none" stroke="var(--miss)" strokeOpacity=".4" />
+      <circle cx={CX} cy={CY} r={R / 2} fill="none" stroke="var(--miss)" strokeDasharray="3 4" />
       {concepts.map((c, i) => {
         const a = spokeAngle(i, n);
         return (
-          <line key={c.id} x1={C} y1={C} x2={C + R * Math.cos(a)} y2={C + R * Math.sin(a)} stroke="var(--miss)" strokeOpacity=".5" />
+          <line key={c.id} x1={CX} y1={CY} x2={CX + R * Math.cos(a)} y2={CY + R * Math.sin(a)} stroke="var(--miss)" strokeOpacity=".5" />
         );
       })}
       {n > 0 && (
@@ -101,13 +103,15 @@ export function Radar({
         const a = spokeAngle(i, n);
         const w = weights[c.id] ?? 0;
         const [x, y] = pts[i];
-        const lx = C + (R + 24) * Math.cos(a);
-        const ly = C + (R + 24) * Math.sin(a);
+        const lx = CX + (R + 16) * Math.cos(a);
+        const ly = CY + (R + 20) * Math.sin(a);
         const anchor = Math.abs(Math.cos(a)) < 0.2 ? "middle" : Math.cos(a) > 0 ? "start" : "end";
         return (
           <g key={c.id}>
-            <text x={lx} y={ly} textAnchor={anchor} dominantBaseline="middle" fontSize="12" fill="var(--ink-soft)">
-              {c.name}
+            <text x={lx} y={ly} textAnchor={anchor} dominantBaseline="middle" fontSize="15" fill="var(--ink-soft)">
+              {splitLabel(c.name).map((line, li, all) => (
+                <tspan key={li} x={lx} dy={li === 0 ? `${-(all.length - 1) * 0.55}em` : "1.1em"}>{line}</tspan>
+              ))}
             </text>
             <circle
               cx={x} cy={y} r={9}
@@ -131,4 +135,13 @@ export function Radar({
       })}
     </svg>
   );
+}
+
+/** Break a long Concept name onto two lines at the space nearest its middle. */
+export function splitLabel(name: string): string[] {
+  if (name.length <= 12 || !name.includes(" ")) return [name];
+  const mid = name.length / 2;
+  let best = -1;
+  for (let i = 0; i < name.length; i++) if (name[i] === " " && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+  return [name.slice(0, best), name.slice(best + 1)];
 }

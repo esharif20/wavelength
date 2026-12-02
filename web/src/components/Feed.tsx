@@ -57,7 +57,7 @@ export function Feed({
               className={`grid w-full grid-cols-[1fr_auto] gap-x-3 border-0 px-4 py-3 text-left ${sel ? "bg-sunken" : "bg-transparent hover:bg-sunken/60"}`}
             >
               <span className="font-medium leading-snug">{d.event.title}</span>
-              <span className="num text-sm text-match" title={`threshold ${d.threshold.toFixed(2)}`}>{d.score.toFixed(2)}</span>
+              <span className="num text-sm text-match-strong" title={`threshold ${d.threshold.toFixed(2)}`}>{d.score.toFixed(2)}</span>
               <span className="text-sm text-soft">{d.event.source} · {new Date(d.event.published_at).toLocaleDateString()}</span>
               <span aria-hidden className="relative mt-1 h-1 self-center bg-sunken">
                 <span className="absolute inset-y-0 left-0 bg-match" style={{ width: `${Math.max(0, Math.min(1, d.score)) * 100}%` }} />

@@ -40,8 +40,8 @@ export function Lab() {
   const recall = useMemo<Series[]>(() => [{ label: "recall vs exact", color: "var(--match)", values: pick((r) => r.results?.recall_vs_exact) }], [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(280px,3fr)_minmax(0,6fr)_minmax(260px,3fr)] gap-3">
-      <section aria-label="Run settings" className="rise min-h-0 overflow-auto bg-panel p-4">
+    <div className="grid grid-cols-1 gap-3 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(280px,3fr)_minmax(0,6fr)_minmax(260px,3fr)]">
+      <section aria-label="Run settings" tabIndex={0} className="rise min-h-0 overflow-auto bg-panel p-4">
         <h2 className="m-0 mb-2 text-base font-semibold">Run an experiment</h2>
         {!owner && <p className="mt-0 text-sm text-soft" role="note">Starting runs needs an allowlisted account. The recorded runs on the right were measured by the owner.</p>}
         <fieldset disabled={!owner || busy} className="m-0 grid gap-3 border-0 p-0">
@@ -73,7 +73,7 @@ export function Lab() {
             ))}
           </div>
           <button type="button" onClick={() => void start()} disabled={!!err}
-            className="border-0 bg-match px-4 py-2 text-sm font-semibold text-ground disabled:opacity-50">Start run</button>
+            className="border-0 bg-match-strong px-4 py-2 text-sm font-semibold text-on-match disabled:opacity-50">Start run</button>
         </fieldset>
         {err && owner && <p className="text-sm text-fault" role="alert">{err}</p>}
         {msg && <p className="text-sm" role="status" aria-label="Run message">{msg}</p>}
@@ -85,7 +85,7 @@ export function Lab() {
         )}
       </section>
 
-      <section aria-label="Charts" className="rise min-h-0 overflow-auto bg-panel p-4" style={{ animationDelay: "70ms" }}>
+      <section aria-label="Charts" tabIndex={0} className="rise min-h-0 overflow-auto bg-panel p-4" style={{ animationDelay: "70ms" }}>
         {state === "error" && <p className="text-fault">The runs connection failed.</p>}
         <div className="grid gap-4">
           <Chart title="Latency per run" unit="ms" x={x} series={latency} />
@@ -95,10 +95,10 @@ export function Lab() {
         <p className="mb-0 mt-3 text-xs text-soft">X axis: finished runs in start order. Percentiles come from the run's latency histogram, not an average of percentiles.</p>
       </section>
 
-      <section aria-label="Recorded runs" className="rise min-h-0 overflow-auto bg-panel p-4" style={{ animationDelay: "140ms" }}>
+      <section aria-label="Recorded runs" tabIndex={0} className="rise min-h-0 overflow-auto bg-panel p-4" style={{ animationDelay: "140ms" }}>
         <h2 className="m-0 mb-2 text-base font-semibold">Recorded runs</h2>
         {done.length === 0 ? <p className="m-0 text-sm text-soft">{state === "loading" ? "Loading runs." : "No finished runs yet."}</p> : (
-          <table className="num w-full border-collapse text-xs">
+          <table className="num w-full border-collapse text-xs [&_td]:px-2 [&_td]:py-0.5 [&_th]:px-2 [&_th]:py-1">
             <thead><tr className="text-left text-soft"><th>#</th><th>Mode</th><th className="text-right">p95</th><th className="text-right">Recall</th><th className="text-right">Degraded</th></tr></thead>
             <tbody>
               {done.map((r, i) => (

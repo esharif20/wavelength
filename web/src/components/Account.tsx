@@ -8,7 +8,7 @@ export function AccountBar() {
   if (role === "loading") return <span className="text-sm text-soft">Checking sign-in</span>;
   if (!user) {
     return (
-      <button type="button" onClick={() => void signIn()} className="border border-ink bg-transparent px-3 py-1.5 text-sm text-ink hover:bg-ink hover:text-ground">
+      <button type="button" onClick={() => void signIn()} className="border border-ink bg-transparent px-3 py-1.5 text-sm text-ink hover:bg-ink hover:text-on-match">
         Sign in with Google
       </button>
     );
@@ -73,7 +73,7 @@ export function Onboarding({ active }: { active: Active & { reload(): void } }):
         <h2 className="m-0 mb-2 text-lg font-semibold">What do you want to hear about?</h2>
         <label htmlFor="new-sub" className="text-sm text-soft">Describe it in a sentence</label>
         <textarea id="new-sub" rows={3} required value={text} onChange={(e) => setText(e.target.value)} className="mt-1 block w-full border-0 bg-sunken p-2 text-base text-ink" />
-        <button type="submit" disabled={!text.trim()} className="mt-3 border-0 bg-match px-4 py-2 text-sm font-semibold text-ground disabled:opacity-50">Create subscription</button>
+        <button type="submit" disabled={!text.trim()} className="mt-3 border-0 bg-match-strong px-4 py-2 text-sm font-semibold text-on-match disabled:opacity-50">Create subscription</button>
         {err && <p className="text-fault" role="alert">{err}</p>}
       </form>
     );
@@ -85,7 +85,7 @@ export function Onboarding({ active }: { active: Active & { reload(): void } }):
         The sandbox gives you one unsaved Subscription for an hour, the live Feed, and the recorded Lab runs.
         {notAllowlisted && " Your Google account is not on the allowlist, so saved Subscriptions and the Lab are off."}
       </p>
-      <button type="button" onClick={() => void startSandbox()} className="border-0 bg-match px-4 py-2 text-sm font-semibold text-ground">Start a sandbox</button>
+      <button type="button" onClick={() => void startSandbox()} className="border-0 bg-match-strong px-4 py-2 text-sm font-semibold text-on-match">Start a sandbox</button>
       {!user && (
         <button type="button" onClick={() => void signIn()} className="ml-3 border-0 bg-transparent text-sm text-soft underline">I have an account</button>
       )}

@@ -25,10 +25,10 @@ export function App() {
   }, [dark]);
 
   return (
-    <div className="grid h-full grid-rows-[auto_1fr] gap-3 p-6">
-      <header className="flex items-center gap-6">
+    <div className="grid min-h-full grid-rows-[auto_1fr] gap-3 p-4 lg:h-full lg:p-6">
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <h1 className="m-0 text-xl font-bold tracking-tight">Wavelength</h1>
-        <nav role="tablist" aria-label="Views" className="flex gap-1">
+        <nav role="tablist" aria-label="Views" className="flex flex-wrap gap-1">
           {TABS.map((t) => (
             <button
               key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
@@ -36,14 +36,14 @@ export function App() {
             >{t}</button>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
           <AccountBar />
           <button type="button" onClick={() => setDark((d) => !d)} aria-pressed={dark} className="border-0 bg-transparent text-sm text-soft hover:text-ink">
             {dark ? "Light" : "Dark"}
           </button>
         </div>
       </header>
-      <main className="min-h-0">
+      <main className="lg:min-h-0">
         {tab === "Lab" ? <Lab /> : active.kind !== "ready" ? <Onboarding active={active} /> : tab === "Steer" ? <SteerView sub={active.sub} /> : tab === "Inspector" ? <InspectorTab subId={active.sub.id} /> : <Briefing sub={active.sub} />}
       </main>
     </div>
