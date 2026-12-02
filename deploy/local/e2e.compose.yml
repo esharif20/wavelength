@@ -1,0 +1,23 @@
+# Overlay for `make e2e` (deploy/local/e2e.sh). The e2e stack runs as its
+# own compose project with no host ports, so it cannot collide with a
+# stack started by `make up`; the checks run in the e2e container on the
+# compose network and reach services by name.
+services:
+  pubsub: {ports: !reset []}
+  firestore: {ports: !reset []}
+  gcs: {ports: !reset []}
+  embedder: {ports: !reset []}
+  router: {ports: !reset []}
+  api: {ports: !reset []}
+  ingest: {ports: !reset []}
+  e2e:
+    image: python:3.12-slim
+    profiles: [e2e]
+    working_dir: /e2e
+    volumes:
+      - ./deploy/local/e2e.py:/e2e/e2e.py:ro
+      - e2e-state:/state
+    entrypoint: ["python", "-I", "/e2e/e2e.py"]
+
+volumes:
+  e2e-state: {}
