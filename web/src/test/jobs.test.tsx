@@ -102,3 +102,82 @@ describe("tex helpers", () => {
       SAMPLE_TEX.split("\n").filter((_, i) => i !== changed[0].n - 1).join("\n"));
   });
 });
+
+describe("Inbox", () => {
+  const cards = () => within(screen.getByRole("list", { name: "Picked for you" })).queryAllByRole("article");
+  const keepable = () => cards().find((c) => within(c).queryByRole("button", { name: "Keep" }))!;
+
+  it("shows the day's picks as cards with a why line and requirement fit, the rest folded below the line", async () => {
+    await at("#/jobs");
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    const inbox = await store.inbox();
+    expect(cards()).toHaveLength(inbox.top.length);
+    expect(within(cards()[0]).getByText(/^Matched 0\.\d\d ≥ bar 0\.60: your CV/)).toBeInTheDocument();
+    expect(within(cards()[0]).getByText(/requirements met by your bullets/)).toBeInTheDocument();
+    const fold = screen.getByRole("button", { name: `Below the line (${inbox.below.items.length})` });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    await userEvent.setup().click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByText(/below the bar|over the daily cap/).length).toBe(inbox.below.items.length);
+    // Details pair each requirement with the CV bullet that best meets it.
+    expect(within(screen.getByRole("list", { name: "Requirement fit" })).getAllByRole("listitem").length).toBe(inbox.top[0].requirement_fit!.length);
+  });
+
+  it("keeps a job: POSTs shortlist and offers Tailor", async () => {
+    await at("#/jobs");
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    const card = keepable();
+    const title = within(card).getByRole("heading").textContent!;
+    await userEvent.setup().click(within(card).getByRole("button", { name: "Keep" }));
+    const id = (await store.inbox()).top.find((x) => x.event.title === title)!.event_id;
+    await waitFor(() => expect(sent("POST", `/applications/${id}`)[0]?.body).toEqual({ state: "shortlist" }));
+    expect(await within(card).findByRole("link", { name: /Tailor/ })).toHaveAttribute("href", `#/tailor/${id}`);
+  });
+
+  it("skips with a one-tap reason, removes the card, and Undo brings it back", async () => {
+    await at("#/jobs");
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    const u = userEvent.setup();
+    const card = keepable();
+    const title = within(card).getByRole("heading").textContent!;
+    const n = cards().length;
+    await u.click(within(card).getByRole("button", { name: "Skip" }));
+    await u.click(within(card).getByRole("button", { name: "Too senior" }));
+    await waitFor(() => expect(cards()).toHaveLength(n - 1));
+    const post = log.find((c) => c.m === "POST" && c.path.startsWith("/applications/"));
+    expect(post?.body).toEqual({ state: "skipped", skip_reason: "too_senior" });
+    expect(screen.getByText(`Skipped ${title}: Too senior.`)).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(log.filter((c) => c.path === post!.path).map((c) => c.body)).toContainEqual({ state: "new" }));
+    await waitFor(() => expect(cards()).toHaveLength(n));
+  });
+
+  it("filters by posting age", async () => {
+    await at("#/jobs");
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    const inbox = await store.inbox();
+    const day = inbox.top.filter((x) => Date.now() - Date.parse(x.event.published_at) <= 24 * 3600e3).length;
+    expect(day).toBeLessThan(inbox.top.length);
+    await userEvent.setup().click(screen.getByRole("radio", { name: "24 h" }));
+    await waitFor(() => expect(cards()).toHaveLength(day));
+  });
+
+  it("pastes a job through a dialog that returns focus", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const open = await screen.findByRole("button", { name: "Paste a job" });
+    await u.click(open);
+    const dlg = screen.getByRole("dialog", { name: "Paste a job" });
+    expect(within(dlg).getByLabelText("Job title")).toHaveFocus();
+    await u.click(within(dlg).getByRole("button", { name: "Add job" }));
+    expect(within(dlg).getByRole("alert")).toHaveTextContent("Add a title");
+    await u.type(within(dlg).getByLabelText("Job title"), "Platform Engineer");
+    await u.type(within(dlg).getByLabelText("Company"), "Acme Rail");
+    await u.type(within(dlg).getByLabelText("Posting text"), "- Kubernetes in production\n- Go or Python services\n- On-call experience");
+    await u.click(within(dlg).getByRole("button", { name: "Add job" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent("POST", "/jobs/paste")[0].body).toEqual({ title: "Platform Engineer", company: "Acme Rail", text: "- Kubernetes in production\n- Go or Python services\n- On-call experience" });
+    expect(screen.getByText(/Added Platform Engineer/)).toBeInTheDocument();
+    expect(open).toHaveFocus();
+  });
+});

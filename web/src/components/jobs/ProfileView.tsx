@@ -12,7 +12,7 @@ export function ProfileView() {
   if (profile.state === "error" && !noProfile(profile)) return <ProfileError load={profile} />;
   const p = profile.state === "ready" ? profile.data : null;
   return (
-    <div className="bench no-dock">
+    <div className="bench no-dock jobs">
       <Panel area="a-list" title="Your CV" titleId="cv-title">
         <SampleLine />
         <div className="scroll flex flex-1 flex-col gap-5 p-4">

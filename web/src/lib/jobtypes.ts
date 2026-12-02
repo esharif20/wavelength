@@ -110,3 +110,11 @@ export const SKIP_LABEL: Record<SkipReason, string> = {
   too_senior: "Too senior", wrong_stack: "Wrong stack", location: "Location", company: "Company", other: "Other",
 };
 export const SENIORITY: Seniority[] = ["intern", "grad", "junior", "mid", "senior", "unknown"];
+
+/** Names for the parts of a job score: the base split by Stretch, then the tech Radar's dials (radars/tech.json). */
+export const PART_NAMES: Record<string, string> = {
+  cv: "Your CV", target: "Target role", base: "Your CV",
+  startup: "Startup", research: "Research", infra: "Infra and platform", ml: "ML and AI",
+  security: "Security", frontend: "Frontend", data: "Data",
+};
+export const partName = (id: string) => PART_NAMES[id] ?? id;

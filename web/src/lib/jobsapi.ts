@@ -8,7 +8,8 @@ export interface JobsApi {
   getProfile(): Promise<Profile>;
   patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
   deleteProfile(): Promise<void>;
-  inbox(): Promise<Inbox>;
+  /** `within` (24h|3d|7d) is asked of the Lead; the contract's inbox covers 24 h, and the UI filters what comes back. */
+  inbox(within?: string): Promise<Inbox>;
   paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
   setApplication(eventId: string, b: { state: AppState; skip_reason?: SkipReason }): Promise<Application>;
   applications(): Promise<ApplicationRow[]>;
@@ -26,7 +27,7 @@ export function createJobsApi(call: Call): JobsApi {
     getProfile: () => call("GET", "/profile"),
     patchProfile: (b) => call("PATCH", "/profile", b),
     deleteProfile: () => call("DELETE", "/profile"),
-    inbox: () => call("GET", "/inbox"),
+    inbox: (within) => call("GET", within ? `/inbox?within=${enc(within)}` : "/inbox"),
     paste: (b) => call("POST", "/jobs/paste", b),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call("GET", "/applications"),

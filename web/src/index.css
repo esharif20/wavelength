@@ -366,3 +366,28 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .dropzone.is-over, .dropzone:hover { border-color: var(--active); background: var(--select); }
 .dropzone:focus-within { outline: 2px solid var(--active); outline-offset: 2px; }
 .paper { background: var(--panel); border: 1px solid var(--line); padding: 20px 24px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.jobcard { height: 100%; background: var(--panel); border: 1px solid var(--line); padding: 14px 16px; transition: box-shadow var(--d-instant) linear; }
+.jobcard.is-on { box-shadow: var(--ring-selected); }
+.jobtitle { all: unset; cursor: pointer; display: block; text-align: left; }
+.jobtitle:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+@media (hover: hover) { .jobtitle:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.fitbar { display: inline-flex; gap: 2px; }
+.fitbar > span { width: 10px; height: 10px; background: var(--line-soft); box-shadow: inset 0 0 0 1px var(--line-mid); }
+.fitbar > span.is-met { background: var(--match); box-shadow: none; }
+.chip { height: 28px; padding: 0 10px; border: 1px solid var(--line-mid); border-radius: var(--r-struct); background: var(--panel); color: var(--ink); cursor: pointer; }
+@media (hover: hover) { .chip:hover { background: var(--tint); border-color: var(--active); } }
+.chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.linkbtn { all: unset; cursor: pointer; color: var(--active); text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn:focus-visible { outline: 2px solid var(--active); }
+.group-toggle { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-mid); background: var(--panel); color: var(--ink); cursor: pointer; }
+.scrim { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: color-mix(in oklab, var(--ink-strong) 35%, transparent); }
+.modal { width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-pop, 0 12px 40px rgb(0 0 0 / .18)); }
+/* Job views on phones: panels grow with their content (cards, bullets) instead of a fixed stage height. */
+@media (max-width: 899px) {
+  .bench.jobs > .a-stage { height: auto; min-height: 0; }
+  .bench.jobs > .a-stage .scroll { overflow: visible; }
+  .bench.jobs > .a-list { order: 2; }
+}
+/* Narrow phones: the mark stands for the wordmark so the Radar switch fits. */
+@media (max-width: 480px) { .topbar .brand-size { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
