@@ -85,7 +85,7 @@ func closedEvent(s Stored) jobs.Event {
 		ContentHash: jobs.ContentHash(s.Title, s.Title),
 		Company:     s.Company, Remote: orUnknown(s.Remote), Seniority: orUnknown(s.Seniority),
 		CanonicalKey: s.CanonicalKey, Lifecycle: "closed",
-		Requirements: []string{}, Responsibilities: []string{},
+		Requirements: []string{}, Responsibilities: []string{}, Skills: []string{},
 	}
 }
 

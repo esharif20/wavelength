@@ -96,6 +96,7 @@ type Event struct {
 	Lifecycle        string    `json:"lifecycle"`
 	Requirements     []string  `json:"requirements"`
 	Responsibilities []string  `json:"responsibilities"`
+	Skills           []string  `json:"skills"`
 	// GuardFlags lists what the posting guard stripped; not in the schema's
 	// required set, kept so the UI and tailor can warn about the ad.
 	GuardFlags []string `json:"guard_flags,omitempty"`

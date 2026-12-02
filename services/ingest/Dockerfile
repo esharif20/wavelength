@@ -9,6 +9,7 @@ RUN cd services/ingest && GOWORK=off CGO_ENABLED=0 go build -trimpath -o /ingest
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /ingest /ingest
+COPY radars/skills/tech.json /radars/skills/tech.json
 ENV PORT=8003
 EXPOSE 8003
 ENTRYPOINT ["/ingest"]
