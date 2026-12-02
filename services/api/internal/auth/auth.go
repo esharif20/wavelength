@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -151,37 +152,121 @@ func (s *Signer) Verify(token string, now time.Time) (string, error) {
 	return c.Sub, nil
 }
 
-// Limiter is a sliding-window rate limiter kept in memory. The api runs as a
-// single Cloud Run instance, so one process sees every request.
+// ModeFromEnv reads AUTH_MODE and fails closed: there is no default, and dev
+// mode (which trusts X-Dev-User) refuses to run on Cloud Run, which always
+// sets K_SERVICE.
+func ModeFromEnv(getenv func(string) string) (string, error) {
+	switch m := getenv("AUTH_MODE"); m {
+	case "firebase":
+		return m, nil
+	case "dev":
+		if getenv("K_SERVICE") != "" {
+			return "", errors.New("AUTH_MODE=dev is refused on Cloud Run (K_SERVICE is set)")
+		}
+		return m, nil
+	case "":
+		return "", errors.New("AUTH_MODE is required: dev or firebase")
+	default:
+		return "", fmt.Errorf("AUTH_MODE must be dev or firebase, not %q", m)
+	}
+}
+
+// Limiter is a sliding-window rate limiter kept in memory, so limits are per
+// process. The api is deployed with --max-instances 1, which makes them
+// global; with N instances a client could get up to N times the rate.
 type Limiter struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
-	Now  func() time.Time
+	mu        sync.Mutex
+	keys      map[string]*window
+	lastSweep time.Time
+	Now       func() time.Time
+}
+
+type window struct {
+	hits []time.Time
+	span time.Duration
+}
+
+// sweepEvery bounds how often Allow scans for expired keys.
+const sweepEvery = time.Minute
+
+func (l *Limiter) now() time.Time {
+	if l.Now != nil {
+		return l.Now()
+	}
+	return time.Now()
 }
 
 // Allow records a hit for key and reports whether it is within n per window.
-func (l *Limiter) Allow(key string, n int, window time.Duration) bool {
-	now := time.Now()
-	if l.Now != nil {
-		now = l.Now()
-	}
+func (l *Limiter) Allow(key string, n int, span time.Duration) bool {
+	_, ok := l.Reserve(key, n, span)
+	return ok
+}
+
+// Reserve takes a slot for key if fewer than n were taken in the window. The
+// returned release gives the slot back (for work that then failed); calling
+// it more than once is harmless.
+func (l *Limiter) Reserve(key string, n int, span time.Duration) (release func(), ok bool) {
+	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.hits == nil {
-		l.hits = map[string][]time.Time{}
+	if l.keys == nil {
+		l.keys = map[string]*window{}
 	}
-	h := l.hits[key]
+	l.sweep(now)
+	w := l.keys[key]
+	if w == nil {
+		w = &window{span: span}
+		l.keys[key] = w
+	}
+	w.span = max(w.span, span)
+	w.trim(now)
+	if len(w.hits) >= n {
+		return func() {}, false
+	}
+	w.hits = append(w.hits, now)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			for i, t := range w.hits {
+				if t.Equal(now) {
+					w.hits = append(w.hits[:i], w.hits[i+1:]...)
+					break
+				}
+			}
+		})
+	}, true
+}
+
+func (w *window) trim(now time.Time) {
 	i := 0
-	for i < len(h) && now.Sub(h[i]) >= window {
+	for i < len(w.hits) && now.Sub(w.hits[i]) >= w.span {
 		i++
 	}
-	h = h[i:]
-	if len(h) >= n {
-		l.hits[key] = h
-		return false
+	w.hits = w.hits[i:]
+}
+
+// sweep drops keys whose window is empty, so one-off clients do not stay in
+// memory. Called with l.mu held.
+func (l *Limiter) sweep(now time.Time) {
+	if now.Sub(l.lastSweep) < sweepEvery {
+		return
 	}
-	l.hits[key] = append(h, now)
-	return true
+	l.lastSweep = now
+	for k, w := range l.keys {
+		w.trim(now)
+		if len(w.hits) == 0 {
+			delete(l.keys, k)
+		}
+	}
+}
+
+// Len is the number of keys held (tests).
+func (l *Limiter) Len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.keys)
 }
 
 // ClientIP is the last X-Forwarded-For entry, else the TCP peer. Google's
@@ -197,4 +282,21 @@ func ClientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// ClientKey is the rate-limit key for a request: the IPv4 address, or the
+// IPv6 /64, since one client is usually given a whole /64 and could
+// otherwise use a fresh address per request.
+func ClientKey(r *http.Request) string {
+	ip := ClientIP(r)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	p, _ := addr.Prefix(64)
+	return p.String()
 }

@@ -22,6 +22,7 @@ const (
 	sandboxPatchPerMin = 10
 	sandboxPerIPWindow = 10 * time.Minute
 	maxBody            = 1 << 20
+	wakeWindow         = time.Minute
 )
 
 type Server struct {
@@ -196,8 +197,15 @@ func (s *Server) subFor(w http.ResponseWriter, r *http.Request, sandboxOK bool) 
 	return sub, id, true
 }
 
+// wake is public, so it is throttled twice: each client once a minute, and
+// the pings themselves at most once a minute overall (services woken a
+// moment ago are still warm, so a second ping would only cost money).
 func (s *Server) wake(w http.ResponseWriter, r *http.Request) {
-	if s.Wake != nil {
+	if !s.Limits.Allow("wake:"+auth.ClientKey(r), 1, wakeWindow) {
+		fail(w, "rate_limited", "wake at most once a minute")
+		return
+	}
+	if s.Wake != nil && s.Limits.Allow("wake:all", 1, wakeWindow) {
 		s.Wake(r.Context())
 	}
 	w.WriteHeader(204)
@@ -349,16 +357,22 @@ func (s *Server) feedback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sandbox(w http.ResponseWriter, r *http.Request) {
-	if !s.Limits.Allow("sandbox:"+auth.ClientIP(r), 1, sandboxPerIPWindow) {
+	// Reserve before any work so requests over the limit never reach the
+	// embedder; give the slot back if no sandbox gets created.
+	release, ok := s.Limits.Reserve("sandbox:"+auth.ClientKey(r), 1, sandboxPerIPWindow)
+	if !ok {
 		fail(w, "rate_limited", "one sandbox per visitor every 10 minutes")
 		return
 	}
 	var in core.Input
-	if !decode(w, r, &in) {
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		release()
+		fail(w, "invalid", "bad JSON body: "+err.Error())
 		return
 	}
 	sub, err := s.Core.CreateSandbox(r.Context(), in)
 	if err != nil {
+		release()
 		writeErr(w, r, err)
 		return
 	}
