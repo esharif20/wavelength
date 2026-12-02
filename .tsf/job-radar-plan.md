@@ -9,8 +9,10 @@ Research Radar stays as the second Radar on the same engine. A Radar is a pack i
   results before the owner opens a job.
 - Vectors do control and measurement: steered matching, Stretch, What-if, Taste Mirror, fit per requirement.
   Drags re-rank in the browser instantly; the cluster re-matches authoritatively within about a second.
-- Local activation steering stays only if the spike (.tsf/research/steering-spike.md) shows it beats prompting
-  for something prompts cannot do; then it runs on the owner's Mac. Otherwise it stays in the Lab.
+- Local activation steering is out of Job Radar: the spike (.tsf/research/steering-spike.md) found the job lens
+  and tone dials useless at 1.5B (the quantified dial invents numbers). It stays in the Briefing / Lab showcase.
+- Truth guard = mechanical check (new numbers, names, tools) + a claim check of each rewrite against its source
+  bullet + a visible diff of anything added; the mechanical check alone missed 16 of 41 fabrications.
 
 ## Frozen slice (target: Sunday 2026-12-06)
 1. CV `.tex` upload → parsed (pylatexenc/TexSoup, never executed) into bullets, skills, seniority, locations, visa need.
