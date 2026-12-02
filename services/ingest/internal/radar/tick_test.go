@@ -137,6 +137,9 @@ func TestTickPollsEverySourceThenOnlyDueOnes(t *testing.T) {
 	if st.states["greenhouse:gocardless"].Validators.ETag == "" {
 		t.Fatal("validators not stored")
 	}
+	if gs := st.states["greenhouse:gocardless"]; gs.Outcome != "published" || gs.Published != 2 || !gs.NextDueAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("sweep state %+v", gs)
+	}
 
 	// 30 minutes later nothing is due.
 	*now = now.Add(30 * time.Minute)
@@ -148,6 +151,9 @@ func TestTickPollsEverySourceThenOnlyDueOnes(t *testing.T) {
 	res, _ = tk.Tick(context.Background())
 	if res.Due != 3 || res.NotModified != 3 || res.Published != 0 {
 		t.Fatalf("%+v", res)
+	}
+	if gs := st.states["greenhouse:gocardless"]; gs.Outcome != "unchanged" || gs.Published != 0 {
+		t.Fatalf("sweep state after 304 %+v", gs)
 	}
 	if len(pub.msgs) != 10 {
 		t.Fatal("304 published")

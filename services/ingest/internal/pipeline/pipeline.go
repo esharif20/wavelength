@@ -166,7 +166,9 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			return n, err
 		}
 		n++
-		if err := pl.Store.Put(ctx, storedFrom(e, src.ID, b.h)); err != nil {
+		st := storedFrom(e, src.ID, b.h)
+		st.IngestAt = pl.Now().UTC()
+		if err := pl.Store.Put(ctx, st); err != nil {
 			return n, err
 		}
 	}
@@ -184,6 +186,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 		n++
 		s.Lifecycle = "closed"
+		s.IngestAt = pl.Now().UTC()
 		if err := pl.Store.Put(ctx, s); err != nil {
 			return n, err
 		}

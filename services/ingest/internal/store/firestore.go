@@ -157,7 +157,7 @@ func (e Events) Put(ctx context.Context, s pipeline.Stored) error {
 		"published_at": s.PublishedAt, "content_hash": s.ContentHash, "canonical_key": s.CanonicalKey,
 		"lifecycle": s.Lifecycle, "ingest_scope": s.Scope, "simhash": s.SimHash, "simhash_bands": s.Bands,
 		"company": map[string]any{"id": s.Company.ID, "name": s.Company.Name},
-		"remote":  s.Remote, "seniority": s.Seniority,
+		"remote":  s.Remote, "seniority": s.Seniority, "ingest_at": s.IngestAt,
 	}, firestore.MergeAll)
 	return err
 }
