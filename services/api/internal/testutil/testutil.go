@@ -16,6 +16,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/lab"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
@@ -102,6 +103,33 @@ type Env struct {
 	Clock  *Clock
 	Pub    *Publisher
 	Faults *Faults
+	Parser *Parser
+}
+
+// Parser is a fake tailor /parse: Results[tex] if set, else Default.
+type Parser struct {
+	mu      sync.Mutex
+	Results map[string]tailor.Parsed
+	Default tailor.Parsed
+	Err     error
+}
+
+func (p *Parser) Parse(_ context.Context, tex string) (tailor.Parsed, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Err != nil {
+		return tailor.Parsed{}, p.Err
+	}
+	if r, ok := p.Results[tex]; ok {
+		return r, nil
+	}
+	return p.Default, nil
+}
+
+// CVBullets are the fake parser's default bullets.
+var CVBullets = []store.Bullet{
+	{ID: "a1b2c3d4e5f6", Section: "Experience", Text: "Built a Go service handling 2k requests per second"},
+	{ID: "0f1e2d3c4b5a", Section: "Projects", Text: "Trained a PyTorch model for text classification"},
 }
 
 // Concepts are two curated-like Concepts with fixed random directions.
@@ -114,9 +142,12 @@ func Concepts() *steer.Set {
 
 func New() *Env {
 	e := &Env{Store: store.NewMem(), Blob: blob.NewMem(), Embed: &Embedder{Vectors: map[string][]float64{}},
-		Clock: &Clock{T: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}, Pub: &Publisher{}, Faults: &Faults{}}
+		Clock: &Clock{T: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}, Pub: &Publisher{}, Faults: &Faults{},
+		Parser: &Parser{Results: map[string]tailor.Parsed{}, Default: tailor.Parsed{Bullets: CVBullets, Skills: []string{"Go", "PyTorch"},
+			Seniority: "grad", Locations: []string{"London, UK"}, VisaNeeded: new(bool)}}}
 	idx := &index.Writer{Blob: e.Blob, Now: e.Clock.Now}
 	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), Embed: e.Embed, Now: e.Clock.Now}
+	e.Core.Tailor = e.Parser
 	idx.Drop = e.Core.SandboxExpired
 	e.Lab = &lab.Lab{Store: e.Store, Pub: e.Pub, Faults: e.Faults, Now: e.Clock.Now}
 	e.Core.Lab = e.Lab

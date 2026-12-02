@@ -1,0 +1,459 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/index"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// CVParser turns a CV .tex into bullets and profile fields (tailor /parse).
+type CVParser interface {
+	Parse(ctx context.Context, tex string) (tailor.Parsed, error)
+}
+
+const (
+	DefaultDailyCap = 8
+	DefaultRadar    = "tech"
+	maxCVBytes      = 200 << 10
+	// ProfileTTL: profiles idle this long are deleted with their CV.
+	ProfileTTL = 90 * 24 * time.Hour
+	// touchEvery bounds last_active_at writes to one an hour per profile.
+	touchEvery = time.Hour
+)
+
+func privatePrefix(uid string) string { return "private/" + uid + "/" }
+func cvTexKey(uid string) string      { return privatePrefix(uid) + "cv.tex" }
+func cvVecKey(uid string) string      { return privatePrefix(uid) + "cv.f32" }
+func targetVecKey(uid string) string  { return privatePrefix(uid) + "target.f32" }
+
+// Seniority order used by the matcher's seniority_max rule.
+var seniorities = []string{"intern", "grad", "junior", "mid", "senior"}
+
+// seniorityMax allows one level above the CV's own, so a graduate still sees
+// junior roles; unknown seniority sets no limit.
+func seniorityMax(s string) string {
+	for i, x := range seniorities {
+		if x == s {
+			return seniorities[min(i+1, len(seniorities)-1)]
+		}
+	}
+	return ""
+}
+
+// countries maps location words a CV uses to ISO 3166 codes, for the
+// matcher's country rule. Unrecognised locations set no country.
+var countries = map[string]string{
+	"uk": "GB", "united kingdom": "GB", "england": "GB", "scotland": "GB", "wales": "GB", "great britain": "GB",
+	"london": "GB", "manchester": "GB", "edinburgh": "GB", "cambridge": "GB", "oxford": "GB", "bristol": "GB",
+	"birmingham": "GB", "leeds": "GB", "glasgow": "GB", "gb": "GB",
+	"usa": "US", "united states": "US", "us": "US", "new york": "US", "san francisco": "US",
+	"ireland": "IE", "dublin": "IE", "germany": "DE", "berlin": "DE", "france": "FR", "paris": "FR",
+	"netherlands": "NL", "amsterdam": "NL", "canada": "CA", "toronto": "CA",
+}
+
+func countryOf(locations []string) string {
+	for _, l := range locations {
+		for _, part := range strings.FieldsFunc(strings.ToLower(l), func(r rune) bool { return r == ',' || r == '/' || r == '(' || r == ')' }) {
+			if c, ok := countries[strings.TrimSpace(part)]; ok {
+				return c
+			}
+		}
+	}
+	return ""
+}
+
+func cvText(bs []store.Bullet) string {
+	parts := make([]string, len(bs))
+	for i, b := range bs {
+		parts[i] = b.Text
+	}
+	return strings.Join(parts, "\n")
+}
+
+// mixBase is the profile subscription's base vector:
+// normalize((1−stretch)·cv + stretch·target). Without a target it is cv.
+func mixBase(cv, target []float64, stretch float64) []float64 {
+	if target == nil {
+		stretch = 0
+	}
+	out := make([]float64, len(cv))
+	for i := range cv {
+		out[i] = (1 - stretch) * cv[i]
+		if target != nil {
+			out[i] += stretch * target[i]
+		}
+	}
+	u, _ := vec.Normalize(out)
+	return u
+}
+
+func (s *Service) lockUser(uid string) func() {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(uid))
+	m := &s.ulocks[h.Sum32()%lockStripes]
+	m.Lock()
+	return m.Unlock
+}
+
+func (s *Service) getVec(ctx context.Context, key string) ([]float64, error) {
+	b, _, err := s.Blob.Get(ctx, key)
+	if errors.Is(err, blob.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := vec.DecodeF32(b, vec.Dim)
+	if err != nil || len(rows) != 1 {
+		return nil, fmt.Errorf("vector %s: %v", key, err)
+	}
+	return rows[0], nil
+}
+
+func (s *Service) embedOne(ctx context.Context, text string) ([]float64, error) {
+	vs, err := s.Embed.Embed(ctx, []string{text})
+	if err != nil {
+		return nil, fmt.Errorf("embed: %w", err)
+	}
+	if len(vs) != 1 || len(vs[0]) != vec.Dim {
+		return nil, fmt.Errorf("embed: bad vector")
+	}
+	return vs[0], nil
+}
+
+// putProfileSub writes the profile subscription's base vector, index row and
+// document under the subscription's lock, so a delivery sees either the old
+// or the new state, never a mix.
+func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, base []float64, create bool) (store.Subscription, error) {
+	defer s.lockSub(sub.ID)()
+	if err := s.Blob.Put(ctx, baseKey(sub.ID), vec.EncodeF32(base)); err != nil {
+		return sub, err
+	}
+	sub.BaseVectorURI = s.Blob.URI(baseKey(sub.ID))
+	s.forget(sub.ID)
+	v, err := s.Index.Apply(ctx, index.Change{Upserts: []index.Entry{s.entry(sub, base)}})
+	if err != nil {
+		return sub, err
+	}
+	sub.IndexVersion = v
+	sub.UpdatedAt = s.now().UTC()
+	if create {
+		err = s.Store.CreateSubscription(ctx, sub)
+	} else {
+		err = s.Store.UpdateSubscription(ctx, sub)
+	}
+	if err != nil {
+		return sub, err
+	}
+	s.remember(sub, base)
+	return sub, nil
+}
+
+func subText(p store.Profile) string {
+	if p.TargetRole != "" {
+		return "Job profile: " + p.TargetRole
+	}
+	return "Job profile from CV"
+}
+
+// UploadCV parses the .tex (tailor, never TeX), stores it privately, and
+// creates or updates the owner's profile and its profile subscription.
+// Dials already set (target role, stretch, weights, threshold, daily cap,
+// remote_ok) survive a re-upload.
+func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile, error) {
+	if strings.TrimSpace(tex) == "" || len(tex) > maxCVBytes {
+		return store.Profile{}, errf("invalid", "tex must be 1 byte to 200 KB")
+	}
+	parsed, err := s.Tailor.Parse(ctx, tex)
+	if errors.Is(err, tailor.ErrInvalid) {
+		return store.Profile{}, errf("invalid", "%v", err)
+	}
+	if err != nil {
+		return store.Profile{}, err
+	}
+	if len(parsed.Bullets) == 0 {
+		return store.Profile{}, errf("invalid", "no bullets found in the CV")
+	}
+	defer s.lockUser(uid)()
+	now := s.now().UTC()
+	p, err := s.Store.GetProfile(ctx, uid)
+	create := errors.Is(err, store.ErrNotFound)
+	if err != nil && !create {
+		return p, err
+	}
+	if create {
+		p = store.Profile{UID: uid, RadarID: DefaultRadar, Weights: map[string]float64{}, Threshold: DefaultThreshold,
+			DailyCap: DefaultDailyCap, RemoteOK: true, SubID: newID()}
+	}
+	p.UID = uid
+	p.Bullets, p.Skills, p.Locations = parsed.Bullets, parsed.Skills, parsed.Locations
+	p.Seniority = parsed.Seniority
+	if p.Seniority == "" {
+		p.Seniority = "unknown"
+	}
+	p.VisaNeeded = parsed.VisaNeeded != nil && *parsed.VisaNeeded
+	p.LastActiveAt = now
+
+	if err := s.Blob.Put(ctx, cvTexKey(uid), []byte(tex)); err != nil {
+		return p, err
+	}
+	p.CVURI = s.Blob.URI(cvTexKey(uid))
+	cv, err := s.embedOne(ctx, cvText(p.Bullets))
+	if err != nil {
+		return p, err
+	}
+	if err := s.Blob.Put(ctx, cvVecKey(uid), vec.EncodeF32(cv)); err != nil {
+		return p, err
+	}
+	target, err := s.getVec(ctx, targetVecKey(uid))
+	if err != nil {
+		return p, err
+	}
+
+	rules := &store.Rules{Country: countryOf(p.Locations), SeniorityMax: seniorityMax(p.Seniority), VisaNeeded: p.VisaNeeded, RemoteOK: p.RemoteOK}
+	sub := store.Subscription{ID: p.SubID, OwnerUID: uid, Kind: store.KindProfile, CreatedAt: now}
+	if !create {
+		old, err := s.Store.GetSubscription(ctx, p.SubID)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			create = true // a cascade failed part-way; rebuild the subscription
+		case err != nil:
+			return p, err
+		default:
+			sub = old
+		}
+	}
+	sub.Text, sub.Weights, sub.Threshold, sub.Rules = subText(p), p.Weights, p.Threshold, rules
+	if _, err := s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), create); err != nil {
+		return p, err
+	}
+	if err := s.Store.PutProfile(ctx, p); err != nil {
+		return p, err
+	}
+	p.Rules = rules
+	return p, nil
+}
+
+func (s *Service) profileNotFound(uid string) error {
+	return errf("not_found", "no profile yet: upload a CV first")
+}
+
+// GetProfile returns the caller's profile with its rules and records the
+// visit (last_active_at) so it does not expire.
+func (s *Service) GetProfile(ctx context.Context, uid string) (store.Profile, error) {
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return p, s.profileNotFound(uid)
+	}
+	if err != nil {
+		return p, err
+	}
+	if s.now().Sub(p.LastActiveAt) > touchEvery {
+		p.LastActiveAt = s.now().UTC()
+		if err := s.Store.PutProfile(ctx, p); err != nil {
+			return p, err
+		}
+	}
+	if sub, err := s.Store.GetSubscription(ctx, p.SubID); err == nil {
+		p.Rules = sub.Rules
+	}
+	return p, nil
+}
+
+// ProfileInput is the body of PATCH /profile. Rules replace the whole set.
+type ProfileInput struct {
+	TargetRole *string            `json:"target_role"`
+	Stretch    *float64           `json:"stretch"`
+	Weights    map[string]float64 `json:"weights"`
+	Threshold  *float64           `json:"threshold"`
+	DailyCap   *int               `json:"daily_cap"`
+	Rules      *store.Rules       `json:"rules"`
+}
+
+func validRules(r *store.Rules) error {
+	if r == nil {
+		return nil
+	}
+	if r.SeniorityMax != "" && seniorityMax(r.SeniorityMax) == "" {
+		return errf("invalid", "seniority_max must be one of %s", strings.Join(seniorities, "|"))
+	}
+	if r.Country != "" && len(r.Country) != 2 {
+		return errf("invalid", "country must be an ISO 3166 alpha-2 code")
+	}
+	return nil
+}
+
+// PatchProfile changes the dials and rewrites the profile subscription
+// (base mix, steering, threshold, rules) into a new index version.
+func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput) (store.Profile, int, error) {
+	if in.TargetRole != nil && len(strings.TrimSpace(*in.TargetRole)) > 200 {
+		return store.Profile{}, 0, errf("invalid", "target_role is at most 200 characters")
+	}
+	if in.Stretch != nil && (math.IsNaN(*in.Stretch) || *in.Stretch < 0 || *in.Stretch > 1) {
+		return store.Profile{}, 0, errf("invalid", "stretch must be in [0, 1]")
+	}
+	if in.DailyCap != nil && (*in.DailyCap < 1 || *in.DailyCap > 50) {
+		return store.Profile{}, 0, errf("invalid", "daily_cap must be 1 to 50")
+	}
+	if err := s.validate(Input{Threshold: in.Threshold, Weights: in.Weights}); err != nil {
+		return store.Profile{}, 0, err
+	}
+	if err := validRules(in.Rules); err != nil {
+		return store.Profile{}, 0, err
+	}
+	defer s.lockUser(uid)()
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return p, 0, s.profileNotFound(uid)
+	}
+	if err != nil {
+		return p, 0, err
+	}
+	sub, err := s.Store.GetSubscription(ctx, p.SubID)
+	if errors.Is(err, store.ErrNotFound) {
+		return p, 0, errf("not_found", "profile subscription missing: upload the CV again")
+	}
+	if err != nil {
+		return p, 0, err
+	}
+	cv, err := s.getVec(ctx, cvVecKey(uid))
+	if err != nil {
+		return p, 0, err
+	}
+	if cv == nil {
+		return p, 0, errf("not_found", "CV vector missing: upload the CV again")
+	}
+	if in.TargetRole != nil && strings.TrimSpace(*in.TargetRole) != p.TargetRole {
+		p.TargetRole = strings.TrimSpace(*in.TargetRole)
+		if p.TargetRole == "" {
+			if err := s.Blob.Delete(ctx, targetVecKey(uid)); err != nil {
+				return p, 0, err
+			}
+			p.TargetVectorURI = ""
+		} else {
+			t, err := s.embedOne(ctx, p.TargetRole)
+			if err != nil {
+				return p, 0, err
+			}
+			if err := s.Blob.Put(ctx, targetVecKey(uid), vec.EncodeF32(t)); err != nil {
+				return p, 0, err
+			}
+			p.TargetVectorURI = s.Blob.URI(targetVecKey(uid))
+		}
+	}
+	target, err := s.getVec(ctx, targetVecKey(uid))
+	if err != nil {
+		return p, 0, err
+	}
+	if in.Stretch != nil {
+		p.Stretch = *in.Stretch
+	}
+	if in.Threshold != nil {
+		p.Threshold = *in.Threshold
+	}
+	if in.DailyCap != nil {
+		p.DailyCap = *in.DailyCap
+	}
+	if in.Weights != nil {
+		p.Weights = map[string]float64{}
+		for k, v := range in.Weights {
+			if v != 0 {
+				p.Weights[k] = v
+			}
+		}
+	}
+	if in.Rules != nil {
+		r := *in.Rules
+		sub.Rules = &r
+		p.VisaNeeded, p.RemoteOK = r.VisaNeeded, r.RemoteOK
+	}
+	p.LastActiveAt = s.now().UTC()
+	sub.Text, sub.Weights, sub.Threshold = subText(p), p.Weights, p.Threshold
+	sub, err = s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), false)
+	if err != nil {
+		return p, 0, err
+	}
+	if err := s.Store.PutProfile(ctx, p); err != nil {
+		return p, 0, err
+	}
+	p.Rules = sub.Rules
+	return p, sub.IndexVersion, nil
+}
+
+// DeleteProfile removes everything the Job Radar holds for uid: the profile
+// subscription (index row, deliveries, base vector), the private GCS prefix
+// (cv.tex, vectors, tailored PDFs), applications, tailorings and finally the
+// profile document. The document goes last, so a DELETE that failed
+// part-way can be retried; a missing profile still cleans up the rest.
+func (s *Service) DeleteProfile(ctx context.Context, uid string) error {
+	defer s.lockUser(uid)()
+	subIDs := map[string]bool{}
+	p, err := s.Store.GetProfile(ctx, uid)
+	switch {
+	case err == nil:
+		if p.SubID != "" {
+			subIDs[p.SubID] = true
+		}
+	case !errors.Is(err, store.ErrNotFound):
+		return err
+	}
+	subs, err := s.Store.ListSubscriptions(ctx, uid)
+	if err != nil {
+		return err
+	}
+	for _, sub := range subs {
+		if sub.Kind == store.KindProfile {
+			subIDs[sub.ID] = true
+		}
+	}
+	for id := range subIDs {
+		if err := s.DeleteSubscription(ctx, id, uid); err != nil {
+			return err
+		}
+	}
+	if err := s.Blob.DeletePrefix(ctx, privatePrefix(uid)); err != nil {
+		return err
+	}
+	if err := s.Store.DeleteApplications(ctx, uid); err != nil {
+		return err
+	}
+	if err := s.Store.DeleteTailorings(ctx, uid); err != nil {
+		return err
+	}
+	s.forgetBullets(uid)
+	if err := s.Store.DeleteProfile(ctx, uid); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// ExpireProfiles deletes profiles idle for ProfileTTL, with the same cascade
+// as DELETE /profile. It returns how many it deleted.
+func (s *Service) ExpireProfiles(ctx context.Context) (int, error) {
+	uids, err := s.Store.ListInactiveProfiles(ctx, s.now().Add(-ProfileTTL))
+	if err != nil {
+		return 0, err
+	}
+	for i, uid := range uids {
+		if err := s.DeleteProfile(ctx, uid); err != nil {
+			return i, err
+		}
+	}
+	return len(uids), nil
+}
+
+func (s *Service) forgetBullets(uid string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.bvecs, uid)
+}

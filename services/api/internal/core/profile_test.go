@@ -1,0 +1,288 @@
+package core_test
+
+import (
+	"errors"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/index"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+const cvTex = `\documentclass{article}\begin{document}\resumeItem{x}\end{document}`
+
+// cvVector pins E(CV text) for the fake parser's default bullets.
+func cvVector(e *testutil.Env) []float64 {
+	c := testutil.RandUnit(11)
+	e.Embed.Vectors[testutil.CVBullets[0].Text+"\n"+testutil.CVBullets[1].Text] = c
+	return c
+}
+
+// indexRow reads the profile subscription's row (vector + rules) back out of
+// the index, as the matchers would.
+func indexRow(t *testing.T, e *testutil.Env, subID string) (index.Entry, bool) {
+	t.Helper()
+	w := &index.Writer{Blob: e.Blob}
+	m, _, err := w.ReadMeta(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range m.ShardFiles {
+		rows, err := index.ReadShard(ctx, e.Blob, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.SubID == subID {
+				return r, true
+			}
+		}
+	}
+	return index.Entry{}, false
+}
+
+func codeOf(err error) string {
+	var ce *core.Error
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return ""
+}
+
+func TestUploadCVCreatesProfileSubscriptionWithRules(t *testing.T) {
+	e := testutil.New()
+	c := cvVector(e)
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.DailyCap != 8 || p.Threshold != core.DefaultThreshold || p.Seniority != "grad" || len(p.Bullets) != 2 || p.RadarID != "tech" {
+		t.Fatalf("profile %+v", p)
+	}
+	want := store.Rules{Country: "GB", SeniorityMax: "junior", VisaNeeded: false, RemoteOK: true}
+	if p.Rules == nil || *p.Rules != want {
+		t.Fatalf("rules %+v, want %+v", p.Rules, want)
+	}
+	sub, err := e.Store.GetSubscription(ctx, p.SubID)
+	if err != nil || sub.Kind != "profile" || sub.OwnerUID != "alice" || *sub.Rules != want {
+		t.Fatalf("sub %+v err %v", sub, err)
+	}
+	row, ok := indexRow(t, e, p.SubID)
+	if !ok || row.Rules == nil || *row.Rules != want {
+		t.Fatalf("index row %+v", row)
+	}
+	// Stretch 0 and no Concept weights: the steered vector is the CV vector.
+	if d := vec.Dot(row.Vec, c); math.Abs(d-1) > 1e-6 {
+		t.Fatalf("row·cv = %v, want 1", d)
+	}
+	if tex, _, err := e.Blob.Get(ctx, "private/alice/cv.tex"); err != nil || string(tex) != cvTex {
+		t.Fatalf("cv.tex %q %v", tex, err)
+	}
+}
+
+func TestUploadCVRejectsEmptyAndBulletless(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "  "); codeOf(err) != "invalid" {
+		t.Fatalf("empty: %v", err)
+	}
+	e.Parser.Default = tailor.Parsed{}
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); codeOf(err) != "invalid" {
+		t.Fatalf("no bullets: %v", err)
+	}
+	e.Parser.Err = tailor.ErrInvalid
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); codeOf(err) != "invalid" {
+		t.Fatalf("parse error: %v", err)
+	}
+}
+
+func TestStretchMixesCVAndTargetRole(t *testing.T) {
+	e := testutil.New()
+	c := cvVector(e)
+	// A target role orthogonal to the CV: at stretch 0.5 the base sits at
+	// 45 degrees to both, so base·cv = base·target = 1/√2.
+	tg := testutil.Toward(c, 0, 12)
+	e.Embed.Vectors["ML infrastructure engineer"] = tg
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, v, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("ML infrastructure engineer"), Stretch: ptr(0.5)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, _ := indexRow(t, e, p.SubID)
+	if v <= 2 || math.Abs(vec.Dot(row.Vec, c)-math.Sqrt2/2) > 1e-6 || math.Abs(vec.Dot(row.Vec, tg)-math.Sqrt2/2) > 1e-6 {
+		t.Fatalf("v=%d cv=%v target=%v", v, vec.Dot(row.Vec, c), vec.Dot(row.Vec, tg))
+	}
+	// Stretch 1 is the target role alone.
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(1.0)}); err != nil {
+		t.Fatal(err)
+	}
+	row, _ = indexRow(t, e, p.SubID)
+	if math.Abs(vec.Dot(row.Vec, tg)-1) > 1e-6 {
+		t.Fatalf("stretch 1: row·target = %v", vec.Dot(row.Vec, tg))
+	}
+	// Clearing the target role falls back to the CV whatever the stretch.
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("")}); err != nil {
+		t.Fatal(err)
+	}
+	row, _ = indexRow(t, e, p.SubID)
+	if math.Abs(vec.Dot(row.Vec, c)-1) > 1e-6 {
+		t.Fatalf("no target: row·cv = %v", vec.Dot(row.Vec, c))
+	}
+}
+
+func TestPatchProfileValidatesAndKeepsDialsOnReupload(t *testing.T) {
+	e := testutil.New()
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.2)}); codeOf(err) != "not_found" {
+		t.Fatalf("no profile: %v", err)
+	}
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []core.ProfileInput{
+		{Stretch: ptr(1.5)}, {Stretch: ptr(math.NaN())}, {DailyCap: ptr(0)}, {Threshold: ptr(2.0)},
+		{Weights: map[string]float64{"nope": 0.1}}, {Rules: &store.Rules{SeniorityMax: "boss"}}, {Rules: &store.Rules{Country: "Britain"}},
+	} {
+		if _, _, err := e.Core.PatchProfile(ctx, "alice", in); codeOf(err) != "invalid" {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	rules := store.Rules{Country: "IE", SeniorityMax: "mid", VisaNeeded: true, RemoteOK: false}
+	p, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{DailyCap: ptr(5), Threshold: ptr(0.5),
+		Weights: map[string]float64{"practical": 0.3}, Rules: &rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := indexRow(t, e, p.SubID); row.Threshold != 0.5 || *row.Rules != rules {
+		t.Fatalf("row %+v", row)
+	}
+	p2, err := e.Core.UploadCV(ctx, "alice", cvTex+"%v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.SubID != p.SubID || p2.DailyCap != 5 || p2.Threshold != 0.5 || p2.Weights["practical"] != 0.3 || p2.RemoteOK {
+		t.Fatalf("re-upload lost dials: %+v", p2)
+	}
+}
+
+func TestDeleteProfileCascadesEverything(t *testing.T) {
+	e := testutil.New()
+	c := cvVector(e)
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("SRE"), Stretch: ptr(0.3)}); err != nil {
+		t.Fatal(err)
+	}
+	// Another user's data must survive.
+	if _, err := e.Core.UploadCV(ctx, "bob", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	research := create(t, e, "alice", "sparse attention kernels", nil)
+	m := e.Matches("job1", testutil.Toward(c, 0.95, 3), e.Clock.Now(), nil)
+	if err := e.Core.HandleMatches(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(p.SubID, "job1")); err != nil {
+		t.Fatalf("setup delivery: %v", err)
+	}
+	_ = e.Store.PutApplication(ctx, store.Application{ID: store.UserDocID("alice", "job1"), UID: "alice", EventID: "job1", State: "shortlist"})
+	_ = e.Store.CreateTailoring(ctx, store.Tailoring{ID: store.UserDocID("alice", "job1"), UID: "alice", EventID: "job1", Status: "ready"})
+	_ = e.Blob.Put(ctx, "private/alice/tailored/job1.pdf", []byte("%PDF"))
+
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	got := e.Store.Counts("alice")
+	// Only the research subscription (not Job Radar data) remains.
+	if got["profiles"]+got["applications"]+got["tailorings"] != 0 || got["subscriptions"] != 1 {
+		t.Fatalf("left after delete: %v", got)
+	}
+	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(p.SubID, "job1")); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("profile delivery survived: %v", err)
+	}
+	if keys := append(e.Blob.Keys("private/alice/"), e.Blob.Keys("subs/"+p.SubID+"/")...); len(keys) != 0 {
+		t.Fatalf("blobs left: %v", keys)
+	}
+	if _, ok := indexRow(t, e, p.SubID); ok {
+		t.Fatal("index row survived")
+	}
+	if _, ok := indexRow(t, e, research.ID); !ok {
+		t.Fatal("research subscription row was removed")
+	}
+	if c := e.Store.Counts("bob"); c["profiles"] != 1 || c["subscriptions"] != 1 || len(e.Blob.Keys("private/bob/")) == 0 {
+		t.Fatalf("bob's data touched: %v", c)
+	}
+	if _, err := e.Core.GetProfile(ctx, "alice"); codeOf(err) != "not_found" {
+		t.Fatalf("get after delete: %v", err)
+	}
+	// Retrying a finished DELETE is a no-op, not an error.
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteProfileRetriesAfterPartialFailure(t *testing.T) {
+	e := testutil.New()
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Blob.FailDelete = errors.New("gcs down")
+	if err := e.Core.DeleteProfile(ctx, "alice"); err == nil {
+		t.Fatal("want error")
+	}
+	if _, err := e.Store.GetProfile(ctx, "alice"); err != nil {
+		t.Fatal("profile doc must outlive a failed cascade so the retry finds it")
+	}
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Store.Counts("alice"); len(c) != 0 || len(e.Blob.Keys("private/alice/")) != 0 || len(e.Blob.Keys("subs/"+p.SubID)) != 0 {
+		t.Fatalf("left: %v %v", c, e.Blob.Keys("private/alice/"))
+	}
+}
+
+func TestExpireProfilesDeletesOnlyIdleOnes(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "old", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Add(80 * 24 * time.Hour)
+	if _, err := e.Core.UploadCV(ctx, "recent", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Add(11 * 24 * time.Hour) // old: 91 days idle, recent: 11
+	n, err := e.Core.ExpireProfiles(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if c := e.Store.Counts("old"); len(c) != 0 || len(e.Blob.Keys("private/old/")) != 0 {
+		t.Fatalf("old left: %v", c)
+	}
+	if _, err := e.Core.GetProfile(ctx, "recent"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetProfileRecordsActivity(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Add(89 * 24 * time.Hour)
+	if _, err := e.Core.GetProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Add(2 * 24 * time.Hour)
+	if n, _ := e.Core.ExpireProfiles(ctx); n != 0 {
+		t.Fatalf("a visit 2 days ago must keep the profile, expired %d", n)
+	}
+}

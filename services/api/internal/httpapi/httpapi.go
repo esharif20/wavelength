@@ -61,6 +61,11 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /admin/faults", s.adminFaults)
 	m.HandleFunc("POST /admin/load-synthetic", s.loadSynthetic)
 	m.HandleFunc("POST /push/matches", s.pushMatches)
+	m.HandleFunc("POST /profile/cv", s.uploadCV)
+	m.HandleFunc("GET /profile", s.getProfile)
+	m.HandleFunc("PATCH /profile", s.patchProfile)
+	m.HandleFunc("DELETE /profile", s.deleteProfile)
+	m.HandleFunc("POST /admin/expire", s.adminExpire)
 	return s.cors(m)
 }
 
@@ -263,6 +268,10 @@ func (s *Server) patchSub(w http.ResponseWriter, r *http.Request) {
 		fail(w, "rate_limited", "sandbox subscriptions allow 10 changes a minute")
 		return
 	}
+	if sub.Kind == store.KindProfile {
+		fail(w, "invalid", "change the profile subscription with PATCH /profile")
+		return
+	}
 	var in core.Input
 	if !decode(w, r, &in) {
 		return
@@ -301,6 +310,9 @@ func (s *Server) deleteSub(w http.ResponseWriter, r *http.Request) {
 		return
 	case sub.OwnerUID != id.UID:
 		fail(w, "forbidden", "not your subscription")
+		return
+	case sub.Kind == store.KindProfile:
+		fail(w, "forbidden", "delete the profile subscription with DELETE /profile")
 		return
 	}
 	if err := s.Core.DeleteSubscription(r.Context(), subID, id.UID); err != nil {

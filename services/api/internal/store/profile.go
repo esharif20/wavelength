@@ -1,0 +1,85 @@
+package store
+
+import "time"
+
+// Bullet is one CV bullet. ID is the first 12 hex of sha1(normalised text),
+// computed by tailor /parse.
+type Bullet struct {
+	ID      string `firestore:"id" json:"id"`
+	Section string `firestore:"section" json:"section"`
+	Text    string `firestore:"text" json:"text"`
+}
+
+// Profile is profiles/{uid}: the Job Radar owner's parsed CV and dials.
+type Profile struct {
+	UID             string             `firestore:"-" json:"uid"`
+	RadarID         string             `firestore:"radar_id" json:"radar_id"`
+	Skills          []string           `firestore:"skills" json:"skills"`
+	Seniority       string             `firestore:"seniority" json:"seniority"`
+	Locations       []string           `firestore:"locations" json:"locations"`
+	VisaNeeded      bool               `firestore:"visa_needed" json:"visa_needed"`
+	RemoteOK        bool               `firestore:"remote_ok" json:"remote_ok"`
+	TargetRole      string             `firestore:"target_role" json:"target_role"`
+	TargetVectorURI string             `firestore:"target_vector_uri" json:"-"`
+	Stretch         float64            `firestore:"stretch" json:"stretch"`
+	Weights         map[string]float64 `firestore:"weights" json:"weights"`
+	Threshold       float64            `firestore:"threshold" json:"threshold"`
+	DailyCap        int                `firestore:"daily_cap" json:"daily_cap"`
+	SubID           string             `firestore:"sub_id" json:"sub_id"`
+	Bullets         []Bullet           `firestore:"bullets" json:"bullets"`
+	CVURI           string             `firestore:"cv_uri" json:"-"`
+	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
+	// Rules live on the profile subscription; reads copy them here.
+	Rules *Rules `firestore:"-" json:"rules,omitempty"`
+}
+
+// Application is applications/{uid}__{event_id}.
+type Application struct {
+	ID            string     `firestore:"-" json:"id"`
+	UID           string     `firestore:"uid" json:"uid"`
+	EventID       string     `firestore:"event_id" json:"event_id"`
+	State         string     `firestore:"state" json:"state"`
+	SkipReason    *string    `firestore:"skip_reason" json:"skip_reason"`
+	ShortlistedAt *time.Time `firestore:"shortlisted_at" json:"shortlisted_at"`
+	AppliedAt     *time.Time `firestore:"applied_at" json:"applied_at"`
+	ClosesAt      *time.Time `firestore:"closes_at" json:"closes_at"`
+	UpdatedAt     time.Time  `firestore:"updated_at" json:"updated_at"`
+	// TailorRequested marks that tailor.requests was published, so a second
+	// shortlist does not publish again.
+	TailorRequested bool `firestore:"tailor_requested" json:"-"`
+}
+
+// UserDocID is {uid}__{event_id}, the id of applications and tailorings.
+func UserDocID(uid, eventID string) string { return uid + "__" + eventID }
+
+type Guard struct {
+	OK        bool     `firestore:"ok" json:"ok"`
+	NewTokens []string `firestore:"new_tokens" json:"new_tokens"`
+	ClaimOK   bool     `firestore:"claim_ok" json:"claim_ok"`
+}
+
+type Rung struct {
+	Text      string  `firestore:"text" json:"text"`
+	Why       string  `firestore:"why" json:"why"`
+	AddsFacts bool    `firestore:"adds_facts" json:"adds_facts"`
+	Guard     Guard   `firestore:"guard" json:"guard"`
+	Fit       float64 `firestore:"fit" json:"fit"`
+}
+
+type TailoredBullet struct {
+	BulletID    string `firestore:"bullet_id" json:"bullet_id"`
+	Original    string `firestore:"original" json:"original"`
+	Ladder      []Rung `firestore:"ladder" json:"ladder"`
+	LinesBudget int    `firestore:"lines_budget" json:"lines_budget"`
+}
+
+// Tailoring is tailorings/{uid}__{event_id}, written by the tailor service.
+type Tailoring struct {
+	ID        string           `firestore:"-" json:"id"`
+	UID       string           `firestore:"uid" json:"uid"`
+	EventID   string           `firestore:"event_id" json:"event_id"`
+	Model     string           `firestore:"model" json:"model"`
+	Status    string           `firestore:"status" json:"status"`
+	Bullets   []TailoredBullet `firestore:"bullets" json:"bullets"`
+	CreatedAt time.Time        `firestore:"created_at" json:"created_at"`
+}

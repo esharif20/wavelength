@@ -89,6 +89,7 @@ func (f Firestore) UpdateSubscription(ctx context.Context, s Subscription) error
 		{Path: "base_vector_uri", Value: s.BaseVectorURI},
 		{Path: "index_version", Value: s.IndexVersion},
 		{Path: "updated_at", Value: s.UpdatedAt},
+		{Path: "rules", Value: s.Rules},
 	})
 	return mapErr(err)
 }

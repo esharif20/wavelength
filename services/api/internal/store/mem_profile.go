@@ -1,0 +1,178 @@
+package store
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+)
+
+func (m *Mem) GetProfile(_ context.Context, uid string) (Profile, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return Profile{}, m.Fail
+	}
+	p, ok := m.profs[uid]
+	if !ok {
+		return Profile{}, ErrNotFound
+	}
+	p = cp(p)
+	p.UID = uid
+	return p, nil
+}
+
+func (m *Mem) PutProfile(_ context.Context, p Profile) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	m.profs[p.UID] = cp(p)
+	return nil
+}
+
+func (m *Mem) DeleteProfile(_ context.Context, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	delete(m.profs, uid)
+	return nil
+}
+
+func (m *Mem) ListInactiveProfiles(_ context.Context, before time.Time) ([]string, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	var out []string
+	for uid, p := range m.profs {
+		if p.LastActiveAt.Before(before) {
+			out = append(out, uid)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (m *Mem) GetApplication(_ context.Context, id string) (Application, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return Application{}, m.Fail
+	}
+	a, ok := m.apps[id]
+	if !ok {
+		return Application{}, ErrNotFound
+	}
+	a = cp(a)
+	a.ID = id
+	return a, nil
+}
+
+func (m *Mem) PutApplication(_ context.Context, a Application) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	m.apps[a.ID] = cp(a)
+	return nil
+}
+
+func (m *Mem) ListApplications(_ context.Context, uid string) ([]Application, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []Application{}
+	for id, a := range m.apps {
+		if strings.HasPrefix(id, uid+"__") {
+			a = cp(a)
+			a.ID = id
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	return out, nil
+}
+
+func (m *Mem) DeleteApplications(_ context.Context, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for id := range m.apps {
+		if strings.HasPrefix(id, uid+"__") {
+			delete(m.apps, id)
+		}
+	}
+	return nil
+}
+
+func (m *Mem) CreateTailoring(_ context.Context, t Tailoring) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	if _, ok := m.tails[t.ID]; ok {
+		return ErrExists
+	}
+	m.tails[t.ID] = cp(t)
+	return nil
+}
+
+func (m *Mem) GetTailoring(_ context.Context, id string) (Tailoring, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return Tailoring{}, m.Fail
+	}
+	t, ok := m.tails[id]
+	if !ok {
+		return Tailoring{}, ErrNotFound
+	}
+	t = cp(t)
+	t.ID = id
+	return t, nil
+}
+
+func (m *Mem) DeleteTailorings(_ context.Context, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for id := range m.tails {
+		if strings.HasPrefix(id, uid+"__") {
+			delete(m.tails, id)
+		}
+	}
+	return nil
+}
+
+// Counts reports how many documents of each collection mention uid (tests:
+// the profile cascade must leave zero).
+func (m *Mem) Counts(uid string) map[string]int {
+	defer m.lock()()
+	c := map[string]int{}
+	if _, ok := m.profs[uid]; ok {
+		c["profiles"]++
+	}
+	for _, s := range m.subs {
+		if s.OwnerUID == uid {
+			c["subscriptions"]++
+		}
+	}
+	for _, d := range m.dels {
+		if d.OwnerUID == uid {
+			c["deliveries"]++
+		}
+	}
+	for id := range m.apps {
+		if strings.HasPrefix(id, uid+"__") {
+			c["applications"]++
+		}
+	}
+	for id := range m.tails {
+		if strings.HasPrefix(id, uid+"__") {
+			c["tailorings"]++
+		}
+	}
+	return c
+}

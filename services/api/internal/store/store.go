@@ -29,6 +29,20 @@ type Subscription struct {
 	IndexVersion  int                `firestore:"index_version" json:"index_version"`
 	CreatedAt     time.Time          `firestore:"created_at" json:"created_at"`
 	UpdatedAt     time.Time          `firestore:"updated_at" json:"updated_at"`
+	// Kind is "profile" for a Job Radar profile subscription; empty means research.
+	Kind  string `firestore:"kind,omitempty" json:"kind,omitempty"`
+	Rules *Rules `firestore:"rules,omitempty" json:"rules,omitempty"`
+}
+
+const KindProfile = "profile"
+
+// Rules are the hard filters the matcher applies before scoring a job Event
+// (plan "M5 shared contract"). Empty fields never filter.
+type Rules struct {
+	Country      string `firestore:"country,omitempty" json:"country,omitempty"`
+	SeniorityMax string `firestore:"seniority_max,omitempty" json:"seniority_max,omitempty"`
+	VisaNeeded   bool   `firestore:"visa_needed" json:"visa_needed"`
+	RemoteOK     bool   `firestore:"remote_ok" json:"remote_ok"`
 }
 
 // Event is the archived copy of an Event, kept 30 days for replay.
@@ -78,20 +92,29 @@ type Hops struct {
 }
 
 type Delivery struct {
-	ID            string             `firestore:"-" json:"id"`
-	SubID         string             `firestore:"sub_id" json:"sub_id"`
-	OwnerUID      string             `firestore:"owner_uid" json:"owner_uid"`
-	EventID       string             `firestore:"event_id" json:"event_id"`
-	Event         DeliveryEvent      `firestore:"event" json:"event"`
-	Score         float64            `firestore:"score" json:"score"`
-	Threshold     float64            `firestore:"threshold" json:"threshold"`
-	Contributions map[string]float64 `firestore:"contributions" json:"contributions"`
-	Route         Route              `firestore:"route" json:"route"`
-	Hops          Hops               `firestore:"hops" json:"hops"`
-	IndexVersion  int                `firestore:"index_version" json:"index_version"`
-	Feedback      *int               `firestore:"feedback" json:"feedback"`
-	Sandbox       bool               `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
-	ExpiresAt     *time.Time         `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+	ID             string             `firestore:"-" json:"id"`
+	SubID          string             `firestore:"sub_id" json:"sub_id"`
+	OwnerUID       string             `firestore:"owner_uid" json:"owner_uid"`
+	EventID        string             `firestore:"event_id" json:"event_id"`
+	Event          DeliveryEvent      `firestore:"event" json:"event"`
+	Score          float64            `firestore:"score" json:"score"`
+	Threshold      float64            `firestore:"threshold" json:"threshold"`
+	Contributions  map[string]float64 `firestore:"contributions" json:"contributions"`
+	Route          Route              `firestore:"route" json:"route"`
+	Hops           Hops               `firestore:"hops" json:"hops"`
+	IndexVersion   int                `firestore:"index_version" json:"index_version"`
+	Feedback       *int               `firestore:"feedback" json:"feedback"`
+	Kind           string             `firestore:"kind,omitempty" json:"kind,omitempty"`
+	RequirementFit []RequirementFit   `firestore:"requirement_fit,omitempty" json:"requirement_fit,omitempty"`
+	Sandbox        bool               `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
+	ExpiresAt      *time.Time         `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+}
+
+// RequirementFit pairs one job requirement with the CV bullet closest to it.
+type RequirementFit struct {
+	Requirement string  `firestore:"requirement" json:"requirement"`
+	BulletID    string  `firestore:"bullet_id" json:"bullet_id"`
+	Score       float64 `firestore:"score" json:"score"`
 }
 
 // DeliveryID is {sub_id}__{event_id}: one Delivery per (event, subscription)
@@ -170,6 +193,22 @@ type Store interface {
 
 	PutEvent(ctx context.Context, e Event) error
 	ListEvents(ctx context.Context, since time.Time) ([]Event, error)
+
+	GetProfile(ctx context.Context, uid string) (Profile, error)
+	PutProfile(ctx context.Context, p Profile) error
+	DeleteProfile(ctx context.Context, uid string) error
+	// ListInactiveProfiles returns uids whose last_active_at is before t.
+	ListInactiveProfiles(ctx context.Context, before time.Time) ([]string, error)
+
+	GetApplication(ctx context.Context, id string) (Application, error)
+	PutApplication(ctx context.Context, a Application) error
+	ListApplications(ctx context.Context, uid string) ([]Application, error)
+	DeleteApplications(ctx context.Context, uid string) error
+
+	// CreateTailoring returns ErrExists if the document is already there.
+	CreateTailoring(ctx context.Context, t Tailoring) error
+	GetTailoring(ctx context.Context, id string) (Tailoring, error)
+	DeleteTailorings(ctx context.Context, uid string) error
 
 	CreateRun(ctx context.Context, r Run) error
 	GetRun(ctx context.Context, id string) (Run, error)
