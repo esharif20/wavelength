@@ -1,9 +1,9 @@
-lane go: GH-8 GH-12 GH-14
+lane go: GH-8 GH-12 GH-14 GH-3 GH-16
 lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
-lane brief: GH-2 GH-17 GH-3 GH-16 GH-22
+lane brief: GH-2 GH-17 GH-22
 lane web: GH-15 GH-18 GH-19 GH-23
-skills web: frontend motion
+skills web: frontend motion ui-proof
 seat go: lane-builder (concurrent scatter-gather, hedging/failover, versioned reload)
 seat api: lane-builder (auth + allowlist, data deletion cascade, idempotent delivery)
 seat brief: lane-builder (activation steering hooks, GPU spend guard = money)
@@ -14,16 +14,16 @@ review: GH-20 GH-9 GH-12
 Read first: docs/ARCHITECTURE.md (design), GLOSSARY.md (terms, use them in code names), issues/README.md (milestones, cut line).
 Research you may need: .tsf/research/ui-references.md (web), steering-runtime-and-gcp.md (brief), cost-data-infra.md (brief, ml), pruning-check.md (go, ml), books.md.
 Scaffold already on main (GH-1): proto/, gen/go (generated, run `make proto` after proto edits, Lead-owned), schemas/, docker-compose.yml, deploy/local/pubsub-init.sh, Makefile, go.work, services/*/go.mod.
-Shared files owned by the Lead: proto/**, gen/**, schemas/**, go.work, Makefile, docker-compose.yml, .gitignore. Need a change? Send the Lead one line; do not edit them. Exception: lane brief may edit docker-compose.yml and Makefile from GH-16 on.
+Shared files owned by the Lead: proto/**, gen/**, schemas/**, go.work, Makefile, docker-compose.yml, .gitignore. Need a change? Send the Lead one line; do not edit them. Exception: lane go may edit docker-compose.yml and Makefile from GH-16 on.
 GCP prerequisite (person, in progress): gcloud + firebase CLI + project with billing. GH-3 and GH-16 are blocked until the Lead says it's ready; skip ahead and come back.
 Budget: hard ceiling £5/month total.
 
 ## Lanes: files owned (globs)
 
-- go: services/router/**, services/matcher/**
+- go: services/router/**, services/matcher/**, deploy/** (except deploy/local/pubsub-init.sh), .github/**, firebase.json, .firebaserc, firestore.rules, firestore.indexes.json
 - api: services/api/**, services/ingest/**
 - ml: services/embedder/**, lab/**, concepts/**, snapshot/**
-- brief: services/briefing/**, deploy/** (except deploy/local/pubsub-init.sh), .github/**, firebase.json, .firebaserc, README.md, docs/** (except docs/ARCHITECTURE.md and docs/architecture/** which stay Lead-owned; add docs/adr/*, docs/results.md)
+- brief: services/briefing/**, README.md, docs/** (except docs/ARCHITECTURE.md and docs/architecture/** which stay Lead-owned; add docs/adr/*, docs/results.md)
 - web: web/**
 
 ## Shared contract
