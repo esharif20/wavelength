@@ -7,6 +7,8 @@ REGION="${REGION:-europe-west1}"
 # GitHub repo allowed to deploy through Workload Identity Federation.
 GITHUB_REPO="${GITHUB_REPO:-esharif20/wavelength}"
 BUDGET_GBP="${BUDGET_GBP:-5}"
+# Firebase Hosting site; the public URL is https://${HOSTING_SITE}.web.app.
+HOSTING_SITE="${HOSTING_SITE:-wavelength-es01}"
 
 AR_REPO="wavelength"
 REGISTRY="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}"

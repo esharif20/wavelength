@@ -59,8 +59,8 @@ if $full; then
   check_sub ingest-lab "${i:+${i}/push/lab-run}"
 
   log "hosting"
-  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://${PROJECT_ID}.web.app/" || true)"
-  [ "$code" = 200 ] && ok "https://${PROJECT_ID}.web.app/ 200" || bad "hosting returned ${code}"
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://${HOSTING_SITE}.web.app/" || true)"
+  [ "$code" = 200 ] && ok "https://${HOSTING_SITE}.web.app/ 200" || bad "hosting returned ${code}"
 fi
 
 [ "$fail" -eq 0 ] && log "smoke passed" || { log "smoke FAILED"; exit 1; }

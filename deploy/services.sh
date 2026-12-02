@@ -79,7 +79,7 @@ deploy_service() {
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
       ENV_EXTRA="@AUTH_MODE=firebase@EMBEDDER_URL=$(url embedder)@ROUTER_URL=$(url router)@MATCHERS=${m}"
       ENV_EXTRA+="@PUSH_SA=${PUSH_SA}@PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
-      ENV_EXTRA+="@ALLOWED_ORIGINS=https://${PROJECT_ID}.web.app,https://${PROJECT_ID}.firebaseapp.com"
+      ENV_EXTRA+="@ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
       deploy api --port 8000 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 40 --cpu-boost \
         --set-secrets SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest \
         $(gcs_mount concepts assets/concepts /concepts) \

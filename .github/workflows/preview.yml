@@ -19,7 +19,9 @@ concurrency:
 
 jobs:
   preview:
-    if: vars.GCP_PROJECT_ID != '' && github.event.pull_request.head.repo.full_name == github.repository
+    # WIF accepts only refs/heads/main tokens, so previews stay off until
+    # the provider condition also admits pull requests (PREVIEWS_ENABLED).
+    if: vars.PREVIEWS_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
