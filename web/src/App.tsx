@@ -51,7 +51,7 @@ export function App() {
 function ViewFor({ view, arg }: { view: View; arg?: string }) {
   const wb = useWorkbench();
   if (view === "inspect") return <InspectView pinned={arg} />;
-  if (view === "briefing") return <Briefing sub={wb.sub} demo={wb.mode === "demo"} />;
+  if (view === "briefing") return <Briefing sub={wb.sub} demo={wb.mode === "demo"} concepts={wb.concepts} />;
   return <SteerBench />;
 }
 

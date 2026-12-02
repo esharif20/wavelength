@@ -309,3 +309,17 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .delivery-row { background: transparent; transition: background-color var(--d-instant) linear; }
 .delivery-row.is-on { background: var(--select); box-shadow: var(--ring-selected); outline: 1px solid transparent; }
 @media (hover: hover) { .delivery-row:not(.is-on):hover { background: var(--tint); } }
+
+/* Briefing: the text sits in a code card on the stage, with an executing bar while the model writes. */
+.codecard { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-card, none); }
+.codecard-head { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line-soft); }
+.exec-bar { height: 2px; background: linear-gradient(90deg, transparent, var(--active), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: exec 1.4s var(--ease-out) infinite; }
+@keyframes exec { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { .exec-bar { animation: none; background: var(--active); opacity: .5; } }
+.briefing-text { font: 400 17px/28px var(--font-text); color: var(--ink-strong); max-width: 72ch; }
+.marker { display: inline-block; margin: 0 4px; padding: 0 6px; border-radius: 2px; background: var(--tint); color: var(--active); font-size: 12px; line-height: 20px; vertical-align: 1px; box-shadow: inset 0 0 0 1px var(--line); }
+.monitor li { padding: 4px 0; border-bottom: 1px solid var(--line-soft); color: var(--ink); }
+.monitor li:last-child { color: var(--ink-strong); }
+/* Briefing steers from the list column, so it is wider there: the radar needs room for its chips. */
+@media (min-width: 1100px) { .bench.brief { grid-template-columns: minmax(400px, 5fr) minmax(0, 7fr) 280px; } }
+@media (max-width: 899px) { .bench.brief > .a-list { order: 2; } .bench.brief > .a-stage { height: auto; min-height: 60vh; } }
