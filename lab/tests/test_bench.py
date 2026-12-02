@@ -45,10 +45,51 @@ def test_load_runs_from_dir(tmp_path):
     assert len(B.load_runs(directory=tmp_path)) == 1
 
 
-def test_eval_ranker_perfect_and_inverted():
-    y = np.array([1, 1, 0, 0, 0])
-    assert B.eval_ranker(np.array([.9, .8, .1, .2, .3]), y)["ndcg@10"] == 1.0
-    assert B.eval_ranker(np.array([.1, .2, .9, .8, .7]), y)["ndcg@10"] < 1.0
+def test_pool_dedupes_shuffles_and_records_found_by():
+    r = {"a": np.array([.9, .8, .1, .2]), "b": np.array([.1, .2, .9, .8])}
+    items, found = B.pool_items(r, 2, seed=0)
+    assert sorted(items) == [0, 1, 2, 3] and found[0] == ["a"] and found[3] == ["b"]
+    shared = B.pool_items({"a": np.array([.9, .1]), "b": np.array([.8, .2])}, 1, seed=0)[1]
+    assert shared[0] == ["a", "b"]
+
+
+def test_judge_prompt_is_blind_and_scores_parse():
+    p = B.judge_prompt("my interest", {"title": "T", "text": "x" * 5000})
+    assert "my interest" in p and "T" in p and len(p) < 1500
+    for name in ("unsteered", "steered", "rewrite", "found_by"):
+        assert name not in p
+    assert B.parse_score("2") == 2 and B.parse_score("Score: 1.") == 1 and B.parse_score("none") is None
+
+
+def test_judge_items_saves_metadata_resumes_and_uses_temperature_zero(tmp_path):
+    events = [{"event_id": f"e{i}", "title": f"t{i}", "text": "x"} for i in range(3)]
+    calls = []
+
+    def gen(prompt, temperature=0.7):
+        calls.append(temperature)
+        return "2" if "t0" in prompt else "banana" if "t2" in prompt else "0"
+    out = tmp_path / "s.jsonl"
+    got = B.judge_items({"text": "q"}, events, [0, 1, 2], {0: ["a"], 1: ["a", "b"], 2: ["b"]}, out, generate=gen)
+    assert got == {"e0": 2, "e1": 0} and set(calls) == {0.0}
+    row = json.loads(out.read_text().splitlines()[0])
+    assert row["model"] == B.JUDGE_MODEL and row["prompt_hash"] == B.PROMPT_HASH and row["judge"] == "llm"
+    n = len(calls)
+    B.judge_items({"text": "q"}, events, [0, 1], {0: ["a"], 1: ["a"]}, out, generate=gen)
+    assert len(calls) == n  # already judged: no new calls
+
+
+def test_eval_graded_counts_unjudged_as_not_relevant():
+    scores = np.array([.9, .8, .1, .2])
+    res = B.eval_graded(scores, {0: 2, 1: 1}, k=2)
+    assert res["ndcg@10"] == 1.0 and res["precision@10"] == 1.0
+    assert B.eval_graded(scores, {}, k=2)["precision@10"] == 0.0
+
+
+def test_agreement():
+    j, a = {"x": 2, "y": 0, "z": 1}, {"x": 2, "y": 1, "z": 1, "w": 0}
+    r = B.agreement(j, a)
+    assert r["n"] == 3 and abs(r["exact"] - 2 / 3) < 1e-9 and abs(r["binary"] - 2 / 3) < 1e-9
+    assert B.agreement(j, {}) is None
 
 
 def test_routing_curve_on_random_vectors():

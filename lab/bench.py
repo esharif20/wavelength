@@ -4,12 +4,13 @@ a table with no data says "not measured".
   uv run python bench.py runs --api http://localhost:8000 --user dev   # tables+charts from Lab runs
   uv run python bench.py runs --dir out/runs                          # same, from exported runs/*.json
   uv run python bench.py routing                                      # offline nearest-k/bounded recall vs fan-out
-  uv run python bench.py label --sub 0 --n 100                        # hand-label items (the author's labels)
-  uv run python bench.py rewrite                                      # steering vs LLM query rewriting
+  uv run python bench.py rewrite                                      # steering vs LLM rewriting, LLM-judged
+  uv run python bench.py spotcheck                                    # author grades 30 judged items
 
 Outputs go to lab/out/results/.
 """
 import argparse
+import hashlib
 import json
 import random
 from collections import defaultdict
@@ -160,85 +161,164 @@ def cmd_routing(a) -> None:
     print(md)
 
 
-# ---------- steering vs query rewriting on hand labels ----------
-def load_labels(path: Path) -> list[dict]:
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+# ---------- steering vs query rewriting, judged by an LLM ----------
+# Labels come from qwen3.5:4b, the same model that writes the rewrites, so the rewrite arm may be
+# favoured (it can like its own phrasing). The author spot-check below measures agreement with a human.
+JUDGE_MODEL = "qwen3.5:4b"
+JUDGE_TEMPLATE = """You judge whether a news item matches a reader's standing interest.
+Interest: {sub}
+Item title: {title}
+Item text: {text}
+
+Score the item:
+2 = clearly about this interest, a reader with it would want to see it
+1 = partly related or only tangential
+0 = not related
+Reply with one digit: 0, 1 or 2."""
+PROMPT_HASH = hashlib.sha256(JUDGE_TEMPLATE.encode()).hexdigest()[:12]
+JUDGE_DIR = LAB / "labels" / "llm-judge"
+SPOT_FILE = LAB / "labels" / "author-spotcheck.jsonl"
+SPOT_N = 30
+POOL_TOP = 30
+LLM_NOTE = f"LLM-judged ({JUDGE_MODEL}, prompt {PROMPT_HASH}); the rewriter is the same model, so the rewrite arm may be favoured"
 
 
-def eval_ranker(scores: np.ndarray, labels: np.ndarray, k: int = 10) -> dict:
-    """labels: 1 relevant, 0 not. Items are the labelled set; rank by score."""
-    order = np.argsort(-scores)
-    rel = {int(i): int(labels[i]) for i in range(len(labels)) if labels[i]}
-    top = order[:k]
-    return {"ndcg@10": M.ndcg([int(i) for i in order], rel, k),
-            "precision@10": float(labels[top].sum() / len(top)),
-            "recall@10": float(labels[top].sum() / labels.sum()) if labels.sum() else None}
+def pool_items(rankings: dict[str, np.ndarray], top: int, seed: int) -> tuple[list[int], dict[int, list[str]]]:
+    """Top `top` items from each system, deduplicated and shuffled. found_by is kept for the record only;
+    the judge never sees it."""
+    found: dict[int, list[str]] = {}
+    for name, scores in rankings.items():
+        for i in np.argsort(-scores)[:top]:
+            found.setdefault(int(i), []).append(name)
+    items = sorted(found)
+    random.Random(seed).shuffle(items)
+    return items, found
 
 
-def ollama_rewrite(text: str, weights: dict, names: dict, model: str = "qwen3.5:4b", url: str = "http://localhost:11434") -> str:
+def judge_prompt(sub_text: str, event: dict) -> str:
+    return JUDGE_TEMPLATE.format(sub=sub_text, title=event["title"], text=event["text"][:600])
+
+
+def parse_score(reply: str) -> int | None:
+    import re
+    m = re.search(r"[012]", reply)
+    return int(m.group()) if m else None
+
+
+def ollama_generate(prompt: str, model: str = JUDGE_MODEL, url: str = "http://localhost:11434", temperature: float = 0.7) -> str:
     import httpx
+    r = httpx.post(f"{url}/api/generate", json={"model": model, "prompt": prompt, "stream": False, "think": False,
+                                                 "options": {"temperature": temperature, "seed": 0}}, timeout=180)
+    r.raise_for_status()
+    return r.json()["response"].strip()
+
+
+def ollama_rewrite(text: str, weights: dict, names: dict, generate=ollama_generate) -> str:
     asks = "; ".join(f"{'more' if w > 0 else 'less'} {names[c]} (strength {abs(w):.1f} of 1)" for c, w in weights.items())
     prompt = (f"Rewrite this search query so that results lean as follows: {asks}.\nQuery: {text}\n"
               "Reply with only the rewritten query, one line.")
-    r = httpx.post(f"{url}/api/generate", json={"model": model, "prompt": prompt, "stream": False, "think": False}, timeout=120)
-    r.raise_for_status()
-    return r.json()["response"].strip().splitlines()[-1]
+    return generate(prompt).splitlines()[-1]
 
 
-def cmd_label(a) -> None:
-    subs = json.loads((LAB / "labels" / "subscriptions.json").read_text())
-    s = subs[a.sub]
-    events = [json.loads(l) for l in (ROOT / "snapshot" / "events.jsonl").read_text().splitlines()]
-    vecs = np.fromfile(ROOT / "snapshot" / "vectors.f32", dtype="<f4").reshape(len(events), -1)
-    from embedder_model import encode
-    sc = vecs @ encode([s["text"]])[0]
-    # Half from the top by the base query, half random, so the set has both easy and hard items.
-    rng = random.Random(a.sub)
-    idx = list(np.argsort(-sc)[: a.n // 2]) + rng.sample(range(len(events)), a.n // 2)
-    out = LAB / "labels" / f"{s['id']}.jsonl"
-    done_ids = {json.loads(l)["event_id"] for l in out.read_text().splitlines()} if out.exists() else set()
-    print(f"Subscription: {s['text']}\nLabel each item: y = relevant to this subscription, n = not, q = quit\n")
+def judge_items(sub: dict, events: list[dict], items: list[int], found: dict[int, list[str]], out: Path, generate=ollama_generate) -> dict[str, int]:
+    """Judges each pooled item once (resumes from `out`), temperature 0, blind to which system found it."""
+    done_rows = {}
+    if out.exists():
+        for l in out.read_text().splitlines():
+            r = json.loads(l)
+            if r["model"] == JUDGE_MODEL and r["prompt_hash"] == PROMPT_HASH:
+                done_rows[r["event_id"]] = r["score"]
+    out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "a") as f:
-        for i in idx:
-            e = events[int(i)]
-            if e["event_id"] in done_ids:
+        for i in items:
+            e = events[i]
+            if e["event_id"] in done_rows:
                 continue
-            ans = input(f"[{e['source']}] {e['title']}\n  {e['text'][:200]}\n  relevant? ").strip().lower()
+            score = parse_score(generate(judge_prompt(sub["text"], e), temperature=0.0))
+            if score is None:
+                continue  # unparseable reply: left unjudged, counted as not relevant
+            f.write(json.dumps({"event_id": e["event_id"], "score": score, "judge": "llm", "model": JUDGE_MODEL,
+                                "prompt_hash": PROMPT_HASH, "found_by": found[i]}) + "\n")
+            done_rows[e["event_id"]] = score
+    return done_rows
+
+
+def eval_graded(scores: np.ndarray, judged: dict[int, int], k: int = 10) -> dict:
+    """Pooled evaluation over the full ranking: unjudged items count as 0. judged maps row -> 0/1/2."""
+    order = [int(i) for i in np.argsort(-scores)]
+    rel = {i: s for i, s in judged.items() if s > 0}
+    top = order[:k]
+    return {"ndcg@10": M.ndcg(order, rel, k), "precision@10": sum(1 for i in top if judged.get(i, 0) > 0) / k}
+
+
+def agreement(judge: dict[str, int], author: dict[str, int]) -> dict | None:
+    ids = sorted(set(judge) & set(author))
+    if not ids:
+        return None
+    exact = sum(judge[i] == author[i] for i in ids) / len(ids)
+    binary = sum((judge[i] > 0) == (author[i] > 0) for i in ids) / len(ids)
+    return {"n": len(ids), "exact": exact, "binary": binary}
+
+
+def load_author_spot() -> dict[str, int]:
+    return {r["event_id"]: r["score"] for r in map(json.loads, SPOT_FILE.read_text().splitlines())} if SPOT_FILE.exists() else {}
+
+
+def cmd_spotcheck(a) -> None:
+    """Shows SPOT_N random LLM-judged items without the judge's score; the author grades 0/1/2."""
+    subs = {s["id"]: s for s in json.loads((LAB / "labels" / "subscriptions.json").read_text())}
+    events = {e["event_id"]: e for e in map(json.loads, (ROOT / "snapshot" / "events.jsonl").read_text().splitlines())}
+    rows = [dict(json.loads(l), sub=p.stem) for p in sorted(JUDGE_DIR.glob("*.jsonl")) for l in p.read_text().splitlines()]
+    if not rows:
+        print("no judged items yet: run `bench.py rewrite` first"); return
+    graded = load_author_spot()
+    pick = random.Random(0).sample(rows, min(SPOT_N, len(rows)))
+    SPOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(SPOT_FILE, "a") as f:
+        for r in pick:
+            key = r["event_id"]
+            if key in graded:
+                continue
+            e = events[key]
+            ans = input(f"\nInterest: {subs[r['sub']]['text']}\n[{e['source']}] {e['title']}\n  {e['text'][:300]}\n  grade 0/1/2 (q quits): ").strip()
             if ans == "q":
                 break
-            f.write(json.dumps({"event_id": e["event_id"], "relevant": int(ans == "y"), "labeller": "author"}) + "\n")
-            f.flush()
+            if ans in ("0", "1", "2"):
+                f.write(json.dumps({"event_id": key, "sub": r["sub"], "score": int(ans), "judge": "author"}) + "\n"); f.flush()
+    judge = {r["event_id"]: r["score"] for r in rows}
+    print("agreement:", agreement(judge, load_author_spot()))
 
 
 def cmd_rewrite(a) -> None:
     import concepts as C
     from embedder_model import encode
-    subs_path = LAB / "labels" / "subscriptions.json"
-    if not subs_path.exists():
-        print(NM, "(no lab/labels/subscriptions.json)")
-        return
-    subs = json.loads(subs_path.read_text())
-    events = [json.loads(l) for l in (ROOT / "snapshot" / "events.jsonl").read_text().splitlines()]
-    row = {e["event_id"]: i for i, e in enumerate(events)}
-    vecs = np.fromfile(ROOT / "snapshot" / "vectors.f32", dtype="<f4").reshape(len(events), -1)
-    dirs = {c["id"]: C.read_direction(c["id"]) for c in C.load_curated()}
-    names = {c["id"]: c["name"] for c in C.load_curated()}
     from steering import steer
-    rows = []
+    subs = json.loads((LAB / "labels" / "subscriptions.json").read_text())
+    events = [json.loads(l) for l in (ROOT / "snapshot" / "events.jsonl").read_text().splitlines()]
+    vecs = np.fromfile(ROOT / "snapshot" / "vectors.f32", dtype="<f4").reshape(len(events), -1)
+    pos = {e["event_id"]: i for i, e in enumerate(events)}
+    cur = C.load_curated()
+    dirs = {c["id"]: C.read_direction(c["id"]) for c in cur}
+    names = {c["id"]: c["name"] for c in cur}
+    rows, judge_all = [], {}
     for s in subs:
-        lp = LAB / "labels" / f"{s['id']}.jsonl"
-        labs = load_labels(lp) if lp.exists() else []
-        if len(labs) < a.min_labels:
-            rows.append([s["id"], len(labs), NM, NM, NM, NM]); continue
-        ix = np.array([row[l["event_id"]] for l in labs]); y = np.array([l["relevant"] for l in labs])
         base = encode([s["text"]])[0]
         steered, _ = steer(base, dirs, s["weights"])
         rw = ollama_rewrite(s["text"], s["weights"], names)
-        res = {"base": eval_ranker(vecs[ix] @ base, y), "steering": eval_ranker(vecs[ix] @ steered, y),
-               "rewrite": eval_ranker(vecs[ix] @ encode([rw])[0], y)}
-        rows.append([s["id"], len(labs)] + [f"{res[m]['ndcg@10']:.3f} / {res[m]['precision@10']:.2f}" for m in ("base", "steering", "rewrite")] + [rw])
-    md = ("## Steering vs LLM query rewriting (labels by the author; nDCG@10 / precision@10)\n\n"
-          + table(["subscription", "labelled items", "base query", "embedding steering", "qwen3.5:4b rewrite", "rewritten query"], [r + [""] * (6 - len(r)) if len(r) < 6 else r for r in rows]) + "\n")
+        rank = {"unsteered": vecs @ base, "steered (exact)": vecs @ steered, "LLM rewrite": vecs @ encode([rw])[0]}
+        items, found = pool_items(rank, POOL_TOP, seed=0)
+        got = judge_items(s, events, items, found, JUDGE_DIR / f"{s['id']}.jsonl")
+        judge_all.update(got)
+        judged = {pos[k]: v for k, v in got.items()}
+        res = {n: eval_graded(sc, judged) for n, sc in rank.items()}
+        rows.append([s["id"], len(items)] + [f"{res[n]['ndcg@10']:.3f} / {res[n]['precision@10']:.2f}" for n in rank] + [rw])
+    spot = agreement(judge_all, load_author_spot())
+    spot_line = (f"Author spot-check: {spot['n']} items, exact agreement {spot['exact']:.2f}, relevant-vs-not agreement {spot['binary']:.2f}"
+                 if spot and spot["n"] >= SPOT_N else f"Author spot-check: pending ({spot['n'] if spot else 0} of {SPOT_N} graded; run `bench.py spotcheck`)")
+    md = (f"## Steering vs LLM query rewriting (nDCG@10 / precision@10, {LLM_NOTE})\n\n"
+          + table(["subscription", "pooled items judged", "unsteered", "steered (exact)", "LLM rewrite", "rewritten query"], rows)
+          + f"\n\nPool: top {POOL_TOP} per system, deduplicated, shuffled; judge sees only the interest and the item. "
+            f"Unjudged items count as not relevant.\n\n{spot_line}\n")
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "steering_vs_rewrite.md").write_text(md)
     print(md)
@@ -249,8 +329,8 @@ def main() -> None:
     sp = ap.add_subparsers(dest="cmd", required=True)
     r = sp.add_parser("runs"); r.add_argument("--api"); r.add_argument("--dir", type=Path); r.add_argument("--user", default="dev"); r.set_defaults(f=cmd_runs)
     g = sp.add_parser("routing"); g.add_argument("--subs", default="synthetic-subs-3000"); g.add_argument("--P", type=int, default=16); g.set_defaults(f=cmd_routing)
-    l = sp.add_parser("label"); l.add_argument("--sub", type=int, required=True); l.add_argument("--n", type=int, default=100); l.set_defaults(f=cmd_label)
-    w = sp.add_parser("rewrite"); w.add_argument("--min-labels", type=int, default=50); w.set_defaults(f=cmd_rewrite)
+    sp.add_parser("spotcheck").set_defaults(f=cmd_spotcheck)
+    sp.add_parser("rewrite").set_defaults(f=cmd_rewrite)
     a = ap.parse_args()
     if a.cmd == "runs" and not (a.api or a.dir):
         ap.error("runs needs --api or --dir")
