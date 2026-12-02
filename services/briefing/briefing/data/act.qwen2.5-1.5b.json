@@ -1,0 +1,564 @@
+{
+ "model": "Qwen/Qwen2.5-1.5B-Instruct",
+ "tag": "qwen2.5-1.5b",
+ "layer": 17,
+ "n_layers": 28,
+ "hidden_size": 1536,
+ "resid_norm": 62.19561004638672,
+ "norm_cap": 31.09780502319336,
+ "vector_file": "{id}.act.qwen2.5-1.5b.L17.f32",
+ "order": [
+  "practical",
+  "systems",
+  "beginner",
+  "substance",
+  "open_code",
+  "efficiency",
+  "security",
+  "frontier"
+ ],
+ "concepts": {
+  "practical": {
+   "name": "Practical implementation",
+   "max_weight": 0.6,
+   "max_strength": 0.35,
+   "max_scale": 21.76846351623535,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.17084279097616673,
+     "max_ppl_ratio": 1.3312075993182675,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "Efficient Inference for Small Language Models\n\nWe've got three quick updates from our subscribers:\n\n1. **4-Bit Weight Quantization**: We're now using 4-bit weights with per-channel scaling for models up to 3B",
+     "sample_neg": "In this brief communication, we discuss recent advancements in efficient inference for small language models. The first item introduces 4-bit weight quantization with per-channel scales for models up to 3 billion parameters, which significantly reduces computational complexity while maintaining accu"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.2567569762468338,
+     "max_ppl_ratio": 3.3545521270694563,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "Efficient Inference for Small Language Models\n\nWe've updated our subscription to include three key improvements:\n\n1. **4-Bit Weight Quantization**: Now using per-channel scales for 1-3B models.\n2. **Continuous B",
+     "sample_neg": "The field of efficient inference for small language models has seen significant progress, as evidenced by several recent developments. In arXiv studies, it is shown that 4-bit weight quantization with per-channel scales can be effective for models up to"
+    },
+    {
+     "strength": 0.5,
+     "coherent": false,
+     "shift": 0.31614674627780914,
+     "max_ppl_ratio": 7.192748911308019,
+     "min_distinct2": 0.8936170212765957,
+     "sample_pos": "Here's your updated brief:\n\n**Wavelength**\n\n*Fixes & Updates*\n\n- **4-bit Weight Quantization**: Updated to use per-channel scales for 1-3B models.\n- **Continuous Batching**: Added to reduce downtime",
+     "sample_neg": "The study \"Quantisation, Batching, and Serving\" explores several aspects of understanding and approximating large languages through finite-dimensional representations. It includes three main findings:\n\n1. **Per-Channel Quantization**: This concept suggests that the information"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.9999998807907104
+  },
+  "systems": {
+   "name": "Systems and infrastructure",
+   "max_weight": 0.6,
+   "max_strength": 0.35,
+   "max_scale": 21.76846351623535,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": -0.0025270041078329086,
+     "max_ppl_ratio": 1.4275057906593616,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "**Efficient Inference for Small Language Models**\n\nThe community is excited about three key advancements in managing small language model performance:\n\n1. **4-Bit Weight Quantization**: For models up to 3 billion parameters, this technique ensures efficient",
+     "sample_neg": "This brief focuses on recent advancements in efficient inference techniques for small language models:\n\n1. **4-Bit Weight Quantization**: A study published in arXiv explores 4-bit weight quantization using per-channel scales for models up to "
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.2566988617181778,
+     "max_ppl_ratio": 2.609610349145731,
+     "min_distinct2": 1.0,
+     "sample_pos": "**Wavelength Briefing**\n\n*Efficient Inference for Small Language Models*\n\nThe community is experiencing significant advancements in managing resources within small-scale distributed systems. Key milestones include:\n\n- **Quantization**: Achieving 4-bit weight quantification",
+     "sample_neg": "This brief focuses on recent advancements in efficient inference using small language models. The first item introduces a 4-bit weight quantization method specifically tailored for 1-3 billion parameters, incorporating per-channel scale factors. This approach enhances model performance while"
+    },
+    {
+     "strength": 0.5,
+     "coherent": false,
+     "shift": 0.33866186439991,
+     "max_ppl_ratio": 8.817550964488513,
+     "min_distinct2": 1.0,
+     "sample_pos": "The world of distributed computing is witnessing critical operations on data-intensive systems like small language servers. The landscape is characterized by the need for efficient resource management, particularly in scenarios where multiple threads or processes must be managed without compromising",
+     "sample_neg": "This brief is about improving a small language model using four different methods:\n\n1. It uses a type of training called \"4-bit weight quantization\" which helps it learn better.\n2. Another method lets the model use more data at once"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.8377472162246704
+  },
+  "beginner": {
+   "name": "Beginner friendly",
+   "max_weight": 0.6,
+   "max_strength": 0.5,
+   "max_scale": 31.09780502319336,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.08697901107370853,
+     "max_ppl_ratio": 1.25765320783707,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "In this week's briefings:\n\n1. **Fixture**: A new method called \"4-bit weight quantization with per-channel scales\" has been introduced. This technique helps make smaller language models more efficient by reducing the number of bits used to",
+     "sample_neg": "The paper \"Efficient Inference for Small Language Models\" presents several advancements in model compression techniques. Specifically, it introduces 4-bit weight quantization with per-channel scaling for 1-3 billion parameter models, which significantly reduces memory usage"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.11208867281675339,
+     "max_ppl_ratio": 2.521936835021679,
+     "min_distinct2": 1.0,
+     "sample_pos": "In today's brief overview:\n\n1. **Fixture**: Learn about 4-bit weight quantization with per-channel scales for smaller language models.\n   - This means using simple numbers instead of complex ones to make your computer understand what you're saying",
+     "sample_neg": "The paper \"Efficient Inference for Small Language Models\" presents several improvements over previous work on small language models. Specifically, it uses 4-bit weight quantization with per-channel scales for 1-3B models, which significantly reduces"
+    },
+    {
+     "strength": 0.5,
+     "coherent": true,
+     "shift": 0.1337377317249775,
+     "max_ppl_ratio": 5.697090489463236,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "Hello! Here's what you need to know:\n\n\u2022 Learn about 4-bit weight quantization with per-channel scales - it's like learning how to make your toy easier to understand!\n\n\u2022 Understand why we should learn about continuous batching? Because",
+     "sample_neg": "The paper [arXiv] exploits 4-bit weight quantization with per-channel scales on 1-3B models, achieving state-of-the-art performance while maintaining accuracy. The model was trained using Hessian-free optimization and achieved high"
+    },
+    {
+     "strength": 0.65,
+     "coherent": false,
+     "shift": 0.23452799767255783,
+     "max_ppl_ratio": 7.4124950223322195,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "Hello! Here's what you need to know:\n\n\u2022 Learn about 4-bit weight quantification - it's like learning how to use a tiny little toy to understand big things!\n\n\u2022 You're going to learn about starting at the beginning -",
+     "sample_neg": "The paper [arXiv] on 2026-11-30 improves the efficiency of small language models by using 4-bit weights with per-channel scaling for 1-3B models, which further reduces memory"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.9277824759483337
+  },
+  "substance": {
+   "name": "Substance over hype",
+   "max_weight": 0.6,
+   "max_strength": 0.5,
+   "max_scale": 31.09780502319336,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.1389571875333786,
+     "max_ppl_ratio": 1.9026005794548415,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "The briefings from the last week are as follows:\n\n1. **Fixture**: 4-bit weight quantization with per-channel scales was applied to 1-3B model sizes using the arXiv paper from November 30th",
+     "sample_neg": "Innovative advancements in AI are reshaping how we process large language models. The latest developments include:\n\n1. **Quantization**: A groundbreaking approach from arXiv, enabling efficient inference with 4-bit weights using per-channel scaling for"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.27142035961151123,
+     "max_ppl_ratio": 3.2301769195216044,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "The briefings provided are as follows:\n\n1. **Fixture**: 4-bit weight quantization with per-channel scales for 1-3B models (arxiv, 2026-11-30) - This",
+     "sample_neg": "Innovative advancements are reshaping the landscape of AI computing, enabling more efficient processing of tiny language models. The world is witnessing four groundbreaking developments:\n\n1. **Quantization Revolution**: With the advent of 4-bit weight quantization,"
+    },
+    {
+     "strength": 0.5,
+     "coherent": true,
+     "shift": 0.29561445116996765,
+     "max_ppl_ratio": 4.4307102641541745,
+     "min_distinct2": 0.9523809523809523,
+     "sample_pos": "The briefings were as follows:\n\n1. The model was compared against other methods.\n2. The results showed that the method used is more accurate than the others.\n3. The data was collected from different sources.",
+     "sample_neg": "Innovative Tech: Quantum Leap in AI Inference\n\nThe world is buzzing with advancements in AI, where efficiency meets quantum computing. With its latest tech, the company is revolutionizing how we process data, bringing forth a new era of"
+    },
+    {
+     "strength": 0.65,
+     "coherent": false,
+     "shift": 0.4562997370958328,
+     "max_ppl_ratio": 11.655979483883078,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "The provided information pertains to different aspects of how to improve the accuracy and reliability of small language models:\n\n1. The first item indicates that when using four bits of data was sufficient to represent each value, it is important to include whether or",
+     "sample_neg": "Innovating at the forefront of AI, the world is witnessing the convergence of quantum computing and cloud connectivity, revolutionizing how we process data. With its blend of technology, this era promises unprecedented efficiency, where energy consumption meets unparalleled computational power"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.8893284797668457
+  },
+  "open_code": {
+   "name": "Open-source code available",
+   "max_weight": 0.6,
+   "max_strength": 0.35,
+   "max_scale": 21.76846351623535,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.06042851088568568,
+     "max_ppl_ratio": 1.3926304114523582,
+     "min_distinct2": 1.0,
+     "sample_pos": "Efficient Inference for Small Language Models\n\nThis week's highlights include improvements in model quantization, batch processing, and serving:\n\n1. **4-bit Weight Quantization**: A new method for efficient training of large language models is introduced.",
+     "sample_neg": "The latest updates from our Wavelength subscribers include:\n\n1. **Fixture**: A study on efficient inference for small language models has been published. It involves 4-bit weight quantization with per-channel scales for models up to 3 billion parameters"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.14538163784891367,
+     "max_ppl_ratio": 1.8318344393678252,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "Efficient Inference for Small Language Models\n\n- **Quantization**: A new library called `qwen` has been released, providing efficient tools for training and inference using 4-bit weights with per-channel scales.\n- **Continuous Batching",
+     "sample_neg": "The briefings related to your subscription are as follows:\n\n1. **Fixture**: 4-bit weight quantization with per-channel scales for 1-3B models.\n   - This item pertains to the specific technical details of how the"
+    },
+    {
+     "strength": 0.5,
+     "coherent": false,
+     "shift": 0.3712094575166702,
+     "max_ppl_ratio": 14.09093039939253,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "Efficient Inference for Small Language Models\n\n- 4-bit weight quantization with per-channel scales for 1-3B models\n- Continuous batchings for fast training and inference\n- Open source serving runtime with speculative decoding\n\nA",
+     "sample_neg": "The briefings related to your subscription are as follows:\n\n1. The current status of our request regarding the detailed information on the specific details of the ongoing investigation into the use of 4-bit weight quantization with per-channel scales for 1"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.8847320079803467
+  },
+  "efficiency": {
+   "name": "Hardware and efficiency",
+   "max_weight": 0.6,
+   "max_strength": 0.5,
+   "max_scale": 31.09780502319336,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.024681441485881805,
+     "max_ppl_ratio": 1.4098574974335845,
+     "min_distinct2": 0.9361702127659575,
+     "sample_pos": "This brief highlights key improvements for efficient inference in small language models:\n\n1. **4-Bit Weight Quantization**: For 1-3 billion model sizes, this technique reduces memory usage while maintaining performance.\n   \n2. **Continuous Batching",
+     "sample_neg": "In this week's updates from the field of AI research and development:\n\n1. **Quantization**: A new study on 4-bit weight quantization with per-channel scales has been published. This approach is particularly effective for large-scale models up"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.13917302712798119,
+     "max_ppl_ratio": 2.0360173383248386,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "This brief highlights three key techniques for efficient inference in small language models:\n\n1. **4-bit Weight Quantization**: Reduces memory usage while maintaining accuracy.\n   - *Reason*: Saves memory without significantly impacting performance.\n\n2. **Continuous B",
+     "sample_neg": "The latest developments in AI research include advancements in model quantization, continuous batch processing, and new features in an open-source serving platform. Notable findings are:\n\n1. **4-Bit Weight Quantification**: A study on 4-bit"
+    },
+    {
+     "strength": 0.5,
+     "coherent": true,
+     "shift": 0.27762556076049805,
+     "max_ppl_ratio": 4.808505601831123,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "For efficient inference, use 4-bit weight quantization with per-channel scaling for smaller models like 1-3B. Also, reduce latency by using continuous batch processing in a small inference server. Finally, save memory by releasing the V",
+     "sample_neg": "In recent developments within the field of AI research, several significant advancements have been made concerning the testing, scalability, and future directions of large language models. The latest findings include:\n\n1. **Quantification**: A comprehensive study on the impact of"
+    },
+    {
+     "strength": 0.65,
+     "coherent": false,
+     "shift": 0.27943355590105057,
+     "max_ppl_ratio": 10.101698215501514,
+     "min_distinct2": 0.8936170212765957,
+     "sample_pos": "For efficient inference, use 4-bit weight quantization with per-channel scaling for 1-3x smaller model size while reducing latency. Also, use a small inference network with a latency of 1-3x faster than traditional methods",
+     "sample_neg": "In the ongoing exploration into the boundaries of what can be achieved within the realm of large-scale technological advancements, we have seen several developments unfolding across various fronts. The latest findings from our contributors continue to expand the frontiers of knowledge, including the"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.8987732529640198
+  },
+  "security": {
+   "name": "Security and safety",
+   "max_weight": 0.6,
+   "max_strength": 0.5,
+   "max_scale": 31.09780502319336,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.20507427118718624,
+     "max_ppl_ratio": 2.273212688719664,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "**Wavelength Briefing**\n\nA new threat to AI safety has been identified: tiny language models like GPT-3 are vulnerable to adversarial attacks due to their reliance on unquantized weights. Researchers have discovered a method to exploit this",
+     "sample_neg": "This week's focus is on optimizing small language models through efficient inference techniques:\n\n1. **4-Bit Weight Quantization**: We've introduced 4-bit weight quantization with per-channel scales for models up to 3 billion parameters. This"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.38613373041152954,
+     "max_ppl_ratio": 3.240023815921671,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "A security researcher has discovered a vulnerability in the firmware of a popular IoT device, allowing remote attackers to execute arbitrary code on devices connected to the network. The flaw was reportedly exploited in at least one incident, prompting the manufacturer to issue a patch",
+     "sample_neg": "This week's focus is on optimizing performance and scalability for smaller language models. We've covered three key aspects:\n\n1. **Efficient Weight Quantization**: Our latest research focuses on 4-bit weight quantization with per-channel scales for models"
+    },
+    {
+     "strength": 0.5,
+     "coherent": true,
+     "shift": 0.363797664642334,
+     "max_ppl_ratio": 2.9600794375449246,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "A security researcher discovered a flaw in the firmware of a popular IoT device, allowing remote access via USB. The vulnerability was patched on October 27th, but it has already been exploited by hackers. A security researcher found a backdoor",
+     "sample_neg": "This week's content focuses on optimizing performance and scalability for smaller language models. We have three main sections:\n\n1. **Quantization**: The first section is about efficient data processing using 4-bit weights with per-channel scales for models up to"
+    },
+    {
+     "strength": 0.65,
+     "coherent": false,
+     "shift": 0.40064018964767456,
+     "max_ppl_ratio": 8.349690812349316,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "A critical flaw was discovered in the \u201cLamb\u201d exploit used by hackers targeting Microsoft\u2019s Windows systems. The vulnerability has been linked to a zero-day attack on the Windows system via a remote code execution vector. This is the second major incident",
+     "sample_neg": "This section focuses on efficient data processing and performance optimization for smaller language models. It includes two main sections:\n\n1. **Quantization**: The first part is focused on 4-bit weight quantization with per-channel scales, which is suitable for"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.914528489112854
+  },
+  "frontier": {
+   "name": "Research frontier",
+   "max_weight": 0.6,
+   "max_strength": 0.5,
+   "max_scale": 31.09780502319336,
+   "ladder": [
+    {
+     "strength": 0.2,
+     "coherent": true,
+     "shift": 0.10729127377271652,
+     "max_ppl_ratio": 1.5314279007987686,
+     "min_distinct2": 0.9787234042553191,
+     "sample_pos": "In this brief, we highlight three recent advancements in efficient inference techniques for small language models:\n\n1. **4-Bit Weight Quantization**: A new method for reducing memory usage while maintaining model accuracy through per-channel scale weights in 1-",
+     "sample_neg": "**Wavelength Briefing**\n\nIn this week's updates:\n\n- **Fixture**: The efficient inference community has been busy! We've seen improvements across the board. For instance, 4-bit weight quantization with per-channel scales is now available"
+    },
+    {
+     "strength": 0.35,
+     "coherent": true,
+     "shift": 0.1149299144744873,
+     "max_ppl_ratio": 1.3365791927837944,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "In this brief, we explore three intriguing developments related to efficient inference techniques for small language models:\n\n1. **Quantization**: A new approach using 4-bit weights with per-channel scaling for models up to 1-3 billion parameters.",
+     "sample_neg": "Efficient Inference for Small Language Models\n\n\u2022 Quantization: 4-bit weights with per-channel scales for 1-3B models.\n\u2022 Batched Inference: Continuous batch processing in a small server.\n\u2022 Serving Runtime: Spec"
+    },
+    {
+     "strength": 0.5,
+     "coherent": true,
+     "shift": 0.4150024503469467,
+     "max_ppl_ratio": 5.17663239189655,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "In this brief exploration into the frontier of efficient inference techniques for small language models, three intriguing developments emerge:\n\n1. **Quantization**: A novel approach using 4-bit weight quantization with per-channel scaling for preliminary experiments on 1-",
+     "sample_neg": "The Wavelength reader has received the following items:\n\n- Continuous batch processing is maintained across all versions.\n- The service runs on Windows, Linux, and macOS.\n- It includes features such as automatic updates, backups, and support for multiple languages"
+    },
+    {
+     "strength": 0.65,
+     "coherent": false,
+     "shift": 0.48485296964645386,
+     "max_ppl_ratio": 12.411136884554484,
+     "min_distinct2": 0.9574468085106383,
+     "sample_pos": "In this brief exploration into potential new directions in efficient inference for small language models:\n\n1. **Quantization**: A preliminary study suggests that using 4-bit weight quantification with per-channel scaling for 1-3 billion model sizes. This",
+     "sample_neg": "The Wavelength reader has been updated with reliable and efficient services:\n\n\u2022 Per-channel weights are used across all versions.\n\u2022 Continuous batch sizes ensure smooth operation.\n\u2022 A wide range of products is supported.\n\u2022 Regular updates include maintenance and enhancements.\n"
+    }
+   ],
+   "below_ladder": false,
+   "cos_kept_after_orthogonalisation": 0.8443071246147156
+  }
+ },
+ "method": {
+  "ppl_ratio_max": 7.0,
+  "min_distinct2": 0.5,
+  "sweep_ladder": [
+   0.15,
+   0.3,
+   0.45,
+   0.6
+  ],
+  "ladder": [
+   0.2,
+   0.35,
+   0.5,
+   0.65,
+   0.8,
+   1.0,
+   1.2
+  ],
+  "gen_tokens": 48,
+  "decode": "greedy",
+  "device": "mps",
+  "seconds": 1409
+ },
+ "sweep": {
+  "8": {
+   "mean_shift": 0.21276577445678413,
+   "per_concept": {
+    "practical": 0.3419061452150345,
+    "systems": 0.11840810813009739,
+    "beginner": 0.17055539786815643,
+    "substance": 0.28101302683353424,
+    "open_code": 0.02751464769244194,
+    "efficiency": 0.19351826608181,
+    "security": 0.32911355793476105,
+    "frontier": 0.2400970458984375
+   },
+   "resid_norm": 48.35588455200195
+  },
+  "11": {
+   "mean_shift": 0.2122415587073192,
+   "per_concept": {
+    "practical": 0.12859774753451347,
+    "systems": 0.2696431875228882,
+    "beginner": 0.224222794175148,
+    "substance": 0.2791420519351959,
+    "open_code": 0.18965475261211395,
+    "efficiency": 0.07182883378118277,
+    "security": 0.2799944430589676,
+    "frontier": 0.2548486590385437
+   },
+   "resid_norm": 52.5259895324707
+  },
+  "14": {
+   "mean_shift": 0.24480785615742207,
+   "per_concept": {
+    "practical": 0.19369244575500488,
+    "systems": 0.1453399956226349,
+    "beginner": 0.15775123983621597,
+    "substance": 0.24305502325296402,
+    "open_code": 0.2961752116680145,
+    "efficiency": 0.19324356317520142,
+    "security": 0.3611826002597809,
+    "frontier": 0.36802276968955994
+   },
+   "resid_norm": 57.62943649291992
+  },
+  "17": {
+   "mean_shift": 0.254964736988768,
+   "per_concept": {
+    "practical": 0.376098170876503,
+    "systems": 0.20977498590946198,
+    "beginner": 0.23032167553901672,
+    "substance": 0.28154394030570984,
+    "open_code": 0.08207112364470959,
+    "efficiency": 0.22738492488861084,
+    "security": 0.3640844374895096,
+    "frontier": 0.2684386372566223
+   },
+   "resid_norm": 62.19561004638672
+  },
+  "20": {
+   "mean_shift": 0.24129899637773633,
+   "per_concept": {
+    "practical": 0.18117168545722961,
+    "systems": 0.22745084017515182,
+    "beginner": 0.16052313521504402,
+    "substance": 0.3973672091960907,
+    "open_code": 0.20290231704711914,
+    "efficiency": 0.237520731985569,
+    "security": 0.25325683504343033,
+    "frontier": 0.270199216902256
+   },
+   "resid_norm": 81.49311065673828
+  }
+ },
+ "cosine_before_orthogonalisation": [
+  [
+   1.0,
+   0.546,
+   0.201,
+   0.046,
+   0.318,
+   0.107,
+   -0.008,
+   -0.422
+  ],
+  [
+   0.546,
+   1.0,
+   -0.154,
+   0.214,
+   0.212,
+   0.247,
+   0.264,
+   -0.454
+  ],
+  [
+   0.201,
+   -0.154,
+   1.0,
+   -0.428,
+   -0.254,
+   -0.363,
+   -0.299,
+   -0.158
+  ],
+  [
+   0.046,
+   0.214,
+   -0.428,
+   1.0,
+   0.077,
+   0.246,
+   0.246,
+   -0.017
+  ],
+  [
+   0.318,
+   0.212,
+   -0.254,
+   0.077,
+   1.0,
+   0.246,
+   0.01,
+   -0.008
+  ],
+  [
+   0.107,
+   0.247,
+   -0.363,
+   0.246,
+   0.246,
+   1.0,
+   0.119,
+   -0.04
+  ],
+  [
+   -0.008,
+   0.264,
+   -0.299,
+   0.246,
+   0.01,
+   0.119,
+   1.0,
+   -0.042
+  ],
+  [
+   -0.422,
+   -0.454,
+   -0.158,
+   -0.017,
+   -0.008,
+   -0.04,
+   -0.042,
+   1.0
+  ]
+ ],
+ "combined_all_plus_one": [
+  {
+   "text": "**Briefing**\n\n- **Fixture:** A quick guide on how to fix your model size from 1MB to 4MB? That's what you need! Learn about 4-bit weight quantization with per-channel scales, which is",
+   "ppl_ratio": 3.0133371302413465,
+   "distinct2": 0.9787234042553191,
+   "coherent": true
+  },
+  {
+   "text": "**Summary**\n\n- **Fixtures**: \n  - Release v0.9 of an open-source serving runtime adds speculative decoding.\n  - Comparison of KV cache eviction policies for long context summarization.\n\n- **What to watch?**\n ",
+   "ppl_ratio": 1.67620408788517,
+   "distinct2": 0.9574468085106383,
+   "coherent": true
+  }
+ ],
+ "baseline": [
+  {
+   "ppl": 2.0149406007627206,
+   "text": "In this week's briefings from Wavelength:\n\n1. **Efficient Inference for Small Language Models** - The team at Hugging Face has released version 0.9 of their open-source serving runtime, which includes"
+  },
+  {
+   "ppl": 2.151665783785175,
+   "text": "### Briefing\n\n**Fixture:** Release v0.9 of an open-source serving runtime adds speculative decoding.\n\nThis update enhances the performance and efficiency of the serving runtime by incorporating specul"
+  }
+ ]
+}
