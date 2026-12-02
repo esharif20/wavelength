@@ -47,12 +47,12 @@ type Rules struct {
 
 // Event is the archived copy of an Event, kept 30 days for replay.
 type Event struct {
-	ID          string    `firestore:"-" json:"event_id"`
-	Source      string    `firestore:"source" json:"source"`
-	SourceID    string    `firestore:"source_id" json:"source_id"`
-	URL         string    `firestore:"url" json:"url"`
-	Title       string    `firestore:"title" json:"title"`
-	Summary     string    `firestore:"summary" json:"summary"`
+	ID       string `firestore:"-" json:"event_id"`
+	Source   string `firestore:"source" json:"source"`
+	SourceID string `firestore:"source_id" json:"source_id"`
+	URL      string `firestore:"url" json:"url"`
+	Title    string `firestore:"title" json:"title"`
+	Summary  string `firestore:"summary" json:"summary"`
 	// PublishedAt is stored as archive_published_at: ingest owns
 	// published_at on the same document and stores it as a string, so a
 	// timestamp there would break ingest's reads.
