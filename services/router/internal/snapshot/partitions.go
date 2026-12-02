@@ -72,13 +72,16 @@ func LoadPartitions(ctx context.Context, st Store, ix *Index) (*Partitions, erro
 
 // ScanRows appends every row in rows at or above its threshold, with the
 // same arithmetic as Shard.Scan.
-func ScanRows(v []float32, rows []Row, out []Match) []Match {
+func ScanRows(v []float32, attrs map[string]string, rows []Row, out []Match) []Match {
 	for _, r := range rows {
 		d := r.Shard.Dim
 		if len(v) != d {
 			continue
 		}
 		sub := r.Shard.Subs[r.I]
+		if !sub.Rules.Allows(attrs) {
+			continue
+		}
 		score := Dot(v, r.Shard.Vecs[r.I*d:(r.I+1)*d])
 		if float64(score) >= sub.Threshold {
 			out = append(out, Match{SubID: sub.SubID, Score: score, Threshold: float32(sub.Threshold)})
