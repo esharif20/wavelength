@@ -1,0 +1,9 @@
+go 1.26.0
+
+use (
+	./gen/go
+	./services/api
+	./services/ingest
+	./services/matcher
+	./services/router
+)

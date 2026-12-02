@@ -1,0 +1,63 @@
+# Local stack. `make up` starts it. The briefing service and the web app run
+# natively (MPS GPU, Vite) because Docker on a Mac has no GPU.
+x-env: &gcp-env
+  PUBSUB_EMULATOR_HOST: pubsub:8085
+  FIRESTORE_EMULATOR_HOST: firestore:8080
+  STORAGE_EMULATOR_HOST: http://gcs:4443
+  GOOGLE_CLOUD_PROJECT: wavelength-local
+  GCS_BUCKET: wavelength-local
+  AUTH_MODE: dev
+
+services:
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=wavelength-local
+    ports: ["8085:8085"]
+    mem_limit: 512m
+  firestore:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: gcloud emulators firestore start --host-port=0.0.0.0:8080 --project=wavelength-local
+    ports: ["8080:8080"]
+    mem_limit: 768m
+  gcs:
+    image: fsouza/fake-gcs-server
+    command: -scheme http -port 4443 -external-url http://gcs:4443 -backend memory
+    ports: ["4443:4443"]
+    mem_limit: 256m
+  pubsub-init:
+    image: curlimages/curl
+    depends_on: [pubsub]
+    volumes: ["./deploy/local/pubsub-init.sh:/init.sh:ro"]
+    entrypoint: ["sh", "/init.sh"]
+  embedder:
+    build: services/embedder
+    environment: *gcp-env
+    ports: ["8001:8001"]
+    mem_limit: 1g
+  router:
+    build: {context: ., dockerfile: services/router/Dockerfile}
+    environment: {<<: *gcp-env, MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000"}
+    ports: ["8002:8002"]
+    mem_limit: 512m
+  matcher-0: &matcher
+    build: {context: ., dockerfile: services/matcher/Dockerfile}
+    environment: {<<: *gcp-env, WORKER_ID: matcher-0}
+    mem_limit: 256m
+  matcher-1:
+    <<: *matcher
+    environment: {<<: *gcp-env, WORKER_ID: matcher-1}
+  matcher-2:
+    <<: *matcher
+    environment: {<<: *gcp-env, WORKER_ID: matcher-2}
+  api:
+    build: {context: ., dockerfile: services/api/Dockerfile}
+    environment: {<<: *gcp-env, EMBEDDER_URL: "http://embedder:8001", MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000"}
+    volumes: ["./concepts:/concepts:ro", "./lab/out:/lab-out:ro"]
+    ports: ["8000:8000"]
+    mem_limit: 512m
+  ingest:
+    build: {context: ., dockerfile: services/ingest/Dockerfile}
+    environment: *gcp-env
+    volumes: ["./snapshot:/snapshot:ro"]
+    ports: ["8003:8003"]
+    mem_limit: 256m

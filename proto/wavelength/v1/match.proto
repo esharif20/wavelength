@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package wavelength.v1;
+
+option go_package = "github.com/esharif20/wavelength/gen/go/wavelength/v1;wavelengthv1";
+
+// Matcher holds the subscription vectors of the shards placed on it and
+// returns every subscription at or above its threshold (not top-k).
+service Matcher {
+  rpc Match(MatchRequest) returns (MatchResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  // Lab fault injection. Applies to Match calls until reset with kind NONE.
+  rpc SetFault(FaultRequest) returns (FaultResponse);
+}
+
+message MatchRequest {
+  string event_id = 1;
+  repeated float vector = 2;      // 384-d, unit-normalised, bge-small-en-v1.5
+  int64 index_version = 3;        // matcher reloads before answering if its version is older
+  repeated int32 shard_ids = 4;   // shards to scan; must be placed on this matcher
+}
+
+message Match {
+  string sub_id = 1;
+  float score = 2;                // cosine similarity
+  float threshold = 3;
+}
+
+message MatchResponse {
+  repeated Match matches = 1;
+  string worker_id = 2;
+  int64 index_version = 3;
+  int64 compute_us = 4;
+  int64 matched_at_unix_nanos = 5;
+  bool reloaded = 6;              // true if this call triggered a snapshot reload
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string worker_id = 1;
+  int64 index_version = 2;
+  repeated int32 shard_ids = 3;
+  int32 subscriptions = 4;
+}
+
+message FaultRequest {
+  enum Kind {
+    KIND_NONE = 0;
+    KIND_DELAY = 1;
+    KIND_UNAVAILABLE = 2;
+  }
+  Kind kind = 1;
+  int32 delay_ms = 2;
+}
+
+message FaultResponse {
+  string worker_id = 1;
+}

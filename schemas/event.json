@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event envelope (Pub/Sub data on events.raw and events.embedded)",
+  "type": "object",
+  "required": ["event_id", "source", "source_id", "url", "title", "text", "published_at", "content_hash", "trace"],
+  "properties": {
+    "event_id": {"type": "string", "description": "first 16 hex chars of sha256(source + ':' + source_id)"},
+    "source": {"enum": ["arxiv", "hn", "github", "rss"]},
+    "source_id": {"type": "string"},
+    "url": {"type": "string"},
+    "title": {"type": "string"},
+    "text": {"type": "string", "maxLength": 2000},
+    "published_at": {"type": "string", "format": "date-time"},
+    "content_hash": {"type": "string", "description": "sha256 hex of title + '\\n' + text"},
+    "embed_model": {"const": "bge-small-en-v1.5", "description": "set by embedder"},
+    "vector": {"type": "array", "items": {"type": "number"}, "minItems": 384, "maxItems": 384, "description": "set by embedder, unit-normalised"},
+    "run": {
+      "type": ["object", "null"],
+      "description": "set by ingest for Lab runs; null for normal traffic",
+      "properties": {
+        "run_id": {"type": "string"},
+        "mode": {"enum": ["sharded", "exact", "broadcast", "nearest-k", "bounded"]},
+        "k": {"type": "integer"}
+      }
+    },
+    "trace": {
+      "type": "object",
+      "description": "RFC3339Nano hop timestamps; each service adds its own",
+      "properties": {
+        "published_at": {"type": "string"},
+        "embedded_at": {"type": "string"},
+        "routed_at": {"type": "string"},
+        "matched_at": {"type": "string"},
+        "delivered_at": {"type": "string"}
+      }
+    }
+  }
+}

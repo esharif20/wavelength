@@ -1,0 +1,12 @@
+.tsf/lanes/
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+lab/out/
+snapshot/raw/
+.env
+.env.*
+*.local
