@@ -177,7 +177,7 @@ function Trip({ d, deliveries, onPin }: { d: Delivery; deliveries: Delivery[]; o
             <Tabs<"network" | "sequence"> idPrefix="net" label="Stage view" value={tab} onChange={setTab}
               tabs={[{ id: "network", label: "Network" }, { id: "sequence", label: "Sequence", disabled: true }]} />
           </div>
-          <div {...tabPanelProps("net", "network")} className="absolute inset-0 pt-12">
+          <div {...tabPanelProps("net", "network")} className="netwrap absolute inset-0 pt-12">
             <Network d={d} hops={hops} step={step} phase={phase} playing={playing} current={current} reduce={reduce} totalMs={totalMs} />
           </div>
         </div>
@@ -187,7 +187,7 @@ function Trip({ d, deliveries, onPin }: { d: Delivery; deliveries: Delivery[]; o
 
       <Panel area="a-dock" title="Trace" titleId="trace-title" headClass="dock-head"
         actions={
-          <div className="flex items-center gap-2" role="group" aria-label="Playback">
+          <div className="transport flex items-center gap-2" role="group" aria-label="Playback">
             <Seg label="Playback speed" value={speed} onChange={(v) => setSpeed(v as typeof speed)} items={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))} />
             <button type="button" className="btn icon" aria-label="Back one hop" onClick={back} disabled={step === 0}><Back /></button>
             <button type="button" className="btn primary t-tab min-w-[92px]" onClick={play}>{playing ? <><Pause />Pause</> : <><Play />Play</>}</button>

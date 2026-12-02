@@ -127,8 +127,8 @@ export function FeedDock({ selectedId, onSelect, area = "a-dock", mode, onMode }
           <caption className="sr-only">Feed: items scored against your Subscription, best first</caption>
           <thead>
             <tr>
-              <th scope="col" className="r w-10">No.</th><th scope="col" className="w-28">Time</th><th scope="col" className="w-10"><span className="sr-only">Source</span></th>
-              <th scope="col">Title</th><th scope="col" className="w-[120px]">Score</th><th scope="col" className="r w-16">vs bar</th><th scope="col" className="r w-20">Hops ms</th>
+              <th scope="col" className="r w-10 hide-phone">No.</th><th scope="col" className="w-28 hide-phone">Time</th><th scope="col" className="w-10 hide-phone"><span className="sr-only">Source</span></th>
+              <th scope="col">Title</th><th scope="col" className="w-[120px]">Score</th><th scope="col" className="r w-16 hide-phone">vs bar</th><th scope="col" className="r w-20 hide-phone">Hops ms</th>
             </tr>
           </thead>
           <tbody>
@@ -175,14 +175,16 @@ function Row({ it, n, selected, onSelect, flash, rowRef }: {
   const pct = (v: number) => `${Math.max(0, Math.min(1, (v - 0.3) / 0.6)) * 100}%`;
   return (
     <tr ref={rowRef} data-selected={selected} className={it.above ? "" : "below-row"} onClick={() => onSelect(it.id)}>
-      <td className="r t-data text-soft">{n}</td>
-      <td className="t-data text-soft">{fmtTime(it.event.published_at)}</td>
-      <td className="text-soft" title={SOURCE_NAME[it.event.source] ?? it.event.source}><SourceGlyph source={it.event.source} /><span className="sr-only">{SOURCE_NAME[it.event.source] ?? it.event.source}</span></td>
+      <td className="r t-data text-soft hide-phone">{n}</td>
+      <td className="t-data text-soft hide-phone">{fmtTime(it.event.published_at)}</td>
+      <td className="text-soft hide-phone" title={SOURCE_NAME[it.event.source] ?? it.event.source}><SourceGlyph source={it.event.source} /><span className="sr-only">{SOURCE_NAME[it.event.source] ?? it.event.source}</span></td>
       <td className="title-cell">
         <button id={`row-${it.id}`} type="button" aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect(it.id); }}
           className={`block w-full truncate border-0 bg-transparent p-0 text-left ${it.above ? "text-ink" : "text-soft"}`}>
           {it.event.title}
         </button>
+        {/* Phones drop the time and source columns, so they ride under the title instead. */}
+        <span className="phone-meta t-meta" aria-hidden="true">{SOURCE_NAME[it.event.source] ?? it.event.source} · {fmtTime(it.event.published_at)}</span>
       </td>
       <td className={flash ? `flash-${flash}` : ""}>
         <span className="flex items-center gap-2">
@@ -193,8 +195,8 @@ function Row({ it, n, selected, onSelect, flash, rowRef }: {
           <span className={`t-data ${it.above ? "text-match-text" : "text-soft"}`}>{it.above ? <Figure value={it.score} /> : it.score.toFixed(2)}</span>
         </span>
       </td>
-      <td className={`r t-data ${diff >= 0 ? "text-match-text" : "text-soft"}`}>{diff >= 0 ? "+" : "−"}{Math.abs(diff).toFixed(2)}</td>
-      <td className="r t-data text-soft">{total ?? "–"}</td>
+      <td className={`r t-data hide-phone ${diff >= 0 ? "text-match-text" : "text-soft"}`}>{diff >= 0 ? "+" : "−"}{Math.abs(diff).toFixed(2)}</td>
+      <td className="r t-data text-soft hide-phone">{total ?? "–"}</td>
     </tr>
   );
 }

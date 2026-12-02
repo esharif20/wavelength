@@ -110,7 +110,7 @@ export function Lab() {
           {state === "error" && !sample && <p className="t-meta relative px-4">The runs connection failed.</p>}
           <div {...tabPanelProps("metric", metric)} className="relative z-[1] min-h-0 flex-1 p-4">
             <div className="h-full border bg-panel p-3" style={{ borderColor: "var(--line-soft)" }}>
-              <Chart title={titles[metric]} x={x} series={series[metric]} unit={metric === "latency" ? "ms" : undefined} selected={selIdx} onSelect={onSelect} xLabels={xLabels} />
+              <Chart title={titles[metric]} x={x} series={series[metric]} unit={metric === "latency" ? "ms" : undefined} selected={selIdx} onSelect={onSelect} xLabels={xLabels} empty={state === "loading" ? "Loading runs." : undefined} />
             </div>
           </div>
         </div>

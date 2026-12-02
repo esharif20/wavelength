@@ -16,8 +16,8 @@ const css = (v: string) => (v.startsWith("var(") ? tokenValue(v.slice(4, -1), "#
  * One uPlot chart drawn to the blueprint: Asap axes, four quiet grid lines, no legend box. Series are
  * labelled directly at their last point, and the selected run is a vertical rule with its values.
  */
-export function Chart({ title, x, series, unit, selected, onSelect, xLabels }: {
-  title: string; x: number[]; series: Series[]; unit?: string; selected?: number; onSelect?(i: number): void; xLabels?: string[];
+export function Chart({ title, x, series, unit, selected, onSelect, xLabels, empty = "No finished runs yet." }: {
+  empty?: string; title: string; x: number[]; series: Series[]; unit?: string; selected?: number; onSelect?(i: number): void; xLabels?: string[];
 }) {
   const host = useRef<HTMLDivElement>(null);
   const theme = useTheme();
@@ -83,7 +83,7 @@ export function Chart({ title, x, series, unit, selected, onSelect, xLabels }: {
   return (
     <figure className="m-0 flex h-full min-h-0 flex-col">
       <figcaption className="sr-only">{title}</figcaption>
-      {x.length === 0 ? <p className="t-meta m-0">No finished runs yet.</p> : <div ref={host} className="min-h-0 flex-1" />}
+      {x.length === 0 ? <p className="t-meta m-0">{empty}</p> : <div ref={host} className="min-h-0 flex-1" />}
     </figure>
   );
 }
