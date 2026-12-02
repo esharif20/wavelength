@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
-ORDER="${MATCHERS_LIST} router embedder ingest api briefing"
+ORDER="${MATCHERS_LIST} router embedder ingest latex tailor api briefing"
 
 has_image() { g artifacts docker images describe "$(image "$1")" >/dev/null 2>&1; }
 
@@ -70,15 +70,35 @@ deploy_service() {
         $(gcs_mount snapshot assets/snapshot /snapshot)
       ;;
     ingest)
-      ENV_EXTRA="|EVENTS_TOPIC=events.raw|SNAPSHOT_EVENTS=/snapshot/events.jsonl"
-      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 10 \
+      # /tick polls job boards for up to TICK_BUDGET and the daily Workable
+      # feed download can run past it, so the request timeout is 15 min.
+      ENV_EXTRA="|EVENTS_TOPIC=events.raw|SNAPSHOT_EVENTS=/snapshot/events.jsonl|TICK_BUDGET=4m"
+      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 10 --timeout 900 \
         $(gcs_mount snapshot assets/snapshot /snapshot)
+      ;;
+    latex)
+      # Compiles untrusted TeX: internal ingress only, an identity with no
+      # roles, and all egress into the sandbox subnet whose firewall drops
+      # everything. One request per instance so one compile cannot read
+      # another's files.
+      deploy latex --port 8006 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 1 --timeout 30 \
+        --ingress internal --network "$VPC_NETWORK" --subnet "$SANDBOX_SUBNET" \
+        --vpc-egress all-traffic --network-tags "$SANDBOX_TAG"
+      invoker latex "$(sa tailor)"
+      ;;
+    tailor)
+      # All egress through the callers subnet: latex accepts internal
+      # traffic only, and Private Google Access there reaches Vertex AI.
+      ENV_EXTRA="|VERTEX_LOCATION=${REGION}|GEMINI_MODEL=gemini-2.5-flash|LATEX_URL=$(url latex)"
+      deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300 \
+        --network "$VPC_NETWORK" --subnet "$CALLERS_SUBNET" --vpc-egress all-traffic
+      invoker tailor "$(sa api)"
       ;;
     api)
       for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done
       # PUSH_SA and PUSH_AUDIENCE let the api verify Pub/Sub push tokens
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
-      ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)|ROUTER_URL=$(url router)|MATCHERS=${m}"
+      ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|MATCHERS=${m}"
       ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
       # One instance: the api's in-process lock is the index writer lock

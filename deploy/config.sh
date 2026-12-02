@@ -19,7 +19,7 @@ IMAGE_TAG="${IMAGE_TAG:-latest}"
 # load-balances instances anonymously, and rendezvous placement needs a
 # stable address per worker.
 MATCHERS_LIST="matcher-0 matcher-1 matcher-2"
-CPU_SERVICES="embedder router api ingest ${MATCHERS_LIST}"
+CPU_SERVICES="embedder router api ingest tailor latex ${MATCHERS_LIST}"
 # Browser-facing services. Everything else only accepts callers with
 # roles/run.invoker (Pub/Sub push identity, api, router).
 PUBLIC_SERVICES="api briefing"
@@ -44,6 +44,14 @@ url() {
   gcloud run services describe "$1" --project "$PROJECT_ID" --region "$REGION" \
     --format 'value(status.url)' 2>/dev/null || true
 }
+
+# latex compiles untrusted TeX in its own subnet with no way out; tailor
+# reaches latex's internal ingress through the callers subnet
+# (deploy/bootstrap.sh creates both).
+VPC_NETWORK="wl-vpc"
+SANDBOX_SUBNET="wl-sandbox"
+CALLERS_SUBNET="wl-callers"
+SANDBOX_TAG="wl-sandbox"
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
 

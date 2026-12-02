@@ -9,11 +9,11 @@ source deploy/config.sh
 
 # Build context per image. Go services build from the repo root because
 # they need gen/go, and briefing because it copies concepts/; the
-# embedder builds from its own directory.
+# embedder, tailor and latex build from their own directories.
 context() {
   case "$1" in
     router | matcher | api | ingest | briefing) echo . ;;
-    embedder) echo "services/$1" ;;
+    embedder | tailor | latex) echo "services/$1" ;;
     gpu-hello) echo deploy/gpu-hello ;;
     *) echo "unknown image $1" >&2; return 1 ;;
   esac
@@ -27,7 +27,7 @@ dockerfile() {
 
 images=("$@")
 if [ ${#images[@]} -eq 0 ]; then
-  for s in router matcher api ingest embedder briefing; do
+  for s in router matcher api ingest embedder briefing tailor latex; do
     [ -f "services/$s/Dockerfile" ] && images+=("$s")
   done
 fi
