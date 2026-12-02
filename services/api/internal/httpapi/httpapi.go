@@ -272,12 +272,35 @@ func (s *Server) patchSub(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"subscription": sub, "index_version": sub.IndexVersion})
 }
 
+// deleteSub is retryable: if the document is already gone (an earlier DELETE
+// failed after removing it, or succeeded but the response was lost), it
+// still runs the cleanup, limited to the caller's own deliveries.
 func (s *Server) deleteSub(w http.ResponseWriter, r *http.Request) {
-	sub, _, ok := s.subFor(w, r, false)
+	subID := r.PathValue("id")
+	if id, err := s.Auth.Identify(r); err == nil && !id.User() && id.SandboxSub != "" {
+		fail(w, "forbidden", "sandbox tokens cannot delete")
+		return
+	}
+	id, ok := s.allowlisted(w, r)
 	if !ok {
 		return
 	}
-	if err := s.Core.DeleteSubscription(r.Context(), sub); err != nil {
+	if core.IsSandbox(subID) {
+		fail(w, "forbidden", "sandbox subscriptions expire on their own")
+		return
+	}
+	sub, err := s.Core.GetSubscription(r.Context(), subID)
+	var ce *core.Error
+	switch {
+	case errors.As(err, &ce) && ce.Code == "not_found":
+	case err != nil:
+		writeErr(w, r, err)
+		return
+	case sub.OwnerUID != id.UID:
+		fail(w, "forbidden", "not your subscription")
+		return
+	}
+	if err := s.Core.DeleteSubscription(r.Context(), subID, id.UID); err != nil {
 		writeErr(w, r, err)
 		return
 	}

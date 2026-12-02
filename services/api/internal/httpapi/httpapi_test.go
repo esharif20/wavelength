@@ -459,3 +459,40 @@ func TestAuthWakeIsThrottled(t *testing.T) {
 		t.Fatalf("after a minute: %d, %d pings", w.Code, pings)
 	}
 }
+
+// Review GH-9 M3: a DELETE that failed part-way can be retried.
+func TestAuthDeleteIsRetryable(t *testing.T) {
+	h := newHarness(t, "dev")
+	sub, del, _, _ := h.setup(creds{user: "alice"})
+	h.e.Blob.FailDelete = errors.New("gcs unavailable")
+	if w := h.do("DELETE", "/subscriptions/"+sub, nil, creds{user: "alice"}); w.Code != 500 {
+		t.Fatalf("failing delete: %d", w.Code)
+	}
+	if w := h.do("DELETE", "/subscriptions/"+sub, nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	if _, err := h.e.Store.GetDelivery(ctx, del); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("delivery left after retried DELETE")
+	}
+	if len(h.e.Blob.Keys("subs/"+sub)) != 0 {
+		t.Fatal("base vector left")
+	}
+}
+
+// Review GH-9 M3: once the document is gone, DELETE still cleans up the
+// caller's leftovers, and only the caller's.
+func TestAuthDeleteOfMissingDocCleansOnlyCallersDeliveries(t *testing.T) {
+	h := newHarness(t, "dev")
+	for _, owner := range []string{"alice", "bob"} {
+		_ = h.e.Store.CreateDelivery(ctx, store.Delivery{ID: store.DeliveryID("gone", owner), SubID: "gone", OwnerUID: owner, EventID: owner})
+	}
+	if w := h.do("DELETE", "/subscriptions/gone", nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("delete orphan: %d %s", w.Code, w.Body)
+	}
+	if _, err := h.e.Store.GetDelivery(ctx, store.DeliveryID("gone", "alice")); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("caller's orphan delivery left")
+	}
+	if _, err := h.e.Store.GetDelivery(ctx, store.DeliveryID("gone", "bob")); err != nil {
+		t.Fatal("another user's delivery was deleted")
+	}
+}

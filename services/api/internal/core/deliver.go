@@ -85,46 +85,52 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 	}
 	delivered := s.now().UTC().Format(time.RFC3339Nano)
 	for _, mt := range m.Matches {
-		c, ok, err := s.lookup(ctx, mt.SubID)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			continue
-		}
-		// Contributions use the subscription's current weights. If it was
-		// patched after the router matched this event (index_version older
-		// than the subscription's), they describe the new vector and may not
-		// add up to the recorded score; index_version records which one matched.
-		_, contrib := s.Concepts.Explain(m.Vector, c.base, c.sub.Weights)
-		d := store.Delivery{
-			ID:            store.DeliveryID(mt.SubID, m.EventID),
-			SubID:         mt.SubID,
-			OwnerUID:      c.sub.OwnerUID,
-			EventID:       m.EventID,
-			Event:         store.DeliveryEvent{Title: m.Event.Title, URL: m.Event.URL, Source: m.Event.Source, PublishedAt: m.Event.PublishedAt},
-			Score:         mt.Score,
-			Threshold:     mt.Threshold,
-			Contributions: contrib,
-			Route:         m.Route,
-			Hops: store.Hops{Published: m.Trace.PublishedAt, Embedded: m.Trace.EmbeddedAt, Routed: m.Trace.RoutedAt,
-				Matched: m.Trace.MatchedAt, Delivered: delivered},
-			IndexVersion: m.IndexVersion,
-		}
-		if IsSandbox(mt.SubID) {
-			d.Sandbox = true
-			e := s.now().Add(SandboxTTL).UTC()
-			d.ExpiresAt = &e
-		}
-		err = s.Store.CreateDelivery(ctx, d)
-		if errors.Is(err, store.ErrExists) {
-			continue
-		}
-		if err != nil {
+		if err := s.deliver(ctx, m, mt, delivered); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// deliver writes one Delivery under the subscription's lock, so it runs
+// wholly before or after a PATCH or DELETE of that subscription: a DELETE
+// removes it or it is never written, and its contributions use the weights
+// of the version the subscription had when it was written.
+func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered string) error {
+	defer s.lockSub(mt.SubID)()
+	c, ok, err := s.lookup(ctx, mt.SubID)
+	if err != nil || !ok {
+		return err
+	}
+	// Contributions use the subscription's current weights. If the router
+	// matched this event against an older index_version (it was in flight
+	// during a PATCH), they describe the new vector and may not add up to the
+	// recorded score; index_version records which vector matched.
+	_, contrib := s.Concepts.Explain(m.Vector, c.base, c.sub.Weights)
+	d := store.Delivery{
+		ID:            store.DeliveryID(mt.SubID, m.EventID),
+		SubID:         mt.SubID,
+		OwnerUID:      c.sub.OwnerUID,
+		EventID:       m.EventID,
+		Event:         store.DeliveryEvent{Title: m.Event.Title, URL: m.Event.URL, Source: m.Event.Source, PublishedAt: m.Event.PublishedAt},
+		Score:         mt.Score,
+		Threshold:     mt.Threshold,
+		Contributions: contrib,
+		Route:         m.Route,
+		Hops: store.Hops{Published: m.Trace.PublishedAt, Embedded: m.Trace.EmbeddedAt, Routed: m.Trace.RoutedAt,
+			Matched: m.Trace.MatchedAt, Delivered: delivered},
+		IndexVersion: m.IndexVersion,
+	}
+	if IsSandbox(mt.SubID) {
+		d.Sandbox = true
+		e := s.now().Add(SandboxTTL).UTC()
+		d.ExpiresAt = &e
+	}
+	err = s.Store.CreateDelivery(ctx, d)
+	if errors.Is(err, store.ErrExists) {
+		return nil
+	}
+	return err
 }
 
 // archive keeps the event and its vector for replay: the vector goes to the
