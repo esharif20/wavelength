@@ -23,7 +23,7 @@ Budget: hard ceiling £5/month total.
 - go: services/router/**, services/matcher/**
 - api: services/api/**, services/ingest/**
 - ml: services/embedder/**, lab/**, concepts/**, snapshot/**
-- brief: services/briefing/**, deploy/** (except deploy/local/pubsub-init.sh), .github/**, firebase.json, .firebaserc, README.md, docs/** (except docs/ARCHITECTURE.md which stays Lead-owned; add docs/adr/*, docs/results.md)
+- brief: services/briefing/**, deploy/** (except deploy/local/pubsub-init.sh), .github/**, firebase.json, .firebaserc, README.md, docs/** (except docs/ARCHITECTURE.md and docs/architecture/** which stay Lead-owned; add docs/adr/*, docs/results.md)
 - web: web/**
 
 ## Shared contract
