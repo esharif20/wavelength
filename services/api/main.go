@@ -101,7 +101,7 @@ func matcherConn(ctx context.Context, addr string) (*grpc.ClientConn, error) {
 func waker(embedder, router string, embedderHC, routerHC *http.Client, matcherAddrs map[string]string) func(context.Context) {
 	return func(ctx context.Context) {
 		var wg sync.WaitGroup
-		for u, hc := range map[string]*http.Client{embedder + "/healthz": embedderHC, router + "/healthz": routerHC} {
+		for u, hc := range map[string]*http.Client{embedder + "/health": embedderHC, router + "/health": routerHC} {
 			wg.Add(1)
 			go func(u string, hc *http.Client) {
 				defer wg.Done()

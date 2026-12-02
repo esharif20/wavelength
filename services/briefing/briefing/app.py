@@ -73,6 +73,7 @@ def create_app(engine: Engine | None = None, store: Store | None = None, limits:
 
     app = FastAPI(lifespan=lifespan)
 
+    @app.get("/health")
     @app.get("/healthz")
     async def healthz():
         return {"ok": True}

@@ -40,7 +40,10 @@ type Server struct {
 
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
-	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
+	// Cloud Run's front end reserves paths ending in "z", so /healthz never reaches the container there.
+	health := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) }
+	m.HandleFunc("GET /healthz", health)
+	m.HandleFunc("GET /health", health)
 	m.HandleFunc("POST /wake", s.wake)
 	m.HandleFunc("GET /concepts", s.concepts)
 	m.HandleFunc("GET /subscriptions", s.listSubs)

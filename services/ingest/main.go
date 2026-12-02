@@ -144,7 +144,10 @@ func main() {
 	slog.Info("snapshot", "path", path, "events", len(s.events), "err", s.loadErr)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
+	// Cloud Run's front end reserves paths ending in "z", so /healthz never reaches the container there.
+	health := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) }
+	mux.HandleFunc("GET /healthz", health)
+	mux.HandleFunc("GET /health", health)
 	mux.HandleFunc("POST /replay", s.replay)
 	mux.HandleFunc("POST /push/lab-run", s.labRun)
 	addr := ":" + env("PORT", "8003")
