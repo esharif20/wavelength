@@ -47,7 +47,7 @@ flowchart LR
 
 | Service | Language | Owns | Scales |
 |---|---|---|---|
-| `ingest` | Go | Replayer (rate-controlled replay of the frozen snapshot, used by the Lab) and scheduled pollers. Stable `event_id` = hash of (source, source id). Dedupe by `content_hash`. | Cloud Run job + Cloud Scheduler |
+| `ingest` | Go | Replayer (rate-controlled replay of the frozen snapshot, used by the Lab) and scheduled pollers. Stable `event_id` = hash of (source, source id). Dedupe by `content_hash`. | Cloud Run service (push from `lab.runs`; scheduled pollers planned) |
 | `embedder` | Python | bge-small-en-v1.5 (384-d, normalised), one model everywhere. Caches by `content_hash`. Also embeds subscription text and Concept examples for `api`. | Cloud Run, 0→1 |
 | `router` | Go | Shard map: S hash shards, each placed on its top-2 matchers by rendezvous hashing (replication factor 2). Default mode `sharded`: scatter to one replica per shard, with a deadline, then fail over or hedge to the other replica. Lab modes: `exact` (single process, ground truth), `nearest-k` and `bounded` (semantic partitions, the measured negative result). Stamps hop times. | Cloud Run, 0→1 |
 | `matcher-{0,1,2}` | Go | The subscription vectors of the shards it replicates, in memory. Threshold matching (every match, not top-k). Lazily reloads snapshot vN from GCS when a request carries a newer version. Fault injection (delay / UNAVAILABLE) for the Lab. | 3 separate Cloud Run services, each max 1 instance |
