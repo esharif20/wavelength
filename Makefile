@@ -1,7 +1,7 @@
 GO_MODS := $(wildcard gen/go services/router services/matcher services/api services/ingest)
 PY_PROJS := $(wildcard services/embedder services/briefing lab)
 
-.PHONY: up down proto test test-go test-py test-web test-rules briefing web deploy smoke
+.PHONY: up down proto test test-go test-py test-web test-rules e2e briefing web deploy smoke
 
 up: ## start the local stack (emulators + services)
 	docker compose up -d --build
@@ -32,6 +32,9 @@ web:
 
 test-rules: ## firestore.rules against the emulator (needs JDK 21+ and firebase-tools)
 	cd deploy/rules-test && ([ -d node_modules ] || npm ci --silent) && npm test
+
+e2e: ## local end-to-end smoke on the compose stack (GH-25)
+	bash deploy/local/e2e.sh
 
 deploy: ## full GCP deploy; needs PROJECT_ID and VITE_FIREBASE_API_KEY (see deploy/bootstrap.sh)
 	bash deploy/deploy.sh
