@@ -24,7 +24,7 @@ Budget: hard ceiling £5/month total.
 - api: services/api/**, services/ingest/**
 - ml: services/embedder/**, lab/**, concepts/**, snapshot/**
 - brief: services/briefing/**, README.md, docs/** (except docs/ARCHITECTURE.md and docs/architecture/** which stay Lead-owned; add docs/adr/*, docs/results.md)
-- web: web/**
+- web: web/**, docs/architecture/** (diagrams job, .tsf/research/diagram-brief.md)
 
 ## Shared contract
 
