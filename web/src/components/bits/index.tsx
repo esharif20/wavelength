@@ -34,10 +34,12 @@ export function Scrub(props: {
 
 export type MarkStatus = StatusMarkStatus;
 /** Step / hop / run state: ring, progress arc, check or cross. */
+const SPOKEN: Record<MarkStatus, string> = { pending: "Pending", running: "In progress", done: "Done", failed: "Failed", cancelled: "Cancelled" };
 export function Mark({ status, label, progress, size = 18 }: { status: MarkStatus; label?: ReactNode; progress?: number; size?: number }) {
+  // Always labelled, so the mark is never a stray role="img" next to the stage drawing.
   return (
     <StatusMark
-      status={status} label={label} progress={progress} size={size} strokeWidth={1.75}
+      status={status} label={label ?? <span className="sr-only">{SPOKEN[status]}</span>} progress={progress} size={size} strokeWidth={1.75}
       color="var(--active)" doneColor="var(--match)" errorColor="var(--fault)" fontSize={13}
     />
   );

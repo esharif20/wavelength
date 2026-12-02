@@ -305,3 +305,7 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
   .toolbar { bottom: 8px; }
 }
 .clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.delivery-row { background: transparent; transition: background-color var(--d-instant) linear; }
+.delivery-row.is-on { background: var(--select); box-shadow: var(--ring-selected); outline: 1px solid transparent; }
+@media (hover: hover) { .delivery-row:not(.is-on):hover { background: var(--tint); } }
