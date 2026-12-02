@@ -43,6 +43,9 @@ type Rules struct {
 	SeniorityMax string `firestore:"seniority_max,omitempty" json:"seniority_max,omitempty"`
 	VisaNeeded   bool   `firestore:"visa_needed" json:"visa_needed"`
 	RemoteOK     bool   `firestore:"remote_ok" json:"remote_ok"`
+	// Fields is an allow-list of job fields (software|data|ml|security|infra);
+	// empty never filters.
+	Fields []string `firestore:"fields,omitempty" json:"fields,omitempty"`
 }
 
 // Event is the archived copy of an Event, kept 30 days for replay.

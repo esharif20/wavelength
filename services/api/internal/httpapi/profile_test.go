@@ -1,7 +1,11 @@
 package httpapi_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
@@ -70,5 +74,20 @@ func TestProfileIsScopedToCaller(t *testing.T) {
 	}
 	if w := h.do("PATCH", "/profile", map[string]any{"stretch": 3}, creds{user: "alice"}); w.Code != 400 {
 		t.Fatalf("bad stretch: %d", w.Code)
+	}
+}
+
+func TestExtraRoutesGetAuthHelpersAndCORS(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.srv.Extra = append(h.srv.Extra, func(s *httpapi.Server, m *http.ServeMux) {
+		m.HandleFunc("GET /jobs/search", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(299) })
+	})
+	h.h = h.srv.Handler()
+	r := httptest.NewRequest("GET", "/jobs/search", nil)
+	r.Header.Set("Origin", "https://app.example.org")
+	w := httptest.NewRecorder()
+	h.h.ServeHTTP(w, r)
+	if w.Code != 299 || w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.org" {
+		t.Fatalf("extra route: %d %v", w.Code, w.Header())
 	}
 }

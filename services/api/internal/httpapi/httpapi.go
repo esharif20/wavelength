@@ -36,6 +36,11 @@ type Server struct {
 	SyntheticDir string
 	Origins      []string // CORS allowlist; "*" allows any
 	Wake         func(ctx context.Context)
+	// Extra registers routes that live outside this file's list (lane jobs'
+	// jobs_routes.go). Each runs once, after the core routes, on the same
+	// mux, so it gets CORS and the body limit; a pattern that clashes with a
+	// core route panics at startup rather than silently shadowing it.
+	Extra []func(s *Server, m *http.ServeMux)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -66,6 +71,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PATCH /profile", s.patchProfile)
 	m.HandleFunc("DELETE /profile", s.deleteProfile)
 	m.HandleFunc("POST /admin/expire", s.adminExpire)
+	for _, register := range s.Extra {
+		register(s, m)
+	}
 	return s.cors(m)
 }
 

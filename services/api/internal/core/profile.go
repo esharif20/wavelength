@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,10 +22,16 @@ type CVParser interface {
 	Parse(ctx context.Context, tex string) (tailor.Parsed, error)
 }
 
+// JobFields are the values Rules.Fields may hold; a new profile allows all.
+var JobFields = []string{"software", "data", "ml", "security", "infra"}
+
 const (
-	DefaultDailyCap = 8
-	DefaultRadar    = "tech"
-	maxCVBytes      = 200 << 10
+	// DefaultProfileThreshold comes from calibrating the owner's CV against
+	// 511 live jobs; research subscriptions keep DefaultThreshold.
+	DefaultProfileThreshold = 0.69
+	DefaultDailyCap         = 8
+	DefaultRadar            = "tech"
+	maxCVBytes              = 200 << 10
 	// ProfileTTL: profiles idle this long are deleted with their CV.
 	ProfileTTL = 90 * 24 * time.Hour
 	// touchEvery bounds last_active_at writes to one an hour per profile.
@@ -216,7 +223,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 		return p, err
 	}
 	if create {
-		p = store.Profile{UID: uid, RadarID: DefaultRadar, Weights: map[string]float64{}, Threshold: DefaultThreshold,
+		p = store.Profile{UID: uid, RadarID: DefaultRadar, Weights: map[string]float64{}, Threshold: DefaultProfileThreshold,
 			DailyCap: DefaultDailyCap, RemoteOK: true, SubID: newID()}
 	}
 	p.UID = uid
@@ -249,7 +256,8 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 		return p, err
 	}
 
-	rules := &store.Rules{Country: countryOf(p.Locations), SeniorityMax: seniorityMax(p.Seniority), VisaNeeded: p.VisaNeeded, RemoteOK: p.RemoteOK}
+	rules := &store.Rules{Country: countryOf(p.Locations), SeniorityMax: seniorityMax(p.Seniority), VisaNeeded: p.VisaNeeded,
+		RemoteOK: p.RemoteOK, Fields: append([]string(nil), JobFields...)}
 	sub := store.Subscription{ID: p.SubID, OwnerUID: uid, Kind: store.KindProfile, CreatedAt: now}
 	if !create {
 		old, err := s.Store.GetSubscription(ctx, p.SubID)
@@ -260,6 +268,11 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 			return p, err
 		default:
 			sub = old
+			// A re-upload re-derives country, seniority and visa from the
+			// new CV, but keeps the fields the owner chose.
+			if old.Rules != nil && old.Rules.Fields != nil {
+				rules.Fields = old.Rules.Fields
+			}
 		}
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules = subText(p), p.Weights, p.Threshold, rules
@@ -318,6 +331,11 @@ func validRules(r *store.Rules) error {
 	}
 	if r.Country != "" && len(r.Country) != 2 {
 		return errf("invalid", "country must be an ISO 3166 alpha-2 code")
+	}
+	for _, f := range r.Fields {
+		if !slices.Contains(JobFields, f) {
+			return errf("invalid", "fields must be from %s", strings.Join(JobFields, "|"))
+		}
 	}
 	return nil
 }
