@@ -1,7 +1,7 @@
 GO_MODS := $(wildcard gen/go services/router services/matcher services/api services/ingest)
 PY_PROJS := $(wildcard services/embedder services/briefing lab)
 
-.PHONY: up down proto test test-go test-py test-web briefing web
+.PHONY: up down proto test test-go test-py test-web test-rules briefing web deploy smoke
 
 up: ## start the local stack (emulators + services)
 	docker compose up -d --build
@@ -19,13 +19,22 @@ test-go:
 	@for m in $(GO_MODS); do if ls $$m/*.go $$m/*/*.go >/dev/null 2>&1; then echo "== go test $$m"; (cd $$m && go test ./...) || exit 1; fi; done
 
 test-py:
-	@for p in $(PY_PROJS); do if [ -f $$p/pyproject.toml ]; then echo "== pytest $$p"; (cd $$p && uv run --frozen pytest -q -m "not slow") || exit 1; fi; done
+	@for p in $(PY_PROJS); do if [ -f $$p/pyproject.toml ]; then echo "== pytest $$p"; (cd $$p && uv run --frozen pytest -q -m "not slow" || [ $$? = 5 ]) || exit 1; fi; done
 
 test-web:
-	@if [ -f web/package.json ]; then cd web && npm test --silent -- --run; fi
+	@if [ -f web/package.json ]; then cd web && ([ -d node_modules ] || npm ci --silent) && npm test --silent -- --run; fi
 
 briefing: ## run the briefing service natively on MPS
 	cd services/briefing && uv run python -m briefing
 
 web:
 	cd web && npm run dev
+
+test-rules: ## firestore.rules against the emulator (needs JDK 21+ and firebase-tools)
+	cd deploy/rules-test && ([ -d node_modules ] || npm ci --silent) && npm test
+
+deploy: ## full GCP deploy; needs PROJECT_ID and VITE_FIREBASE_API_KEY (see deploy/bootstrap.sh)
+	bash deploy/deploy.sh
+
+smoke: ## check the deployed services; SMOKE=--full for the whole system
+	bash deploy/smoke.sh $(SMOKE)

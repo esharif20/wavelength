@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# One-time project setup, run by a person with Owner on the project:
+#   PROJECT_ID=my-project bash deploy/bootstrap.sh
+# Safe to re-run: every step checks before it creates.
+#
+# Creates: APIs, Artifact Registry repo with cleanup policy, GCS bucket,
+# Firestore (native, $REGION) with TTL policies, Pub/Sub topics, runtime
+# service accounts and their roles, the sandbox HMAC secret, Workload
+# Identity Federation for GitHub Actions, Firebase on the project with a
+# web app, and a budget alert. Services, push subscriptions, rules and
+# hosting are deployed afterwards by deploy/deploy.sh or GitHub Actions.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source deploy/config.sh
+
+g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
+PROJECT_NUMBER="$(g projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
+
+log "enable APIs"
+g services enable \
+  run.googleapis.com artifactregistry.googleapis.com pubsub.googleapis.com \
+  firestore.googleapis.com storage.googleapis.com secretmanager.googleapis.com \
+  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
+  cloudresourcemanager.googleapis.com cloudbilling.googleapis.com billingbudgets.googleapis.com \
+  firebase.googleapis.com firebasehosting.googleapis.com firebaserules.googleapis.com \
+  identitytoolkit.googleapis.com
+
+log "Artifact Registry ${AR_REPO}"
+g artifacts repositories describe "$AR_REPO" --location "$REGION" >/dev/null 2>&1 ||
+  g artifacts repositories create "$AR_REPO" --location "$REGION" --repository-format docker
+# Free storage is 0.5 GiB and the briefing image alone is several GB, so
+# old versions must go quickly.
+g artifacts repositories set-cleanup-policies "$AR_REPO" --location "$REGION" \
+  --policy deploy/ar-cleanup.json >/dev/null
+
+log "bucket gs://${BUCKET}"
+g storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1 ||
+  g storage buckets create "gs://${BUCKET}" --location "$REGION" \
+    --uniform-bucket-level-access --public-access-prevention
+
+log "Firestore (native mode, ${REGION})"
+g firestore databases describe --database '(default)' >/dev/null 2>&1 ||
+  g firestore databases create --location "$REGION" --type firestore-native
+# TTL deletes within about 24 h after expires_at, so the 1 h sandbox
+# expiry bounds lifetime from below, not exactly. expires_at must be a
+# Firestore timestamp for TTL to apply.
+for group in events deliveries; do
+  g firestore fields ttls update expires_at --collection-group "$group" --enable-ttl --async >/dev/null || true
+done
+
+log "Pub/Sub topics"
+for t in events.raw events.embedded matches matches.dlq lab.runs; do
+  g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
+done
+
+log "service accounts"
+for name in api ingest embedder router matcher briefing push deployer; do
+  g iam service-accounts describe "$(sa "$name")" >/dev/null 2>&1 ||
+    g iam service-accounts create "wl-${name}" --display-name "wavelength ${name}"
+done
+
+project_role() { g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$1" --role "$2" --condition None >/dev/null; }
+bucket_role() { g storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$1" --role "$2" >/dev/null; }
+topic_pub() { g pubsub topics add-iam-policy-binding "$1" --member "serviceAccount:$2" --role roles/pubsub.publisher >/dev/null; }
+
+log "runtime roles"
+# api writes the index snapshot and Firestore, and starts Lab runs.
+project_role "$(sa api)" roles/datastore.user
+bucket_role "$(sa api)" roles/storage.objectAdmin
+topic_pub lab.runs "$(sa api)"
+# ingest replays the snapshot onto events.raw.
+bucket_role "$(sa ingest)" roles/storage.objectViewer
+topic_pub events.raw "$(sa ingest)"
+# embedder: events.raw -> events.embedded.
+bucket_role "$(sa embedder)" roles/storage.objectViewer
+topic_pub events.embedded "$(sa embedder)"
+# router reads the index and publishes Matches.
+bucket_role "$(sa router)" roles/storage.objectViewer
+topic_pub matches "$(sa router)"
+# matchers only read the index.
+bucket_role "$(sa matcher)" roles/storage.objectViewer
+# briefing reads deliveries and keeps the GPU-minute counter.
+project_role "$(sa briefing)" roles/datastore.user
+bucket_role "$(sa briefing)" roles/storage.objectViewer
+
+log "Pub/Sub service agent: sign push OIDC tokens, forward to the DLQ"
+PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
+g iam service-accounts add-iam-policy-binding "$PUSH_SA" \
+  --member "serviceAccount:${PUBSUB_AGENT}" --role roles/iam.serviceAccountTokenCreator >/dev/null
+topic_pub matches.dlq "$PUBSUB_AGENT"
+
+log "sandbox HMAC secret"
+if ! g secrets describe SANDBOX_HMAC_KEY >/dev/null 2>&1; then
+  openssl rand -hex 32 | tr -d '\n' | g secrets create SANDBOX_HMAC_KEY --replication-policy automatic --data-file -
+fi
+g secrets add-iam-policy-binding SANDBOX_HMAC_KEY --member "serviceAccount:$(sa api)" \
+  --role roles/secretmanager.secretAccessor >/dev/null
+
+log "deployer roles (GitHub Actions)"
+for role in roles/run.admin roles/pubsub.editor roles/firebasehosting.admin roles/firebaserules.admin \
+  roles/datastore.indexAdmin roles/serviceusage.serviceUsageConsumer roles/firebase.viewer; do
+  project_role "$DEPLOYER_SA" "$role"
+done
+g artifacts repositories add-iam-policy-binding "$AR_REPO" --location "$REGION" \
+  --member "serviceAccount:${DEPLOYER_SA}" --role roles/artifactregistry.writer >/dev/null
+bucket_role "$DEPLOYER_SA" roles/storage.objectAdmin
+# Deploying a service as a runtime identity needs actAs on that identity.
+for name in api ingest embedder router matcher briefing push; do
+  g iam service-accounts add-iam-policy-binding "$(sa "$name")" \
+    --member "serviceAccount:${DEPLOYER_SA}" --role roles/iam.serviceAccountUser >/dev/null
+done
+
+log "Workload Identity Federation for ${GITHUB_REPO}"
+g iam workload-identity-pools describe "$WIF_POOL" --location global >/dev/null 2>&1 ||
+  g iam workload-identity-pools create "$WIF_POOL" --location global --display-name "GitHub Actions"
+g iam workload-identity-pools providers describe "$WIF_PROVIDER" --location global \
+  --workload-identity-pool "$WIF_POOL" >/dev/null 2>&1 ||
+  g iam workload-identity-pools providers create-oidc "$WIF_PROVIDER" --location global \
+    --workload-identity-pool "$WIF_POOL" --issuer-uri https://token.actions.githubusercontent.com \
+    --attribute-mapping 'google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref' \
+    --attribute-condition "assertion.repository == '${GITHUB_REPO}'"
+g iam service-accounts add-iam-policy-binding "$DEPLOYER_SA" --role roles/iam.workloadIdentityUser \
+  --member "principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${WIF_POOL}/attribute.repository/${GITHUB_REPO}" >/dev/null
+
+log "Firebase"
+firebase projects:list --json 2>/dev/null | grep -q "\"projectId\": \"${PROJECT_ID}\"" ||
+  firebase projects:addfirebase "$PROJECT_ID"
+web_app_id() {
+  firebase apps:list WEB --project "$PROJECT_ID" --json | python3 -c \
+    'import json,sys; a=[x for x in json.load(sys.stdin).get("result",[]) if x.get("displayName")=="wavelength-web"]; print(a[0]["appId"] if a else "")'
+}
+APP_ID="$(web_app_id)"
+if [ -z "$APP_ID" ]; then
+  firebase apps:create WEB wavelength-web --project "$PROJECT_ID" >/dev/null
+  APP_ID="$(web_app_id)"
+fi
+FIREBASE_API_KEY="$(firebase apps:sdkconfig WEB "$APP_ID" --project "$PROJECT_ID" --json | python3 -c \
+  'import json,sys; print(json.load(sys.stdin)["result"]["sdkConfig"]["apiKey"])')"
+
+log "budget ${BUDGET_GBP} GBP (alerts at 50/90/100% actual and 100% forecast)"
+BILLING="$(g billing projects describe "$PROJECT_ID" --format 'value(billingAccountName)' | sed 's|billingAccounts/||')"
+if [ -z "$BILLING" ]; then
+  echo "billing is not enabled on ${PROJECT_ID}; skipping budget" >&2
+elif ! gcloud billing budgets list --billing-account "$BILLING" --format 'value(displayName)' |
+  grep -qx "wavelength ${BUDGET_GBP} GBP"; then
+  # Budgets alert, they do not cap spend. The currency must match the
+  # billing account's.
+  gcloud billing budgets create --billing-account "$BILLING" --display-name "wavelength ${BUDGET_GBP} GBP" \
+    --budget-amount "${BUDGET_GBP}GBP" --filter-projects "projects/${PROJECT_ID}" \
+    --threshold-rule percent=0.5 --threshold-rule percent=0.9 --threshold-rule percent=1.0 \
+    --threshold-rule percent=1.0,basis=forecasted-spend
+fi
+
+cat <<EOF
+
+Bootstrap done. Remaining manual steps:
+1. Firebase console > Authentication > Sign-in method: enable Google.
+   ${PROJECT_ID}.web.app is already an authorized domain. PR preview
+   channel domains are not; add one there to test sign-in on a preview.
+2. After your first sign-in, allowlist yourself: Firestore
+   users/{uid}.allowlisted = true.
+3. GitHub repo variables (not secrets; none of these grant access alone):
+   gh variable set GCP_PROJECT_ID --body '${PROJECT_ID}'
+   gh variable set GCP_REGION --body '${REGION}'
+   gh variable set GCP_WIF_PROVIDER --body 'projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${WIF_POOL}/providers/${WIF_PROVIDER}'
+   gh variable set GCP_DEPLOYER_SA --body '${DEPLOYER_SA}'
+   gh variable set VITE_FIREBASE_API_KEY --body '${FIREBASE_API_KEY}'
+4. First deploy: PROJECT_ID=${PROJECT_ID} bash deploy/deploy.sh
+EOF

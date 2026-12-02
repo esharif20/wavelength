@@ -88,7 +88,7 @@ Why the matchers are three separate Cloud Run services rather than one service w
 | `events` | event_id | source, source_id, url, title, summary, published_at, content_hash, embed_model. TTL 30 days |
 | `deliveries` | `{sub_id}__{event_id}` | sub_id, event_id, score, threshold, contributions {concept_id: Δscore}, route {mode, partitions[], workers[], degraded}, hops {published, embedded, routed, matched, delivered}, index_version, feedback (+1/−1/null) |
 | `runs` | run_id | Lab config (mode, k, rate, faults, partitions) and measured results (p50/p95/p99, msgs/event, recall vs exact, throughput) |
-| GCS `index/v{N}.npz` + `index/meta.json` | version | shard → matchers placement, subscription vectors by shard (Lab: k-means partitions) |
+| GCS `index/meta.json` + `index/v{N}/shard-{s}.{f32,ids.json}` | version | shard → matchers placement, subscription vectors by shard (Lab: k-means partitions) |
 | GCS `snapshot/` | | frozen events plus precomputed vectors, for reproducible replay |
 
 Retention: events 30 days; deliveries and feedback until the user deletes their subscription (delete cascades to its deliveries).

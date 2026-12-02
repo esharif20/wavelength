@@ -1,9 +1,9 @@
-lane go: GH-8 GH-12 GH-14
+lane go: GH-8 GH-12 GH-14 GH-3 GH-16 GH-25
 lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
-lane brief: GH-2 GH-17 GH-3 GH-16 GH-22
+lane brief: GH-2 GH-17 GH-22
 lane web: GH-15 GH-18 GH-19 GH-23
-skills web: frontend motion
+skills web: frontend motion ui-proof
 seat go: lane-builder (concurrent scatter-gather, hedging/failover, versioned reload)
 seat api: lane-builder (auth + allowlist, data deletion cascade, idempotent delivery)
 seat brief: lane-builder (activation steering hooks, GPU spend guard = money)
@@ -14,16 +14,16 @@ review: GH-20 GH-9 GH-12
 Read first: docs/ARCHITECTURE.md (design), GLOSSARY.md (terms, use them in code names), issues/README.md (milestones, cut line).
 Research you may need: .tsf/research/ui-references.md (web), steering-runtime-and-gcp.md (brief), cost-data-infra.md (brief, ml), pruning-check.md (go, ml), books.md.
 Scaffold already on main (GH-1): proto/, gen/go (generated, run `make proto` after proto edits, Lead-owned), schemas/, docker-compose.yml, deploy/local/pubsub-init.sh, Makefile, go.work, services/*/go.mod.
-Shared files owned by the Lead: proto/**, gen/**, schemas/**, go.work, Makefile, docker-compose.yml, .gitignore. Need a change? Send the Lead one line; do not edit them. Exception: lane brief may edit docker-compose.yml and Makefile from GH-16 on.
+Shared files owned by the Lead: proto/**, gen/**, schemas/**, go.work, Makefile, docker-compose.yml, .gitignore. Need a change? Send the Lead one line; do not edit them. Exception: lane go may edit docker-compose.yml and Makefile from GH-16 on.
 GCP prerequisite (person, in progress): gcloud + firebase CLI + project with billing. GH-3 and GH-16 are blocked until the Lead says it's ready; skip ahead and come back.
 Budget: hard ceiling £5/month total.
 
 ## Lanes: files owned (globs)
 
-- go: services/router/**, services/matcher/**
+- go: services/router/**, services/matcher/**, deploy/** (except deploy/local/pubsub-init.sh), .github/**, firebase.json, .firebaserc, firestore.rules, firestore.indexes.json
 - api: services/api/**, services/ingest/**
 - ml: services/embedder/**, lab/**, concepts/**, snapshot/**
-- brief: services/briefing/**, deploy/** (except deploy/local/pubsub-init.sh), .github/**, firebase.json, .firebaserc, README.md, docs/** (except docs/ARCHITECTURE.md which stays Lead-owned; add docs/adr/*, docs/results.md)
+- brief: services/briefing/**, README.md, docs/** (except docs/ARCHITECTURE.md and docs/architecture/** which stay Lead-owned; add docs/adr/*, docs/results.md)
 - web: web/**
 
 ## Shared contract
@@ -77,12 +77,12 @@ Delivery = Firestore deliveries doc (below).
 
 ### Firestore (approved schema; ARCHITECTURE §5)
 users/{uid} {email, allowlisted, created_at} · subscriptions/{sub_id} {owner_uid, text, weights, threshold, base_vector_uri, index_version, created_at, updated_at} · concepts/{id} (mirror of curated.json, optional) · events/{event_id} {source, source_id, url, title, summary, published_at, content_hash, embed_model, vector_uri, expires_at (TTL 30 d)} · deliveries/{sub_id}__{event_id} {sub_id, owner_uid, event_id, event{title,url,source,published_at}, score, threshold, contributions{base, concept_id: Δ}, route{mode, shards, calls, degraded}, hops{published, embedded, routed, matched, delivered}, index_version, feedback, sandbox?, expires_at?} · runs/{run_id} {config, status: pending|running|done, started_at, finished_at, results{events, p50_ms, p95_ms, p99_ms, msgs_per_event, recall_vs_exact, throughput_per_s, degraded_events, per_hop_ms{...}}}
-The web app reads deliveries (where owner_uid == me, or sandbox token) and runs via Firestore listeners; firestore.rules (lane brief) enforce that.
+The web app reads deliveries (where owner_uid == me, or sub_id == X and sandbox == true) and runs (ordered by started_at desc; api sets started_at when it creates the run) via Firestore listeners; firestore.rules (lane brief) allow owner reads, public reads of sandbox == true deliveries (random sub ids, 1 h TTL via expires_at), and public reads of runs. Hop timestamps are RFC3339Nano strings.
 
 ### Briefing WebSocket (ws://:8004/ws)
 client→server: {"type":"start","sub_id","weights":{concept_id: w},"max_tokens":300} then any number of {"type":"weights","weights":{...}} and {"type":"stop"}.
 server→client: {"type":"token","text":"...","i":n} · {"type":"weights_applied","at_token":n} · {"type":"done","tokens":n,"tok_per_s":x} · {"type":"budget","remaining_s":x} · {"type":"error","code","message"}.
-Weights apply from the next token (per-stream tensor; never global state). GPU guard: ≤10 GPU-min/day and ≤180 GPU-min/month (Firestore counter), max 1 instance, sandbox 3 briefings/visitor/day; when spent, send error code budget_exhausted plus the last cached briefing text.
+budget_exhausted error frames carry "text": the last cached briefing (optional). Weights apply from the next token (per-stream tensor; never global state). GPU guard: ≤10 GPU-min/day and ≤180 GPU-min/month (Firestore counter), max 1 instance, sandbox 3 briefings/visitor/day; when spent, send error code budget_exhausted plus the last cached briefing text.
 
 ## Issues: acceptance and verify
 
@@ -129,3 +129,5 @@ prose:
 - Comments explain why (the invariant or trade-off), not what the next line does. No em dashes.
 - UI copy is plain and specific: "Matched 0.71 ≥ threshold 0.62", not "Great match!".
 - Plain words: use, not utilize/leverage; is, not serves as.
+
+GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose up, wait for healthz, load a fixture index, publish 3 fixture Events to events.raw, assert deliveries in the Firestore emulator carry route + hops, kill matcher-1 and assert no lost matches. Verify: `make e2e`

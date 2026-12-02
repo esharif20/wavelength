@@ -1,0 +1,47 @@
+import { hopSpans } from "../lib/hops";
+import { pointToWeight, spokeAngle, splitLabel, weightToRadius } from "../components/Radar";
+import { debounce } from "../lib/debounce";
+import { delivery } from "./fixtures";
+
+describe("hopSpans", () => {
+  it("derives durations from recorded timestamps only", () => {
+    const s = hopSpans({ published: "2026-12-02T10:00:00.000Z", embedded: "2026-12-02T10:00:00.080Z", matched: "2026-12-02T10:00:01Z" });
+    expect(s).toEqual([{ from: "published", to: "embedded", ms: 80, possibleColdStart: false }]);
+  });
+  it("flags >= 1 s", () => {
+    expect(hopSpans(delivery.hops).filter((h) => h.possibleColdStart).map((h) => h.to)).toEqual(["routed"]);
+  });
+});
+
+describe("radar maths", () => {
+  it("round-trips weight through position", () => {
+    const a = spokeAngle(2, 8);
+    const r = weightToRadius(0.3, 0.6);
+    const x = 270 + r * Math.cos(a), y = 220 + r * Math.sin(a);
+    expect(pointToWeight(x, y, a, 0.6)).toBeCloseTo(0.3, 6);
+    expect(weightToRadius(0, 0.6)).toBe(80);
+  });
+});
+
+describe("debounce", () => {
+  it("fires once with the last args", () => {
+    vi.useFakeTimers();
+    const f = vi.fn();
+    const d = debounce(f, 150);
+    d(1); d(2); d(3);
+    vi.advanceTimersByTime(149);
+    expect(f).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(f).toHaveBeenCalledOnce();
+    expect(f).toHaveBeenCalledWith(3);
+    vi.useRealTimers();
+  });
+});
+
+describe("splitLabel", () => {
+  it("wraps long names near the middle and leaves short ones", () => {
+    expect(splitLabel("Security")).toEqual(["Security"]);
+    expect(splitLabel("Practical implementation")).toEqual(["Practical", "implementation"]);
+    expect(splitLabel("Hype vs substance")).toEqual(["Hype vs", "substance"]);
+  });
+});

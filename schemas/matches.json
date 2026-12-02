@@ -2,36 +2,137 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Matches message (Pub/Sub data on the matches topic, router -> api)",
   "type": "object",
-  "required": ["event_id", "event", "vector", "index_version", "route", "matches", "trace"],
+  "required": [
+    "event_id",
+    "event",
+    "vector",
+    "index_version",
+    "route",
+    "matches",
+    "trace"
+  ],
   "properties": {
-    "event_id": {"type": "string"},
-    "event": {"type": "object", "description": "source, url, title, text, published_at copied from the Event"},
-    "vector": {"type": "array", "items": {"type": "number"}, "description": "event vector, needed by api for per-Concept contributions"},
-    "run": {"type": ["object", "null"]},
-    "index_version": {"type": "integer"},
+    "event_id": {
+      "type": "string"
+    },
+    "event": {
+      "type": "object",
+      "description": "source, url, title, text, published_at copied from the Event"
+    },
+    "vector": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "event vector, needed by api for per-Concept contributions"
+    },
+    "run": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "index_version": {
+      "type": "integer"
+    },
     "route": {
       "type": "object",
       "properties": {
-        "mode": {"enum": ["sharded", "exact", "broadcast", "nearest-k", "bounded"]},
-        "shards": {"type": "array", "items": {"type": "integer"}},
+        "mode": {
+          "enum": [
+            "sharded",
+            "exact",
+            "broadcast",
+            "nearest-k",
+            "bounded"
+          ],
+          "description": "nearest-k and bounded run inside the router (Lab only); each scanned partition is one call with worker 'local'"
+        },
+        "shards": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
         "calls": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "worker": {"type": "string"},
-              "shards": {"type": "array", "items": {"type": "integer"}},
-              "status": {"enum": ["ok", "timeout", "unavailable", "hedged", "failover"]},
-              "latency_us": {"type": "integer"}
+              "worker": {
+                "type": "string"
+              },
+              "shards": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "timeout",
+                  "unavailable",
+                  "hedged",
+                  "failover",
+                  "cancelled"
+                ],
+                "description": "cancelled = still running when every shard already had an answer; counted in msgs_per_event because it was sent"
+              },
+              "latency_us": {
+                "type": "integer"
+              },
+              "role": {
+                "enum": [
+                  "primary",
+                  "hedge",
+                  "failover",
+                  "broadcast",
+                  "partition"
+                ]
+              }
             }
           }
         },
-        "degraded": {"type": "boolean", "description": "true only if every replica of some shard failed"}
+        "degraded": {
+          "type": "boolean",
+          "description": "true only if every replica of some shard failed"
+        }
       }
     },
-    "matches": {"type": "array", "items": {"type": "object", "properties": {"sub_id": {"type": "string"}, "score": {"type": "number"}, "threshold": {"type": "number"}}}},
-    "exact_count": {"type": ["integer", "null"], "description": "Lab runs only: size of the exact match set"},
-    "recall_vs_exact": {"type": ["number", "null"], "description": "Lab runs only"},
-    "trace": {"type": "object"}
+    "matches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sub_id": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "threshold": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "exact_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Lab runs only: size of the exact match set"
+    },
+    "recall_vs_exact": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Lab runs only"
+    },
+    "trace": {
+      "type": "object"
+    }
   }
 }
