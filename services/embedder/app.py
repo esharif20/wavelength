@@ -42,6 +42,7 @@ def create_app(model=None, publisher=None, cache: VectorCache | None = None, sna
             state["publisher"] = PubSubPublisher()
         return state["publisher"]
 
+    @app.get("/health")
     @app.get("/healthz")
     def healthz():
         return {"ok": True}
