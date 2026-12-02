@@ -1,0 +1,178 @@
+package radar
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
+	"github.com/esharif20/wavelength/services/ingest/internal/sources"
+)
+
+type memStore struct {
+	companies []CompanyRow
+	states    map[string]SourceState
+}
+
+func (m *memStore) PollableCompanies(context.Context) ([]CompanyRow, error) { return m.companies, nil }
+func (m *memStore) SourceStates(_ context.Context, ids []string) (map[string]SourceState, error) {
+	out := map[string]SourceState{}
+	for _, id := range ids {
+		if s, ok := m.states[id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
+}
+func (m *memStore) PutSourceState(_ context.Context, id string, s SourceState) error {
+	m.states[id] = s
+	return nil
+}
+
+type memPub struct {
+	mu   sync.Mutex
+	msgs []jobs.Event
+}
+
+func (p *memPub) Publish(_ context.Context, b []byte) error {
+	var e jobs.Event
+	if err := json.Unmarshal(b, &e); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.msgs = append(p.msgs, e)
+	p.mu.Unlock()
+	return nil
+}
+
+// rewrite sends every source's real URL to the fixture server, keyed by host.
+type rewrite struct {
+	c    *fetch.Client
+	base string
+}
+
+func (r rewrite) Get(ctx context.Context, u string, v fetch.Validators) (*fetch.Response, error) {
+	for host, path := range map[string]string{
+		"https://boards-api.greenhouse.io/v1/boards/gocardless/jobs?content=true":          "/greenhouse.json",
+		"https://api.lever.co/v0/postings/palantir?mode=json":                              "/lever.json",
+		"https://api.ashbyhq.com/posting-api/job-board/synthesia?includeCompensation=true": "/ashby.json",
+		"https://www.workable.com/boards/workable.xml":                                     "/workable.xml",
+	} {
+		if u == host {
+			return r.c.Get(ctx, r.base+path, v)
+		}
+	}
+	if strings.HasPrefix(u, "https://hn.algolia.com/api/v1/search_by_date") {
+		return r.c.Get(ctx, r.base+"/hn_stories.json", v)
+	}
+	if strings.HasPrefix(u, "https://hn.algolia.com/api/v1/search") {
+		return r.c.Get(ctx, r.base+"/hn_comments.json", v)
+	}
+	return r.c.Get(ctx, r.base+"/missing", v)
+}
+
+func fixtures(t *testing.T) string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		etag := `"` + name + `"`
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(304)
+			return
+		}
+		b, err := os.ReadFile("../sources/testdata/" + name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		w.Write(b)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func setup(t *testing.T) (*Ticker, *memStore, *memPub, *time.Time) {
+	c := fetch.New("test")
+	c.Interval = 0
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	no := false
+	st := &memStore{states: map[string]SourceState{}, companies: []CompanyRow{
+		{ID: "gocardless", Name: "GoCardless", ATSType: "greenhouse", ATSSlug: "gocardless", Sponsor: &no},
+		{ID: "palantir", Name: "Palantir", ATSType: "lever", ATSSlug: "palantir"},
+		{ID: "synthesia", Name: "Synthesia", ATSType: "ashby", ATSSlug: "synthesia"},
+		{ID: "northwind", Name: "Northwind", ATSType: "workable", ATSSlug: "northwind"},
+	}}
+	pub := &memPub{}
+	clock := func() time.Time { return now }
+	tk := &Ticker{Store: st, Getter: rewrite{c, fixtures(t)}, Pipeline: &pipeline.Pipeline{Pub: pub, Now: clock}, Now: clock}
+	return tk, st, pub, &now
+}
+
+func TestTickPollsEverySourceThenOnlyDueOnes(t *testing.T) {
+	tk, st, pub, now := setup(t)
+	res, err := tk.Tick(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// greenhouse 2 + lever 2 + ashby 2 + workable 2 + hn 2.
+	if res.Due != 5 || res.Polled != 5 || res.Published != 10 || len(res.Errors) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if len(pub.msgs) != 10 {
+		t.Fatalf("published %d", len(pub.msgs))
+	}
+	for _, e := range pub.msgs {
+		if e.Kind != "job" || e.EventID == "" || e.CanonicalKey == "" || e.Text == "" || e.ContentHash == "" || e.Trace.PublishedAt == "" {
+			t.Fatalf("bad event %+v", e)
+		}
+	}
+	if st.states["greenhouse:gocardless"].Validators.ETag == "" {
+		t.Fatal("validators not stored")
+	}
+
+	// 30 minutes later nothing is due.
+	*now = now.Add(30 * time.Minute)
+	if res, _ := tk.Tick(context.Background()); res.Due != 0 {
+		t.Fatalf("due %d", res.Due)
+	}
+	// After an hour the boards are due again and answer 304: nothing published.
+	*now = now.Add(31 * time.Minute)
+	res, _ = tk.Tick(context.Background())
+	if res.Due != 3 || res.NotModified != 3 || res.Published != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if len(pub.msgs) != 10 {
+		t.Fatal("304 published")
+	}
+}
+
+func TestTickBudgetDefersOldestLast(t *testing.T) {
+	tk, _, _, now := setup(t)
+	calls := 0
+	tk.Now = func() time.Time { calls++; return now.Add(time.Duration(calls) * time.Minute) }
+	tk.Budget = 3 * time.Minute
+	res, _ := tk.Tick(context.Background())
+	if res.Deferred == 0 || res.Polled+res.Deferred+len(res.Errors) != res.Due {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestSponsorRegisterUsedWhenAdSilent(t *testing.T) {
+	tk, _, pub, _ := setup(t)
+	if _, err := tk.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range pub.msgs {
+		if e.Source == sources.Greenhouse && (e.Sponsor == nil || *e.Sponsor) {
+			t.Fatalf("greenhouse sponsor %v", e.Sponsor)
+		}
+	}
+}

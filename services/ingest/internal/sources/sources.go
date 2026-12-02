@@ -1,0 +1,130 @@
+// Package sources reads job boards into Postings: Greenhouse, Lever and Ashby
+// per company, the Workable XML feed (UK rows) and the HN "Who is hiring?"
+// thread for the current month. All calls go through a polite fetch.Client.
+package sources
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/seed"
+)
+
+// Getter is the polite conditional GET (fetch.Client).
+type Getter interface {
+	Get(ctx context.Context, url string, v fetch.Validators) (*fetch.Response, error)
+}
+
+// Kinds of source.
+const (
+	Greenhouse = "greenhouse"
+	Lever      = "lever"
+	Ashby      = "ashby"
+	Workable   = "workable"
+	HNHiring   = "hn_hiring"
+)
+
+// Source is one pollable listing: a company's board, the Workable feed or the
+// HN thread. ID doubles as the Posting scope and the state doc id.
+type Source struct {
+	ID      string
+	Kind    string
+	Slug    string
+	Company jobs.Company
+	URL     string
+}
+
+// Result is one fetch. Complete is true when Postings is the whole listing,
+// so a job missing from it has closed; HN is never complete because old
+// comments drop out of the thread view without the job closing.
+type Result struct {
+	Postings   []jobs.Posting
+	Validators fetch.Validators
+	Complete   bool
+}
+
+// Board returns the Source for a company's ATS board.
+func Board(kind, slug string, company jobs.Company) Source {
+	var u string
+	switch kind {
+	case Greenhouse:
+		u = "https://boards-api.greenhouse.io/v1/boards/" + slug + "/jobs?content=true"
+	case Lever:
+		u = "https://api.lever.co/v0/postings/" + slug + "?mode=json"
+	case Ashby:
+		u = "https://api.ashbyhq.com/posting-api/job-board/" + slug + "?includeCompensation=true"
+	}
+	return Source{ID: kind + ":" + slug, Kind: kind, Slug: slug, Company: company, URL: u}
+}
+
+// WorkableFeed and HNThread are the two fixed sources.
+func WorkableFeed() Source {
+	return Source{ID: "workable:feed", Kind: Workable, URL: "https://www.workable.com/boards/workable.xml"}
+}
+
+func HNThread() Source {
+	return Source{ID: "hn_hiring", Kind: HNHiring, URL: "https://hn.algolia.com/api/v1"}
+}
+
+// Fetch reads one source. It returns fetch.ErrNotModified when the server
+// says nothing changed since v. now picks the HN month.
+func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time.Time) (Result, error) {
+	if s.Kind == HNHiring {
+		return fetchHN(ctx, g, s, v, now)
+	}
+	resp, err := g.Get(ctx, s.URL, v)
+	if err != nil {
+		return Result{}, err
+	}
+	defer resp.Body.Close()
+	var ps []jobs.Posting
+	switch s.Kind {
+	case Greenhouse:
+		ps, err = parseGreenhouse(resp.Body, s)
+	case Lever:
+		ps, err = parseLever(resp.Body, s)
+	case Ashby:
+		ps, err = parseAshby(resp.Body, s)
+	case Workable:
+		ps, err = ParseWorkable(resp.Body, s)
+	default:
+		err = fmt.Errorf("unknown source kind %q", s.Kind)
+	}
+	if err != nil {
+		return Result{}, fmt.Errorf("%s: %w", s.ID, err)
+	}
+	return Result{Postings: ps, Validators: resp.Validators, Complete: true}, nil
+}
+
+func parseTime(layouts []string, s string) time.Time {
+	for _, l := range layouts {
+		if t, err := time.Parse(l, s); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+func decode(r io.Reader, v any) error { return json.NewDecoder(r).Decode(v) }
+
+// Slug is the companies/{id} form of a name. It is the seed's CompanyID so a
+// job from the Workable feed or HN lands on the same company doc.
+func Slug(name string) string { return seed.CompanyID(name) }
+
+func companyOr(s Source, name string) jobs.Company {
+	c := s.Company
+	if c.Name == "" {
+		c.Name = name
+	}
+	if c.ID == "" {
+		c.ID = Slug(c.Name)
+	}
+	return c
+}
+
+func f64(v float64) *float64 { return &v }

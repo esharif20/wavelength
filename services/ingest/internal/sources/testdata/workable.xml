@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<source>
+  <publisher>Workable</publisher>
+  <publisherurl>https://www.workable.com</publisherurl>
+  <lastBuildDate>Wed, 02 Dec 2026 10:00:00 UTC</lastBuildDate>
+  <job>
+    <title><![CDATA[Junior Platform Engineer]]></title>
+    <date><![CDATA[Tue, 01 Dec 2026 09:12:00 UTC]]></date>
+    <referencenumber><![CDATA[7F3A21B9C0]]></referencenumber>
+    <url><![CDATA[https://apply.workable.com/j/7F3A21B9C0]]></url>
+    <company><![CDATA[Northwind Robotics Ltd]]></company>
+    <city><![CDATA[London]]></city>
+    <state><![CDATA[England]]></state>
+    <country><![CDATA[GB]]></country>
+    <postalcode><![CDATA[EC2A 4NE]]></postalcode>
+    <remote><![CDATA[false]]></remote>
+    <description><![CDATA[<p>Northwind Robotics builds warehouse robots.</p><h3>Responsibilities</h3><ul><li>Run our Kubernetes clusters on GCP</li><li>Write Terraform for new services</li></ul><h3>Requirements</h3><ul><li>Some Linux and Go experience</li><li>Right to work in the UK; we are unable to offer visa sponsorship</li></ul><h3>Benefits</h3><ul><li>25 days holiday</li></ul>]]></description>
+    <education><![CDATA[Bachelor's Degree]]></education>
+    <jobtype><![CDATA[Full-time]]></jobtype>
+    <category><![CDATA[Engineering]]></category>
+    <experience><![CDATA[Entry level]]></experience>
+    <website><![CDATA[https://northwind-robotics.example]]></website>
+  </job>
+  <job>
+    <title><![CDATA[Junior Platform Engineer]]></title>
+    <date><![CDATA[Tue, 01 Dec 2026 09:12:00 UTC]]></date>
+    <referencenumber><![CDATA[7F3A21B9C0]]></referencenumber>
+    <url><![CDATA[https://apply.workable.com/j/7F3A21B9C0]]></url>
+    <company><![CDATA[Northwind Robotics Ltd]]></company>
+    <city><![CDATA[Manchester]]></city>
+    <state><![CDATA[England]]></state>
+    <country><![CDATA[GB]]></country>
+    <postalcode><![CDATA[]]></postalcode>
+    <remote><![CDATA[false]]></remote>
+    <description><![CDATA[<p>Same job, second location row.</p>]]></description>
+    <experience><![CDATA[Entry level]]></experience>
+    <website><![CDATA[https://northwind-robotics.example]]></website>
+  </job>
+  <job>
+    <title><![CDATA[Senior Data Engineer]]></title>
+    <date><![CDATA[Mon, 30 Nov 2026 15:00:00 UTC]]></date>
+    <referencenumber><![CDATA[AA11BB22CC]]></referencenumber>
+    <url><![CDATA[https://apply.workable.com/j/AA11BB22CC]]></url>
+    <company><![CDATA[Contoso Analytics]]></company>
+    <city><![CDATA[Berlin]]></city>
+    <state><![CDATA[]]></state>
+    <country><![CDATA[DE]]></country>
+    <remote><![CDATA[true]]></remote>
+    <description><![CDATA[<p>Not a UK job; the feed filter drops it.</p>]]></description>
+    <experience><![CDATA[Mid-Senior level]]></experience>
+  </job>
+  <job>
+    <title><![CDATA[Security Engineer]]></title>
+    <date><![CDATA[Mon, 30 Nov 2026 11:30:00 UTC]]></date>
+    <referencenumber><![CDATA[DD33EE44FF]]></referencenumber>
+    <url><![CDATA[https://apply.workable.com/j/DD33EE44FF]]></url>
+    <company><![CDATA[Fabrikam Security]]></company>
+    <city><![CDATA[]]></city>
+    <state><![CDATA[]]></state>
+    <country><![CDATA[United Kingdom]]></country>
+    <remote><![CDATA[true]]></remote>
+    <description><![CDATA[<p>Remote across the UK.</p>]]></description>
+    <experience><![CDATA[]]></experience>
+  </job>
+</source>

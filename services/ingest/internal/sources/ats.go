@@ -1,0 +1,192 @@
+package sources
+
+import (
+	"html"
+	"io"
+	"strconv"
+	"time"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+)
+
+func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
+	var body struct {
+		Jobs []struct {
+			ID             int64                 `json:"id"`
+			Title          string                `json:"title"`
+			AbsoluteURL    string                `json:"absolute_url"`
+			CompanyName    string                `json:"company_name"`
+			Location       struct{ Name string } `json:"location"`
+			Content        string                `json:"content"`
+			FirstPublished string                `json:"first_published"`
+			UpdatedAt      string                `json:"updated_at"`
+			Deadline       *string               `json:"application_deadline"`
+		} `json:"jobs"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	out := make([]jobs.Posting, 0, len(body.Jobs))
+	for _, j := range body.Jobs {
+		id := strconv.FormatInt(j.ID, 10)
+		// Greenhouse entity-escapes the HTML once more on the list endpoint.
+		h := html.UnescapeString(j.Content)
+		pub := parseTime([]string{time.RFC3339}, j.FirstPublished)
+		if pub.IsZero() {
+			pub = parseTime([]string{time.RFC3339}, j.UpdatedAt)
+		}
+		p := jobs.Posting{
+			Source: Greenhouse, SourceID: id, Scope: s.ID,
+			ATS:     &jobs.ATS{Type: Greenhouse, Slug: s.Slug, JobID: id},
+			Company: companyOr(s, j.CompanyName),
+			Title:   j.Title, HTML: h,
+			Location:    jobs.ParseLocation(j.Location.Name),
+			Remote:      jobs.Remote(j.Location.Name),
+			PublishedAt: pub,
+			URL:         j.AbsoluteURL, ApplyURL: j.AbsoluteURL,
+		}
+		if j.Deadline != nil {
+			if t := parseTime([]string{time.RFC3339, "2006-01-02"}, *j.Deadline); !t.IsZero() {
+				p.ClosesAt = &t
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func parseLever(r io.Reader, s Source) ([]jobs.Posting, error) {
+	var body []struct {
+		ID         string `json:"id"`
+		Text       string `json:"text"`
+		Categories struct {
+			Location     string   `json:"location"`
+			AllLocations []string `json:"allLocations"`
+		} `json:"categories"`
+		Country         string `json:"country"`
+		WorkplaceType   string `json:"workplaceType"`
+		Description     string `json:"description"`
+		DescriptionBody string `json:"descriptionBody"`
+		Additional      string `json:"additional"`
+		Lists           []struct {
+			Text    string `json:"text"`
+			Content string `json:"content"`
+		} `json:"lists"`
+		SalaryRange *struct {
+			Min      float64 `json:"min"`
+			Max      float64 `json:"max"`
+			Currency string  `json:"currency"`
+		} `json:"salaryRange"`
+		CreatedAt int64  `json:"createdAt"`
+		HostedURL string `json:"hostedUrl"`
+		ApplyURL  string `json:"applyUrl"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	out := make([]jobs.Posting, 0, len(body))
+	for _, j := range body {
+		// descriptionBody leaves out the company opening; additional often
+		// holds the right-to-work line, so it stays for the visa regexes.
+		h := j.DescriptionBody
+		if h == "" {
+			h = j.Description
+		}
+		h += "\n" + j.Additional
+		var secs []jobs.Section
+		for _, l := range j.Lists {
+			secs = append(secs, jobs.Section{Heading: l.Text, Items: listItems(l.Content)})
+		}
+		loc := jobs.ParseLocation(j.Categories.Location)
+		if c := jobs.Country(j.Country); c != "" {
+			loc.Country = jobs.Str(c)
+		}
+		p := jobs.Posting{
+			Source: Lever, SourceID: j.ID, Scope: s.ID,
+			ATS:     &jobs.ATS{Type: Lever, Slug: s.Slug, JobID: j.ID},
+			Company: companyOr(s, s.Slug),
+			Title:   j.Text, HTML: h, Sections: secs,
+			Location:    loc,
+			Remote:      jobs.RemoteFrom(j.WorkplaceType),
+			PublishedAt: time.UnixMilli(j.CreatedAt).UTC(),
+			URL:         j.HostedURL, ApplyURL: j.ApplyURL,
+		}
+		if j.SalaryRange != nil {
+			p.Salary = &jobs.Salary{Min: f64(j.SalaryRange.Min), Max: f64(j.SalaryRange.Max), Currency: jobs.Str(j.SalaryRange.Currency)}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
+	var body struct {
+		Jobs []struct {
+			ID            string `json:"id"`
+			Title         string `json:"title"`
+			Location      string `json:"location"`
+			IsListed      bool   `json:"isListed"`
+			IsRemote      bool   `json:"isRemote"`
+			WorkplaceType string `json:"workplaceType"`
+			Address       *struct {
+				PostalAddress struct {
+					AddressCountry  string `json:"addressCountry"`
+					AddressLocality string `json:"addressLocality"`
+				} `json:"postalAddress"`
+			} `json:"address"`
+			PublishedAt     string `json:"publishedAt"`
+			JobURL          string `json:"jobUrl"`
+			ApplyURL        string `json:"applyUrl"`
+			DescriptionHTML string `json:"descriptionHtml"`
+			Compensation    *struct {
+				SummaryComponents []struct {
+					CompensationType string   `json:"compensationType"`
+					MinValue         *float64 `json:"minValue"`
+					MaxValue         *float64 `json:"maxValue"`
+					CurrencyCode     string   `json:"currencyCode"`
+				} `json:"summaryComponents"`
+			} `json:"compensation"`
+		} `json:"jobs"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	out := make([]jobs.Posting, 0, len(body.Jobs))
+	for _, j := range body.Jobs {
+		if !j.IsListed {
+			continue
+		}
+		loc := jobs.ParseLocation(j.Location)
+		if j.Address != nil {
+			if c := jobs.Country(j.Address.PostalAddress.AddressCountry); c != "" {
+				loc.Country = jobs.Str(c)
+			}
+			if city := j.Address.PostalAddress.AddressLocality; city != "" {
+				loc.City = jobs.Str(city)
+			}
+		}
+		remote := jobs.RemoteFrom(j.WorkplaceType)
+		if remote == "unknown" && j.IsRemote {
+			remote = "remote"
+		}
+		p := jobs.Posting{
+			Source: Ashby, SourceID: j.ID, Scope: s.ID,
+			ATS:     &jobs.ATS{Type: Ashby, Slug: s.Slug, JobID: j.ID},
+			Company: companyOr(s, s.Slug),
+			Title:   j.Title, HTML: j.DescriptionHTML,
+			Location: loc, Remote: remote,
+			PublishedAt: parseTime([]string{time.RFC3339Nano}, j.PublishedAt),
+			URL:         j.JobURL, ApplyURL: j.ApplyURL,
+		}
+		if j.Compensation != nil {
+			for _, c := range j.Compensation.SummaryComponents {
+				if c.CompensationType == "Salary" {
+					p.Salary = &jobs.Salary{Min: c.MinValue, Max: c.MaxValue, Currency: jobs.Str(c.CurrencyCode)}
+					break
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
