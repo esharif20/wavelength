@@ -3,7 +3,7 @@ lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
 lane brief: GH-2 GH-17 GH-22 (done; README.md + docs/results.md now Lead-owned)
 lane web: GH-15 GH-18 GH-19 GH-23 (done)
-lane ui: UI-1 (redesign per .tsf/research/ui-redesign.md §6-§9, steps 0-10, on the existing views = Research Radar; owns web/**)
+# (UI-1 redesign landed 4c971ad; lane ui continues in M5 below)
 skills web: frontend motion ui-proof
 skills ui: frontend motion polish ui-proof
 seat ui: lane-builder (owner rejected the last UI as AI slop; design quality is the issue)
@@ -144,7 +144,7 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 # M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
-lane jobs: JR-1 JR-2 JR-3 JR-4
+lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-17
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13
 review: JR-5 JR-8 JR-9
@@ -155,7 +155,7 @@ seat profile: lane-builder (CV data deletion, isolated LaTeX compile = security,
 Lead owns: deploy/**, docker-compose.yml, deploy/local/pubsub-init.sh, firestore.rules, README.md, docs/**, GLOSSARY.md, schemas/** (lanes ask the Lead for changes; say what you need in your ready line).
 
 ## M5 files owned
-- jobs: services/ingest/**, services/router/**, services/matcher/**, proto/**, gen/**, radars/**, seed/**
+- jobs: services/ingest/**, services/router/**, services/matcher/**, proto/**, gen/**, radars/**, seed/**, services/api/internal/index/** (placement), deploy/**, docker-compose.yml, deploy/local/** (moved from Lead 2026-12-03)
 - profile: services/api/**, services/tailor/** (new, Python), services/latex/** (new)
 - ui: web/**
 
@@ -164,7 +164,7 @@ Ports: tailor 8005, latex 8006. New topic tailor.requests → push tailor:8005/p
 Event (schemas/event.json) gains, for source ∈ greenhouse|lever|ashby|workable|hn_hiring|paste: kind "job", company {id,name}, location {raw,country,city}, remote onsite|hybrid|remote|unknown, seniority intern|grad|junior|mid|senior|unknown, salary {min,max,currency}|null, closes_at|null, apply_url, ats {type,slug,job_id}, sponsor true|false|null, canonical_key, lifecycle opened|edited|closed, requirements [string], responsibilities [string]. kind defaults to "research" for old sources. `text` = title + responsibilities + requirements (the cleaned embed text; boilerplate dropped). event_id for jobs = first 16 hex of sha256("job:" + canonical_key), stable across edits; canonical_key = "{ats.type}:{ats.slug}:{ats.job_id}" when known, else "simhash:" + 64-bit SimHash of normalised company|title|city.
 gRPC: MatchRequest gains `map<string,string> attrs = 5` (country, seniority, remote, sponsor); router copies them from the Event. Index ids.json rows gain optional "rules": {"country":"GB","seniority_max":"junior","visa_needed":true,"remote_ok":true}. Matcher filter, applied before scoring: seniority order intern<grad<junior<mid<senior, drop if attr seniority > seniority_max; drop if country known and != rules.country unless remote_ok and remote=="remote"; drop if visa_needed and sponsor=="false"; unknown attrs pass. Rows without rules (research subs) never filter.
 Firestore (approved): profiles/{uid} {radar_id, skills[], seniority, locations[], visa_needed, remote_ok, target_role, target_vector_uri, stretch 0..1, weights{}, threshold, daily_cap=8, sub_id, bullets[{id, section, text}], cv_uri, last_active_at} · subscriptions gain kind profile|research and rules{} · companies/{company_id} {name, domain, ats{type,slug}, stage, sponsor, tags[], watched_by[]} · events (job fields above) · deliveries gain kind and requirement_fit [{requirement, bullet_id, score}] · applications/{uid}__{event_id} {state new|shortlist|tailoring|ready|applied|interview|skipped, skip_reason too_senior|wrong_stack|location|company|other|null, shortlisted_at, applied_at, closes_at, updated_at} · tailorings/{uid}__{event_id} {model, status pending|ready|failed, bullets[{bullet_id, original, ladder[5]{text, why, adds_facts, guard{ok, new_tokens[], claim_ok}, fit}, lines_budget}], created_at} · GCS private/{uid}/cv.tex, private/{uid}/tailored/{event_id}.pdf.
-Bullet id = first 12 hex of sha1(normalised bullet text). Profile subscription = one Subscription (kind profile) whose base = normalize((1−stretch)·E(CV text) + stretch·E(target_role)); Concept steering then applies as before. Explanation contributions gain "cv" and "target" (base split) and still sum exactly to the score.
+Bullet id = first 12 hex of sha1(normalised bullet text). Profile subscription = one Subscription (kind profile) whose base = normalize((1−stretch)·C + stretch·E(target_role)), C = normalize(mean of the bullet vectors) (bge-small truncates at 512 tokens, so the whole CV text cannot be embedded at once); Concept steering then applies as before. Explanation contributions gain "cv" and "target" (base split) and still sum exactly to the score.
 api REST additions (auth as before; profile endpoints owner-only, never sandbox):
 - POST /profile/cv {tex} → Profile (api calls tailor POST /parse; stores tex in GCS private; creates/updates the profile subscription with rules)
 - GET /profile · PATCH /profile {target_role?, stretch?, weights?, threshold?, daily_cap?, rules?} → {profile, index_version} · DELETE /profile → 204 and cascades: cv + tailored PDFs in GCS, subscription + its deliveries, applications, tailorings, profile
@@ -193,3 +193,7 @@ JR-10 (ui) Radar switch (Job | Research) in the shell; onboarding: upload .tex, 
 JR-11 (ui) Inbox: top N cards with score, one-line why, requirement ↔ bullet fit, keep/skip with one-tap reasons, "below the line" fold, posted-within filter (24 h / 3 d / 7 d), paste-a-job dialog. Verify: vitest + build.
 JR-12 (ui) Apply queue board: columns per state, drag or keys to move, closes_at nudge. Verify: vitest + build.
 JR-13 (ui) Tailor editor: .tex source (read-only view with changed bullets highlighted) | PDF preview; per-bullet Job ↔ Me slider over the 5-step ladder (instant, no network), why + guard flags + fit change, accept/reject, render and download. Verify: vitest + build; axe 0 on the new views.
+JR-15 (jobs) Sponsor rule safety: sponsor=true only on a register match (normalise legal suffixes: ltd, limited, plc, llp, bank, group, uk, holdings), otherwise null; never false until legal names are filled. Verify: go test with Monzo / Monzo Bank Ltd style cases.
+JR-16 (jobs) Bounded-load placement: today's rendezvous puts 10/10/4 shard replicas on matcher-0/1/2. Keep rendezvous ranking but cap each worker at ceil(S*R/W) replicas (next worker in rank when full) in services/api/internal/index; meta.json placement stays the format readers use. Verify: go test asserts 8/8/8 for S=12,R=2,W=3 and that adding a 4th worker moves at most ceil(S*R/W) replicas.
+JR-17 (jobs) M5 local stack and deploy: compose + pubsub-init gain tailor (8005), latex (8006), topic tailor.requests (+DLQ); deploy scripts for tailor, latex (permissionless runtime SA, ingress internal, no egress), ingest Scheduler job POST /tick every 15 min and its Firestore IAM, Vertex AI user role for tailor; e2e: a fixture job through events.raw reaches a profile delivery in the emulator. Verify: `make e2e` (run once profile's JR-5/JR-6 land; until then build the parts that don't need them).
+Concept vectors for radars: `cd lab && uv run python ../radars/build_vectors.py tech` writes radars/vectors/tech/*.embed.f32.

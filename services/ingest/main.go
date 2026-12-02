@@ -1,5 +1,6 @@
-// Command ingest replays the frozen snapshot onto events.raw: POST /replay for
-// demos and POST /push/lab-run (Pub/Sub lab.runs) for Lab runs.
+// Command ingest publishes Events to events.raw: POST /replay for demos,
+// POST /push/lab-run (Pub/Sub lab.runs) for Lab runs, and POST /tick (Cloud
+// Scheduler every 15 min) for the Job Radar poll.
 package main
 
 import (
@@ -12,9 +13,14 @@ import (
 	"sync"
 	"time"
 
+	"cloud.google.com/go/firestore"
 	"cloud.google.com/go/pubsub/v2"
 
+	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
+	"github.com/esharif20/wavelength/services/ingest/internal/radar"
 	"github.com/esharif20/wavelength/services/ingest/internal/replay"
+	"github.com/esharif20/wavelength/services/ingest/internal/store"
 )
 
 func env(k, def string) string {
@@ -38,6 +44,29 @@ type server struct {
 
 	mu   sync.Mutex
 	runs map[string]bool // Lab run ids already started, so a redelivered lab.runs message does not replay twice
+
+	ticker *radar.Ticker
+	// ticking drops a tick that overlaps a running one: two polls of one
+	// board at once would race on its stored validators.
+	ticking sync.Mutex
+}
+
+// tick runs one Job Radar poll. It answers 200 even when single sources
+// failed (they retry on their interval) so the scheduler does not retry the
+// whole tick; 409 means a tick is already running.
+func (s *server) tick(w http.ResponseWriter, r *http.Request) {
+	if !s.ticking.TryLock() {
+		errJSON(w, 409, "invalid", "a tick is already running")
+		return
+	}
+	defer s.ticking.Unlock()
+	res, err := s.ticker.Tick(r.Context())
+	slog.Info("tick", "result", res, "err", err)
+	if err != nil {
+		errJSON(w, 503, "invalid", err.Error())
+		return
+	}
+	writeJSON(w, 200, res)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -138,7 +167,26 @@ func main() {
 	p.PublishSettings.DelayThreshold = time.Millisecond
 	defer p.Stop()
 
+	fs, err := firestore.NewClient(ctx, env("GOOGLE_CLOUD_PROJECT", "wavelength-local"))
+	if err != nil {
+		slog.Error("firestore client", "err", err)
+		os.Exit(1)
+	}
+	defer fs.Close()
+	budget, err := time.ParseDuration(env("TICK_BUDGET", "4m"))
+	if err != nil {
+		slog.Error("TICK_BUDGET", "err", err)
+		os.Exit(1)
+	}
+
 	s := &server{pub: psPublisher{p}, runs: map[string]bool{}}
+	s.ticker = &radar.Ticker{
+		Store:    &store.Firestore{C: fs, CompaniesTTL: time.Hour},
+		Getter:   fetch.New(env("INGEST_USER_AGENT", "wavelength-job-radar/1.0")),
+		Pipeline: &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Now: time.Now},
+		Now:      time.Now,
+		Budget:   budget,
+	}
 	path := env("SNAPSHOT_EVENTS", "/snapshot/events.jsonl")
 	s.events, s.loadErr = replay.Load(path)
 	slog.Info("snapshot", "path", path, "events", len(s.events), "err", s.loadErr)
@@ -150,6 +198,7 @@ func main() {
 	mux.HandleFunc("GET /health", health)
 	mux.HandleFunc("POST /replay", s.replay)
 	mux.HandleFunc("POST /push/lab-run", s.labRun)
+	mux.HandleFunc("POST /tick", s.tick)
 	addr := ":" + env("PORT", "8003")
 	slog.Info("ingest listening", "addr", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {

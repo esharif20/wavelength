@@ -18,6 +18,9 @@ message MatchRequest {
   repeated float vector = 2;      // 384-d, unit-normalised, bge-small-en-v1.5
   int64 index_version = 3;        // matcher reloads before answering if its version is older
   repeated int32 shard_ids = 4;   // shards to scan; must be placed on this matcher
+  // Job filter inputs: country, seniority, remote, sponsor. Missing or
+  // "unknown" means the event does not say, and such attrs pass every rule.
+  map<string, string> attrs = 5;
 }
 
 message Match {

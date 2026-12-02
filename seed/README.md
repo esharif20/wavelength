@@ -1,0 +1,33 @@
+# Seed data
+
+`tech-companies.json` lists well-known tech employers with their ATS slug. Each
+slug was checked on 2026-12-02 against the public board endpoints:
+
+- Greenhouse: `https://boards-api.greenhouse.io/v1/boards/{slug}/jobs`
+- Lever: `https://api.lever.co/v0/postings/{slug}?mode=json`
+- Ashby: `https://api.ashbyhq.com/posting-api/job-board/{slug}`
+
+Larger slug lists live in two MIT-licensed repositories. They are not copied
+here; point `-slugs` at a checkout to load them (same JSON shape, or Workable
+XML for `.xml` files):
+
+- kalil0321/ats-scrapers (MIT, Copyright kalil0321)
+- Riley-Dorrington/job-board-aggregator (MIT, Copyright Riley Dorrington),
+  `data/*_companies.json`. Its Workable XML stream approach inspired `ParseWorkable`.
+
+## Sponsor register
+
+Home Office "Register of licensed sponsors: workers", Open Government Licence v3.0.
+Find the current CSV link on
+https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers
+(or via https://www.gov.uk/api/content/government/publications/register-of-licensed-sponsors-workers).
+The file is about 11 MB and is not committed.
+
+## Run
+
+    cd services/ingest
+    go run ./seed -sponsors /path/to/register.csv -slugs ../../seed/tech-companies.json -dry-run
+    GOOGLE_CLOUD_PROJECT=my-project go run ./seed -sponsors /path/to/register.csv -slugs ../../seed/tech-companies.json
+
+Workable feed (large, `Accept-Encoding: gzip` needed): save the GB-filtered XML and
+pass it as an extra `-slugs` path ending in `.xml`. `-slugs` takes comma-separated paths.

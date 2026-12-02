@@ -1,0 +1,198 @@
+// Package pipeline turns fetched Postings into job Events on events.raw:
+// clean and guard each ad, dedupe across sources, and publish only what is
+// new, edited or closed compared with the stored events docs.
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/clean"
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/sources"
+)
+
+// Publisher sends one message to events.raw.
+type Publisher interface {
+	Publish(ctx context.Context, data []byte) error
+}
+
+// Build makes the job Event for a Posting. sponsor is the company's sponsor
+// register flag; the ad's own visa line wins over it when present.
+func Build(p jobs.Posting, sponsor *bool) jobs.Event {
+	key := jobs.CanonicalKey(p)
+	c := clean.Clean(p.Title, p.HTML, p.Sections)
+	e := jobs.Event{
+		EventID: jobs.EventID(key), Kind: "job",
+		Source: p.Source, SourceID: p.SourceID, URL: p.URL,
+		Title: p.Title, Text: c.Text,
+		PublishedAt: p.PublishedAt.UTC().Format(time.RFC3339),
+		Company:     p.Company, Location: p.Location,
+		Remote:    orUnknown(p.Remote),
+		Seniority: jobs.Seniority(p.Seniority, p.Title),
+		Salary:    p.Salary, ApplyURL: jobs.Str(p.ApplyURL), ATS: p.ATS,
+		Sponsor:      p.Sponsor,
+		CanonicalKey: key, Lifecycle: "opened",
+		Requirements: c.Requirements, Responsibilities: c.Responsibilities,
+		GuardFlags: c.Flags,
+	}
+	if p.ClosesAt != nil {
+		e.ClosesAt = jobs.Str(p.ClosesAt.UTC().Format(time.RFC3339))
+	}
+	if e.Sponsor == nil {
+		e.Sponsor = jobs.SponsorFromText(c.Visible)
+	}
+	if e.Sponsor == nil {
+		e.Sponsor = sponsor
+	}
+	if e.Remote == "unknown" {
+		e.Remote = jobs.Remote(p.Location.Raw + "\n" + c.Visible)
+	}
+	e.ContentHash = jobs.ContentHash(e.Title, e.Text)
+	return e
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}
+
+// Pipeline publishes the changes in one listing.
+type Pipeline struct {
+	Pub   Publisher
+	Store Store
+	Now   func() time.Time
+}
+
+type built struct {
+	e jobs.Event
+	h uint64
+}
+
+// Process publishes opened and edited jobs from res, and closed Events for
+// jobs of a complete listing that are no longer in it. Unchanged jobs and
+// duplicates of a job owned by another listing publish nothing. The stored
+// doc is written after each publish, so a crash republishes (deliveries
+// dedupe by event_id) rather than losing an Event.
+func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources.Result, sponsor *bool) (int, error) {
+	// In-listing dedupe: one row per canonical key, and near-identical ATS-less
+	// posts (an HN company posting twice) collapse to the first.
+	var batch []built
+	seen := map[string]bool{}
+	for _, p := range res.Postings {
+		e := Build(p, sponsor)
+		h := jobs.SimHash(p.Company.Name, p.Title, deref(p.Location.City))
+		dup := seen[e.EventID]
+		for _, b := range batch {
+			if !dup && jobs.Near(h, b.h) && boardOf(e.CanonicalKey) == "" && boardOf(b.e.CanonicalKey) == "" {
+				dup = true
+			}
+		}
+		if dup {
+			continue
+		}
+		seen[e.EventID] = true
+		batch = append(batch, built{e, h})
+	}
+
+	inScope, err := pl.Store.InScope(ctx, src.ID)
+	if err != nil {
+		return 0, err
+	}
+	stored := make(map[string]Stored, len(inScope))
+	for _, s := range inScope {
+		stored[s.EventID] = s
+	}
+	var missing []string
+	for _, b := range batch {
+		if _, ok := stored[b.e.EventID]; !ok {
+			missing = append(missing, b.e.EventID)
+		}
+	}
+	if len(missing) > 0 {
+		// A job can be stored under another scope when it moved listings or
+		// was reopened; read those so it is not reported as new.
+		more, err := pl.Store.Get(ctx, missing)
+		if err != nil {
+			return 0, err
+		}
+		for id, s := range more {
+			stored[id] = s
+		}
+	}
+
+	n := 0
+	present := map[string]bool{}
+	for _, b := range batch {
+		e := b.e
+		present[e.EventID] = true
+		prev, ok := stored[e.EventID]
+		switch {
+		case !ok:
+			if other, dup, err := dedupe(ctx, pl.Store, e, src.ID, b.h); err != nil {
+				return n, err
+			} else if dup {
+				// The first listing to see a job owns it; a second source of
+				// the same job adds nothing new for the user.
+				present[other.EventID] = true
+				continue
+			}
+			e.Lifecycle = "opened"
+		case !open(prev):
+			e.Lifecycle = "opened"
+		case prev.ContentHash == e.ContentHash:
+			continue
+		default:
+			e.Lifecycle = "edited"
+		}
+		if err := pl.publish(ctx, e); err != nil {
+			return n, err
+		}
+		n++
+		if err := pl.Store.Put(ctx, storedFrom(e, src.ID, b.h)); err != nil {
+			return n, err
+		}
+	}
+
+	if !res.Complete {
+		return n, nil
+	}
+	for _, s := range inScope {
+		if present[s.EventID] || !open(s) {
+			continue
+		}
+		e := closedEvent(s)
+		if err := pl.publish(ctx, e); err != nil {
+			return n, err
+		}
+		n++
+		s.Lifecycle = "closed"
+		if err := pl.Store.Put(ctx, s); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
+	e.Trace = jobs.Trace{PublishedAt: pl.Now().UTC().Format(time.RFC3339Nano)}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if err := pl.Pub.Publish(ctx, data); err != nil {
+		return fmt.Errorf("publish %s: %w", e.EventID, err)
+	}
+	return nil
+}

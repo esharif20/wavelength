@@ -50,7 +50,7 @@ func (s *scatter) launch(worker string, shards []int32, role string) {
 	start := s.r.now()
 	s.started = append(s.started, start)
 	req := &wavelengthv1.MatchRequest{
-		EventId: s.ev.EventID, Vector: s.ev.Vector, IndexVersion: s.ix.Meta.Version, ShardIds: shards,
+		EventId: s.ev.EventID, Vector: s.ev.Vector, IndexVersion: s.ix.Meta.Version, ShardIds: shards, Attrs: s.ev.Attrs(),
 	}
 	go func() {
 		cctx, cancel := context.WithTimeout(s.ctx, s.r.cfg.Deadline)

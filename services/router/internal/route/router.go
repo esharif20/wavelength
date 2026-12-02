@@ -166,7 +166,7 @@ func (r *Router) Route(ctx context.Context, ev *Event) (*Matches, error) {
 	var res result
 	switch mode {
 	case ModeExact:
-		res = r.exact(ix, ev.Vector)
+		res = r.exact(ix, ev.Vector, ev.Attrs())
 	case ModeSharded:
 		res = r.sharded(ctx, ix, ev)
 	case ModeBroadcast:
@@ -180,9 +180,9 @@ func (r *Router) Route(ctx context.Context, ev *Event) (*Matches, error) {
 			if k <= 0 {
 				return nil, fmt.Errorf("%w: nearest-k needs run.k > 0", ErrPermanent)
 			}
-			res = nearestK(parts, ev.Vector, k)
+			res = nearestK(parts, ev.Vector, ev.Attrs(), k)
 		} else {
-			res = bounded(parts, ev.Vector)
+			res = bounded(parts, ev.Vector, ev.Attrs())
 		}
 	}
 	res.route.Mode = mode
@@ -204,7 +204,7 @@ func (r *Router) Route(ctx context.Context, ev *Event) (*Matches, error) {
 	}
 	if run != nil {
 		// Ground truth for the Lab: the same index version scanned in full.
-		exact := r.exact(ix, ev.Vector).matches
+		exact := r.exact(ix, ev.Vector, ev.Attrs()).matches
 		n, recall := len(exact), recallOf(out.Matches, exact)
 		out.ExactCount, out.RecallVsExact = &n, &recall
 	}
@@ -217,12 +217,12 @@ type result struct {
 	matchedAt time.Time
 }
 
-func (r *Router) exact(ix *snapshot.Index, v []float32) result {
+func (r *Router) exact(ix *snapshot.Index, v []float32, attrs map[string]string) result {
 	var found []snapshot.Match
 	shards := make([]int32, 0, len(ix.Shards))
 	for id := range int32(ix.Meta.Shards) {
 		if sh, ok := ix.Shards[id]; ok {
-			found = sh.Scan(v, found)
+			found = sh.Scan(v, attrs, found)
 		}
 		shards = append(shards, id)
 	}

@@ -1,0 +1,276 @@
+{
+  "id": "tech",
+  "name": "Tech jobs",
+  "description": "Software, data, ML and security roles at companies hiring in the UK.",
+  "tags": [
+    "tech"
+  ],
+  "sources": [
+    {
+      "type": "greenhouse",
+      "poll": "companies",
+      "note": "boards-api.greenhouse.io/v1/boards/{slug}/jobs for companies with ats.type greenhouse"
+    },
+    {
+      "type": "lever",
+      "poll": "companies",
+      "note": "api.lever.co/v0/postings/{slug}?mode=json"
+    },
+    {
+      "type": "ashby",
+      "poll": "companies",
+      "note": "api.ashbyhq.com/posting-api/job-board/{slug}"
+    },
+    {
+      "type": "workable",
+      "poll": "feed",
+      "country": "GB",
+      "note": "www.workable.com/boards/workable.xml, once a day, filtered to GB"
+    },
+    {
+      "type": "hn_hiring",
+      "poll": "monthly",
+      "note": "Algolia, current Ask HN: Who is hiring? thread"
+    }
+  ],
+  "concepts": [
+    {
+      "id": "startup",
+      "name": "Startup vs big company",
+      "description": "Small, early-stage teams with broad ownership, versus large established employers with defined roles.",
+      "positives": [
+        "Founding engineer: join our seed-stage team of eight and own whole product areas end to end",
+        "We are a small team that ships to production every day and you will wear many hats",
+        "Early employee with meaningful equity at a Series A company building from zero to one",
+        "You will talk to customers directly, decide what to build and own it from idea to launch",
+        "Be engineer number five at a fast-moving start-up with no legacy and no bureaucracy",
+        "Help us find product-market fit: expect ambiguity, quick pivots and a lot of autonomy",
+        "Pre-launch company backed by top-tier investors, hiring our first backend engineer",
+        "No layers of management: the CTO will review your pull requests",
+        "Join a ten-person company and set the engineering culture and tooling from day one",
+        "Scrappy generalist wanted to build the first version of our platform",
+        "We just raised our seed round and are doubling the team this year",
+        "Small team, big impact: your code will reach thousands of users in your first month"
+      ],
+      "negatives": [
+        "Software Engineer II within a 5,000-person engineering organisation with a clear career ladder",
+        "Join one of the world's largest technology companies with offices in 60 countries",
+        "You will work within a well-established team following mature processes and change management",
+        "Graduate programme with structured rotations across business units and a dedicated line manager",
+        "Listed multinational with a global workforce, comprehensive benefits and a defined promotion framework",
+        "Role sits in the Technology division reporting to an Executive Director via a Vice President",
+        "Work on a stable, long-lived platform serving hundreds of millions of customers worldwide",
+        "Collaborate with stakeholders across matrixed teams and follow the enterprise architecture standards",
+        "Established FTSE 100 company seeking a Senior Developer to support our legacy estate",
+        "Large corporate environment with formal governance, approval boards and quarterly planning",
+        "Specialised role in a department of 400 engineers owning a single narrow component",
+        "Join our global bank's technology function with annual bonus and pension scheme"
+      ],
+      "max_weight": 0.6
+    },
+    {
+      "id": "research",
+      "name": "Research vs product",
+      "description": "Open-ended research and publication roles, versus shipping product features to users.",
+      "positives": [
+        "Research Scientist: publish at NeurIPS and ICML and advance the state of the art in machine learning",
+        "PhD in computer science or related field required, with a strong publication record",
+        "Explore novel architectures and run large-scale experiments on open research questions",
+        "Research Engineer working with scientists to turn new ideas into reproducible experiments",
+        "You will define your own research agenda and collaborate with academic partners",
+        "Investigate fundamental problems in optimisation, generalisation and reasoning",
+        "Join our research lab to study new training methods and write papers",
+        "Postdoctoral-level researcher to work on long-horizon projects with uncertain outcomes",
+        "Design ablations, analyse results and contribute to peer-reviewed publications",
+        "Applied scientist exploring new algorithms for speech, vision and language",
+        "Long-term research programme in formal methods and verified software",
+        "Our research team publishes openly and contributes to the scientific community"
+      ],
+      "negatives": [
+        "Product Engineer: ship customer-facing features every week and iterate from user feedback",
+        "You will build and launch new features in our web app working with a product manager and designer",
+        "Own the roadmap for our checkout flow and improve conversion through A/B tests",
+        "Full-stack engineer delivering sprint commitments on a fast release cycle",
+        "Fix bugs, ship improvements and keep the product reliable for paying customers",
+        "Work closely with sales and support to build what customers are asking for",
+        "Product-minded engineer who cares about usability, onboarding and retention metrics",
+        "Deliver user stories in two-week sprints and demo them to stakeholders",
+        "Build integrations our customers need to go live with our software",
+        "Engineering role focused on delivery, estimates and meeting launch dates",
+        "Mobile engineer shipping app releases to the App Store and Google Play",
+        "Take features from specification to production and monitor their adoption"
+      ],
+      "max_weight": 0.6
+    },
+    {
+      "id": "platform",
+      "name": "Infrastructure and platform",
+      "description": "Platform, cloud infrastructure, reliability and developer tooling, versus application feature work.",
+      "positives": [
+        "Site Reliability Engineer to run Kubernetes clusters, define SLOs and lead incident response",
+        "Platform Engineer building the internal developer platform, CI/CD and golden paths",
+        "Design and operate multi-region cloud infrastructure on AWS using Terraform",
+        "DevOps Engineer automating deployments, observability and cost optimisation",
+        "Build and scale our distributed systems: queues, storage, service mesh and networking",
+        "Infrastructure engineer responsible for capacity planning, performance and uptime",
+        "Experience with Linux internals, containers, eBPF and production debugging",
+        "Own our observability stack: metrics, tracing, logging and alerting",
+        "Cloud engineer migrating workloads to GCP and managing infrastructure as code",
+        "Developer productivity team improving build times, tooling and release pipelines",
+        "Run on-call rotation and write postmortems to make the platform more resilient",
+        "Database reliability engineer managing Postgres replication, backups and failover"
+      ],
+      "negatives": [
+        "Frontend engineer building responsive user interfaces and design system components",
+        "Product designer collaborating on user flows, prototypes and visual polish",
+        "Implement business logic for our loyalty and rewards features in the application layer",
+        "Mobile developer creating screens and animations for our consumer app",
+        "Work on marketing pages, landing experiments and the sign-up funnel",
+        "Build CRUD features, forms and dashboards for the customer portal",
+        "Application developer maintaining the order management screens",
+        "Content management and e-commerce storefront developer for our retail websites",
+        "Develop game mechanics, levels and in-game user interface",
+        "Customer-facing feature work on notifications, settings and profile pages",
+        "Integrate third-party payment widgets into the checkout page",
+        "WordPress and Shopify developer customising themes and plugins"
+      ],
+      "max_weight": 0.6
+    },
+    {
+      "id": "ml_ai",
+      "name": "Machine learning and AI",
+      "description": "Machine learning, data science and AI engineering, versus conventional software engineering.",
+      "positives": [
+        "Machine Learning Engineer to train, evaluate and deploy deep learning models in production",
+        "Build LLM applications with retrieval-augmented generation, prompt design and evaluation harnesses",
+        "Fine-tune transformer models and run large-scale distributed training on GPU clusters",
+        "Experience with PyTorch, JAX or TensorFlow and a solid grounding in statistics and linear algebra",
+        "Applied scientist developing recommender systems and ranking models",
+        "Computer vision engineer working on detection, segmentation and multimodal models",
+        "Own our ML platform: feature stores, experiment tracking and model serving",
+        "Evaluate generative models for quality, safety and hallucination, and build benchmarks",
+        "Natural language processing engineer building embeddings, search and classification",
+        "Reinforcement learning researcher working on agents and decision-making",
+        "MLOps engineer automating training pipelines, monitoring drift and model rollouts",
+        "Data scientist building predictive models and presenting uncertainty to stakeholders"
+      ],
+      "negatives": [
+        "Backend engineer building REST APIs and microservices in Java and Spring",
+        "Frontend developer using React and TypeScript for our web application",
+        "Embedded software engineer writing C firmware for microcontrollers",
+        "QA engineer designing manual and automated test plans for our release process",
+        "Salesforce developer configuring objects, flows and Apex triggers",
+        "iOS engineer building native Swift interfaces",
+        "ERP consultant implementing finance modules and integrations",
+        "Network engineer maintaining routers, switches and firewalls",
+        "Technical support engineer troubleshooting customer tickets and writing documentation",
+        "Business analyst gathering requirements and writing functional specifications",
+        "C++ engineer building low-latency trading components",
+        "IT administrator managing laptops, accounts and office systems"
+      ],
+      "max_weight": 0.6
+    },
+    {
+      "id": "security",
+      "name": "Security",
+      "description": "Security engineering, offensive and defensive, versus roles with no security focus.",
+      "positives": [
+        "Security Engineer to threat model our services, review code and fix vulnerabilities",
+        "Penetration tester running web, API and infrastructure assessments and writing reports",
+        "Detection and response analyst triaging alerts and investigating incidents in the SOC",
+        "Application security engineer embedding secure design reviews, SAST and dependency scanning",
+        "Cloud security role hardening IAM, network boundaries and secrets management",
+        "Reverse engineer analysing malware and developing indicators of compromise",
+        "Cryptography engineer implementing and auditing key management and protocols",
+        "Red team operator simulating real adversaries to test our defences",
+        "Governance, risk and compliance lead preparing for ISO 27001 and SOC 2 audits",
+        "Vulnerability researcher fuzzing and exploit development on embedded targets",
+        "Identity and access management engineer designing zero-trust authentication",
+        "Security champion programme lead training developers on OWASP Top 10"
+      ],
+      "negatives": [
+        "Data engineer building ETL pipelines and warehouse models",
+        "Product manager owning the roadmap for our mobile app",
+        "Frontend engineer building accessible React components",
+        "Backend engineer building payment features in Go",
+        "Data analyst creating dashboards and ad hoc reports",
+        "UX researcher running usability studies and interviews",
+        "Technical writer producing API documentation and tutorials",
+        "Customer success engineer onboarding new accounts",
+        "Game developer working in Unity on gameplay systems",
+        "Engineering manager leading a team of feature developers",
+        "Solutions architect designing integrations for enterprise customers",
+        "Scrum master coaching teams on agile ceremonies"
+      ],
+      "max_weight": 0.6
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend and web",
+      "description": "Frontend, web and UI engineering, versus backend and systems work.",
+      "positives": [
+        "Frontend Engineer building accessible, performant interfaces with React and TypeScript",
+        "Build and maintain our design system and component library in Storybook",
+        "Experience with Next.js, CSS, web performance and browser debugging",
+        "UI engineer turning Figma designs into pixel-perfect, responsive pages",
+        "Own our web app architecture: state management, routing and bundle size",
+        "Web developer crafting animations, interactions and data visualisations",
+        "Mobile web and progressive web app developer focused on Core Web Vitals",
+        "Write unit tests with Jest and end-to-end tests with Playwright for the UI",
+        "Collaborate with designers on user experience and accessibility to WCAG standards",
+        "Vue and Svelte developer building real-time dashboards in the browser",
+        "Frontend platform engineer improving build tooling with Vite and Webpack",
+        "Implement client-side features using WebSockets, canvas and WebGL"
+      ],
+      "negatives": [
+        "Backend engineer designing databases, queues and low-level services in Rust",
+        "Kernel and systems programmer working on memory management and schedulers",
+        "Distributed systems engineer building consensus and replication",
+        "Data engineer maintaining Spark pipelines and warehouse tables",
+        "Infrastructure engineer managing Kubernetes and Terraform",
+        "Compiler engineer working on code generation and optimisation passes",
+        "Database internals engineer tuning storage engines and query planners",
+        "Embedded firmware developer writing drivers in C",
+        "Network protocols engineer implementing TCP and QUIC stacks",
+        "Machine learning engineer training and serving models on GPUs",
+        "Site reliability engineer on call for production services",
+        "Quantitative developer building pricing libraries in C++"
+      ],
+      "max_weight": 0.6
+    },
+    {
+      "id": "data",
+      "name": "Data engineering and analytics",
+      "description": "Data engineering, analytics and warehousing, versus non-data software roles.",
+      "positives": [
+        "Data Engineer building batch and streaming pipelines with Spark, Kafka and Airflow",
+        "Analytics Engineer modelling data in dbt and maintaining the warehouse in Snowflake or BigQuery",
+        "Own our data platform: ingestion, lakehouse storage, governance and data quality",
+        "Write SQL to answer product questions and build dashboards in Looker",
+        "Data analyst turning raw data into insights, experiments and metrics definitions",
+        "Design dimensional models and ELT pipelines for finance and growth reporting",
+        "Business intelligence developer creating reports in Tableau and Power BI",
+        "Experience with orchestration, schema evolution, partitioning and cost control",
+        "Build event tracking and a customer data platform for downstream analytics",
+        "Data quality engineer writing tests and monitoring freshness of tables",
+        "Streaming data engineer working on Flink, Kinesis and real-time aggregation",
+        "Data governance specialist managing catalogues, lineage and access controls"
+      ],
+      "negatives": [
+        "Frontend engineer building React components and animations",
+        "Mobile developer shipping Android features in Kotlin",
+        "Security engineer performing threat modelling and code reviews",
+        "DevOps engineer managing deployments and cloud networking",
+        "Game programmer implementing character controllers",
+        "Embedded systems engineer writing real-time firmware",
+        "Full-stack developer building a booking website",
+        "Product designer creating prototypes and visual identity",
+        "QA automation engineer writing end-to-end browser tests",
+        "Sales engineer running demos and proofs of concept",
+        "Engineering manager hiring and coaching a product team",
+        "Support engineer answering customer questions on chat"
+      ],
+      "max_weight": 0.6
+    }
+  ]
+}
