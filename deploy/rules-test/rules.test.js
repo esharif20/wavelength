@@ -64,8 +64,19 @@ test("users and subscriptions are owner-only", async () => {
   await assertFails(getDoc(doc(bob(), "subscriptions/s1")));
 });
 
-test("events are server-only", async () => {
-  await assertFails(getDoc(doc(alice(), "events/e1")));
+test("events and briefing state are server-only", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "gpu_usage/day-2026-12-02"), { seconds: 60 });
+    await setDoc(doc(db, "briefing_visitors/2026-12-02__abc"), { count: 1 });
+    await setDoc(doc(db, "briefings/s1"), { text: "x" });
+  });
+  for (const path of ["events/e1", "gpu_usage/day-2026-12-02", "briefing_visitors/2026-12-02__abc", "briefings/s1"]) {
+    await assertFails(getDoc(doc(alice(), path)));
+    await assertFails(getDoc(doc(anon(), path)));
+    await assertFails(setDoc(doc(alice(), path), { x: 1 }));
+  }
+  await assertFails(getDocs(query(collection(anon(), "gpu_usage"))));
 });
 
 test("clients cannot write anything", async () => {

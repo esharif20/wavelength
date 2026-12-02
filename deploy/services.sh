@@ -40,13 +40,14 @@ deploy() {
   g run deploy "$svc" --region "$REGION" --image "$(image "$svc")" \
     --service-account "$(sa "$id")" "$auth" --min-instances 0 --execution-environment gen2 \
     --clear-volumes --clear-volume-mounts \
-    --set-env-vars "^@^GOOGLE_CLOUD_PROJECT=${PROJECT_ID}@GCS_BUCKET=${BUCKET}${ENV_EXTRA}" \
+    --set-env-vars "^|^GOOGLE_CLOUD_PROJECT=${PROJECT_ID}|GCS_BUCKET=${BUCKET}${ENV_EXTRA}" \
     "$@" >/dev/null
   echo "  $(url "$svc")" >&2
 }
 
-# ENV_EXTRA is "@K=V@K=V": values such as MATCHERS hold commas, so the
-# env list uses gcloud's ^@^ delimiter.
+# ENV_EXTRA is "|K=V|K=V": values hold commas (MATCHERS, ALLOWED_ORIGINS)
+# and @ (service account emails), so the env list uses gcloud's ^|^
+# delimiter.
 deploy_service() {
   local svc="$1" m="" w
   ENV_EXTRA=""
@@ -54,22 +55,22 @@ deploy_service() {
     matcher-*)
       # gRPC needs HTTP/2 end to end; one instance so the in-memory index
       # cannot fork between instances of the same worker.
-      ENV_EXTRA="@WORKER_ID=${svc}"
+      ENV_EXTRA="|WORKER_ID=${svc}"
       deploy "$svc" --port 9000 --use-http2 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 80 --cpu-boost
       ;;
     router)
       for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done
-      ENV_EXTRA="@MATCHERS=${m}"
+      ENV_EXTRA="|MATCHERS=${m}"
       deploy router --port 8002 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 40 --cpu-boost
       for w in $MATCHERS_LIST; do invoker "$w" "$(sa router)"; done
       ;;
     embedder)
-      ENV_EXTRA="@EMBEDDED_TOPIC=events.embedded@SNAPSHOT_DIR=/snapshot"
+      ENV_EXTRA="|EMBEDDED_TOPIC=events.embedded|SNAPSHOT_DIR=/snapshot"
       deploy embedder --port 8001 --cpu 1 --memory 2Gi --max-instances 2 --concurrency 4 --cpu-boost \
         $(gcs_mount snapshot assets/snapshot /snapshot)
       ;;
     ingest)
-      ENV_EXTRA="@EVENTS_TOPIC=events.raw@SNAPSHOT_EVENTS=/snapshot/events.jsonl"
+      ENV_EXTRA="|EVENTS_TOPIC=events.raw|SNAPSHOT_EVENTS=/snapshot/events.jsonl"
       deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 10 \
         $(gcs_mount snapshot assets/snapshot /snapshot)
       ;;
@@ -77,9 +78,9 @@ deploy_service() {
       for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done
       # PUSH_SA and PUSH_AUDIENCE let the api verify Pub/Sub push tokens
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
-      ENV_EXTRA="@AUTH_MODE=firebase@EMBEDDER_URL=$(url embedder)@ROUTER_URL=$(url router)@MATCHERS=${m}"
-      ENV_EXTRA+="@PUSH_SA=${PUSH_SA}@PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
-      ENV_EXTRA+="@ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
+      ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)|ROUTER_URL=$(url router)|MATCHERS=${m}"
+      ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
+      ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
       # One instance: the api's in-process lock is the index writer lock
       # (GH-9 review); a second instance could write a conflicting version.
       deploy api --port 8000 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 40 --cpu-boost \
@@ -92,9 +93,13 @@ deploy_service() {
       # L4 needs at least 4 vCPU / 16 GiB and instance-based billing
       # (no CPU throttling). max 1 instance caps spend; the GPU-minute
       # guard in the service caps it further.
-      ENV_EXTRA="@AUTH_MODE=firebase"
+      # Weights come from the bucket (deploy/models.sh) mounted read-only
+      # as the Hugging Face cache; offline mode keeps the hub client from
+      # trying to write to it or reach huggingface.co.
+      ENV_EXTRA="|AUTH_MODE=firebase|HF_HOME=/models|HF_HUB_OFFLINE=1"
       deploy briefing --port 8004 --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy \
-        --cpu 4 --memory 16Gi --no-cpu-throttling --max-instances 1 --concurrency 8 --timeout 3600
+        --cpu 4 --memory 16Gi --no-cpu-throttling --max-instances 1 --concurrency 8 --timeout 3600 \
+        $(gcs_mount models models /models)
       ;;
     *) echo "unknown service ${svc}" >&2; return 1 ;;
   esac

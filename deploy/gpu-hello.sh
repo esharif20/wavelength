@@ -24,11 +24,12 @@ case "${1:-}" in
     u="$(url gpu-hello)"
     [ -n "$u" ] || { echo "gpu-hello is not deployed" >&2; exit 1; }
     tok="$(gcloud auth print-identity-token)"
-    for i in 1 2; do
-      curl -sS -o /tmp/gpu-hello.$$ -w "request ${i}: %{http_code} in %{time_total}s\n" -H "Authorization: Bearer ${tok}" "$u/"
-      cat /tmp/gpu-hello.$$; echo
+    # /health first: its time is the cold start alone. / runs nvidia-smi,
+    # which takes 1-3 s by itself, so it is timed separately.
+    for p in /health /health /; do
+      curl -sS -w "  GET ${p}: %{http_code} in %{time_total}s\n" -H "Authorization: Bearer ${tok}" "${u}${p}"
+      echo
     done
-    rm -f /tmp/gpu-hello.$$
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ) region: ${REGION}"
     ;;
   delete)

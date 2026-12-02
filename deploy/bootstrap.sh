@@ -44,7 +44,7 @@ g firestore databases describe --database '(default)' >/dev/null 2>&1 ||
 # TTL deletes within about 24 h after expires_at, so the 1 h sandbox
 # expiry bounds lifetime from below, not exactly. expires_at must be a
 # Firestore timestamp for TTL to apply.
-for group in events deliveries; do
+for group in events deliveries briefing_visitors; do
   g firestore fields ttls update expires_at --collection-group "$group" --enable-ttl --async >/dev/null || true
 done
 
