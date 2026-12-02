@@ -164,7 +164,7 @@ def cmd_routing(a) -> None:
 # ---------- steering vs query rewriting, judged by an LLM ----------
 # Labels come from qwen3.5:4b, the same model that writes the rewrites, so the rewrite arm may be
 # favoured (it can like its own phrasing). The author spot-check below measures agreement with a human.
-JUDGE_MODEL = "qwen3.5:4b"
+JUDGE_MODEL = "qwen3.5:4b-q4_K_M"  # the installed tag of qwen3.5:4b; recorded in every judgment
 JUDGE_TEMPLATE = """You judge whether a news item matches a reader's standing interest.
 Interest: {sub}
 Item title: {title}
