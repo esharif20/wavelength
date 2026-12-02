@@ -53,7 +53,10 @@ type Event struct {
 	URL         string    `firestore:"url" json:"url"`
 	Title       string    `firestore:"title" json:"title"`
 	Summary     string    `firestore:"summary" json:"summary"`
-	PublishedAt time.Time `firestore:"published_at" json:"published_at"`
+	// PublishedAt is stored as archive_published_at: ingest owns
+	// published_at on the same document and stores it as a string, so a
+	// timestamp there would break ingest's reads.
+	PublishedAt time.Time `firestore:"archive_published_at" json:"published_at"`
 	ContentHash string    `firestore:"content_hash" json:"content_hash"`
 	EmbedModel  string    `firestore:"embed_model" json:"embed_model"`
 	VectorURI   string    `firestore:"vector_uri" json:"-"`

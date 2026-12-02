@@ -158,13 +158,28 @@ func (f Firestore) DeleteDeliveries(ctx context.Context, subID, owner string) (i
 	return n, nil
 }
 
+// PutEvent merges the api's archive fields into events/{id}. ingest owns
+// the same document for job Events (lifecycle, content_hash, published_at
+// as a string); a plain Set would wipe its fields and make every job
+// republish as opened. So the api merges, keeps its own time in
+// archive_published_at, and writes content_hash only when it has one, so
+// it can never blank the hash ingest compares for lifecycle. MergeAll only
+// accepts map data, hence the map.
 func (f Firestore) PutEvent(ctx context.Context, e Event) error {
-	_, err := f.C.Collection("events").Doc(e.ID).Set(ctx, e)
+	doc := map[string]any{
+		"source": e.Source, "source_id": e.SourceID, "url": e.URL, "title": e.Title, "summary": e.Summary,
+		"archive_published_at": e.PublishedAt, "embed_model": e.EmbedModel,
+		"vector_uri": e.VectorURI, "expires_at": e.ExpiresAt,
+	}
+	if e.ContentHash != "" {
+		doc["content_hash"] = e.ContentHash
+	}
+	_, err := f.C.Collection("events").Doc(e.ID).Set(ctx, doc, firestore.MergeAll)
 	return err
 }
 
 func (f Firestore) ListEvents(ctx context.Context, since time.Time) ([]Event, error) {
-	it := f.C.Collection("events").Where("published_at", ">=", since).Documents(ctx)
+	it := f.C.Collection("events").Where("archive_published_at", ">=", since).Documents(ctx)
 	return all(it, func(e *Event, id string) { e.ID = id })
 }
 
