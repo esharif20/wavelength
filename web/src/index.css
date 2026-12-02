@@ -1,7 +1,6 @@
 @import "tailwindcss";
-@import "@fontsource-variable/schibsted-grotesk";
-@import "@fontsource/geist-mono/400.css";
-@import "@fontsource/geist-mono/500.css";
+@import "@fontsource-variable/asap/wdth.css";
+@import "@fontsource-variable/jetbrains-mono";
 
 /* Tokens from .tsf/research/ui-references.md. Vermilion means "matched / yours"; teal ramp means time; grey is everything else. */
 :root, :root[data-theme="light"] {
