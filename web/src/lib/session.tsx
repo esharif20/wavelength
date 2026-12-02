@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createApi, ApiRequestError, type Api, type Identity } from "./api";
+import { createApi, makeCall, ApiRequestError, type Api, type Identity } from "./api";
+import { createJobsApi, type JobsApi } from "./jobsapi";
 import { config } from "./config";
 import type { AuthAdapter, AuthUser } from "./auth";
 import type { LiveSource } from "./feed";
@@ -28,6 +29,8 @@ export interface Session {
   sandbox: Sandbox | null;
   sandboxError: string | null;
   api: Api;
+  /** Job Radar REST client (M5 contract). */
+  jobsApi: JobsApi;
   live: LiveSource;
   signIn(): Promise<void>;
   signOut(): Promise<void>;
@@ -67,9 +70,9 @@ export function SessionProvider({
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
 
-  const api = useMemo(
+  const identity = useMemo(
     () =>
-      createApi(async (): Promise<Identity> => {
+      async (): Promise<Identity> => {
         // Owner calls carry the user's credential; otherwise only the sandbox token goes out.
         if (ownerRef.current === false || !userRef.current) {
           return sandboxRef.current ? { sandboxToken: sandboxRef.current.token } : {};
@@ -77,9 +80,12 @@ export function SessionProvider({
         return config.authMode === "dev"
           ? { devUser: userRef.current.uid }
           : { idToken: await auth.idToken() };
-      }),
+      },
     [auth],
   );
+  const api = useMemo(() => createApi(identity), [identity]);
+  // Job Radar endpoints share the same identity; they are owner-only on the server.
+  const jobsApi = useMemo(() => createJobsApi(makeCall(identity)), [identity]);
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user ?? null;
 
@@ -135,6 +141,7 @@ export function SessionProvider({
     sandbox,
     sandboxError,
     api,
+    jobsApi,
     live,
     signIn: () => auth.signIn(),
     signOut: async () => {

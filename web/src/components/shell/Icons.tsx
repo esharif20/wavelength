@@ -34,6 +34,14 @@ export const Eye = (p: P) => <I {...p}><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 
 export const SteerIcon = (p: P) => <I {...p}><path d="M12 3l8 5v8l-8 5-8-5V8z" /><path d="M12 8l4 3-2 5h-4l-2-5z" /></I>;
 export const InspectIcon = (p: P) => <I {...p}><circle cx="5" cy="12" r="2" /><circle cx="19" cy="6" r="2" /><circle cx="19" cy="18" r="2" /><path d="M7 12h5l5-5M12 12l5 5" /></I>;
 export const LabIcon = (p: P) => <I {...p}><path d="M4 20h16M6 16l4-6 4 3 5-8" /></I>;
+export const InboxIcon = (p: P) => <I {...p}><path d="M3 13l3-8h12l3 8v6H3z" /><path d="M3 13h5l1 3h6l1-3h5" /></I>;
+export const QueueIcon = (p: P) => <I {...p}><rect x="3" y="4" width="5" height="16" /><rect x="10" y="4" width="5" height="10" /><rect x="17" y="4" width="4" height="6" /></I>;
+export const TailorIcon = (p: P) => <I {...p}><path d="M4 20l4-1 11-11-3-3L5 16z" /><path d="M14 7l3 3" /></I>;
+export const ProfileIcon = (p: P) => <I {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></I>;
+export const Upload = (p: P) => <I {...p}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></I>;
+export const Download = (p: P) => <I {...p}><path d="M12 4v12M7 11l5 5 5-5M4 20h16" /></I>;
+export const Check = (p: P) => <I {...p}><path d="M5 12l5 5 9-10" /></I>;
+export const Plus = (p: P) => <I {...p}><path d="M12 5v14M5 12h14" /></I>;
 export const BriefIcon = (p: P) => <I {...p}><path d="M5 3h10l4 4v14H5z" /><path d="M9 11h6M9 15h6" /></I>;
 
 // Feed sources: not coloured, 12px in --ink-soft.

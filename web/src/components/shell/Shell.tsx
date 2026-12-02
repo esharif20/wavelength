@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { href, VIEWS, VIEW_LABEL, type View } from "../../lib/route";
+import { href, navigate, radarOf, RADAR_LABEL, RADAR_VIEWS, RADARS, VIEW_LABEL, type Radar, type View } from "../../lib/route";
 import { setTheme, useTheme } from "../../lib/theme";
 import { TOUR, useTour } from "../../lib/tour";
 import { Segment } from "../bits";
 import { AccountBar } from "../Account";
-import { BriefIcon, InspectIcon, LabIcon, Moon, SteerIcon, Sun } from "./Icons";
+import { BriefIcon, InboxIcon, InspectIcon, LabIcon, Moon, ProfileIcon, QueueIcon, SteerIcon, Sun, TailorIcon } from "./Icons";
 
 /** 28px mark: a two-cycle sine (the wavelength) inside PE-style crop marks. */
 export function BrandMark({ size = 28 }: { size?: number }) {
@@ -16,7 +16,22 @@ export function BrandMark({ size = 28 }: { size?: number }) {
   );
 }
 
-const VIEW_ICON: Record<View, (p: { size?: number }) => ReactNode> = { steer: SteerIcon, inspect: InspectIcon, lab: LabIcon, briefing: BriefIcon };
+const VIEW_ICON: Record<View, (p: { size?: number }) => ReactNode> = {
+  steer: SteerIcon, inspect: InspectIcon, lab: LabIcon, briefing: BriefIcon,
+  jobs: InboxIcon, queue: QueueIcon, tailor: TailorIcon, profile: ProfileIcon,
+};
+const SUBTITLE: Record<Radar, string> = {
+  research: "Subscribe to meaning. Steer it. See why it reached you.",
+  job: "Jobs matched to your CV. See why each one fits, then tailor and apply.",
+};
+
+/** Which Radar the shell shows. A radio choice, so a segment; each Radar opens on its first view. */
+export function RadarSwitch({ view }: { view: View }) {
+  return (
+    <Segment label="Radar" value={radarOf(view)} items={RADARS.map((r) => ({ value: r, label: RADAR_LABEL[r] }))}
+      onChange={(r) => navigate(RADAR_VIEWS[r as Radar][0])} />
+  );
+}
 
 export function TopBar({ view }: { view: View }) {
   return (
@@ -26,15 +41,16 @@ export function TopBar({ view }: { view: View }) {
         <div className="min-w-0">
           <h1 className="t-brand m-0 brand-size">Wavelength</h1>
         </div>
-        <p className="t-meta m-0 hidden truncate xl:block">Subscribe to meaning. Steer it. See why it reached you.</p>
+        <RadarSwitch view={view} />
+        <p className="t-meta m-0 hidden truncate 2xl:block">{SUBTITLE[radarOf(view)]}</p>
       </div>
       <nav aria-label="Views" className="viewnav">
-        {VIEWS.map((v) => (
+        {RADAR_VIEWS[radarOf(view)].map((v) => (
           <a key={v} href={href(v)} aria-current={v === view ? "page" : undefined} className="t-tab">{VIEW_LABEL[v]}</a>
         ))}
       </nav>
       <div className="ml-auto flex items-center gap-3">
-        <TourCard />
+        {radarOf(view) === "research" && <TourCard />}
         <span className="hide-phone"><AccountBar /></span>
         <ThemeSwitch />
       </div>
@@ -79,7 +95,7 @@ export function ThemeSwitch() {
 export function BottomNav({ view }: { view: View }) {
   return (
     <nav aria-label="Views" className="bottomnav">
-      {VIEWS.map((v) => {
+      {RADAR_VIEWS[radarOf(view)].map((v) => {
         const Icon = VIEW_ICON[v];
         return (
           <a key={v} href={href(v)} aria-current={v === view ? "page" : undefined}>
