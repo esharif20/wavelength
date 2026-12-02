@@ -165,33 +165,43 @@ def cmd_routing(a) -> None:
 # Labels come from qwen3.5:4b, the same model that writes the rewrites, so the rewrite arm may be
 # favoured (it can like its own phrasing). The author spot-check below measures agreement with a human.
 JUDGE_MODEL = "qwen3.5:4b-q4_K_M"  # the installed tag of qwen3.5:4b; recorded in every judgment
-JUDGE_TEMPLATE = """You judge whether a news item matches a reader's standing interest.
+JUDGE_TEMPLATE = """You judge whether a news item matches one specific interest.
 Interest: {sub}
 Item title: {title}
 Item text: {text}
 
-Score the item:
-2 = clearly about this interest, a reader with it would want to see it
-1 = partly related or only tangential
-0 = not related
-Reply with one digit: 0, 1 or 2."""
+Score the item strictly:
+2 = specifically about this interest (its main subject is the interest itself)
+1 = in the same general area but not about this interest
+0 = something else
+Most items are not specifically about the interest. Reply with one digit: 0, 1 or 2."""
 PROMPT_HASH = hashlib.sha256(JUDGE_TEMPLATE.encode()).hexdigest()[:12]
 JUDGE_DIR = LAB / "labels" / "llm-judge"
 SPOT_FILE = LAB / "labels" / "author-spotcheck.jsonl"
 SPOT_N = 30
 POOL_TOP = 30
-LLM_NOTE = f"LLM-judged ({JUDGE_MODEL}, prompt {PROMPT_HASH}); the rewriter is the same model, so the rewrite arm may be favoured"
+LLM_NOTE = f"LLM-judged (strict rubric) ({JUDGE_MODEL}, prompt {PROMPT_HASH}); the rewriter is the same model, so the rewrite arm may be favoured"
 
 
-def pool_items(rankings: dict[str, np.ndarray], top: int, seed: int) -> tuple[list[int], dict[int, list[str]]]:
-    """Top `top` items from each system, deduplicated and shuffled. found_by is kept for the record only;
-    the judge never sees it."""
+def pool_items(rankings: dict[str, np.ndarray], top: int, seed: int, mid_from: str | None = None,
+               mid_range: tuple[int, int] = (100, 300), mid_n: int = 20, rand_n: int = 20) -> tuple[list[int], dict[int, list[str]]]:
+    """Top `top` items from each system, plus `mid_n` from ranks mid_range of system `mid_from`, plus `rand_n`
+    random items, deduplicated and shuffled. The mid-rank and random items give the judge clear non-matches.
+    found_by is kept for the record only; the judge never sees it."""
+    rng = random.Random(seed)
     found: dict[int, list[str]] = {}
     for name, scores in rankings.items():
         for i in np.argsort(-scores)[:top]:
             found.setdefault(int(i), []).append(name)
+    if mid_from:
+        order = np.argsort(-rankings[mid_from])
+        for i in rng.sample([int(x) for x in order[mid_range[0]:mid_range[1]]], mid_n):
+            found.setdefault(i, []).append("mid-rank")
+    n = len(next(iter(rankings.values())))
+    for i in rng.sample(range(n), rand_n):
+        found.setdefault(i, []).append("random")
     items = sorted(found)
-    random.Random(seed).shuffle(items)
+    rng.shuffle(items)
     return items, found
 
 
@@ -306,19 +316,24 @@ def cmd_rewrite(a) -> None:
         steered, _ = steer(base, dirs, s["weights"])
         rw = ollama_rewrite(s["text"], s["weights"], names)
         rank = {"unsteered": vecs @ base, "steered (exact)": vecs @ steered, "LLM rewrite": vecs @ encode([rw])[0]}
-        items, found = pool_items(rank, POOL_TOP, seed=0)
+        items, found = pool_items(rank, POOL_TOP, seed=0, mid_from="steered (exact)")
         got = judge_items(s, events, items, found, JUDGE_DIR / f"{s['id']}.jsonl")
         judge_all.update(got)
         judged = {pos[k]: v for k, v in got.items()}
         res = {n: eval_graded(sc, judged) for n, sc in rank.items()}
         rows.append([s["id"], len(items)] + [f"{res[n]['ndcg@10']:.3f} / {res[n]['precision@10']:.2f}" for n in rank] + [rw])
+    dist = {k: sum(1 for v in judge_all.values() if v == k) for k in (0, 1, 2)}
+    share2 = dist[2] / max(1, sum(dist.values()))
+    dist_line = (f"Judge score counts: 0={dist[0]}, 1={dist[1]}, 2={dist[2]} ({share2:.0%} scored 2)."
+                 + (" More than 80% scored 2, so the judge does not separate the systems and these figures are not a finding." if share2 > 0.8 else ""))
     spot = agreement(judge_all, load_author_spot())
     spot_line = (f"Author spot-check: {spot['n']} items, exact agreement {spot['exact']:.2f}, relevant-vs-not agreement {spot['binary']:.2f}"
                  if spot and spot["n"] >= SPOT_N else f"Author spot-check: pending ({spot['n'] if spot else 0} of {SPOT_N} graded; run `bench.py spotcheck`)")
     md = (f"## Steering vs LLM query rewriting (nDCG@10 / precision@10, {LLM_NOTE})\n\n"
           + table(["subscription", "pooled items judged", "unsteered", "steered (exact)", "LLM rewrite", "rewritten query"], rows)
-          + f"\n\nPool: top {POOL_TOP} per system, deduplicated, shuffled; judge sees only the interest and the item. "
-            f"Unjudged items count as not relevant.\n\n{spot_line}\n")
+          + f"\n\nPool per subscription: top {POOL_TOP} per system, 20 from ranks 100-300 of the steered ranking, 20 random; "
+            f"deduplicated, shuffled; the judge sees only the interest and the item. Unjudged items count as not relevant. "
+            f"Relevant means a score of 1 or 2 for precision@10 and graded gain for nDCG.\n\n{dist_line}\n\n{spot_line}\n")
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "steering_vs_rewrite.md").write_text(md)
     print(md)

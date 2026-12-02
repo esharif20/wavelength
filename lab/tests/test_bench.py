@@ -47,14 +47,27 @@ def test_load_runs_from_dir(tmp_path):
 
 def test_pool_dedupes_shuffles_and_records_found_by():
     r = {"a": np.array([.9, .8, .1, .2]), "b": np.array([.1, .2, .9, .8])}
-    items, found = B.pool_items(r, 2, seed=0)
+    items, found = B.pool_items(r, 2, seed=0, rand_n=0)
     assert sorted(items) == [0, 1, 2, 3] and found[0] == ["a"] and found[3] == ["b"]
-    shared = B.pool_items({"a": np.array([.9, .1]), "b": np.array([.8, .2])}, 1, seed=0)[1]
+    shared = B.pool_items({"a": np.array([.9, .1]), "b": np.array([.8, .2])}, 1, seed=0, rand_n=0)[1]
     assert shared[0] == ["a", "b"]
+
+
+def test_pool_adds_mid_rank_and_random_items():
+    rng = np.random.default_rng(0)
+    scores = rng.random(1000)
+    items, found = B.pool_items({"s": scores}, 30, seed=1, mid_from="s")
+    order = list(np.argsort(-scores))
+    mids = [i for i, f in found.items() if "mid-rank" in f]
+    assert len(mids) == 20 and all(100 <= order.index(i) < 300 for i in mids)
+    assert sum("random" in f for f in found.values()) == 20
+    assert len(items) == len(set(items)) and 30 < len(items) <= 70
+    assert B.pool_items({"s": scores}, 30, seed=1, mid_from="s")[1] == found
 
 
 def test_judge_prompt_is_blind_and_scores_parse():
     p = B.judge_prompt("my interest", {"title": "T", "text": "x" * 5000})
+    assert "specifically" in p and "same general area" in p
     assert "my interest" in p and "T" in p and len(p) < 1500
     for name in ("unsteered", "steered", "rewrite", "found_by"):
         assert name not in p
