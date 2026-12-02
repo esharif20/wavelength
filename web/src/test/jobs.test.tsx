@@ -181,3 +181,46 @@ describe("Inbox", () => {
     expect(open).toHaveFocus();
   });
 });
+
+describe("Apply queue", () => {
+  const column = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name} \\d+$`) });
+
+  it("lays applications out by state and nudges the ones closing soon", async () => {
+    await at("#/queue");
+    const rows = await store.applications();
+    await waitFor(() => expect(within(column("Shortlist")).getAllByRole("article").length).toBe(rows.filter((r) => r.state === "shortlist").length));
+    expect(within(column("Applied")).getAllByRole("article")).toHaveLength(rows.filter((r) => r.state === "applied").length);
+    const soon = rows.filter((r) => ["shortlist", "tailoring", "ready"].includes(r.state) && r.closes_at && Date.parse(r.closes_at) - Date.now() <= 3 * 86400e3);
+    if (soon.length) expect(screen.getByText("Closing soon")).toBeInTheDocument();
+  });
+
+  it("moves a card with the arrow keys and with the move buttons, POSTing each state", async () => {
+    await at("#/queue");
+    const u = userEvent.setup();
+    await waitFor(() => expect(within(column("Shortlist")).getAllByRole("article").length).toBeGreaterThan(0));
+    const card = within(column("Shortlist")).getAllByRole("article")[0];
+    const title = within(card).getByRole("heading").textContent!;
+    const id = card.id.replace("card-", "");
+    card.focus();
+    await u.keyboard("{ArrowRight}");
+    await waitFor(() => expect(sent("POST", `/applications/${id}`)[0]?.body).toEqual({ state: "tailoring" }));
+    expect(within(column("Tailoring")).getByRole("heading", { name: title })).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById(`card-${id}`)).toHaveFocus());
+    await u.click(screen.getByRole("button", { name: `Move ${title} to Ready` }));
+    await waitFor(() => expect(sent("POST", `/applications/${id}`)[1]?.body).toEqual({ state: "ready" }));
+    expect(within(column("Ready")).getByRole("heading", { name: title })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(`Moved ${title} to Ready.`));
+  });
+
+  it("moves a card by drag and drop", async () => {
+    await at("#/queue");
+    await waitFor(() => expect(within(column("Shortlist")).getAllByRole("article").length).toBeGreaterThan(0));
+    const card = within(column("Shortlist")).getAllByRole("article")[0];
+    const id = card.id.replace("card-", "");
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.dragStart(card);
+    fireEvent.dragOver(column("Applied"));
+    fireEvent.drop(column("Applied"));
+    await waitFor(() => expect(sent("POST", `/applications/${id}`)[0]?.body).toEqual({ state: "applied" }));
+  });
+});

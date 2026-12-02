@@ -395,3 +395,16 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 @media (hover: hover) { .feed-title:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .feed .title-cell .feed-title { white-space: nowrap; }
 @media (max-width: 899px) { .feed .title-cell .feed-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
+/* Apply queue: one framed panel, a column per state, horizontal scroll when the window is narrow. */
+.bench.board { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.bench.board > .panel { grid-column: 1 / -1; grid-row: 1 / -1; }
+.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 0; overflow: auto; }
+.column { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-soft); background: var(--stage); transition: background-color var(--d-instant) linear; }
+.column:last-child { border-right: 0; }
+.column.is-over { background: var(--select); }
+.column-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line-soft); }
+.qcard { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; cursor: grab; }
+.qcard:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.qcard.is-drag { opacity: .5; }
+.nudge { padding: 8px 16px; border-bottom: 1px solid var(--line-soft); background: var(--route-tint); }
+@media (max-width: 899px) { .bench.board > .panel { min-height: 70vh; } .columns { grid-auto-columns: minmax(78vw, 1fr); scroll-snap-type: x mandatory; } .column { scroll-snap-align: start; } }
