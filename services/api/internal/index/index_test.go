@@ -1,0 +1,202 @@
+package index
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+func unit(i int) []float64 {
+	v := make([]float64, vec.Dim)
+	v[i%vec.Dim] = 1
+	return v
+}
+
+func TestShardOfMatchesFNV1a(t *testing.T) {
+	// FNV-1a 64 of "" is the offset basis 0xcbf29ce484222325; of "a" is 0xaf63dc4c8601ec8c.
+	if fnv1a64("") != 0xcbf29ce484222325 || fnv1a64("a") != 0xaf63dc4c8601ec8c {
+		t.Fatal("fnv1a64 is not FNV-1a 64")
+	}
+	if ShardOf("a", 12) != int(uint64(0xaf63dc4c8601ec8c)%12) {
+		t.Fatal("ShardOf")
+	}
+}
+
+func TestPlacementRendezvous(t *testing.T) {
+	p := Placement(12, DefaultWorkers, 2)
+	load := map[string]int{}
+	for s := 0; s < 12; s++ {
+		ws := p[fmt.Sprint(s)]
+		if len(ws) != 2 || ws[0] == ws[1] {
+			t.Fatalf("shard %d placed on %v", s, ws)
+		}
+		h0 := fnv1a64(fmt.Sprintf("%d:%s", s, ws[0]))
+		h1 := fnv1a64(fmt.Sprintf("%d:%s", s, ws[1]))
+		for _, w := range DefaultWorkers {
+			if w != ws[0] && w != ws[1] && fnv1a64(fmt.Sprintf("%d:%s", s, w)) > h1 {
+				t.Fatalf("shard %d: %s outranks the second replica", s, w)
+			}
+		}
+		if h0 < h1 {
+			t.Fatalf("shard %d: replicas not in descending order", s)
+		}
+		load[ws[0]]++
+		load[ws[1]]++
+	}
+	// Removing a worker moves only the shards it held.
+	p2 := Placement(12, []string{"matcher-0", "matcher-1"}, 2)
+	for s := 0; s < 12; s++ {
+		k := fmt.Sprint(s)
+		for _, w := range p[k] {
+			if w != "matcher-2" && !contains(p2[k], w) {
+				t.Fatalf("shard %d lost %s when matcher-2 left", s, w)
+			}
+		}
+	}
+}
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func readAll(t *testing.T, st blob.Store) (Meta, map[string]Entry) {
+	t.Helper()
+	w := &Writer{Blob: st}
+	m, _, err := w.ReadMeta(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]Entry{}
+	for s := 0; s < m.Shards; s++ {
+		rows, err := ReadShard(context.Background(), st, m.ShardFiles[fmt.Sprint(s)])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if ShardOf(r.SubID, m.Shards) != s {
+				t.Fatalf("%s in shard %d", r.SubID, s)
+			}
+			out[r.SubID] = r
+		}
+	}
+	return m, out
+}
+
+func TestApplyBumpsVersionAndRewritesOnlyChangedShards(t *testing.T) {
+	ctx := context.Background()
+	st := blob.NewMem()
+	w := &Writer{Blob: st}
+	if v, err := w.Init(ctx); err != nil || v != 1 {
+		t.Fatalf("init v%d %v", v, err)
+	}
+	m, all := readAll(t, st)
+	if len(all) != 0 || len(m.ShardFiles) != 12 || m.Dim != 384 || m.Replication != 2 {
+		t.Fatalf("v1 meta %+v", m)
+	}
+
+	v, err := w.Apply(ctx, Change{Upserts: []Entry{{SubID: "s1", Threshold: 0.6, Vec: unit(1)}, {SubID: "s2", Threshold: 0.7, Vec: unit(2)}}})
+	if err != nil || v != 2 {
+		t.Fatalf("apply v%d %v", v, err)
+	}
+	m2, all := readAll(t, st)
+	if len(all) != 2 || all["s2"].Threshold != 0.7 || all["s1"].Vec[1] != 1 {
+		t.Fatalf("entries %+v", all)
+	}
+	changed := 0
+	for k, f := range m2.ShardFiles {
+		if f != m.ShardFiles[k] {
+			changed++
+			if f != fmt.Sprintf("index/v2/shard-%s", k) {
+				t.Fatalf("changed shard path %s", f)
+			}
+		}
+	}
+	want := 2
+	if ShardOf("s1", 12) == ShardOf("s2", 12) {
+		want = 1
+	}
+	if changed != want {
+		t.Fatalf("%d shard files changed, want %d", changed, want)
+	}
+
+	// Upsert replaces in place; delete removes.
+	if _, err := w.Apply(ctx, Change{Upserts: []Entry{{SubID: "s1", Threshold: 0.5, Vec: unit(3)}}, Deletes: []string{"s2"}}); err != nil {
+		t.Fatal(err)
+	}
+	m3, all := readAll(t, st)
+	if m3.Version != 3 || len(all) != 1 || all["s1"].Threshold != 0.5 || all["s1"].Vec[3] != 1 {
+		t.Fatalf("v%d entries %+v", m3.Version, all)
+	}
+}
+
+func TestApplyDropsExpiredRows(t *testing.T) {
+	ctx := context.Background()
+	st := blob.NewMem()
+	w := &Writer{Blob: st}
+	_, _ = w.Apply(ctx, Change{Upserts: []Entry{{SubID: "old", Vec: unit(1)}}})
+	w.Drop = func(id string) bool { return id == "old" }
+	// Touch the same shard so it is rewritten.
+	other := ""
+	for i := 0; ; i++ {
+		other = fmt.Sprint("x", i)
+		if ShardOf(other, 12) == ShardOf("old", 12) {
+			break
+		}
+	}
+	_, _ = w.Apply(ctx, Change{Upserts: []Entry{{SubID: other, Vec: unit(2)}}})
+	if _, all := readAll(t, st); len(all) != 1 {
+		t.Fatalf("expired row kept: %v", all)
+	}
+}
+
+// metaRacer bumps meta.json between the writer's read and its write once, the
+// way a second api instance would.
+type metaRacer struct {
+	*blob.Mem
+	once sync.Once
+}
+
+func (r *metaRacer) PutIfGeneration(ctx context.Context, key string, data []byte, gen int64) error {
+	r.once.Do(func() {
+		b, _, _ := r.Mem.Get(ctx, key)
+		var m Meta
+		_ = json.Unmarshal(b, &m)
+		m.Version++
+		nb, _ := json.Marshal(m)
+		_ = r.Mem.Put(ctx, key, nb)
+	})
+	return r.Mem.PutIfGeneration(ctx, key, data, gen)
+}
+
+func TestApplyRetriesOnConcurrentBump(t *testing.T) {
+	ctx := context.Background()
+	st := &metaRacer{Mem: blob.NewMem()}
+	w := &Writer{Blob: st.Mem}
+	_, _ = w.Init(ctx) // v1, written without the racer
+	w.Blob = st
+	v, err := w.Apply(ctx, Change{Upserts: []Entry{{SubID: "s", Vec: unit(1)}}})
+	if err != nil || v != 3 {
+		t.Fatalf("got v%d %v, want v3 on top of the racing v2", v, err)
+	}
+}
+
+func TestApplyRejectsWrongDim(t *testing.T) {
+	w := &Writer{Blob: blob.NewMem()}
+	if _, err := w.Apply(context.Background(), Change{Upserts: []Entry{{SubID: "s", Vec: []float64{1}}}}); err == nil {
+		t.Fatal("want error")
+	}
+	if _, _, err := w.ReadMeta(context.Background()); !errors.Is(err, blob.ErrNotFound) {
+		t.Fatal("failed apply must not write meta")
+	}
+}
