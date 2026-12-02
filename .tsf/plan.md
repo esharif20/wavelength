@@ -3,7 +3,7 @@ lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
 lane brief: GH-2 GH-17 GH-22 (done; README.md + docs/results.md now Lead-owned)
 lane web: GH-15 GH-18 GH-19 GH-23 (done)
-lane ui: UI-1 (redesign per .tsf/research/ui-redesign.md §6-§9, steps 0-10, on the existing views = Research Radar; owns web/**)
+# (UI-1 redesign landed 4c971ad; lane ui continues in M5 below)
 skills web: frontend motion ui-proof
 skills ui: frontend motion polish ui-proof
 seat ui: lane-builder (owner rejected the last UI as AI slop; design quality is the issue)
