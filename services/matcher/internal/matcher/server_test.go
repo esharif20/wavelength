@@ -308,3 +308,54 @@ func TestFaultDelayRequiresPositiveDelay(t *testing.T) {
 		t.Fatalf("code = %v", status.Code(err))
 	}
 }
+
+// slowStore adds a fixed latency to every read, like GCS from Cloud Run.
+type slowStore struct {
+	*memStore
+	latency time.Duration
+}
+
+func (s *slowStore) Get(ctx context.Context, name string) ([]byte, error) {
+	select {
+	case <-time.After(s.latency):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return s.memStore.Get(ctx, name)
+}
+
+// A reload that needs longer than one request's deadline must still finish
+// and be kept, or every later request restarts it and times out too.
+func TestReloadOutlivesRequestDeadline(t *testing.T) {
+	mem := tinyIndex()
+	srv := New("matcher-0", mem)
+	if _, err := srv.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	srv.store = &slowStore{memStore: mem, latency: 60 * time.Millisecond}
+	// v2 changes shard 0: meta + ids.json + f32 = 3 reads = 180 ms.
+	mem.put("index/v2/shard-0", []row{{"a", 0.9, unit(0, 0, 1, 0)}})
+	mem.putMeta(2, map[string]string{"0": "index/v2/shard-0", "1": "index/v1/shard-1", "2": "index/v1/shard-2"})
+	gets := mem.gets
+
+	req := &wavelengthv1.MatchRequest{Vector: unit(1, 0, 0, 0), IndexVersion: 2, ShardIds: []int32{0}}
+	call := func() (*wavelengthv1.MatchResponse, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
+		return srv.Match(ctx, req)
+	}
+	if _, err := call(); status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("first call: %v, want DeadlineExceeded while the reload runs", err)
+	}
+	// The reload started by the first call finishes about 30 ms later.
+	resp, err := call()
+	if err != nil {
+		t.Fatalf("second call: %v; the first call's reload was lost", err)
+	}
+	if resp.GetIndexVersion() != 2 || len(resp.GetMatches()) != 0 {
+		t.Fatalf("second call: version %d matches %v", resp.GetIndexVersion(), subIDs(resp))
+	}
+	if n := mem.gets - gets; n != 3 {
+		t.Fatalf("%d store reads, want 3 (one reload)", n)
+	}
+}

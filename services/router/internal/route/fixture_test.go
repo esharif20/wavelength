@@ -141,10 +141,15 @@ type fakeMatchers struct {
 	faults map[string]workerFault
 	calls  map[string]int
 	set    []string
+	// reloadDelay, when set, makes a worker take this long to move to a
+	// newer index version, like GCS reads from Cloud Run. A reload cut
+	// short by the caller's deadline is lost, as in the worst case.
+	reloadDelay time.Duration
+	loaded      map[string]int64
 }
 
 func newFakeMatchers(st *memStore) *fakeMatchers {
-	return &fakeMatchers{st: st, faults: map[string]workerFault{}, calls: map[string]int{}}
+	return &fakeMatchers{st: st, faults: map[string]workerFault{}, calls: map[string]int{}, loaded: map[string]int64{}}
 }
 
 func (f *fakeMatchers) Workers() []string { return testWorkers }
@@ -162,6 +167,21 @@ func (f *fakeMatchers) Match(ctx context.Context, worker string, req *wavelength
 	f.mu.Unlock()
 	if wf.unavailable {
 		return nil, status.Error(codes.Unavailable, "down")
+	}
+	if f.reloadDelay > 0 {
+		f.mu.Lock()
+		have := f.loaded[worker]
+		f.mu.Unlock()
+		if req.GetIndexVersion() > have {
+			select {
+			case <-time.After(f.reloadDelay):
+			case <-ctx.Done():
+				return nil, status.FromContextError(ctx.Err()).Err()
+			}
+			f.mu.Lock()
+			f.loaded[worker] = req.GetIndexVersion()
+			f.mu.Unlock()
+		}
 	}
 	if wf.delay > 0 {
 		select {

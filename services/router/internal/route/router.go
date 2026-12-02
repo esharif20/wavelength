@@ -92,11 +92,42 @@ func (r *Router) Refresh(ctx context.Context, arrived time.Time) (*snapshot.Inde
 	if err != nil {
 		return cur, err
 	}
+	if next.Meta.Version > cur.Meta.Version {
+		r.warm(ctx, next)
+	}
 	if next.Meta.Version >= cur.Meta.Version {
 		r.index.Store(next)
 	}
 	r.refreshedAt = start
 	return r.index.Load(), nil
+}
+
+// warmTimeout bounds how long the first Event on a new version waits for
+// matchers to reload. A reload is several GCS reads, longer than a Match
+// deadline.
+const warmTimeout = 5 * time.Second
+
+// warm asks every matcher to move to ix's version before any Event is
+// scattered on it: a Match with no shards makes the matcher reload and
+// answers nothing. Without this, both replicas of a changed shard reload
+// inside the 150 ms deadline of the first Event's calls, time out, and
+// that Event is published degraded with matches missing. Errors are
+// ignored: a dead matcher is handled by failover on the real calls.
+func (r *Router) warm(ctx context.Context, ix *snapshot.Index) {
+	ctx, cancel := context.WithTimeout(ctx, warmTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, w := range ix.Meta.Workers {
+		if !slices.Contains(r.matchers.Workers(), w) {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.matchers.Match(ctx, w, &wavelengthv1.MatchRequest{EventId: "warm", IndexVersion: ix.Meta.Version})
+		}()
+	}
+	wg.Wait()
 }
 
 // Route matches one Event. It returns ErrPermanent (wrapped) for Events
