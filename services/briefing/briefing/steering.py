@@ -10,8 +10,9 @@ as it was written.
 
 from __future__ import annotations
 
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Iterator
 
 import torch
@@ -201,38 +202,69 @@ def typical_norm(model, tok, texts: list[str], layer: int, device: str) -> float
 
 
 @dataclass
+class ConceptDirection:
+    id: str
+    direction: torch.Tensor  # unit vector [hidden], already orthogonalised against earlier Concepts
+    max_scale: float  # delta norm at full weight, calibrated so text stays coherent
+    max_weight: float  # the Concept's weight bound on the subscription scale (curated.json)
+
+
 class StreamSteering:
-    """Per-stream weights → delta. Directions are unit vectors; scales are per-Concept maxima
-    in residual-norm units, so w=1 means 'the calibrated max for this Concept'."""
+    """One stream's weights and the delta they produce.
 
-    directions: dict[str, torch.Tensor]  # concept_id -> unit vector [hidden] on device
-    max_scale: dict[str, float]  # concept_id -> coefficient at |w| = 1
-    norm_cap: float  # cap on ||delta|| so stacked Concepts don't break coherence
-    weights: dict[str, float] = field(default_factory=dict)
-    _delta: torch.Tensor | None = None
+    Weights arrive on the subscription scale (each in [-max_weight, +max_weight], the same
+    numbers the spider control edits), so w / max_weight in [-1, 1] maps to the calibrated
+    activation strength. The total delta norm is capped because orthogonal Concepts at full
+    weight still add up to more than any single calibrated maximum.
 
-    def set_weights(self, weights: dict[str, float]) -> None:
-        clean = {}
-        for cid, w in weights.items():
-            if cid in self.directions:
-                clean[cid] = max(-1.0, min(1.0, float(w)))
-        self.weights = clean
-        self._delta = self._compute()
+    request() is called from the WebSocket side; step() from the decode thread before each
+    token. A pending change is applied once, at a token boundary, and step() reports it.
+    """
 
-    def _compute(self) -> torch.Tensor | None:
-        delta = None
-        for cid, w in self.weights.items():
-            if w == 0:
-                continue
-            term = self.directions[cid] * (w * self.max_scale[cid])
-            delta = term if delta is None else delta + term
-        if delta is None:
-            return None
-        n = float(delta.float().norm())
-        if n > self.norm_cap:
-            delta = delta * (self.norm_cap / n)
-        return delta
+    def __init__(self, concepts: dict[str, ConceptDirection], norm_cap: float):
+        self.concepts = concepts
+        self.norm_cap = norm_cap
+        self.weights: dict[str, float] = {}
+        self._delta: torch.Tensor | None = None
+        self._pending: dict[str, float] | None = None
+        self._lock = threading.Lock()
+
+    def set_now(self, weights: dict[str, float]) -> None:
+        with self._lock:
+            self._apply(weights)
+
+    def request(self, weights: dict[str, float]) -> None:
+        with self._lock:
+            self._pending = dict(weights)
+
+    def step(self) -> tuple[torch.Tensor | None, bool]:
+        with self._lock:
+            pending, self._pending = self._pending, None
+            if pending is not None:
+                self._apply(pending)
+            return self._delta, pending is not None
 
     @property
     def delta(self) -> torch.Tensor | None:
         return self._delta
+
+    def _apply(self, weights: dict[str, float]) -> None:
+        clean: dict[str, float] = {}
+        for cid, w in weights.items():
+            c = self.concepts.get(cid)
+            if c is None or c.max_weight <= 0:
+                continue
+            clean[cid] = max(-1.0, min(1.0, float(w) / c.max_weight))
+        self.weights = clean
+        delta = None
+        for cid, w in clean.items():
+            if w == 0:
+                continue
+            c = self.concepts[cid]
+            term = c.direction * (w * c.max_scale)
+            delta = term if delta is None else delta + term
+        if delta is not None:
+            n = float(delta.float().norm())
+            if n > self.norm_cap:
+                delta = delta * (self.norm_cap / n)
+        self._delta = delta

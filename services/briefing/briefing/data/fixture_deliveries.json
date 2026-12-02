@@ -1,0 +1,11 @@
+{
+  "note": "Fixture used when a subscription has no deliveries yet or Firestore is unreachable. Titles are illustrative, not real events.",
+  "subscription_text": "Efficient inference for small language models: quantisation, batching and serving.",
+  "deliveries": [
+    {"event": {"title": "Fixture: 4-bit weight quantisation with per-channel scales for 1-3B models", "source": "arxiv", "published_at": "2026-11-30T09:00:00Z", "url": "https://example.org/fixture/1"}},
+    {"event": {"title": "Fixture: continuous batching in a small inference server, with a latency breakdown", "source": "hn", "published_at": "2026-11-29T15:20:00Z", "url": "https://example.org/fixture/2"}},
+    {"event": {"title": "Fixture: release v0.9 of an open-source serving runtime adds speculative decoding", "source": "github", "published_at": "2026-11-29T11:05:00Z", "url": "https://example.org/fixture/3"}},
+    {"event": {"title": "Fixture: KV-cache eviction policies compared on long-context summarisation", "source": "arxiv", "published_at": "2026-11-28T08:30:00Z", "url": "https://example.org/fixture/4"}},
+    {"event": {"title": "Fixture: running a 1.5B model on a laptop GPU: what limits tokens per second", "source": "hn", "published_at": "2026-11-27T19:45:00Z", "url": "https://example.org/fixture/5"}}
+  ]
+}

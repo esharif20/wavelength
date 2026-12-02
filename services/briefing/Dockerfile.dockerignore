@@ -1,0 +1,6 @@
+*
+!services/briefing/pyproject.toml
+!services/briefing/uv.lock
+!services/briefing/briefing
+!concepts/vectors
+**/__pycache__
