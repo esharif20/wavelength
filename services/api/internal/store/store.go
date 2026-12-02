@@ -57,6 +57,7 @@ type Call struct {
 	Worker    string `firestore:"worker" json:"worker"`
 	Shards    []int  `firestore:"shards" json:"shards"`
 	Status    string `firestore:"status" json:"status"`
+	Role      string `firestore:"role" json:"role"` // primary|hedge|failover|broadcast|partition (schemas/matches.json)
 	LatencyUS int64  `firestore:"latency_us" json:"latency_us"`
 }
 
