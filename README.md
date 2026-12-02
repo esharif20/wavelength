@@ -10,7 +10,7 @@ contribution of each Concept, the shards and matchers it went through, and the m
 A Briefing writer (Qwen2.5-1.5B) summarises your recent matches, and the same spider steers its activations
 while it writes: drag a spoke and the next tokens change.
 
-Live: pending (not deployed yet).
+Live: https://wavelength-es01.web.app (services scale to zero, so the first visit wakes them; the Briefing GPU takes about 2 minutes cold).
 
 ## 30-second demo
 
