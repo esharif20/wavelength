@@ -35,6 +35,7 @@ type EventInfo struct {
 	PublishedAt string `json:"published_at"`
 	ContentHash string `json:"content_hash"`
 	EmbedModel  string `json:"embed_model"`
+	JobInfo
 }
 
 type RunInfo struct {
@@ -76,6 +77,11 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 			return nil
 		}
 		return s.Lab.Record(ctx, m)
+	}
+	if m.Event.Kind == "job" && m.Event.Lifecycle == "closed" {
+		// The router publishes closed jobs with no matches: retire what the
+		// owner already has, never create anything new.
+		return s.Store.CloseEvent(ctx, m.EventID, s.now().UTC())
 	}
 	if len(m.Vector) != vec.Dim {
 		return PermanentError{errors.New("matches message without a 384-d vector")}
@@ -120,6 +126,20 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 		Hops: store.Hops{Published: m.Trace.PublishedAt, Embedded: m.Trace.EmbeddedAt, Routed: m.Trace.RoutedAt,
 			Matched: m.Trace.MatchedAt, Delivered: delivered},
 		IndexVersion: m.IndexVersion,
+	}
+	if m.Event.Kind == "job" {
+		d.Kind = "job"
+		d.Event = m.Event.cardFields(d.Event)
+		if c.sub.Kind == store.KindProfile {
+			// Skip the embedder calls when a redelivered message would
+			// change nothing.
+			if _, err := s.Store.GetDelivery(ctx, d.ID); err == nil {
+				return nil
+			}
+			if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
+				return err
+			}
+		}
 	}
 	if IsSandbox(mt.SubID) {
 		d.Sandbox = true

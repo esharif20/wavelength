@@ -104,6 +104,8 @@ type Env struct {
 	Pub    *Publisher
 	Faults *Faults
 	Parser *Parser
+	// Events and TailorReq capture events.raw and tailor.requests messages.
+	Events, TailorReq *Publisher
 }
 
 // Parser is a fake tailor /parse: Results[tex] if set, else Default.
@@ -142,12 +144,13 @@ func Concepts() *steer.Set {
 
 func New() *Env {
 	e := &Env{Store: store.NewMem(), Blob: blob.NewMem(), Embed: &Embedder{Vectors: map[string][]float64{}},
-		Clock: &Clock{T: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}, Pub: &Publisher{}, Faults: &Faults{},
+		Clock: &Clock{T: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}, Pub: &Publisher{}, Faults: &Faults{}, Events: &Publisher{}, TailorReq: &Publisher{},
 		Parser: &Parser{Results: map[string]tailor.Parsed{}, Default: tailor.Parsed{Bullets: CVBullets, Skills: []string{"Go", "PyTorch"},
 			Seniority: "grad", Locations: []string{"London, UK"}, VisaNeeded: new(bool)}}}
 	idx := &index.Writer{Blob: e.Blob, Now: e.Clock.Now}
 	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), Embed: e.Embed, Now: e.Clock.Now}
 	e.Core.Tailor = e.Parser
+	e.Core.Events, e.Core.TailorReq = e.Events, e.TailorReq
 	idx.Drop = e.Core.SandboxExpired
 	e.Lab = &lab.Lab{Store: e.Store, Pub: e.Pub, Faults: e.Faults, Now: e.Clock.Now}
 	e.Core.Lab = e.Lab

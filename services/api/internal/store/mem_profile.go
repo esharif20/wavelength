@@ -176,3 +176,38 @@ func (m *Mem) Counts(uid string) map[string]int {
 	}
 	return c
 }
+
+func (m *Mem) ListDeliveriesSince(_ context.Context, subID, since string) ([]Delivery, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []Delivery{}
+	for _, d := range m.dels {
+		if d.SubID == subID && d.Hops.Delivered >= since {
+			out = append(out, cp(d))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Hops.Delivered > out[j].Hops.Delivered })
+	return out, nil
+}
+
+func (m *Mem) CloseEvent(_ context.Context, eventID string, at time.Time) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for id, d := range m.dels {
+		if d.EventID == eventID && d.ClosedAt == nil {
+			d.ClosedAt = &at
+			m.dels[id] = d
+		}
+	}
+	for id, a := range m.apps {
+		if a.EventID == eventID && a.ClosedAt == nil {
+			a.ClosedAt = &at
+			m.apps[id] = a
+		}
+	}
+	return nil
+}

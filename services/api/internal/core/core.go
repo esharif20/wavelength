@@ -65,8 +65,13 @@ type Service struct {
 	locks  [lockStripes]sync.Mutex // per-subscription (striped) locks
 	ulocks [lockStripes]sync.Mutex // per-user (striped) locks for profile changes
 
-	// bvecs caches each profile's bullet vectors for requirement_fit.
-	bvecs map[string][][]float64
+	// bvecs caches each profile's bullet vectors for requirement_fit;
+	// reqs caches requirement vectors by text.
+	bvecs map[string]bulletVecs
+	reqs  map[string][]float64
+
+	Events    Publisher // events.raw: pasted jobs
+	TailorReq Publisher // tailor.requests: shortlisted jobs
 
 	archMu     sync.Mutex
 	arch       map[string]archived

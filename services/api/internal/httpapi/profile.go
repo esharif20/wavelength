@@ -95,3 +95,79 @@ func (s *Server) adminExpire(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]int{"deleted": n})
 }
+
+func (s *Server) getCV(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	tex, err := s.Core.CV(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"tex": tex})
+}
+
+func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	in, err := s.Core.Inbox(r.Context(), uid, r.URL.Query().Get("within"))
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, in)
+}
+
+func (s *Server) setApplication(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		State      string  `json:"state"`
+		SkipReason *string `json:"skip_reason"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	a, err := s.Core.SetApplication(r.Context(), uid, r.PathValue("event_id"), body.State, body.SkipReason)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, a)
+}
+
+func (s *Server) listApplications(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	as, err := s.Core.ListApplications(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, as)
+}
+
+func (s *Server) pasteJob(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var in core.PasteInput
+	if !decode(w, r, &in) {
+		return
+	}
+	id, err := s.Core.PasteJob(r.Context(), uid, in)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 201, map[string]string{"event_id": id})
+}

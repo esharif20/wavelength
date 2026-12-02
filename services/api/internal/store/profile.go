@@ -44,6 +44,10 @@ type Application struct {
 	AppliedAt     *time.Time `firestore:"applied_at" json:"applied_at"`
 	ClosesAt      *time.Time `firestore:"closes_at" json:"closes_at"`
 	UpdatedAt     time.Time  `firestore:"updated_at" json:"updated_at"`
+	// Event is the job as the owner saw it, copied in when the application
+	// is created, so the apply queue needs no second read.
+	Event    DeliveryEvent `firestore:"event" json:"event"`
+	ClosedAt *time.Time    `firestore:"closed_at,omitempty" json:"closed_at,omitempty"`
 	// TailorRequested marks that tailor.requests was published, so a second
 	// shortlist does not publish again.
 	TailorRequested bool `firestore:"tailor_requested" json:"-"`
