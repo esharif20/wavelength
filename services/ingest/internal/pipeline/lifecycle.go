@@ -1,0 +1,116 @@
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+)
+
+// Stored is ingest's view of events/{event_id}: enough to tell an edit from
+// an unchanged job, find near duplicates across sources and publish a closed
+// Event for a job that left its listing.
+type Stored struct {
+	EventID      string       `firestore:"-"`
+	Kind         string       `firestore:"kind"`
+	Source       string       `firestore:"source"`
+	SourceID     string       `firestore:"source_id"`
+	URL          string       `firestore:"url"`
+	Title        string       `firestore:"title"`
+	PublishedAt  string       `firestore:"published_at"`
+	ContentHash  string       `firestore:"content_hash"`
+	CanonicalKey string       `firestore:"canonical_key"`
+	Lifecycle    string       `firestore:"lifecycle"`
+	Scope        string       `firestore:"ingest_scope"`
+	SimHash      string       `firestore:"simhash"`
+	Bands        []string     `firestore:"simhash_bands"`
+	Company      jobs.Company `firestore:"company"`
+	Remote       string       `firestore:"remote"`
+	Seniority    string       `firestore:"seniority"`
+}
+
+// Store reads and merges ingest's fields of the events docs.
+type Store interface {
+	// InScope returns every stored job whose owning listing is scope.
+	InScope(ctx context.Context, scope string) ([]Stored, error)
+	Get(ctx context.Context, ids []string) (map[string]Stored, error)
+	// SharingBand returns stored jobs that share at least one SimHash band.
+	SharingBand(ctx context.Context, bands []string) ([]Stored, error)
+	// Put merges s into events/{s.EventID}, leaving other fields alone.
+	Put(ctx context.Context, s Stored) error
+}
+
+func open(s Stored) bool { return s.Lifecycle != "closed" }
+
+// sameJob reports whether two jobs with near SimHashes are one job. Two ids
+// from one ATS board are always different openings (a company often posts
+// "Software Engineer, London" twice); otherwise near company|title|city is
+// the same job seen through two sources.
+func sameJob(aKey, bKey string) bool {
+	if aKey == bKey {
+		return true
+	}
+	return boardOf(aKey) == "" || boardOf(bKey) == "" || boardOf(aKey) != boardOf(bKey)
+}
+
+// boardOf is "type:slug" of an ATS canonical key, "" for a SimHash key.
+func boardOf(key string) string {
+	if strings.HasPrefix(key, "simhash:") {
+		return ""
+	}
+	if i := strings.LastIndexByte(key, ':'); i > 0 {
+		return key[:i]
+	}
+	return ""
+}
+
+func storedFrom(e jobs.Event, scope string, h uint64) Stored {
+	return Stored{
+		EventID: e.EventID, Kind: "job", Source: e.Source, SourceID: e.SourceID, URL: e.URL, Title: e.Title,
+		PublishedAt: e.PublishedAt, ContentHash: e.ContentHash, CanonicalKey: e.CanonicalKey,
+		Lifecycle: e.Lifecycle, Scope: scope, SimHash: hex64(h), Bands: jobs.Bands(h),
+		Company: e.Company, Remote: e.Remote, Seniority: e.Seniority,
+	}
+}
+
+// closedEvent is the Event for a job gone from its listing. The text is the
+// title only: the ad body is gone, and a closed Event exists to retire the
+// job's deliveries, not to be matched afresh.
+func closedEvent(s Stored) jobs.Event {
+	return jobs.Event{
+		EventID: s.EventID, Kind: "job", Source: s.Source, SourceID: s.SourceID, URL: s.URL,
+		Title: s.Title, Text: s.Title, PublishedAt: s.PublishedAt,
+		ContentHash: jobs.ContentHash(s.Title, s.Title),
+		Company:     s.Company, Remote: orUnknown(s.Remote), Seniority: orUnknown(s.Seniority),
+		CanonicalKey: s.CanonicalKey, Lifecycle: "closed",
+		Requirements: []string{}, Responsibilities: []string{},
+	}
+}
+
+func hex64(h uint64) string { return fmt.Sprintf("%016x", h) }
+
+func parseHex64(s string) (uint64, bool) {
+	h, err := strconv.ParseUint(s, 16, 64)
+	return h, err == nil && len(s) == 16
+}
+
+// dedupe finds an open stored job from another listing that this posting
+// duplicates. ok is false when the posting is a job of its own.
+func dedupe(ctx context.Context, st Store, e jobs.Event, scope string, h uint64) (Stored, bool, error) {
+	cands, err := st.SharingBand(ctx, jobs.Bands(h))
+	if err != nil {
+		return Stored{}, false, err
+	}
+	for _, c := range cands {
+		ch, ok := parseHex64(c.SimHash)
+		if !ok || !open(c) || c.Scope == scope || c.EventID == e.EventID {
+			continue
+		}
+		if jobs.Near(h, ch) && sameJob(e.CanonicalKey, c.CanonicalKey) {
+			return c, true, nil
+		}
+	}
+	return Stored{}, false, nil
+}

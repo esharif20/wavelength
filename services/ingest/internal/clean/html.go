@@ -19,11 +19,14 @@ const (
 )
 
 // Block is one heading, paragraph or list item in document order. Hidden is
-// set when an ancestor hides it with inline CSS or the hidden attribute.
+// set when an ancestor hides it with inline CSS or the hidden attribute;
+// Boiler when an ancestor is a Greenhouse content-intro or
+// content-conclusion div (company blurb and EEO text on every board).
 type Block struct {
 	Kind   string
 	Text   string
 	Hidden bool
+	Boiler bool
 }
 
 var blockTags = map[string]string{
@@ -40,14 +43,14 @@ func Blocks(s string) []Block {
 	var cur strings.Builder
 	curKind := Para
 	strongOnly := true
-	var stack []bool // hidden flag per open element
-	hidden := func() bool {
-		for _, h := range stack {
-			if h {
-				return true
-			}
+	type open struct{ hidden, boiler bool }
+	var stack []open
+	flags := func() (h, b bool) {
+		for _, o := range stack {
+			h = h || o.hidden
+			b = b || o.boiler
 		}
-		return false
+		return
 	}
 	skip := 0
 	flush := func() {
@@ -61,7 +64,8 @@ func Blocks(s string) []Block {
 		if k == Para && strongOnly && len(t) <= 80 {
 			k = Heading
 		}
-		out = append(out, Block{Kind: k, Text: t, Hidden: hidden()})
+		h, b := flags()
+		out = append(out, Block{Kind: k, Text: t, Hidden: h, Boiler: b})
 		curKind = Para
 		strongOnly = true
 	}
@@ -95,15 +99,18 @@ func Blocks(s string) []Block {
 				}
 			}
 			if tt == xhtml.StartTagToken && !voidTag(tag) {
-				h := false
+				var o open
 				for hasAttr {
 					var k, v []byte
 					k, v, hasAttr = z.TagAttr()
 					if isHiding(string(k), string(v)) {
-						h = true
+						o.hidden = true
+					}
+					if string(k) == "class" && (strings.Contains(string(v), "content-intro") || strings.Contains(string(v), "content-conclusion")) {
+						o.boiler = true
 					}
 				}
-				stack = append(stack, h)
+				stack = append(stack, o)
 			}
 		case xhtml.EndTagToken:
 			name, _ := z.TagName()
@@ -153,12 +160,7 @@ func isHiding(k, v string) bool {
 	case "aria-hidden":
 		return strings.EqualFold(v, "true")
 	case "style":
-		s := strings.ReplaceAll(strings.ToLower(v), " ", "")
-		for _, p := range []string{"display:none", "visibility:hidden", "font-size:0", "opacity:0", "color:#fff;", "color:#ffffff", "color:white", "left:-9999", "text-indent:-9999", "height:0;overflow:hidden", "max-height:0"} {
-			if strings.Contains(s+";", p) {
-				return true
-			}
-		}
+		return hiddenStyle(v)
 	}
 	return false
 }

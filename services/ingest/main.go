@@ -183,7 +183,7 @@ func main() {
 	s.ticker = &radar.Ticker{
 		Store:    &store.Firestore{C: fs, CompaniesTTL: time.Hour},
 		Getter:   fetch.New(env("INGEST_USER_AGENT", "wavelength-job-radar/1.0")),
-		Pipeline: &pipeline.Pipeline{Pub: psPublisher{p}, Now: time.Now},
+		Pipeline: &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Now: time.Now},
 		Now:      time.Now,
 		Budget:   budget,
 	}

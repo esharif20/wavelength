@@ -112,7 +112,7 @@ func setup(t *testing.T) (*Ticker, *memStore, *memPub, *time.Time) {
 	}}
 	pub := &memPub{}
 	clock := func() time.Time { return now }
-	tk := &Ticker{Store: st, Getter: rewrite{c, fixtures(t)}, Pipeline: &pipeline.Pipeline{Pub: pub, Now: clock}, Now: clock}
+	tk := &Ticker{Store: st, Getter: rewrite{c, fixtures(t)}, Pipeline: &pipeline.Pipeline{Pub: pub, Store: pipeline.NewMemStore(), Now: clock}, Now: clock}
 	return tk, st, pub, &now
 }
 
