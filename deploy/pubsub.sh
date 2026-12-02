@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Create or update the push subscriptions, matching
+# deploy/local/pubsub-init.sh but with OIDC-authenticated push.
+#   PROJECT_ID=... bash deploy/pubsub.sh
+# Run after deploy/services.sh: endpoints are the deployed service URLs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source deploy/config.sh
+
+g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
+PROJECT_NUMBER="$(g projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
+PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
+
+push() { # name topic service path audience [dlq]
+  local name="$1" topic="$2" svc="$3" path="$4" aud="$5" dlq="${6:-}" base
+  base="$(url "$svc")"
+  if [ -z "$base" ]; then
+    echo "skip ${name}: ${svc} is not deployed" >&2
+    return
+  fi
+  local args=(--push-endpoint "${base}${path}" --push-auth-service-account "$PUSH_SA"
+    --push-auth-token-audience "$aud" --ack-deadline 60 --min-retry-delay 1s --max-retry-delay 30s)
+  [ -n "$dlq" ] && args+=(--dead-letter-topic "$dlq" --max-delivery-attempts 5)
+  log "subscription ${name}: ${topic} -> ${base}${path}"
+  if g pubsub subscriptions describe "$name" >/dev/null 2>&1; then
+    g pubsub subscriptions update "$name" "${args[@]}" >/dev/null
+  else
+    g pubsub subscriptions create "$name" --topic "$topic" "${args[@]}" >/dev/null
+  fi
+  # Private services: Cloud Run IAM checks the token, audience = URL.
+  case " ${PUBLIC_SERVICES} " in
+    *" ${svc} "*) ;;
+    *) g run services add-iam-policy-binding "$svc" --region "$REGION" \
+         --member "serviceAccount:${PUSH_SA}" --role roles/run.invoker >/dev/null ;;
+  esac
+  # Forwarding to the DLQ needs the Pub/Sub agent to ack the source.
+  [ -n "$dlq" ] && g pubsub subscriptions add-iam-policy-binding "$name" \
+    --member "serviceAccount:${PUBSUB_AGENT}" --role roles/pubsub.subscriber >/dev/null
+  return 0
+}
+
+push embedder-push events.raw embedder /push "$(url embedder)"
+push router-push events.embedded router /push "$(url router)"
+push api-matches matches api /push/matches "$API_PUSH_AUDIENCE" matches.dlq
+push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)"
+
+g pubsub subscriptions describe matches-dlq-pull >/dev/null 2>&1 ||
+  g pubsub subscriptions create matches-dlq-pull --topic matches.dlq --message-retention-duration 7d >/dev/null

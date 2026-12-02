@@ -1,7 +1,7 @@
 GO_MODS := $(wildcard gen/go services/router services/matcher services/api services/ingest)
 PY_PROJS := $(wildcard services/embedder services/briefing lab)
 
-.PHONY: up down proto test test-go test-py test-web briefing web
+.PHONY: up down proto test test-go test-py test-web test-rules briefing web deploy smoke
 
 up: ## start the local stack (emulators + services)
 	docker compose up -d --build
@@ -29,3 +29,12 @@ briefing: ## run the briefing service natively on MPS
 
 web:
 	cd web && npm run dev
+
+test-rules: ## firestore.rules against the emulator (needs JDK 21+ and firebase-tools)
+	cd deploy/rules-test && ([ -d node_modules ] || npm ci --silent) && npm test
+
+deploy: ## full GCP deploy; needs PROJECT_ID and VITE_FIREBASE_API_KEY (see deploy/bootstrap.sh)
+	bash deploy/deploy.sh
+
+smoke: ## check the deployed services; SMOKE=--full for the whole system
+	bash deploy/smoke.sh $(SMOKE)

@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// Clients only read. Every write goes through the api or briefing service,
+// which use the Admin SDK and bypass these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The signed-in user's own profile (allowlisted flag).
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /subscriptions/{subId} {
+      allow read: if signedIn() && resource.data.owner_uid == request.auth.uid;
+    }
+
+    // Owner feed: where owner_uid == me.
+    // Sandbox feed: where sub_id == X and sandbox == true. Sandbox sub ids
+    // are random and their deliveries expire by TTL on expires_at.
+    // A list query is allowed only if its filters prove the condition, so
+    // the sandbox branch must not test fields the web query does not
+    // filter on (such as expires_at).
+    match /deliveries/{deliveryId} {
+      allow read: if (signedIn() && resource.data.owner_uid == request.auth.uid)
+                  || resource.data.sandbox == true;
+    }
+
+    // Lab runs, including recorded runs, are public.
+    match /runs/{runId} {
+      allow read: if true;
+    }
+
+    // Curated Concepts are public.
+    match /concepts/{conceptId} {
+      allow read: if true;
+    }
+
+    // Everything else (events, counters, ...) is server-only.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# gcs_mount prints one flag per line; those are split on purpose.
+# shellcheck disable=SC2046
+# Deploy services to Cloud Run.
+#   PROJECT_ID=... [IMAGE_TAG=...] bash deploy/services.sh [service ...]
+# With no arguments, deploys every service whose image exists, in
+# dependency order (matchers before the router that addresses them,
+# embedder and router before the api that calls them). Every service
+# scales to zero.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source deploy/config.sh
+
+g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
+ORDER="${MATCHERS_LIST} router embedder ingest api briefing"
+
+has_image() { g artifacts docker images describe "$(image "$1")" >/dev/null 2>&1; }
+
+host() { local u; u="$(url "$1")"; echo "${u#https://}"; }
+
+# Bucket subdirectories mounted at the paths docker-compose uses, so the
+# services read the same files with no cloud-specific code.
+gcs_mount() { # name dir mount-path
+  echo "--add-volume=name=$1,type=cloud-storage,bucket=${BUCKET},readonly=true,mount-options=only-dir=$2"
+  echo "--add-volume-mount=volume=$1,mount-path=$3"
+}
+
+invoker() { # service member
+  g run services add-iam-policy-binding "$1" --region "$REGION" \
+    --member "serviceAccount:$2" --role roles/run.invoker >/dev/null
+}
+
+deploy() {
+  local svc="$1"; shift
+  local auth=--no-allow-unauthenticated
+  case " ${PUBLIC_SERVICES} " in *" ${svc} "*) auth=--allow-unauthenticated ;; esac
+  local id="$svc"
+  case "$svc" in matcher-*) id=matcher ;; esac
+  log "deploy ${svc} ($(image "$svc"))"
+  g run deploy "$svc" --region "$REGION" --image "$(image "$svc")" \
+    --service-account "$(sa "$id")" "$auth" --min-instances 0 --execution-environment gen2 \
+    --clear-volumes --clear-volume-mounts \
+    --set-env-vars "^@^GOOGLE_CLOUD_PROJECT=${PROJECT_ID}@GCS_BUCKET=${BUCKET}${ENV_EXTRA}" \
+    "$@" >/dev/null
+  echo "  $(url "$svc")" >&2
+}
+
+# ENV_EXTRA is "@K=V@K=V": values such as MATCHERS hold commas, so the
+# env list uses gcloud's ^@^ delimiter.
+deploy_service() {
+  local svc="$1" m="" w
+  ENV_EXTRA=""
+  case "$svc" in
+    matcher-*)
+      # gRPC needs HTTP/2 end to end; one instance so the in-memory index
+      # cannot fork between instances of the same worker.
+      ENV_EXTRA="@WORKER_ID=${svc}"
+      deploy "$svc" --port 9000 --use-http2 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 80 --cpu-boost
+      ;;
+    router)
+      for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done
+      ENV_EXTRA="@MATCHERS=${m}"
+      deploy router --port 8002 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 40 --cpu-boost
+      for w in $MATCHERS_LIST; do invoker "$w" "$(sa router)"; done
+      ;;
+    embedder)
+      ENV_EXTRA="@EMBEDDED_TOPIC=events.embedded@SNAPSHOT_DIR=/snapshot"
+      deploy embedder --port 8001 --cpu 1 --memory 2Gi --max-instances 2 --concurrency 4 --cpu-boost \
+        $(gcs_mount snapshot assets/snapshot /snapshot)
+      ;;
+    ingest)
+      ENV_EXTRA="@EVENTS_TOPIC=events.raw@SNAPSHOT_EVENTS=/snapshot/events.jsonl"
+      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 10 \
+        $(gcs_mount snapshot assets/snapshot /snapshot)
+      ;;
+    api)
+      for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done
+      # PUSH_SA and PUSH_AUDIENCE let the api verify Pub/Sub push tokens
+      # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
+      ENV_EXTRA="@AUTH_MODE=firebase@EMBEDDER_URL=$(url embedder)@ROUTER_URL=$(url router)@MATCHERS=${m}"
+      ENV_EXTRA+="@PUSH_SA=${PUSH_SA}@PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
+      ENV_EXTRA+="@ALLOWED_ORIGINS=https://${PROJECT_ID}.web.app,https://${PROJECT_ID}.firebaseapp.com"
+      deploy api --port 8000 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 40 --cpu-boost \
+        --set-secrets SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest \
+        $(gcs_mount concepts assets/concepts /concepts) \
+        $(gcs_mount labout assets/lab-out /lab-out)
+      for w in embedder router $MATCHERS_LIST; do invoker "$w" "$(sa api)"; done
+      ;;
+    briefing)
+      # L4 needs at least 4 vCPU / 16 GiB and instance-based billing
+      # (no CPU throttling). max 1 instance caps spend; the GPU-minute
+      # guard in the service caps it further.
+      ENV_EXTRA="@AUTH_MODE=firebase"
+      deploy briefing --port 8004 --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy \
+        --cpu 4 --memory 16Gi --no-cpu-throttling --max-instances 1 --concurrency 8 --timeout 3600
+      ;;
+    *) echo "unknown service ${svc}" >&2; return 1 ;;
+  esac
+}
+
+services=("$@")
+[ ${#services[@]} -eq 0 ] && read -r -a services <<<"$ORDER"
+for s in $ORDER; do
+  for want in "${services[@]}"; do
+    [ "$s" = "$want" ] || continue
+    if has_image "$s"; then
+      deploy_service "$s"
+    else
+      echo "skip ${s}: no image $(image "$s")" >&2
+    fi
+  done
+done
