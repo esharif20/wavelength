@@ -288,6 +288,17 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 @keyframes callout-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .leader path { stroke-dashoffset: 0; animation: fade-in 350ms var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .callout { animation: fade-in 200ms linear both; } }
+/* Jobs Steer: the dial callouts as one compact list. In the corner it is a small framed list; above the radar it
+   is a single line that clips rather than wraps, so it never takes a second row from the radar. */
+.dial-list { position: absolute; z-index: 3; animation: callout-in 450ms var(--ease-callout) both; }
+.dial-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+.dial-list .t-data { white-space: nowrap; }
+.dial-list.corner { top: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
+.dial-list.row { left: 12px; right: 12px; display: flex; gap: var(--s5); justify-content: center; overflow: hidden; white-space: nowrap; height: 24px; align-items: center; }
+.dial-list.row li { flex: none; justify-content: flex-start; gap: var(--s2); }
+/* Add a spoke opens above its button as a popover, over the radar, never pushing it. */
+.spoke-pop { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: var(--z-popover); box-shadow: var(--shadow-float); border-radius: var(--r-float); animation: callout-in 220ms var(--ease-callout) both; }
+@media (prefers-reduced-motion: reduce) { .dial-list, .spoke-pop { animation: fade-in 160ms linear both; } }
 
 /* PE fact list */
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 0; border-top: var(--rule); }

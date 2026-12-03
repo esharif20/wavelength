@@ -46,14 +46,14 @@ const TOPIC_HOP: Record<string, Hop> = { "events.raw": "embedded", router: "rout
 /** The hop the newest log line names. */
 export const hopOf = (line: LogLine | undefined): Hop | null => (line ? TOPIC_HOP[line.topic] ?? null : null);
 
-export interface CalloutCard { id: string; title: string; body: string }
+export interface CalloutCard { id: string; title: string; body: string; /** The signed number alone, for the compact dial list. */ value: string }
 
 /** Radar callouts: the hovered or selected job's three largest dial contributions, else the three largest dial weights. */
 export function cardsFor(it: InboxItem | null, weights: Weights): CalloutCard[] {
   if (it) {
     return Object.entries(it.contributions).filter(([k]) => !BASE.includes(k)).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
-      .map(([id, v]) => ({ id, title: partName(id), body: `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(3)} to this score` }));
+      .map(([id, v]) => ({ id, title: partName(id), body: `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(3)} to this score`, value: `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(3)}` }));
   }
   return Object.entries(weights).filter(([, v]) => Math.abs(v) >= 0.005).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
-    .map(([id, v]) => ({ id, title: partName(id), body: `Dial ${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}` }));
+    .map(([id, v]) => ({ id, title: partName(id), body: `Dial ${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`, value: `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}` }));
 }
