@@ -205,6 +205,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               <FitRadar concepts={spokes} weights={sw} onChange={(w) => { setSw(w); setChoice(pickSteps(tb, w, spokes.length)); }} room={110} />
             </div>
             <p className="t-meta m-0 px-3 pb-2">Each spoke is one of the job's requirements. Moving one picks, for every bullet, the already-written version that addresses it most; nothing is rewritten and nothing is sent. Versions your CV can't back, or that run over the line budget, are never picked.</p>
+            <ul className="scroll m-0 max-h-[160px] list-none px-3 pb-2" aria-label="Bullets the spider changed">
+              {tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => (
+                <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><ChangedText text={b.ladder[choice[b.bullet_id] as number].text} /></li>
+              ))}
+            </ul>
             <div className="flex gap-2 px-3 pb-3"><button type="button" className="btn ghost t-tab" onClick={() => { setSw({}); setChoice({}); }}>Reset spider</button></div>
           </section>
         )}
@@ -238,7 +243,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                     <h4 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h4>
                     <ul className="m-0 mt-1 pl-5">
                       {bullets.filter((b) => b.section === s).map((b) => (
-                        <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}>{shown[b.id] ?? b.text}</li>
+                        <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}><ChangedText text={shown[b.id] ?? b.text} /></li>
                       ))}
                     </ul>
                   </section>
@@ -265,4 +270,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       </div>
     </div>
   );
+}
+
+/** A bullet's text on the page view: when the spider or the dial swaps its version, only the words that differ land. */
+function ChangedText({ text }: { text: string }) {
+  const seen = useRef<{ text: string; before?: string }>({ text });
+  if (seen.current.text !== text) seen.current = { text, before: seen.current.text };
+  return <DiffText text={text} prev={seen.current.before} />;
 }
