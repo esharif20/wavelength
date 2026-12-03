@@ -46,7 +46,7 @@ type JobInfo struct {
 
 func (j JobInfo) cardFields(e store.DeliveryEvent) store.DeliveryEvent {
 	if j.Company != nil {
-		e.Company = j.Company.Name
+		e.Company, e.CompanyID = j.Company.Name, j.Company.ID
 	}
 	if j.Location != nil {
 		e.Location = j.Location.Raw
@@ -340,6 +340,14 @@ func (s *Service) SetApplication(ctx context.Context, uid, eventID, state string
 	case err != nil:
 		return a, err
 	}
+	// Keeping a job (shortlist or later) watches its company, so its board is
+	// polled from the next tick (JR-29). Before the write: if the watch
+	// fails, a retry still sees the old state and watches again.
+	if KeptStates[state] && !KeptStates[a.State] && a.Event.CompanyID != "" {
+		if err := s.Store.WatchCompany(ctx, a.Event.CompanyID, uid, true); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return a, err
+		}
+	}
 	a.State, a.SkipReason, a.UpdatedAt = state, skipReason, now
 	if a.Event.ClosesAt != "" {
 		if t, err := time.Parse(time.RFC3339, a.Event.ClosesAt); err == nil {
@@ -366,6 +374,31 @@ func (s *Service) SetApplication(ctx context.Context, uid, eventID, state string
 		a.TailorRequested = true
 	}
 	return a, s.Store.PutApplication(ctx, a)
+}
+
+// KeptStates are the application states that mean the owner kept a job.
+var KeptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+
+// WatchCompany adds or removes the owner as a watcher of a company. It needs
+// a profile, so DELETE /profile (which unwatches all) covers every watch.
+func (s *Service) WatchCompany(ctx context.Context, uid, companyID string, on bool) error {
+	if companyID == "" || len(companyID) > 100 || strings.ContainsAny(companyID, "/") {
+		return errf("invalid", "bad company id")
+	}
+	defer s.lockUser(uid)()
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
+		return s.profileNotFound(uid)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.Store.WatchCompany(ctx, companyID, uid, on); errors.Is(err, store.ErrNotFound) {
+		return errf("not_found", "no company %s", companyID)
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) ListApplications(ctx context.Context, uid string) ([]store.Application, error) {
