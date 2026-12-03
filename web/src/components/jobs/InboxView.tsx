@@ -14,6 +14,7 @@ import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
 import { IdleStage } from "./IdleStage";
+import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 
 const WITHIN = { "24h": 24, "3d": 72, "7d": 168 } as const;
 type Within = keyof typeof WITHIN;
@@ -59,7 +60,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
   const top = useMemo(() => data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const below = useMemo(() => data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = [...top, ...below];
+  const all = [...top, ...below, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
@@ -167,6 +168,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               )}
             </>
           )}
+          <FromLinkedIn items={fromLinkedIn(data)} current={current?.event_id} onSelect={select} onHover={setHover} />
         </div>
       </Panel>
 
