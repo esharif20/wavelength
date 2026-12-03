@@ -22,6 +22,7 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/storage"
 	firebase "firebase.google.com/go/v4"
+	"google.golang.org/api/cloudkms/v1"
 	"google.golang.org/api/idtoken"
 	"google.golang.org/api/option"
 	htransport "google.golang.org/api/transport/http"
@@ -39,6 +40,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/gconnect"
 	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
@@ -447,7 +449,16 @@ func main() {
 				Model: env("GEMINI_MODEL", "gemini-3.1-flash-lite"), MaxOutput: mc.MaxOutput}
 		}
 		svc.MailDelete = mc.Records.DeleteAll
-		srv.Extra = append(srv.Extra, (&mail.Routes{Accounts: svc, Topic: psPublisher{ps.Publisher(env("MAIL_TOPIC", "mail.events"))}, Consumer: mc, Calendar: svc, Now: time.Now}).Register)
+		mr := &mail.Routes{Accounts: svc, Topic: psPublisher{ps.Publisher(env("MAIL_TOPIC", "mail.events"))}, Consumer: mc, Calendar: svc, Now: time.Now}
+		// Connections option B: the owner's Google accounts for the Wavelength
+		// calendar and the Docs template. Off until the web OAuth client and
+		// the KMS key are configured (deploy/bootstrap.sh prints the steps).
+		if gs := googleConnections(ctx, fs, svc); gs != nil {
+			mr.Server = gs
+			svc.GoogleDelete = gs.DeleteAll
+			srv.Extra = append(srv.Extra, (&gconnect.Routes{Svc: gs}).Register)
+		}
+		srv.Extra = append(srv.Extra, mr.Register)
 	}
 	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
 	// JR-55 the three process-power loops (lane alerts).
@@ -490,6 +501,30 @@ func splitList(v string) []string {
 		}
 	}
 	return out
+}
+
+// googleConnections builds Connections option B from GOOGLE_OAUTH_CLIENT_ID,
+// GOOGLE_OAUTH_CLIENT_SECRET (Secret Manager) and OAUTH_KMS_KEY; nil when
+// any is unset. Partial config is a deploy mistake and stops the api.
+func googleConnections(ctx context.Context, fs *firestore.Client, svc *core.Service) *gconnect.Service {
+	id, secret, key := os.Getenv("GOOGLE_OAUTH_CLIENT_ID"), os.Getenv("GOOGLE_OAUTH_CLIENT_SECRET"), os.Getenv("OAUTH_KMS_KEY")
+	if id == "" && secret == "" && key == "" {
+		return nil
+	}
+	if id == "" || secret == "" || key == "" || fs == nil {
+		fatal("google connections need GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and OAUTH_KMS_KEY together", nil)
+	}
+	kms, err := cloudkms.NewService(ctx)
+	if err != nil {
+		fatal("kms client", err)
+	}
+	g := gconnect.NewGoogle(id, secret)
+	// Google Picker's app id is the project number, which a project's own
+	// OAuth client id starts with ("123456789-abc.apps.googleusercontent.com").
+	picker := env("GOOGLE_PICKER_APP_ID", strings.SplitN(id, "-", 2)[0])
+	return &gconnect.Service{ClientID: id, PickerAppID: picker, Store: gconnect.FirestoreStore{C: fs},
+		Sealer: gconnect.KMS{Key: key, Svc: kms}, OAuth: g, IDs: &googleid.Verifier{Audiences: []string{id}, HTTP: &http.Client{Timeout: 10 * time.Second}},
+		Calendar: gconnect.GoogleCalendar{G: g}, Drive: gconnect.GoogleDrive{G: g}, Apps: svc, Now: time.Now}
 }
 
 func envInt(k string, def int) int {

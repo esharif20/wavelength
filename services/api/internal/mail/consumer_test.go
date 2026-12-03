@@ -46,13 +46,19 @@ type rig struct {
 	tok    string
 }
 
-func newRig(t *testing.T) rig {
+func newRig(t *testing.T) rig { t.Helper(); return newRigWith(t, nil) }
+
+// newRigWith lets a test add to the routes (the server-side calendar writer, say).
+func newRigWith(t *testing.T, more func(*mail.Routes)) rig {
 	t.Helper()
 	recs, budget, model, topic := &mail.MemRecords{}, &mail.MemBudget{}, &fakeModel{}, &pub{}
 	var c *mail.Consumer
 	v := newEnvWith(t, true, func(r *mail.Routes) {
 		c = &mail.Consumer{Records: recs, Apps: r.Accounts.(mail.Apps), Model: model, Budget: budget, DailyCalls: 2, Ceiling: 5_000_000, MaxOutput: 1024}
 		r.Consumer, r.Topic, r.Calendar = c, topic, r.Accounts.(mail.Calendar)
+		if more != nil {
+			more(r)
+		}
 	})
 	c.Now = v.e.Clock.Now
 	v.e.Core.MailDelete = recs.DeleteAll

@@ -565,6 +565,13 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 	case !errors.Is(err, store.ErrNotFound):
 		return err
 	}
+	// First, so a revoke Google refuses fails the delete before anything else
+	// goes: a retry then finds the stored token to revoke again.
+	if s.GoogleDelete != nil {
+		if err := s.GoogleDelete(ctx, uid); err != nil {
+			return err
+		}
+	}
 	subs, err := s.Store.ListSubscriptions(ctx, uid)
 	if err != nil {
 		return err
