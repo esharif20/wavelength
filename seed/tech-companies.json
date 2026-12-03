@@ -11,7 +11,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "monzo"
   },
   {
    "name": "Stripe",
@@ -23,7 +24,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "stripe"
   },
   {
    "name": "Deliveroo",
@@ -35,7 +37,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "deliveroo"
   },
   {
    "name": "Cloudflare",
@@ -47,7 +50,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "cloudflare"
   },
   {
    "name": "Datadog",
@@ -59,7 +63,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "DataDog"
   },
   {
    "name": "Databricks",
@@ -71,7 +76,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "databricks"
   },
   {
    "name": "GitLab",
@@ -83,7 +89,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "gitlabhq"
   },
   {
    "name": "Elastic",
@@ -95,7 +102,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "elastic"
   },
   {
    "name": "MongoDB",
@@ -107,7 +115,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "mongodb"
   },
   {
    "name": "Figma",
@@ -119,7 +128,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "figma"
   },
   {
    "name": "Airbnb",
@@ -131,7 +141,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "airbnb"
   },
   {
    "name": "Anthropic",
@@ -143,7 +154,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "anthropics"
   },
   {
    "name": "Wise",
@@ -155,7 +167,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "transferwise"
   },
   {
    "name": "GoCardless",
@@ -167,7 +180,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "gocardless"
   },
   {
    "name": "Graphcore",
@@ -179,7 +193,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "graphcore"
   },
   {
    "name": "Intercom",
@@ -191,7 +206,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "intercom"
   },
   {
    "name": "Jane Street",
@@ -203,7 +219,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "janestreet"
   },
   {
    "name": "LaunchDarkly",
@@ -215,7 +232,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "launchdarkly"
   },
   {
    "name": "Okta",
@@ -227,7 +245,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "okta"
   },
   {
    "name": "OVO Energy",
@@ -239,7 +258,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "ovotech"
   },
   {
    "name": "PagerDuty",
@@ -251,7 +271,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "PagerDuty"
   },
   {
    "name": "Peak AI",
@@ -263,7 +284,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "PeakBI"
   },
   {
    "name": "Pinterest",
@@ -275,7 +297,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "pinterest"
   },
   {
    "name": "PlanetScale",
@@ -287,7 +310,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "planetscale"
   },
   {
    "name": "Reddit",
@@ -299,7 +323,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "reddit"
   },
   {
    "name": "Robinhood",
@@ -311,7 +336,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "robinhood"
   },
   {
    "name": "Samsara",
@@ -335,7 +361,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "scaleapi"
   },
   {
    "name": "SumUp",
@@ -347,7 +374,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "sumup"
   },
   {
    "name": "Tailscale",
@@ -359,7 +387,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "tailscale"
   },
   {
    "name": "Trustpilot",
@@ -371,7 +400,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "trustpilot"
   },
   {
    "name": "Twilio",
@@ -383,7 +413,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "twilio"
   },
   {
    "name": "Typeform",
@@ -395,7 +426,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "Typeform"
   },
   {
    "name": "Vercel",
@@ -407,7 +439,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "vercel"
   },
   {
    "name": "Coinbase",
@@ -419,7 +452,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "coinbase"
   },
   {
    "name": "Asana",
@@ -431,7 +465,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "Asana"
   },
   {
    "name": "Cleo",
@@ -443,7 +478,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "meetcleo"
   },
   {
    "name": "Cockroach Labs",
@@ -455,7 +491,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "cockroachdb"
   },
   {
    "name": "Discord",
@@ -467,7 +504,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "discord"
   },
   {
    "name": "Duolingo",
@@ -479,7 +517,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "duolingo"
   },
   {
    "name": "Fastly",
@@ -491,7 +530,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "fastly"
   },
   {
    "name": "Fivetran",
@@ -503,7 +543,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "fivetran"
   },
   {
    "name": "Grafana Labs",
@@ -515,7 +556,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "grafana"
   },
   {
    "name": "Palantir",
@@ -527,7 +569,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "palantir"
   },
   {
    "name": "Spotify",
@@ -539,7 +582,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "spotify"
   },
   {
    "name": "Binance",
@@ -551,7 +595,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "binance"
   },
   {
    "name": "Outreach",
@@ -563,7 +608,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "getoutreach"
   },
   {
    "name": "Shield AI",
@@ -575,7 +621,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "shield-ai"
   },
   {
    "name": "Sonar",
@@ -587,7 +634,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "SonarSource"
   },
   {
    "name": "Ramp",
@@ -611,7 +659,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "makenotion"
   },
   {
    "name": "OpenAI",
@@ -623,7 +672,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "openai"
   },
   {
    "name": "Linear",
@@ -635,7 +685,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "linear"
   },
   {
    "name": "Deel",
@@ -659,7 +710,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "supabase"
   },
   {
    "name": "Replit",
@@ -671,7 +723,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "replit"
   },
   {
    "name": "Perplexity",
@@ -683,7 +736,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "perplexityai"
   },
   {
    "name": "ElevenLabs",
@@ -695,7 +749,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "elevenlabs"
   },
   {
    "name": "Synthesia",
@@ -719,7 +774,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "wayveai"
   },
   {
    "name": "Cohere",
@@ -731,7 +787,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "cohere-ai"
   },
   {
    "name": "Sanity",
@@ -743,7 +800,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "sanity-io"
   },
   {
    "name": "PostHog",
@@ -755,7 +813,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "PostHog"
   },
   {
    "name": "Modal",
@@ -767,7 +826,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "modal-labs"
   },
   {
    "name": "Zapier",
@@ -779,7 +839,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "zapier"
   },
   {
    "name": "Docker",
@@ -791,7 +852,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "docker"
   },
   {
    "name": "Multiverse",
@@ -803,7 +865,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "Multiverse-io"
   },
   {
    "name": "Lovable",
@@ -839,7 +902,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "poolsideai"
   },
   {
    "name": "n8n",
@@ -851,7 +915,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "n8n-io"
   },
   {
    "name": "Raycast",
@@ -863,7 +928,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "raycast"
   },
   {
    "name": "Neon",
@@ -875,7 +941,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "neondatabase"
   },
   {
    "name": "Resend",
@@ -887,7 +954,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "resend"
   },
   {
    "name": "Clerk",
@@ -899,7 +967,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "clerk"
   },
   {
    "name": "Temporal Technologies",
@@ -911,7 +980,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "temporalio"
   },
   {
    "name": "Snowflake",
@@ -923,7 +993,8 @@
    "stage": "big",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "snowflakedb"
   },
   {
    "name": "Benchling",
@@ -935,7 +1006,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "benchling"
   },
   {
    "name": "Plaid",
@@ -947,7 +1019,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "plaid"
   },
   {
    "name": "Airtable",
@@ -959,7 +1032,8 @@
    "stage": "scaleup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "Airtable"
   },
   {
    "name": "Phantom",
@@ -971,7 +1045,8 @@
    "stage": "startup",
    "tags": [
     "tech"
-   ]
+   ],
+   "github_org": "phantom"
   }
  ]
 }
