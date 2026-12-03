@@ -234,6 +234,8 @@ type Store interface {
 	GetProfile(ctx context.Context, uid string) (Profile, error)
 	// ProfileByCalendarToken finds the profile whose calendar_token_hash is hash.
 	ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error)
+	// ProfileByEmailIngestToken finds the profile whose email_ingest_token_hash is hash.
+	ProfileByEmailIngestToken(ctx context.Context, hash string) (Profile, error)
 	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by.
 	// With a name, a watch creates a company ingest never seeded (name,
 	// watched_by, watched_at); an existing company keeps its own fields.

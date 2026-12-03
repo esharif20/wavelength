@@ -8,12 +8,20 @@ import (
 )
 
 func (m *Mem) ProfileByCalendarToken(_ context.Context, hash string) (Profile, error) {
+	return m.profileBy(func(p Profile) string { return p.CalendarTokenHash }, hash)
+}
+
+func (m *Mem) ProfileByEmailIngestToken(_ context.Context, hash string) (Profile, error) {
+	return m.profileBy(func(p Profile) string { return p.EmailIngestTokenHash }, hash)
+}
+
+func (m *Mem) profileBy(field func(Profile) string, hash string) (Profile, error) {
 	defer m.lock()()
 	if m.Fail != nil {
 		return Profile{}, m.Fail
 	}
 	for uid, p := range m.profs {
-		if hash != "" && p.CalendarTokenHash == hash {
+		if hash != "" && field(p) == hash {
 			p = cp(p)
 			p.UID = uid
 			return p, nil

@@ -19,10 +19,19 @@ func (f Firestore) GetProfile(ctx context.Context, uid string) (Profile, error) 
 }
 
 func (f Firestore) ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error) {
+	return f.profileBy(ctx, "calendar_token_hash", hash)
+}
+
+func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (Profile, error) {
+	return f.profileBy(ctx, "email_ingest_token_hash", hash)
+}
+
+// profileBy finds the one profile whose token-hash field is hash.
+func (f Firestore) profileBy(ctx context.Context, field, hash string) (Profile, error) {
 	if hash == "" {
 		return Profile{}, ErrNotFound
 	}
-	docs, err := f.C.Collection("profiles").Where("calendar_token_hash", "==", hash).Limit(1).Documents(ctx).GetAll()
+	docs, err := f.C.Collection("profiles").Where(field, "==", hash).Limit(1).Documents(ctx).GetAll()
 	if err != nil {
 		return Profile{}, err
 	}

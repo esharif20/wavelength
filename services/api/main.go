@@ -33,6 +33,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/auth"
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
@@ -322,6 +323,14 @@ func main() {
 			Embed:    svc.Embed, Concepts: concepts, Store: svc.Store, Blob: st,
 		}
 		srv.Extra = append(srv.Extra, (&httpapi.WhatIfRoutes{Svc: wi}).Register)
+	}
+	// JR-34 LinkedIn alert emails from the owner's Gmail script (lane gmail).
+	{
+		ei := &emailingest.Service{Index: emailingest.FirestoreIndex{C: fs}, Events: svc.Events, Now: time.Now}
+		if svc.Skills != nil {
+			ei.Skills = svc.Skills
+		}
+		srv.Extra = append(srv.Extra, (&emailingest.Routes{Svc: ei, Tokens: svc}).Register)
 	}
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
