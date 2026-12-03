@@ -273,11 +273,11 @@ func TestRoleTypes(t *testing.T) {
 		{"Software Engineering Intern", "", RuleRoleType},
 		{"Junior Developer", "", RuleRoleType},
 	} {
-		if got := Removed(grad, WithRole(c.title, map[string]string{"seniority": c.seniority})); got != c.want {
+		if got := Removed(grad, Retag(c.title, map[string]string{"seniority": c.seniority})); got != c.want {
 			t.Errorf("%s/%s: %q want %q", c.title, c.seniority, got, c.want)
 		}
 	}
-	if Removed(&store.Rules{}, WithRole("Software Engineer", nil)) != "" {
+	if Removed(&store.Rules{}, Retag("Software Engineer", nil)) != "" {
 		t.Fatal("empty list filtered")
 	}
 
@@ -313,5 +313,21 @@ func TestRoleTypes(t *testing.T) {
 	var ce *core.Error
 	if _, err := s.Search(ctx, "alice", Query{Text: "eng", RoleTypes: &bad}); !errors.As(err, &ce) || ce.Code != "invalid" {
 		t.Fatalf("bad role type: %v", err)
+	}
+}
+
+// JR-35 title seniority applies in search as in the fill: a stored tag of
+// "junior" on a "Senior ..." title (archived before JR-35) is removed by
+// seniority_max mid.
+func TestJudgeRetagsTitleSeniority(t *testing.T) {
+	q := testutil.RandUnit(11)
+	rules := &store.Rules{SeniorityMax: "mid"}
+	j := Job{EventID: "s", Title: "Senior Machine Learning Engineer", Vector: q, Attrs: map[string]string{"seniority": "junior", "field": "ml"}}
+	if r := Judge(j, q, 0.5, rules); r.Outcome != OutcomeRemoved || r.Rule != RuleSeniority {
+		t.Fatalf("senior title kept: %+v", r)
+	}
+	j.Title = "Machine Learning Engineer"
+	if r := Judge(j, q, 0.5, rules); r.Outcome != OutcomeAbove {
+		t.Fatalf("junior kept out: %+v", r)
 	}
 }

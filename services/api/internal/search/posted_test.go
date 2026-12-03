@@ -36,3 +36,17 @@ func TestJunkTitle(t *testing.T) {
 		}
 	}
 }
+
+// Location-only and category-only titles name no role.
+func TestJunkTitleLocationAndCategory(t *testing.T) {
+	for _, s := range []string{"Remote (EU)", "Remote - UK", "London, UK", "Multiple Roles", "Various positions", "LegalTech", "Fintech", "Engineering", "Hybrid / London", "Talent Pool", "Future Opportunities"} {
+		if !JunkTitle(s) {
+			t.Errorf("%q not junk", s)
+		}
+	}
+	for _, s := range []string{"Fintech Software Engineer", "Engineering Manager", "Remote Data Engineer (EU)", "London Backend Engineer", "Data Engineer", "LegalTech Product Engineer", "Опитен консултант по продажби", "デリバリーソリューションアーキテクト"} {
+		if JunkTitle(s) {
+			t.Errorf("%q junk", s)
+		}
+	}
+}

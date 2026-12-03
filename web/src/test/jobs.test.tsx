@@ -683,10 +683,14 @@ describe("JR-49 own spokes", () => {
     await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
+    // A new spoke starts at +0.25.
+    await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1));
+    const w = (sent("PATCH", "/profile")[0].body as { weights: Record<string, number> }).weights;
+    expect(w["own:robotics"]).toBe(0.25);
     const mine = await within(stage).findByRole("list", { name: "Your own spokes" });
     expect(within(mine).getByText("Robotics")).toBeInTheDocument();
     await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
     await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
-    expect(sent("PATCH", "/profile")).toHaveLength(0);
+    expect(sent("PATCH", "/profile")).toHaveLength(1);
   });
 });

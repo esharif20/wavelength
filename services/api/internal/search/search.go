@@ -134,8 +134,8 @@ func Judge(j Job, q []float64, bar float64, rules *store.Rules) Result {
 	switch {
 	case j.Lifecycle == "closed":
 		r.Outcome = OutcomeClosed
-	case Removed(rules, WithRole(j.Title, j.Attrs)) != "":
-		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, WithRole(j.Title, j.Attrs))
+	case Removed(rules, Retag(j.Title, j.Attrs)) != "":
+		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, Retag(j.Title, j.Attrs))
 	case r.Score >= bar:
 		r.Outcome = OutcomeAbove
 	default:

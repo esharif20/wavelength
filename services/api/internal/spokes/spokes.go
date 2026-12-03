@@ -80,7 +80,7 @@ func TopVectors(jobs []search.Job, v search.View, n int) [][]float64 {
 		if r.Lifecycle == "closed" || len(r.Vector) != len(v.Vector) || search.JunkTitle(r.Title) {
 			continue
 		}
-		if search.Removed(v.Sub.Rules, search.WithRole(r.Title, r.Attrs)) != "" {
+		if search.Removed(v.Sub.Rules, search.Retag(r.Title, r.Attrs)) != "" {
 			continue
 		}
 		xs = append(xs, scored{r.Vector, vec.Dot(r.Vector, v.Vector)})

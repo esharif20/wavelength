@@ -141,7 +141,7 @@ func TestReplayDiffJR51(t *testing.T) {
 	}
 	counts := map[string]int{}
 	for _, r := range before.Results {
-		counts[WithRole(r.Title, map[string]string{"seniority": "junior"})["role_type"]]++
+		counts[Retag(r.Title, map[string]string{"seniority": "junior"})["role_type"]]++
 	}
 	line := func(rs []Result) string {
 		var b []string
