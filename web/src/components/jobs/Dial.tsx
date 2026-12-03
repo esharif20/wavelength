@@ -56,7 +56,8 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
           aria-valuetext={valueText} aria-disabled={disabled || undefined} onKeyDown={key} aria-busy={pending || undefined}
           className={`dial-thumb ${pending ? "is-pending" : ""} ${ghost ? "ghost-nudge" : ""}`} onAnimationEnd={ghost ? onGhostDone : undefined} style={{ left: `${pct}%` }} />
       </div>
-      <div className="flex justify-between t-meta" aria-hidden="true"><span>{left}</span><span>{right}</span></div>
+      {/* The short end keeps one line; a long end (a target role) wraps flush right instead of squeezing both. */}
+      <div className="flex justify-between gap-4 t-meta" aria-hidden="true"><span className="shrink-0">{left}</span><span className="text-right">{right}</span></div>
     </div>
   );
 }
