@@ -86,6 +86,18 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		}
 		writeJSON(w, 200, res)
 	})
+	m.HandleFunc("GET /market/next", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		res, err := j.Market.Next(r.Context(), uid)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
 	m.HandleFunc("POST /check-now", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := s.owner(w, r)
 		if !ok {
