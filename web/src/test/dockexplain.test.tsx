@@ -36,7 +36,7 @@ describe("FirstRun (JR-57)", () => {
     const open = vi.fn();
     const u = userEvent.setup();
     const { unmount } = render(<FirstRun canTailor onOpen={open} />);
-    await u.click(screen.getByRole("button", { name: /add a spoke/ }));
+    await u.click(screen.getByRole("button", { name: /add a dial/ }));
     await u.click(screen.getByRole("button", { name: /open Tailor/ }));
     await u.click(screen.getByRole("button", { name: /Cover: write or copy/ }));
     expect(open.mock.calls.map((c) => c[0])).toEqual(["dials", "tailor", "cover"]);

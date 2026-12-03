@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type FillStats, type InboxItem, type OwnSpoke } from "../../lib/jobtypes";
 import { phraseConcepts } from "../../lib/live";
 import type { Weights } from "../../lib/types";
 import { Figure } from "../bits";
-import { Radar, RADAR_H, RADAR_W } from "../Radar";
+import { handlePoint, Radar, RADAR_H, RADAR_W } from "../Radar";
+import { dragged } from "./FirstRun";
 import { cardsFor } from "./idle";
 
 /** The compact dial list's width, and the radar's floor in px (its ring is 392/720 of this). */
@@ -26,6 +27,19 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const concepts = phraseConcepts(own, fine);
   const latest = useRef(weights);
   latest.current = weights;
+  // Undo (spaceship-gap #5): the weights from before a drag, offered back for a few seconds after it ends.
+  const before = useRef<Weights | null>(null);
+  const [undo, setUndo] = useState<Weights | null>(null);
+  useEffect(() => { if (!undo) return; const t = window.setTimeout(() => setUndo(null), 8000); return () => window.clearTimeout(t); }, [undo]);
+  const change = (w: Weights) => { if (!before.current) before.current = latest.current; onChange(w); };
+  const commit = (w: Weights) => {
+    const prev = before.current;
+    before.current = null;
+    onCommit(w);
+    dragged();
+    if (prev) setUndo(prev);
+  };
+  const ghost = useGhost("wl.ghost.steer");
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ cw: 0, ch: 0 });
   useLayoutEffect(() => {
@@ -76,9 +90,16 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
       {need > box.ch && <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: need }} />}
       {w > 0 && (
         <div className="absolute" style={{ left: ox, top: oy, width: w, height: h }}>
-          <Radar concepts={concepts} weights={weights} onChange={onChange} onDragEnd={(w) => onCommit(w ?? latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
+          <Radar concepts={concepts} weights={weights} onChange={change} onDragEnd={(w) => commit(w ?? latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
         </div>
       )}
+      {ghost.on && w > 0 && concepts.length > 0 && (() => {
+        // Teach by doing: once, a ghost handle slides out along the first dial and back, then is gone.
+        const p = handlePoint(concepts, weights, concepts[0].id);
+        if (!p) return null;
+        return <span aria-hidden="true" className="ghost-drag" onAnimationEnd={ghost.done}
+          style={{ left: ox + p.x * s, top: oy + p.y * s, ["--gx" as string]: `${Math.cos(p.a) * 40}px`, ["--gy" as string]: `${Math.sin(p.a) * 40}px` }} />;
+      })()}
       {cards.length > 0 && (
         <ul className={`dial-list m-0 list-none p-0 ${corner ? "corner" : "row"}`} style={corner ? { width: LIST_W } : { top: 12 + strip }}
           aria-label={hovered ? `What each dial added to ${hovered.event.title}` : "Your strongest dials"}>
@@ -89,12 +110,14 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
       )}
       <div ref={foot} className="absolute left-1/2 z-[4] flex w-[min(440px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2" style={{ top: need > box.ch ? need - room + 4 : undefined, bottom: need > box.ch ? undefined : 12 }}>
         <div className="flex w-full items-end justify-center gap-2">
+          {undo && <button type="button" className="btn t-tab flex-none bg-panel" onClick={() => { onChange(undo); onCommit(undo); setUndo(null); }}>Undo drag</button>}
           {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke}
             open={addOpen ?? box.ch === 0} onToggle={(o) => setAddOpen(o)} />}
           {own.length >= 3 && <button type="button" className="btn ghost t-tab flex-none bg-panel" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
         </div>
-        <p className="t-meta pointer-events-none m-0 text-center" aria-live="polite">
-          {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Select a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
+        {/* The stage hint above already says what to do; this line is for screen readers only. */}
+        <p className="sr-only" aria-live="polite">
+          {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Select a job to see what each added to its score." : "Your dials are all at zero. Drag one out to steer."}
         </p>
       </div>
       {fill && (narrow
@@ -102,6 +125,21 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
         : <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>)}
     </div>
   );
+}
+
+/**
+ * A one-time hint, remembered under `key`. Off under reduced motion and in tests (no matchMedia), where a moving
+ * hand teaches nothing.
+ */
+export function useGhost(key: string): { on: boolean; done(): void } {
+  const [on, setOn] = useState(() => {
+    try {
+      if (typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      return !localStorage.getItem(key);
+    } catch { return false; }
+  });
+  const done = () => { try { localStorage.setItem(key, "1"); } catch { /* private mode */ } setOn(false); };
+  return { on, done };
 }
 
 /** First run: the fill's counts, open to passed rules to above the bar to picked. */
@@ -142,7 +180,7 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
   };
   const toggle = (
     <button type="button" className="btn t-tab bg-panel" aria-expanded={open} onClick={() => onToggle?.(!open)}>
-      <span aria-hidden="true">{open ? "−" : "+"}</span> Add a spoke{own.length > 0 && <span className="t-meta normal-case tracking-normal">· {own.length} of yours</span>}
+      <span aria-hidden="true">{open ? "−" : "+"}</span> Add a dial{own.length > 0 && <span className="t-meta normal-case tracking-normal">· {own.length} of yours</span>}
     </button>
   );
   if (!open) return <div>{toggle}</div>;
@@ -151,8 +189,8 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
     {onToggle && toggle}
     <div className={`${onToggle ? "spoke-pop" : "relative"} flex w-full flex-col gap-2 border bg-panel p-3`} style={{ borderColor: "var(--line-mid)" }}>
       {onToggle && <button type="button" className="linkbtn t-meta absolute right-3 top-3" onClick={() => onToggle(false)}>Fold</button>}
-      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a spoke">
-        <label htmlFor="spoke-phrase" className="t-label">Add a spoke</label>
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a dial">
+        <label htmlFor="spoke-phrase" className="t-label">Add a dial</label>
         <div className="flex gap-2">
           <input id="spoke-phrase" className="field t-body min-w-0 flex-1" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. robotics" disabled={busy || own.length >= 8} />
           <button type="submit" className="btn primary t-tab" disabled={busy || own.length >= 8}>{busy ? "Adding…" : "Add"}</button>
@@ -161,10 +199,10 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
         {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
       </form>
       {own.length > 0 && (
-        <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Your own spokes">
+        <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Your own dials">
           {own.map((s) => (
             <li key={s.id} className="chip t-tab">{s.label}
-              {onRemove && <button type="button" className="linkbtn" aria-label={`Remove the ${s.label} spoke`} onClick={() => void onRemove(s.id)}>×</button>}
+              {onRemove && <button type="button" className="linkbtn" aria-label={`Remove the ${s.label} dial`} onClick={() => void onRemove(s.id)}>×</button>}
             </li>
           ))}
         </ul>

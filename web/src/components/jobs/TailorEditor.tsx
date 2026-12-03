@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PdfSheet } from "./ProfileView";
+import { Help } from "../bits/Help";
+import { dragged } from "./FirstRun";
+import { useGhost } from "./IdleStage";
 import type { Bullet, RenderResult, TailoredBullet, Tailoring } from "../../lib/jobtypes";
 import { bulletsAsTex, substitute } from "../../lib/tex";
 import { Mark, Working } from "../bits";
@@ -56,6 +59,10 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
     sc.scrollTo?.({ top, behavior: reduce ? "auto" : "smooth" });
   }, [showSpider]);
   const [sw, setSw] = useState<Weights>({});
+  // Undo for a requirement-dial drag (spaceship-gap #5): what the dials and picks were before it.
+  const swBefore = useRef<{ sw: Weights; choice: Record<string, Choice> } | null>(null);
+  const [swUndo, setSwUndo] = useState<{ sw: Weights; choice: Record<string, Choice> } | null>(null);
+  const ghost = useGhost("wl.ghost.tailor");
   const [applied, setApplied] = useState<{ busy: boolean; done: boolean; err?: string }>({ busy: false, done: false });
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
 
@@ -194,7 +201,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         <p className="t-meta m-0 mt-3">Your bullet: {cur!.original}</p>
         <div className="tl-grid">
           <Dial id="ladder" label="Me ↔ Job" value={p} min={0} max={4} steps={5}
-            onChange={moveTo}
+            onChange={(v) => { moveTo(v); dragged(); }} ghost={ghost.on} onGhostDone={ghost.done}
             left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
             marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
           <div tabIndex={nAlts > 1 ? 0 : undefined} aria-label={nAlts > 1 ? `Version ${altAt} of ${nAlts} for step ${q + 1}; up and down arrows switch` : undefined}
@@ -261,18 +268,22 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
 
       <div className={`tailor-split ${showTex || showSpider ? "" : "one"}`}>
         {showSpider && (
-          <section ref={spiderRef} aria-label="Requirement spider" className="tailor-pane pane-spider">
-            <h3 className="t-label m-0 px-3 py-2">Requirement spider <span className="t-meta normal-case">· drag a spoke out to lean toward it</span></h3>
+          <section ref={spiderRef} aria-label="Requirement dials" className="tailor-pane pane-spider">
+            <h3 className="t-label m-0 px-3 py-2">Requirement dials <span className="t-meta normal-case">· drag one out to lean every bullet toward it</span><Help label="the requirement dials">Each dial is one of the job's requirements. Moving one picks, for every bullet, the already-written version that addresses it most; nothing is rewritten and nothing is sent. Versions your CV can't back, or that run over the line budget, are never picked.</Help></h3>
             <div className="min-h-0 flex-1 overflow-hidden px-2">
-              <FitRadar concepts={spokes} weights={sw} onChange={(w) => { setSw(w); setChoice(pickSteps(tb, w, spokes.length)); }} room={110} />
+              <FitRadar concepts={spokes} weights={sw} room={110}
+                onChange={(w) => { if (!swBefore.current) swBefore.current = { sw, choice }; setSw(w); setChoice(pickSteps(tb, w, spokes.length)); }}
+                onDragEnd={() => { if (swBefore.current) setSwUndo(swBefore.current); swBefore.current = null; dragged(); }} />
             </div>
-            <p className="t-meta m-0 px-3 pb-2">Each spoke is one of the job's requirements. Moving one picks, for every bullet, the already-written version that addresses it most; nothing is rewritten and nothing is sent. Versions your CV can't back, or that run over the line budget, are never picked.</p>
-            <ul className="scroll m-0 max-h-[160px] list-none px-3 pb-2" aria-label="Bullets the spider changed">
+            <ul className="scroll m-0 max-h-[160px] list-none px-3 pb-2" aria-label="Bullets the dials changed">
               {tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => (
                 <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><ChangedText text={rungAt(b, choice[b.bullet_id] as number, alts).text} /></li>
               ))}
             </ul>
-            <div className="flex gap-2 px-3 pb-3"><button type="button" className="btn ghost t-tab" onClick={() => { setSw({}); setChoice({}); }}>Reset spider</button></div>
+            <div className="flex gap-2 px-3 pb-3">
+              {swUndo && <button type="button" className="btn t-tab" onClick={() => { setSw(swUndo.sw); setChoice(swUndo.choice); setSwUndo(null); }}>Undo drag</button>}
+              <button type="button" className="btn ghost t-tab" onClick={() => { setSw({}); setChoice({}); setSwUndo(null); }}>Reset dials</button>
+            </div>
           </section>
         )}
         {showTex && !showSpider && <section aria-label="CV source" className="tailor-pane">
@@ -291,7 +302,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
               tabs={[{ id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }, { id: "page", label: "Text" }]} />
             <span className="ml-auto" />
-            {requirements.length > 0 && <button type="button" className="btn ghost t-tab" aria-pressed={showSpider} onClick={() => setShowSpider((v) => !v)}>{showSpider ? "Hide spider" : "Steer with the spider"}</button>}
+            {requirements.length > 0 && <button type="button" className="btn ghost t-tab" aria-pressed={showSpider} onClick={() => setShowSpider((v) => !v)}>{showSpider ? "Hide requirement dials" : "Lean all bullets"}</button>}
             <button type="button" className="btn ghost t-tab" aria-pressed={showTex} onClick={() => setShowTex((v) => !v)}>{showTex ? "Hide .tex" : "Show .tex"}</button>
             <button type="button" className="btn primary t-tab" onClick={() => void doRender()} disabled={render.busy} aria-label="Render PDF">{render.busy ? "Rendering…" : "Render PDF"}</button>
           </div>

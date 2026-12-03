@@ -890,11 +890,11 @@ describe("JR-47 requirement spider", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Steer with the spider" }));
-    const pane = within(stage).getByRole("region", { name: "Requirement spider" });
+    await u.click(await within(stage).findByRole("button", { name: "Lean all bullets" }));
+    const pane = within(stage).getByRole("region", { name: "Requirement dials" });
     expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
     const before = log.length;
-    await u.click(within(pane).getByRole("button", { name: "Reset spider" }));
+    await u.click(within(pane).getByRole("button", { name: "Reset dials" }));
     expect(log.length).toBe(before);
   });
 });
@@ -905,16 +905,16 @@ describe("JR-49 own spokes", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("tab", { name: "Steer" }));
-    await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
+    await u.type(within(stage).getByRole("textbox", { name: "Add a dial" }), "Robotics");
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
     // A new spoke starts at +0.25.
     await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1), { timeout: 4000 });
     const w = (sent("PATCH", "/profile")[0].body as { weights: Record<string, number> }).weights;
     expect(w["own:robotics"]).toBe(0.25);
-    const mine = await within(stage).findByRole("list", { name: "Your own spokes" }, { timeout: 4000 });
+    const mine = await within(stage).findByRole("list", { name: "Your own dials" }, { timeout: 4000 });
     expect(within(mine).getByText("Robotics")).toBeInTheDocument();
-    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
+    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics dial" }));
     await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1), { timeout: 4000 });
     expect(sent("PATCH", "/profile")).toHaveLength(1);
   });
