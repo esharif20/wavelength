@@ -1,4 +1,41 @@
-# LinkedIn job alerts into Job Radar
+# Gmail into Job Radar: LinkedIn alerts and recruiting mail
+
+## Recruiting mail (JR-70)
+
+The same script also reads recruiting mail: application confirmations,
+assessment invites (HackerRank, Codility, HireVue and others), interview
+invites, offers and rejections. A Gmail search plus a pre-filter on sender
+and subject (terms adapted from JustAJobApp/jobseeker-analytics, MIT) pick it
+out, so other mail never leaves Gmail. The api runs the same pre-filter again.
+
+Each match is POSTed to `POST /mail/events` as JSON: Gmail message id,
+From, Subject, the time Gmail received it, and the plain text cut to 8000
+characters. The api keeps only the fields it extracts (label, company, role,
+deadline), the message id and one quoted sentence; never the text, and it
+never fetches links.
+
+Script Property `MAIL_MODE`:
+- `dry` (the default): the api runs its rules and counts per account
+  (received, settled by rules, needs the model, per label) and keeps nothing
+  else. Counts show in Connections. Looks back 30 days; each message is
+  labelled `wavelength/mail-counted` so it is counted once.
+- `live`: sends for real (looks back 2 days) and labels `wavelength/mail`.
+- `off`: skips recruiting mail.
+
+### Add a Gmail account (up to 3)
+
+1. In Job Radar > Connections press "Add a Gmail account", give it a label
+   and copy the token it shows (shown once).
+2. Open the "Make a copy" link while signed in to that Gmail account.
+3. In the copy, paste the token between the quotes on the `SETUP_TOKEN` line.
+4. Select `setup` and press Run. Google asks you to authorise the scopes
+   below. `setup` stores the token in Script Properties, sets `MAIL_MODE` to
+   `dry`, makes the 15-minute trigger and runs once.
+5. Delete the token from the `SETUP_TOKEN` line and Save.
+
+Each account has its own token: deleting one in Connections stops only that
+copy. The owner of the shared project sets `DEFAULT_API` once before sharing.
+
 
 LinkedIn has no API for job alerts, but it emails them. `Code.gs` is a Google
 Apps Script that runs in your own Gmail every 15 minutes and forwards those
@@ -18,8 +55,9 @@ emails to the Wavelength api, which turns each job card into a job Event
 - On a 2xx it labels the message `wavelength/sent`, so the next run skips it.
   On a 422 (not an alert the api can read) or a server error it leaves the
   message unlabelled; `newer_than:2d` stops retries after two days.
-- Scopes, pinned in `appsscript.json`: `gmail.modify` (read the alerts, add
-  the label) and `script.external_request` (the POST). Nothing else.
+- Scopes, pinned in `appsscript.json`: `gmail.modify` (read the mail, add
+  the labels), `script.external_request` (the POSTs) and `script.scriptapp`
+  (`setup` makes the trigger). Nothing else.
 
 The api keeps no copy of the email: it reads title, company, location and the
 LinkedIn job id from the HTML (1 MB cap, no links followed, no images
@@ -68,6 +106,8 @@ The old token stops working as soon as the new one is made.
 
 ## Tests
 
-`node --test tools/gmail-linkedin/code.test.mjs` runs `Code.gs` against fake
-Gmail, UrlFetchApp and Script Properties: sender filter, headers, labelling
-only on 2xx, and the dry run.
+`node --test tools/gmail-linkedin/*.test.mjs` runs `Code.gs` against fake
+Gmail, UrlFetchApp, ScriptApp and Script Properties: sender filter, headers,
+labelling only on 2xx, the dry runs, the recruiting-mail pre-filter and
+setup. A Go test in `services/api/internal/mail` checks the script's filter
+lists equal the api's.
