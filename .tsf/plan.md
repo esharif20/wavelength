@@ -246,3 +246,4 @@ Lane gmail owns: services/api/internal/emailingest/**, its route lines in servic
 lane gmail: JR-34
 skills gmail: none
 - JR-34 review #2 decision (Lead): alert-derived job Events stay shared like /jobs/paste (public postings; only the allowlisted owner can mint a token). Revisit if the Radar ever has multiple users.
+- 2026-12-03: lane gmail closed (builder blocked on a settings dialog); JR-34 review fixes and the later-board duplicate move to lane jobs, which now owns services/api/internal/emailingest/** and tools/gmail-linkedin/**.
