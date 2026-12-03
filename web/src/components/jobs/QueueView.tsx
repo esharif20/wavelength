@@ -80,7 +80,7 @@ export function QueueView() {
           {cols.map((c) => {
             const here = list.filter((r) => r.state === c).sort((a, b) => (Date.parse(closing(a) ?? "9999") - Date.parse(closing(b) ?? "9999")) || (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
             return (
-              <section key={c} aria-labelledby={`col-${c}`} className={`column ${over === c ? "is-over" : ""}`}
+              <section key={c} aria-labelledby={`col-${c}`} className={`column ${over === c ? "is-over" : ""} ${here.length === 0 ? "col-empty" : ""}`}
                 onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(c); } }} onDragLeave={() => setOver((o) => (o === c ? null : o))}
                 onDrop={(e) => { e.preventDefault(); setOver(null); const r = list.find((x) => x.event_id === drag); setDrag(null); if (r) void move(r, c); }}>
                 <h3 id={`col-${c}`} className="column-head t-tab m-0">{STATE_LABEL[c]} <span className="t-data text-soft">{here.length}</span></h3>

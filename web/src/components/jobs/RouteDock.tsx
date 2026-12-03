@@ -52,7 +52,7 @@ export function RouteDock({ it }: { it: InboxItem }) {
         </span>
       </div>
       <div className="netwrap min-h-0 flex-1 p-2">
-        <Network d={d} hops={hops} step={step} phase={phase} playing={playing} current={current} reduce={reduce} totalMs={totalMs} />
+        <Network d={d} hops={hops} step={step} phase={phase} playing={playing} current={current} reduce={reduce} totalMs={totalMs} wide />
       </div>
     </div>
   );
