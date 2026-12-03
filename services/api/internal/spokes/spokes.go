@@ -400,7 +400,7 @@ func (sc scanned) preview(v search.View, phrase []float64, w float64) Preview {
 	for _, j := range sc.jobs {
 		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || len(v.Vector) != vec.Dim || search.JunkTitle(j.Title) ||
 			search.Recency(j.PublishedAt, sc.now, search.RecentDays) == search.PostedOld ||
-			search.Removed(rules, search.Retag(j.Title, j.Attrs)) != "" {
+			search.Removed(rules, search.RetagJob(j)) != "" {
 			continue
 		}
 		c := g.Near(j.Vector)

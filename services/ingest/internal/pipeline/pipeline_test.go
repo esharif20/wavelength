@@ -232,6 +232,37 @@ func TestStoredWithoutLocationIsRefreshedOnce(t *testing.T) {
 	}
 }
 
+// A doc stored before stated requirements were archived is refreshed
+// once when its ad states some (same id and canonical key), carrying them
+// and the corrected role type; an ad stating none is left alone.
+func TestStoredWithoutStatedIsRefreshedOnce(t *testing.T) {
+	ctx := context.Background()
+	pl, pub, st := newPL()
+	p := ghPosting("1", "Junior Backend Engineer", `<h3>Requirements</h3><ul><li>2-4 years of experience in backend engineering (Go, distributed systems)</li></ul>`)
+	q := ghPosting("2", "Junior Data Engineer", "Build pipelines")
+	run(t, pl, gh, true, p, q)
+	first := map[string]jobs.Event{}
+	for _, e := range pub.take() {
+		first[e.EventID] = e
+	}
+	all, _ := st.Get(ctx, []string{jobs.EventID("greenhouse:monzo:1"), jobs.EventID("greenhouse:monzo:2")})
+	for _, s := range all {
+		s.StatedVersion = 0 // as an ingest before this change stored it
+		if err := st.Put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(t, pl, gh, true, p, q)
+	got := pub.take()
+	if len(got) != 1 || got[0].Lifecycle != "refreshed" || got[0].Title != p.Title ||
+		got[0].CanonicalKey != first[got[0].EventID].CanonicalKey || len(got[0].Stated) == 0 || got[0].RoleType != "experienced" {
+		t.Fatalf("refresh %+v", got)
+	}
+	if run(t, pl, gh, true, p, q); len(pub.take()) != 0 {
+		t.Fatal("refreshed twice")
+	}
+}
+
 func TestCardChangeIsRefreshedOnce(t *testing.T) {
 	pl, pub, _ := newPL()
 	old := ghPosting("1", "Backend Engineer", "Build payments")
@@ -249,5 +280,25 @@ func TestCardChangeIsRefreshedOnce(t *testing.T) {
 	}
 	if run(t, pl, gh, true, fixed); len(pub.take()) != 0 {
 		t.Fatal("refreshed twice")
+	}
+}
+
+// The owner's report: a Junior title whose ad asks "2-4 years of
+// experience in backend engineering" is not a junior role. A Junior ad
+// with no years ask, or a preferred one, stays junior.
+func TestStatedYearsOverruleAnEntryTitle(t *testing.T) {
+	for _, c := range []struct {
+		title, body, want string
+	}{
+		{"Junior Backend Engineer", `<h3>Requirements</h3><ul><li>2-4 years of experience in backend engineering (Go, distributed systems)</li></ul>`, "experienced"},
+		{"Graduate Software Engineer", `<h3>Requirements</h3><ul><li>Minimum of 3 years of commercial experience with Python</li></ul>`, "experienced"},
+		{"Junior Backend Engineer", `<h3>Requirements</h3><ul><li>Some experience with Go or Python</li></ul>`, "junior"},
+		{"Junior Backend Engineer", `<h3>Nice to have</h3><ul><li>2 years of experience in backend engineering</li></ul>`, "junior"},
+		{"Graduate Software Engineer", `<h3>Requirements</h3><ul><li>1 year of experience with Go</li></ul>`, "graduate"},
+	} {
+		e := Build(ghPosting("y", c.title, c.body), nil, tax(t))
+		if e.RoleType != c.want {
+			t.Errorf("%s / %s: role type %q, want %q (stated %+v)", c.title, c.body, e.RoleType, c.want, e.Stated)
+		}
 	}
 }

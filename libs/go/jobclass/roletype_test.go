@@ -29,3 +29,27 @@ func TestRoleType(t *testing.T) {
 		}
 	}
 }
+
+// An entry title or tag gives way to the years the ad states (owner
+// report: a JUNIOR-tagged job asking "2-4 years of experience in backend
+// engineering").
+func TestWithStatedYears(t *testing.T) {
+	for _, c := range []struct {
+		rt   string
+		min  int
+		want string
+	}{
+		{RoleJunior, 2, RoleExperienced},
+		{RoleGraduate, 3, RoleExperienced},
+		{RoleJunior, 1, RoleJunior},
+		{RoleGraduate, 0, RoleGraduate},
+		{RoleJunior, -1, RoleJunior},
+		{RoleInternship, 2, RoleInternship},
+		{RolePlacement, 2, RolePlacement},
+		{RoleUnstated, 3, RoleUnstated},
+	} {
+		if got := WithStatedYears(c.rt, c.min); got != c.want {
+			t.Errorf("%s with %d years = %s, want %s", c.rt, c.min, got, c.want)
+		}
+	}
+}

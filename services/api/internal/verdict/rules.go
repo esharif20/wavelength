@@ -2,6 +2,7 @@ package verdict
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/esharif20/wavelength/libs/go/jobclass"
@@ -32,6 +33,14 @@ const (
 // (a "Senior ..." job stored as junior), so the fill, search and spokes
 // all judge rules on Retag's attrs, as the matcher does on fresh tags.
 func Retag(title string, attrs map[string]string) map[string]string {
+	return RetagStated(title, attrs, nil)
+}
+
+// RetagStated is Retag that also holds the role type to the years the ad
+// states: a Junior or Graduate title asking 2+ years is Experienced
+// (jobclass.WithStatedYears). Archived jobs carry Stated since ingest
+// tagged it, so search and the fill apply the rule ingest now applies.
+func RetagStated(title string, attrs map[string]string, stated []Stated) map[string]string {
 	out := make(map[string]string, len(attrs)+3)
 	for k, v := range attrs {
 		out[k] = v
@@ -42,8 +51,23 @@ func Retag(title string, attrs map[string]string) map[string]string {
 	if f := titleField(title); f != "" {
 		out["field"] = f
 	}
-	out["role_type"] = roleType(title, out["seniority"])
+	out["role_type"] = jobclass.WithStatedYears(roleType(title, out["seniority"]), MinYears(stated))
 	return out
+}
+
+// MinYears is the smallest essential years-of-experience the ad states, or
+// -1 when it states none (ingest's reqs.MinYears).
+func MinYears(stated []Stated) int {
+	min := -1
+	for _, s := range stated {
+		if s.Kind != "years" || !s.Essential {
+			continue
+		}
+		if n, err := strconv.Atoi(s.Value); err == nil && (min < 0 || n < min) {
+			min = n
+		}
+	}
+	return min
 }
 
 var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}

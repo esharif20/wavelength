@@ -106,7 +106,7 @@ func (j *Judge) Judge(job Job) Verdict {
 		v.Eligibility = Assess(job.Stated, nil, "")
 		return v
 	}
-	attrs := Retag(job.Title, job.Attrs)
+	attrs := RetagStated(job.Title, job.Attrs, job.Stated)
 	v.Eligibility = Assess(job.Stated, j.facts, attrs["country"])
 	for _, s := range job.Skills {
 		if slices.ContainsFunc(j.learn, func(l string) bool { return strings.EqualFold(l, s) }) {
