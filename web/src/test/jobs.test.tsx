@@ -671,7 +671,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const written = within(stage).getByTestId("cover-text").textContent;
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream")).length;
     expect(streams()).toBe(1);
@@ -691,14 +691,14 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     const text = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
     expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
     // e2e-live #20: what the check couldn't find is said on the page, not only in a hover title.
     const flagged = within(stage).getByRole("list", { name: "Claims the check couldn't find" });
     expect(within(flagged).getAllByRole("listitem")).toHaveLength(1);
-    expect(flagged).toHaveTextContent(/^Sentence 4: Not in your CV or the job ad: .*kubernetes/i);
+    expect(flagged).toHaveTextContent(/^Sentence 4: No CV bullet or line in the ad shows .*kubernetes/i);
     const first = log.find((c) => c.path.startsWith("/cover/"))!;
     expect(first).toMatchObject({ m: "POST", path: expect.stringMatching(/\/stream$/), body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     // A dial change reopens with from = the sentences already shown.
@@ -722,7 +722,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const first = within(stage).getByTestId("cover-text").textContent!.match(/^[^.]+\.\s*/)![0];
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
     const handle = within(stage).getByRole("slider", { name: "Rewrite from sentence" });
@@ -733,7 +733,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await waitFor(() => expect(streams()).toHaveLength(2));
     expect((streams()[1].body as { from?: string }).from).toBe(first);
     expect(streams().every((c) => !c.path.includes("?"))).toBe(true);
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     fireEvent.pointerUp(handle);
     await new Promise((r) => setTimeout(r, 300));
     expect(streams()).toHaveLength(2);
@@ -745,7 +745,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 8000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 8000 });
     expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
   }, 15000);
 
@@ -755,7 +755,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
     expect(streams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));

@@ -64,7 +64,7 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         const s = list[i];
         const miss = s.unsupported ?? [];
         yield s.supported === false || miss.length
-          ? { type: "claim", sentence: before + i, ok: false, reason: miss.length ? `Not in your CV or the job ad: ${miss.join(", ")}` : undefined }
+          ? { type: "claim", sentence: before + i, ok: false, reason: miss.length ? `No CV bullet or line in the ad shows ${miss.join(", ")}.` : undefined }
           : { type: "claim", sentence: before + i, ok: true };
       }
     } else if (kind === "draws") {
@@ -80,7 +80,9 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
     } else if (kind === "done") {
-      yield { type: "done" };
+      const cap = d.cap as { left?: unknown; limit?: unknown } | null | undefined;
+      yield { type: "done", ...(typeof d.text === "string" ? { text: d.text } : {}),
+        ...(cap && Number.isFinite(Number(cap.left)) && Number(cap.limit) > 0 ? { cap: { left: Number(cap.left), limit: Number(cap.limit) } } : {}) };
       return;
     } else if (kind === "error") {
       throw new ApiRequestError(0, (d.code as "invalid") ?? "invalid", String(d.message ?? "The writer stopped."));
@@ -100,4 +102,20 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}) });
   yield* coverEvents(sseFrames(body, signal), kept);
+}
+
+/** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
+ *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
+export interface CoverEdit { mode: "prefetch" | "sentence" | "restore"; from: string; after?: string }
+
+/**
+ * Spaceship batch 2. A sentence rewrite's events number its one sentence 0 (the writer puts it in place); a
+ * prefetch's events continue from `from`, like a dial restart, but without the leading cancel (the writer
+ * replays them only if the owner releases on that band).
+ */
+export async function* coverEditSource(open: OpenStream, eventId: string, dials: Dials, edit: CoverEdit, signal: AbortSignal): AsyncGenerator<CoverEvent> {
+  const round = (v: number) => Math.round(v * 100) / 100;
+  const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
+    { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), mode: edit.mode, from: edit.from, ...(edit.after ? { after: edit.after } : {}) });
+  yield* coverEvents(sseFrames(body, signal), edit.mode === "prefetch" ? edit.from : "");
 }

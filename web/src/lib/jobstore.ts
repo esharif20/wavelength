@@ -4,6 +4,7 @@ import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
+import type { CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
@@ -94,18 +95,19 @@ const HIRING_SOON: InboxItem[] = [
 }));
 
 /** A made-up cover note written from this job and the sample CV, so the sample's text fits the job it is for. */
-function sampleNote(j: InboxItem | undefined, p: Profile): { text: string; unsupported?: string }[] {
+function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text: string; unsupported?: string }[] {
   const title = j?.event.title ?? "this role", co = j?.event.company?.name ?? "your team";
   const fit = [...(j?.requirement_fit ?? [])].sort((a, b) => b.score - a.score);
   const bullet = (k: number) => p.bullets.find((b) => b.id === fit[k]?.bullet_id)?.text ?? p.bullets[k]?.text ?? "";
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, "");
   const gap = (fit.length ? fit[fit.length - 1].requirement : "the stack you use").replace(/\s+in production$/i, "");
   return [
-    { text: `I am applying for the ${title} role at ${co}. ` },
+    // The opening and close follow the warmth band, as the real prompt's tone does (the dwell prefetch shows it).
+    { text: warmth < 0.34 ? `I write to apply for the ${title} position at ${co}. ` : warmth > 0.66 ? `I was really glad to see the ${title} role at ${co}. ` : `I am applying for the ${title} role at ${co}. ` },
     { text: `In my last role I ${lower(bullet(0))}. ` },
     { text: `I also ${lower(bullet(1))}, which is close to what the ad asks for in ${fit[0]?.requirement.toLowerCase() ?? "this area"}. ` },
     { text: `I have run ${gap.toLowerCase()} in production for years. `, unsupported: `No CV bullet shows ${gap.toLowerCase()} in production` },
-    { text: `I would like to bring that to ${co} and learn from your team. ` },
+    { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would love to bring that to ${co} and learn from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
   ];
 }
 
@@ -196,6 +198,49 @@ export function createSampleStore(): JobsApi {
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
   const delay = <T,>(v: T, ms = 120) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+
+  // Spaceship batch 2: the sample's cover calls today, against the tailor default of 16, so the dwell prefetch
+  // rule (only while over half is left) can be seen.
+  let coverCalls = 0, rewrites = 0;
+  const coverCap = () => ({ left: Math.max(0, 16 - coverCalls), limit: 16 });
+  const sentencesOf = (t: string) => t.match(/[^.!?]+(?:[.!?]+["')\]]*)?\s*/g)?.filter((x) => x.trim()) ?? [];
+  async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false): AsyncGenerator<CoverEvent> {
+    // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
+    const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
+    const sharesWord = (a: string, b: string) => { const w = words(a); return [...words(b)].some((x) => w.has(x)); };
+    const p = need();
+    // A prefetch is replayed after the writer drops the rest itself, so it leads with no cancel.
+    if (from > 0 && !prefetch) yield { type: "cancel" as const, from };
+    const j = jobs.find((x) => x.event_id === id);
+    const all = sampleNote(j, p, dials.warmth);
+    const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
+    // Like the api, the finished note is saved on the tailoring (e2e-live #10).
+    const save = () => {
+      if (!tailorings[id]) return;
+      const kept = all.slice(0, Math.min(n, all.length));
+      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials },
+        checks: kept.map((s) => ({ text: s.text, supported: !s.unsupported, unsupported: s.unsupported ? [s.unsupported] : [] })), created_at: new Date().toISOString() };
+    };
+    // The sample writes at roughly the real model's pace, so the word landing can be seen.
+    for (let i = from; i < Math.min(n, all.length); i++) {
+      for (const w of all[i].text.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
+      yield all[i].unsupported ? { type: "claim" as const, sentence: i, ok: false, reason: all[i].unsupported } : { type: "claim" as const, sentence: i, ok: true };
+      // JR-68b: which CV bullet the sentence draws on (the two it was written from); the others draw on none.
+      const src = i === 1 ? p.bullets[0] : i === 2 ? p.bullets[1] : undefined;
+      // S2 pins: the sentence written from a bullet addresses the requirement at the same place in the job's list.
+      const reqs = (j?.event.requirements ?? j?.requirement_fit?.map((f) => f.requirement) ?? []).slice(0, 6);
+      if (i === from && reqs.length) yield { type: "requirements" as const, list: reqs };
+      yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0,
+        reqs: reqs.map((r) => (sharesWord(all[i].text, r) ? 0.74 : 0.3)),
+        // S1 rail: the five bullets sharing the most words with the sentence, the drawn one first.
+        near: p.bullets.map((b) => ({ bullet_id: b.id, text: b.text, score: b.id === src?.id ? 0.72 : Math.min(0.66, 0.3 + 0.06 * [...words(b.text)].filter((w) => words(all[i].text).has(w)).length) }))
+          .sort((a, b) => b.score - a.score).slice(0, 5) };
+    }
+    if (persist) save();
+    // Like the tailor service: one write call and one check call per paragraph (the sample is one paragraph).
+    coverCalls += 2;
+    yield { type: "done" as const, cap: coverCap() };
+  }
 
   return {
     async uploadCv(t) {
@@ -575,39 +620,27 @@ export function createSampleStore(): JobsApi {
         : { text: t, supported: true, unsupported: [] });
       return delay({ checks }, 300);
     },
-    async *cover(id, dials, _shown, from) {
-      // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
-      const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
-      const sharesWord = (a: string, b: string) => { const w = words(a); return [...words(b)].some((x) => w.has(x)); };
+    cover(id, dials, _shown, from) { return writeNote(id, dials, from, true); },
+    async *coverEdit(id, dials, edit) {
       const p = need();
-      if (from > 0) yield { type: "cancel" as const, from };
       const j = jobs.find((x) => x.event_id === id);
-      const all = sampleNote(j, p);
-      const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
-      // Like the api, the finished note is saved on the tailoring (e2e-live #10).
-      const save = () => {
-        if (!tailorings[id]) return;
-        const kept = all.slice(0, Math.min(n, all.length));
-        tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials },
-          checks: kept.map((s) => ({ text: s.text, supported: !s.unsupported, unsupported: s.unsupported ? [s.unsupported] : [] })), created_at: new Date().toISOString() };
-      };
-      // The sample writes at roughly the real model's pace, so the word landing can be seen.
-      for (let i = from; i < Math.min(n, all.length); i++) {
-        for (const w of all[i].text.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
-        yield all[i].unsupported ? { type: "claim" as const, sentence: i, ok: false, reason: all[i].unsupported } : { type: "claim" as const, sentence: i, ok: true };
-        // JR-68b: which CV bullet the sentence draws on (the two it was written from); the others draw on none.
-        const src = i === 1 ? p.bullets[0] : i === 2 ? p.bullets[1] : undefined;
-        // S2 pins: the sentence written from a bullet addresses the requirement at the same place in the job's list.
-        const reqs = (j?.event.requirements ?? j?.requirement_fit?.map((f) => f.requirement) ?? []).slice(0, 6);
-        if (i === from && reqs.length) yield { type: "requirements" as const, list: reqs };
-        yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0,
-          reqs: reqs.map((r) => (sharesWord(all[i].text, r) ? 0.74 : 0.3)),
-          // S1 rail: the five bullets sharing the most words with the sentence, the drawn one first.
-          near: p.bullets.map((b) => ({ bullet_id: b.id, text: b.text, score: b.id === src?.id ? 0.72 : Math.min(0.66, 0.3 + 0.06 * [...words(b.text)].filter((w) => words(all[i].text).has(w)).length) }))
-            .sort((a, b) => b.score - a.score).slice(0, 5) };
-      }
-      save();
-      yield { type: "done" as const };
+      if (edit.mode === "prefetch") { yield* writeNote(id, dials, sentencesOf(edit.from).length, false, true); return; }
+      const keep = (text: string) => { if (tailorings[id]?.cover) tailorings[id].cover = { ...tailorings[id].cover!, text: text.trim(), dials: { ...dials } }; };
+      if (edit.mode === "restore") { keep(edit.from); yield { type: "done" as const, text: edit.from.trim(), cap: coverCap() }; return; }
+      // Sentence: one sample sentence in the dial's tone, from a CV bullet, word by word; then its check.
+      coverCalls += 2;
+      const co = j?.event.company?.name ?? "your team";
+      const b = p.bullets[rewrites++ % Math.max(1, p.bullets.length)]?.text ?? "built things people use";
+      const what = b.charAt(0).toLowerCase() + b.slice(1).replace(/\.$/, "");
+      const s = dials.warmth < 0.34 ? `In my previous position I ${what}, which bears directly on this role.`
+        : dials.warmth > 0.66 ? `One thing I loved doing: I ${what}, and I would be glad to do more of it with ${co}.`
+        : `Recently I ${what}, and I would bring the same care to ${co}.`;
+      for (const w of s.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
+      yield { type: "claim" as const, sentence: 0, ok: true };
+      const gap = (a: string, c: string) => (!a || !c || /\s$/.test(a) || /^\s/.test(c) ? "" : " ");
+      const text = (edit.from + gap(edit.from, s) + s + gap(s, edit.after ?? "") + (edit.after ?? "")).trim();
+      keep(text);
+      yield { type: "done" as const, text, cap: coverCap() };
     },
     async watchSearch(b) {
       need();

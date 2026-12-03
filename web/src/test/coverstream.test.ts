@@ -19,7 +19,7 @@ describe("cover stream (JR-24 SSE to the CoverWriter)", () => {
     const ev = await all(coverEvents(sseFrames(body(SSE))));
     expect(ev.filter((e) => e.type === "token").map((e) => (e as { text: string }).text).join("")).toBe("I built a Go service. I ran Kubernetes.\n\nThanks.");
     expect(ev).toContainEqual({ type: "claim", sentence: 0, ok: true });
-    expect(ev).toContainEqual({ type: "claim", sentence: 1, ok: false, reason: "Not in your CV or the job ad: Kubernetes" });
+    expect(ev).toContainEqual({ type: "claim", sentence: 1, ok: false, reason: "No CV bullet or line in the ad shows Kubernetes." });
     expect(ev[ev.length - 1]).toEqual({ type: "done" });
   });
 

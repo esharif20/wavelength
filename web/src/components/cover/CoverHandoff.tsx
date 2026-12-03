@@ -63,10 +63,10 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
         {MODELS.map((m) => (
           <button key={m.name} type="button" className="btn t-tab" onClick={() => void handOff(m.url, m.name)}>Copy for {m.name}</button>
         ))}
-        <button type="button" className="btn ghost t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
+        <button type="button" className="btn t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
           {kit.prompt ? "Edit prompt" : "Set your prompt"}
         </button>
-        <button type="button" className="btn ghost t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Steer with the spider"}</button>
+        <button type="button" className="btn t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Steer with the spider"}</button>
       </div>
       {spider && (
         <div className="flex flex-col gap-2">
@@ -94,8 +94,8 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
       <textarea id={ids.letter} className="field t-body" rows={6} value={letter} onChange={(e) => { setLetter(e.target.value); setChecks(null); }} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn t-tab" disabled={busy || !letter.trim()} onClick={() => void check()}>{busy ? "Checking" : "Check claims"}</button>
-        {kit.doc_template && <a className="btn ghost t-tab" href={docCopyUrl(kit.doc_template)} target="_blank" rel="noopener noreferrer">Open a copy of my template</a>}
-        <button type="button" className="btn ghost t-tab" disabled={!letter.trim()}
+        {kit.doc_template && <a className="btn t-tab" href={docCopyUrl(kit.doc_template)} target="_blank" rel="noopener noreferrer">Open a copy of my template</a>}
+        <button type="button" className="btn t-tab" disabled={!letter.trim()}
           onClick={() => copy(letter.trim(), letterHtml(letter)).then(() => setSaid("Copied with paragraphs. Paste it into the Doc."), fail)}>Copy formatted</button>
       </div>
       {checks && (
@@ -103,7 +103,7 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
           <p className="t-body m-0">{flagged.length === 0 ? `All ${checks.length} sentences are backed by your CV or the ad.` : `${flagged.length} of ${checks.length} sentences are not backed by your CV or the ad:`}</p>
           {flagged.length > 0 && (
             <ul className="m-0 pl-5">
-              {flagged.map((c, i) => <li key={i} className="t-body"><u style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{c.text}</u> <span className="t-meta">({c.unsupported.join(", ")})</span></li>)}
+              {flagged.map((c, i) => <li key={i} className="t-body"><u className="cover-unsupported">{c.text}</u> <span className="t-meta">({c.unsupported.join(", ")})</span></li>)}
             </ul>
           )}
         </div>

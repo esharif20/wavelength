@@ -5,7 +5,7 @@ import { graduationsOf, numeralOf } from "../../lib/hud";
 
 function Harness(p: { steps?: number; onCommit?(v: number): void }) {
   const [v, setV] = useState(0.5);
-  return <Dial id="t" label="Stretch" value={v} onChange={setV} onCommit={p.onCommit} left="Me" right="Job" valueText={`${Math.round(v * 100)} percent`} steps={p.steps} />;
+  return <Dial id="t" label="Stretch" value={v} onChange={setV} onCommit={p.onCommit} left="Me" right="Job" valueText={v < 0.5 ? "Closer to me" : "Closer to the job"} steps={p.steps} />;
 }
 
 describe("Dial HUD (Spaceship S3)", () => {
@@ -46,5 +46,19 @@ describe("Dial HUD (Spaceship S3)", () => {
     expect(track.style.getPropertyValue("--p")).toBe("0.5");
     expect(container.querySelector<HTMLElement>(".dial-thumb")!.style.left).toBe("");
     expect(container.querySelector<HTMLElement>(".dial-fill")!.style.width).toBe("");
+  });
+});
+
+describe("Dial readout (final-live P2)", () => {
+  it("shows one reading: no numeral or scale numbers when the value text already has a number, and that text goes live instead", () => {
+    const { container } = render(<Dial id="s" label="Stretch" value={0.85} onChange={() => {}} left="Interests as set" right="Interests ×2" valueText="Interests ×1.85" />);
+    expect(container.querySelector(".dial-readout")).toBeNull();
+    expect(container.querySelector(".dial-numerals")).toBeNull();
+    expect(container.querySelectorAll(".dial-grad line")).toHaveLength(41);
+    const text = screen.getByText("Interests ×1.85");
+    fireEvent.pointerDown(container.querySelector(".dial-track")!, { clientX: 0, pointerId: 1 });
+    expect(text).toHaveAttribute("data-live");
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(text).not.toHaveAttribute("data-live");
   });
 });

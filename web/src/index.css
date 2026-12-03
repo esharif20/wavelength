@@ -418,8 +418,8 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .dial-numerals > span { position: absolute; top: 0; translate: -50% 0; }
 .dial-numerals > span:first-child { translate: 0 0; }
 .dial-numerals > span:last-child { translate: -100% 0; }
-.dial-readout { color: var(--ink); transition: color var(--settle, 300ms) linear; }
-.dial-readout[data-live] { color: var(--route-text); transition: none; }
+.dial-readout, .dial-value { color: var(--ink); transition: color var(--settle, 300ms) linear; }
+.dial-readout[data-live], .dial-value[data-live] { color: var(--route-text); transition: none; }
 .dial-tick { position: absolute; top: 8px; width: 2px; height: 12px; margin-left: -1px; background: var(--line-mid); }
 .dial-tick.is-fault { background: var(--fault); height: 16px; }
 .dial-tick.is-warn { background: var(--route); height: 16px; }
@@ -851,3 +851,13 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 /* The gaps between the 10 segments (5px each, 2px apart), drawn over the bar in the panel colour. */
 .focus-row .meter::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 5px, var(--panel) 5px 7px); }
 ::highlight(cover-focus) { background-color: color-mix(in srgb, var(--active) 18%, transparent); }
+
+/* Spaceship batch 2a: a cover sentence can be picked for a rewrite; the one being rewritten pulses its wash. */
+.cover-editable [data-sentence] { cursor: pointer; }
+.cover-editable [data-sentence]:hover { background: color-mix(in srgb, var(--active) 8%, transparent); }
+[data-sentence].is-selected { background: var(--select); box-shadow: inset 0 -2px 0 var(--active); }
+[data-sentence].is-rewriting { background: var(--select); color: var(--ink-soft); }
+
+/* final-live P2: an unsupported claim is underlined dashed in the fault colour, the dashed-pin language of the
+   requirement chips; wavy red reads as a spelling mistake. */
+.cover-unsupported { text-decoration-line: underline; text-decoration-style: dashed; text-decoration-color: var(--fault-text); text-decoration-thickness: 2px; text-underline-offset: 3px; }
