@@ -47,6 +47,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [market] = useLoad<Market>((a) => a.market("seen"), api);
   const [said, setSaid] = useState<{ text: string; undo?: () => void } | null>(null);
   const [paste, setPaste] = useState(false);
+  const pasteOpener = useRef<HTMLElement | null>(null);
   const [fold, setFold] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -131,7 +132,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   return (
     <div className="bench jobs">
       <Panel area="a-list" title="Today" titleId="today-title"
-        actions={<button type="button" className="btn ghost t-tab" onClick={() => setPaste(true)}><Plus />Paste a job</button>}>
+        actions={<button type="button" className="btn ghost t-tab" onClick={(e) => { pasteOpener.current = e.currentTarget; setPaste(true); }}><Plus />Paste a job</button>}>
         <SampleLine />
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
@@ -198,7 +199,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
-      {paste && <PasteDialog onClose={(added) => { setPaste(false); if (added) { setSaid({ text: `Added ${added}. It is scored like any other job.` }); reload(); } }} />}
+      {paste && <PasteDialog opener={pasteOpener.current} onClose={(added) => { setPaste(false); if (added) { setSaid({ text: `Added ${added}. It is scored like any other job.` }); reload(); } }} />}
     </div>
   );
 }
@@ -261,10 +262,10 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
 }
 
 /** A small modal: focus goes in, Escape and Cancel close it, focus returns to the opener. */
-function PasteDialog({ onClose }: { onClose(added?: string): void }) {
+function PasteDialog({ opener: openedBy, onClose }: { opener: HTMLElement | null; onClose(added?: string): void }) {
   const { api } = useJobs();
   const first = useRef<HTMLInputElement>(null);
-  const opener = useRef<Element | null>(document.activeElement);
+  const opener = useRef<Element | null>(openedBy ?? document.activeElement);
   const [f, setF] = useState({ title: "", company: "", url: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
