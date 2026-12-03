@@ -92,8 +92,8 @@ export function AimBox({ propose, onAdd, onAllowRole, allowed }: {
       <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void run(); }}>
         <label htmlFor={id} className="t-label">What are you open to?</label>
         <div className="flex gap-2">
-          <textarea id={id} rows={2} maxLength={500} className="field t-body min-w-0 flex-1 resize-none" value={text} disabled={busy}
-            placeholder="e.g. mainly AI engineering, open to FDE and data systems, early career" onChange={(e) => setText(e.target.value)}
+          <textarea id={id} rows={3} maxLength={500} className="field t-body min-w-0 flex-1 resize-none" value={text} disabled={busy}
+            placeholder="e.g. AI engineering, open to FDE and data" onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
           <button type="submit" className="btn ghost t-tab self-start" disabled={busy || !text.trim()}>Propose</button>
         </div>

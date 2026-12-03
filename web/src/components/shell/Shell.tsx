@@ -44,7 +44,8 @@ export function TopBar({ view }: { view: View }) {
           <h1 className="t-brand m-0 brand-size">Wavelength</h1>
         </div>
         <RadarSwitch view={view} />
-        <p className="t-meta m-0 hidden truncate 2xl:block">{SUBTITLE[radarOf(view)]}</p>
+        {/* Only where the whole bar fits on one line beside it: at 1920 it wrapped to two (final-live). */}
+        <p className="t-meta m-0 hidden whitespace-nowrap min-[2200px]:block">{SUBTITLE[radarOf(view)]}</p>
       </div>
       <nav aria-label="Views" className="viewnav">
         {RADAR_VIEWS[radarOf(view)].map((v) => (
