@@ -4,14 +4,13 @@ import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
-import { SpokeChips } from "./SpokeChips";
-import { NEW_SPOKE_WEIGHT } from "./InboxView";
 import { UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
 import { AboutYou } from "./AboutYou";
+import { WhatYouWant } from "./WhatYouWant";
 import { Connections } from "./Connections";
 import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
 import { LoopsPanel } from "../loops/LoopsPanel";
@@ -51,7 +50,7 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><div className="px-4 pb-4"><AboutYou /></div><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><div className="flex flex-col gap-6 px-4 pb-4"><WhatYouWant /><AboutYou /></div><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
   );
@@ -381,9 +380,6 @@ function Aim({ p }: { p: Profile }) {
   const pct = Math.round(stretch * 100);
   return (
     <div className="scroll flex flex-1 flex-col gap-5 p-4">
-      <SpokeChips own={p.own_spokes ?? []} preview={(l) => api.previewSpoke(l)}
-        onAdd={async (label) => { const { spoke } = await api.addSpoke(label); const r = await api.patchProfile({ weights: { ...p.weights, [spoke.id]: NEW_SPOKE_WEIGHT } }); setProfile(r.profile); }}
-        onRemove={async (id) => { await api.removeSpoke(id); setProfile(await api.getProfile()); }} />
       {!(p.own_spokes?.length) && <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }}>
         <label htmlFor="target-role" className="t-label">Target role</label>
         <div className="flex gap-2">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CantApply, HideBlockedToggle, useHideBlocked } from "./Eligibility";
+import { HiddenBy } from "./HiddenBy";
+import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
@@ -22,10 +23,10 @@ import type { RoleType } from "../../lib/roletype";
 
 // Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
 const DAYS = ["3", "7", "14", "30"] as const;
-type SortBy = "score" | "newest";
+type SortBy = "score" | "newest" | "pay";
 /** Newest posting first; postings with no usable date go last, best score first among them. */
 export function sortHits(hits: SearchHit[], by: SortBy): SearchHit[] {
-  if (by === "score") return hits;
+  if (by === "score" || by === "pay") return hits; // pay is ordered by the api (POST /search sort=pay)
   const t = (h: SearchHit) => (postedKnown(h.published_at) ? Date.parse(h.published_at) : -Infinity);
   return [...hits].sort((a, b) => t(b) - t(a) || b.score - a.score);
 }
@@ -41,7 +42,10 @@ export function SearchView() {
   const [text, setText] = useState("");
   const [days, setDays] = useState<(typeof DAYS)[number]>("30");
   const [showAll, setShowAll] = useState(false);
-  const [sortBy, setSortBy] = useState<SortBy>("score");
+  // "Pay too low" on a skipped job leaves a one-time hint here: start sorted by pay.
+  const startSort = (() => { try { const v = localStorage.getItem("wl.jobs.sort"); if (v) localStorage.removeItem("wl.jobs.sort"); return v === "pay" ? "pay" as const : "score" as const; } catch { return "score" as const; } })();
+  const [sortBy, setSortBy] = useState<SortBy>(startSort);
+  const sortRef = useRef<SortBy>(startSort);
   const [oldFold, setOldFold] = useState(false);
   const hb = useHideBlocked();
   // Role types for this search only; null follows the profile's list (JR-51).
@@ -72,7 +76,7 @@ export function SearchView() {
 
   const run = async (q = text, d = days, weights = wRef.current, everything = showAll) => {
     const n = ++seq.current;
-    const body = { text: q, weights, days: Number(d), all: everything, ...(rolesRef.current ? { role_types: rolesRef.current } : {}) };
+    const body = { text: q, weights, days: Number(d), all: everything, ...(sortRef.current === "pay" ? { sort: "pay" as const } : {}), ...(rolesRef.current ? { role_types: rolesRef.current } : {}) };
     const key = searchKey(body);
     // Stale-while-revalidate: the last answer to this question shows at once; only a cold search shows the loader.
     const hit = getCached(key);
@@ -157,9 +161,9 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)} for this search{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : sortBy === "pay" ? "highest stated pay first, pay not stated last" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)} for this search{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
             </p>}
-            {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />}
+            {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}
@@ -173,6 +177,7 @@ export function SearchView() {
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
                 <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
+                <HiddenBy by={res.data?.hidden_by} />
                 <CantApply items={cant} onShow={hb.show} />
                 {older.length > 0 && (
                   <>
@@ -225,7 +230,7 @@ function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings f
   if (hits.length === 0) return <p className="t-body m-0 max-w-[52ch]">{empty}</p>;
   return (
     <table ref={ref} className="dtable results-table bg-panel">
-      <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : "newest first"}</caption>
+      <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : by === "pay" ? "highest pay first" : "newest first"}</caption>
       <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
@@ -243,7 +248,9 @@ function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings f
                     <MatchBadge score={h.score} bar={h.bar} />
                     <RoleBadge title={h.title} />
                     <SourceMark source={h.source} />
+                    <BandBadge e={h.eligibility} />
                   </span>
+                  <VerdictNotes verdict={h.verdict} pay={h.pay} />
                 </span>
               </span>
             </td>
@@ -395,7 +402,7 @@ const countdown = (ms: number) => {
 
 /** Skills the market asks for: by companies asking, repeats, and whether your CV covers each. */
 function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sample: boolean }) {
-  const { api } = useJobs();
+  const { api, profile, setProfile } = useJobs();
   const [scope, setScope] = useState<MarketScope>("seen");
   const [market] = useLoad<Market>((a) => a.market(scope), api, scope);
   const skills = market.state === "ready" ? market.data.skills : [];
@@ -408,7 +415,7 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
       </>}>
       <div className="min-h-0 flex-1 flex flex-col">
       <div className="scroll min-h-0" tabIndex={0} aria-label="Market">
-        <NextSkills load={api.marketNext} bare />
+        <NextSkills load={api.marketNext} bare want={profile.state === "ready" ? async (skill) => { const learn = profile.data.learn ?? []; await api.putLearn([...learn.filter((x) => x.toLowerCase() !== skill.toLowerCase()), skill]); setProfile(await api.getProfile()); } : undefined} />
         <h3 className="t-label m-0 px-4 pt-2">Every skill asked for</h3>
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}

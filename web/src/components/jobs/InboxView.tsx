@@ -21,7 +21,9 @@ import { useScrollCue } from "../../lib/scrollcue";
 import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
-import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked } from "./Eligibility";
+import type { ExtraSkip } from "./WhyJob";
+import { HiddenBy } from "./HiddenBy";
+import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
@@ -61,7 +63,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [inbox, reload, setInbox] = useLoad<Inbox>((a) => a.inbox(within), api, within);
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
   const [market] = useLoad<Market>((a) => a.market("seen"), api);
-  const [said, setSaid] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [said, setSaid] = useState<{ text: string; undo?: () => void; more?: { ask: string; label: string; run(): void } } | null>(null);
   const [fold, setFold] = useState(false);
   // The filters fold into one summary row at every width, so the first jobs are on the first screen (impeccable #5;
   // this one fold replaces the phone-only one).
@@ -180,6 +182,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     known.current = ids;
   }, [data]);
 
+  // JR-59: "wrong industry" and "pay too low" skip the job (reason: other), say why to the labelled set (POST /labels), and offer one tap on from there.
+  const skipWith = async (it: InboxItem, r: SkipReason | ExtraSkip) => {
+    if (r !== "wrong_industry" && r !== "pay_too_low") { void act(it, "skipped", r); return; }
+    if (!(await act(it, "skipped", "other"))) return;
+    void api.label(it.event_id, r).catch(() => {});
+    const co = it.event.company?.name ?? "";
+    setSaid({ text: `Skipped ${it.event.title}: ${r === "wrong_industry" ? "wrong industry" : "pay too low"}.`, undo: () => void act(it, "new"),
+      more: r === "wrong_industry" && co
+        ? { ask: `Fold away more like it?`, label: `Avoid “${co.slice(0, 40)}”`, run: () => void api.addAvoid(co.slice(0, 40)).then(async () => { setProfile(await api.getProfile()); reload(); setSaid({ text: `Avoiding ${co}. Change it under What you want on Profile.` }); }, (e) => setErr(e instanceof Error ? e.message : "Couldn't add it.")) }
+        : r === "pay_too_low" ? { ask: "Want pay to lead?", label: "Sort Search by pay", run: () => { try { localStorage.setItem("wl.jobs.sort", "pay"); } catch { /* private mode */ } location.hash = "#/search"; } } : undefined });
+  };
   const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new" | "applied", reason?: SkipReason): Promise<boolean> => {
     if (!data) return false;
     setBusy(it.event_id); setErr(null);
@@ -188,7 +201,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       const patch = (xs: InboxItem[]) => xs.map((x) => (x.event_id === it.event_id ? { ...x, application: a } : x));
       if (state === "skipped") {
         // Skipped jobs leave the list at once; Undo puts them back where they were.
-        setInbox({ top: data.top.filter((x) => x.event_id !== it.event_id), below: { count: data.below.count, items: data.below.items.filter((x) => x.event_id !== it.event_id) } });
+        setInbox({ ...data, top: data.top.filter((x) => x.event_id !== it.event_id), below: { count: data.below.count, items: data.below.items.filter((x) => x.event_id !== it.event_id) } });
         setSaid({ text: `Skipped ${it.event.title}: ${SKIP_LABEL[reason ?? "other"]}.`, undo: () => void act(it, "new") });
       } else if (state === "applied") {
         setInbox({ top: patch(data.top), below: { count: data.below.count, items: patch(data.below.items) } });
@@ -278,7 +291,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}
         <p role="status" className="t-meta m-0 px-4 empty:hidden">
-          {said && <>{said.text} {said.undo && <button type="button" className="linkbtn" onClick={() => { const u = said.undo!; setSaid(null); u(); }}>Undo</button>}</>}
+          {said && <>{said.text} {said.undo && <button type="button" className="linkbtn" onClick={() => { const u = said.undo!; setSaid(null); u(); }}>Undo</button>}{said.more && <> {said.more.ask} <button type="button" className="linkbtn" onClick={() => { const r = said.more!.run; setSaid(null); r(); }}>{said.more.label}</button></>}</>}
         </p>
         {err && <p role="alert" className="t-meta m-0 px-4 text-fault">{err}</p>}
         <div className="scroll scroll-cue flex-1" ref={listRef}>
@@ -317,6 +330,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               )}
             </>
           )}
+          <HiddenBy by={data?.hidden_by} />
           <CantApply items={cant.map((x) => ({ event_id: x.event_id, title: x.event.title, company: x.event.company, eligibility: x.eligibility }))} onShow={hb.show} />
           <FromLinkedIn items={fromLinkedIn(data)} current={current?.event_id} onSelect={select} onHover={setHover} />
         </div>
@@ -356,7 +370,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       </section>
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
-        onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
+        onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
         onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor} />
 
       <JobsTour ready={!!data && !!p} />
@@ -434,6 +448,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
           {it.replayed && <span className="pill below t-label" title="Delivered by the 7-day replay after your first CV upload">Replayed</span>}
           {below && <span className="t-meta">{it.score >= it.threshold ? "over the daily cap" : "below the bar"}</span>}
         </span>
+        <VerdictNotes verdict={it.verdict} />
       </button>
     </li>
   );
