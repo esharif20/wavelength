@@ -8,6 +8,7 @@ import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
 import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
+import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
 import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../lib/push";
 
 export function ProfileView() {
@@ -21,7 +22,7 @@ export function ProfileView() {
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
           <Steps p={p} />
           <UploadBox has={!!p} />
-          {p && !sample && <More><NotifyMe /><CalendarFeed /><LinkedInAlerts /></More>}
+          {p && !sample && <More><NotifyMe /><CalendarFeed /><LinkedInAlerts /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
         </div>
       </Panel>

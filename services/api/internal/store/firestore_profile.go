@@ -200,6 +200,33 @@ func (f Firestore) TouchProfile(ctx context.Context, uid string, at time.Time) e
 	return mapErr(err)
 }
 
+// RegisterBoard sets ats (and name, and watched_at so ingest sweeps it on
+// the next tick) in a transaction, so a seeded company's own board and
+// name are never replaced.
+func (f Firestore) RegisterBoard(ctx context.Context, companyID, name, atsType, slug string) error {
+	ref := f.C.Collection("companies").Doc(companyID)
+	return mapErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		doc, err := tx.Get(ref)
+		if err != nil && status.Code(err) != codes.NotFound {
+			return err
+		}
+		fields := map[string]any{}
+		if doc == nil || !doc.Exists() {
+			fields["name"] = name
+		} else {
+			if n, _ := doc.Data()["name"].(string); n == "" {
+				fields["name"] = name
+			}
+			if a, ok := doc.Data()["ats"].(map[string]any); ok && a["slug"] != nil && a["slug"] != "" {
+				return nil
+			}
+		}
+		fields["ats"] = map[string]any{"type": atsType, "slug": slug}
+		fields["watched_at"] = firestore.ServerTimestamp
+		return tx.Set(ref, fields, firestore.MergeAll)
+	}))
+}
+
 // WatchCompany edits only watched_by (ArrayUnion/ArrayRemove), so it never
 // races ingest's writes to the rest of the company doc; Update fails on a
 // missing company rather than creating a stub.
