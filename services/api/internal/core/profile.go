@@ -270,6 +270,19 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	if err := s.Blob.Put(ctx, cvVecKey(uid), vec.EncodeF32(cv)); err != nil {
 		return p, err
 	}
+	// JR-43: a profile with no target role takes the CV's own (the owner's
+	// choice, once set, is never replaced by an upload).
+	if p.TargetRole == "" && parsed.TargetRole != nil && strings.TrimSpace(*parsed.TargetRole) != "" {
+		role := strings.TrimSpace(*parsed.TargetRole)
+		t, err := s.embedOne(ctx, role)
+		if err != nil {
+			return p, err
+		}
+		if err := s.Blob.Put(ctx, targetVecKey(uid), vec.EncodeF32(t)); err != nil {
+			return p, err
+		}
+		p.TargetRole, p.TargetVectorURI = role, s.Blob.URI(targetVecKey(uid))
+	}
 	target, err := s.targetVec(ctx, uid, p.TargetRole)
 	if err != nil {
 		return p, err
