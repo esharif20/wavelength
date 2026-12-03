@@ -1,5 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CoverageLine } from "./CoverageLine";
+import { RoleFamilies } from "./RoleFamilies";
 import { aimOf } from "../../lib/aim";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
@@ -7,7 +8,7 @@ import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
 import { age, num, postedKnown, useLoad } from "../../lib/jobs";
-import { type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchRead, type SearchResult } from "../../lib/jobtypes";
+import { type Activity, type Judged, type Market, type MarketNext, type MarketScope, type MarketSkill, type SearchHit, type SearchRead, type SearchResult } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
 import { FitRadar } from "../FitRadar";
@@ -462,22 +463,72 @@ const countdown = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** An idle tab panel: still laid out in its own layer, only hidden (.is-off), so a switch restyles nothing but one
+ *  inherited property. content-visibility: hidden restyled the whole revealed subtree (18 to 23 ms at 6x CPU), and
+ *  so did toggling inert (930 elements, 27 to 37 ms); visibility takes the fast path for inherited properties and
+ *  also keeps the panel out of the tab order and the accessibility tree. aria-hidden says so to tools without CSS. */
+const offProps = (off: boolean) => (off ? { "aria-hidden": true } : {});
+
 /** Skills the market asks for: by companies asking, repeats, and whether your CV covers each. */
 function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sample: boolean }) {
   const { api, profile, setProfile } = useJobs();
   const [scope, setScope] = useState<MarketScope>("seen");
-  const [market] = useLoad<Market>((a) => a.market(scope), api, scope);
-  const skills = market.state === "ready" ? market.data.skills : [];
-  const top = Math.max(1, ...skills.map((s) => s.companies));
+  const [mtab, setMtab] = useState<"families" | "skills">("families");
+  const [skillsOpened, setSkillsOpened] = useState(false);
+  // Stable props, so a tab switch re-renders the two panel wrappers and not the skill table (memo SkillsBody).
+  const onSkillRef = useRef(onSkill);
+  onSkillRef.current = onSkill;
+  const pickSkill = useCallback((m: MarketSkill) => onSkillRef.current(m), []);
+  const want = useMemo(() => (profile.state === "ready" ? async (skill: string) => {
+    const learn = profile.data.learn ?? [];
+    await api!.putLearn([...learn.filter((x) => x.toLowerCase() !== skill.toLowerCase()), skill]);
+    setProfile(await api!.getProfile());
+  } : undefined), [profile, api, setProfile]);
+  useEffect(() => { if (mtab === "skills") setSkillsOpened(true); }, [mtab]);
+  // The skill table mounts collapsed once the page is idle, so its first open is a toggle: mounting it on the click
+  // was two 33 ms frames at 6x CPU.
+  useEffect(() => {
+    const ric = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
+    const cic = window.cancelIdleCallback ?? window.clearTimeout;
+    const id = ric(() => setSkillsOpened(true), { timeout: 4000 } as never);
+    return () => cic(id);
+  }, []);
+  const [market] = useLoad<Market>((a) => a.market(scope), mtab === "skills" || skillsOpened ? api : null, scope);
   return (
     <Panel area="a-dock" title="Market" titleId="market-title" note={sample ? <SampleNote>Sample jobs</SampleNote> : undefined}
       actions={<>
-        <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
-          items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
+        <Tabs<"families" | "skills"> idPrefix="market" label="Market view" value={mtab} onChange={setMtab}
+          tabs={[{ id: "families", label: "Families" }, { id: "skills", label: "Skills" }]} />
+        {/* Mounted always and only hidden: mounting it with the Skills tab ran its measuring layout effect mid-reveal,
+            a forced layout of 29 ms at 6x CPU. Its ResizeObserver measures after the browser's own layout instead. */}
+        <span className={mtab === "skills" ? "contents" : "hidden"} {...offProps(mtab !== "skills")}>
+          <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
+            items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
+        </span>
       </>}>
-      <div className="min-h-0 flex-1 flex flex-col">
-      <div className="scroll min-h-0" tabIndex={0} aria-label="Market">
-        <NextSkills load={api.marketNext} bare want={profile.state === "ready" ? async (skill) => { const learn = profile.data.learn ?? []; await api.putLearn([...learn.filter((x) => x.toLowerCase() !== skill.toLowerCase()), skill]); setProfile(await api.getProfile()); } : undefined} />
+      <div className="relative min-h-0 flex-1 flex flex-col">
+      {/* Both panels stay mounted once opened and the idle one is only collapsed (content-visibility: hidden keeps its
+          layout): coming back to Families from display:none restyled 140 chips, a 54 to 71 ms frame at 6x CPU. */}
+      <div {...tabPanelProps("market", "families")} {...offProps(mtab !== "families")} className={`mk-panel scroll${mtab !== "families" ? " is-off" : ""}`} tabIndex={0} aria-label="Role families">
+        <RoleFamilies api={api} />
+      </div>
+      {(mtab === "skills" || skillsOpened) && (
+      <div {...tabPanelProps("market", "skills")} {...offProps(mtab !== "skills")} className={`mk-panel scroll${mtab !== "skills" ? " is-off" : ""}`} tabIndex={0} aria-label="Market">
+        <SkillsBody market={market} load={api.marketNext} want={want} pick={pickSkill} />
+      </div>
+      )}
+      </div>
+    </Panel>
+  );
+}
+
+/** The Market's skill table with "what to add next" above it. */
+const SkillsBody = memo(function SkillsBody({ market, load, want, pick }: { market: ReturnType<typeof useLoad<Market>>[0]; load(): Promise<MarketNext>; want?(skill: string): Promise<void>; pick(s: MarketSkill): void }) {
+  const skills = market.state === "ready" ? market.data.skills : [];
+  const top = Math.max(1, ...skills.map((s) => s.companies));
+  return (
+      <>
+        <NextSkills load={load} bare want={want} />
         <h3 className="t-label m-0 px-4 pt-2">Every skill asked for</h3>
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
@@ -488,7 +539,7 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
             <tbody>
               {skills.map((s) => (
                 <tr key={s.skill}>
-                  <td><button type="button" className="linkbtn t-body font-semibold" onClick={() => onSkill(s)} aria-label={`Show the ${s.jobs} jobs asking for ${s.skill}`}>{s.skill}</button></td>
+                  <td><button type="button" className="linkbtn t-body font-semibold" onClick={() => pick(s)} aria-label={`Show the ${s.jobs} jobs asking for ${s.skill}`}>{s.skill}</button></td>
                   <td className="w-[40%] min-w-[110px]">
                     <span className="flex items-center gap-2">
                       <span className="block h-[6px] flex-1 bg-tint" aria-hidden="true"><span className="block h-full" style={{ width: `${(s.companies / top) * 100}%`, background: s.covered ? "var(--match)" : "var(--primary)" }} /></span>
@@ -502,8 +553,6 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
             </tbody>
           </table>
         )}
-      </div>
-      </div>
-    </Panel>
+      </>
   );
-}
+});

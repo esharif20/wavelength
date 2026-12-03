@@ -295,6 +295,13 @@ export interface NextJob { event_id: string; title: string; company: string; bef
 /** One skill to add: near misses asking for it, lifted over the bar, picks dropped under it. */
 export interface NextSkill { wanted?: boolean; skill: string; asked: number; lifted: number; dropped: number; best_score: number; examples: NextJob[]; gained: NextJob[] }
 export interface MarketNext { threshold: number; jobs: number; above: number; near_miss: number; margin: number; skills: NextSkill[] }
+/** One of a role family's skills as your CV meets it (GET /market/families). jobs: the family's ads naming it;
+ *  lift: the family's jobs under your bar that one bullet naming it puts over (0 when covered). */
+export interface FamilySkill { skill: string; jobs: number; covered: boolean; best_score: number; lift: number; rising: boolean }
+/** A role family built nightly from the 30-day archive. week: posted in the last 7 days; trend: per day, oldest first;
+ *  above: its jobs over your bar that pass your rules. */
+export interface RoleFamily { id: string; name: string; jobs: number; week: number; trend: number[]; above: number; skills: FamilySkill[] }
+export interface MarketFamilies { built: string; threshold: number; families: RoleFamily[] }
 
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
 /** `role_types` replaces the profile's list for this query only. */

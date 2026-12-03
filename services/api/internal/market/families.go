@@ -2,6 +2,7 @@ package market
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -137,6 +138,15 @@ func (s *Service) Mine(ctx context.Context, uid string, set families.Set) (Famil
 		}
 		out.Families = append(out.Families, c)
 	}
+	// Yours first: the families with the most jobs over your bar, then the
+	// biggest.
+	sort.SliceStable(out.Families, func(a, b int) bool {
+		x, y := out.Families[a], out.Families[b]
+		if x.Above != y.Above {
+			return x.Above > y.Above
+		}
+		return x.Jobs > y.Jobs
+	})
 	return out, nil
 }
 
