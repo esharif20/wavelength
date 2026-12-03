@@ -50,3 +50,23 @@ describe("JR-60 shapes", () => {
     expect(normFacts({ degree_level: "phd" })).toMatchObject({ degree_level: "phd", right_to_work: null, years_experience: null, needs_sponsorship: null });
   });
 });
+
+describe("e2e-live copy (#3 #11 #18 #22)", () => {
+  it("an undated job has no posted time and no age in its story", async () => {
+    const { timelineOf } = await import("../lib/funnel");
+    const base = (await createSampleStore().inbox()).top[0];
+    for (const published_at of ["0001-01-01T00:00:00Z", "", "date unknown"]) {
+      const t = timelineOf({ ...base, event: { ...base.event, published_at }, hops: { delivered: new Date().toISOString() } } as never);
+      expect(t.join(" ")).not.toMatch(/Posted|\d{4,} h/);
+      expect(t.join(" ")).toMatch(/reached you/);
+      expect(t.join(" ")).not.toMatch(/\(.* h\)/);
+    }
+  });
+  it("rule names read as words and counts get thousands separators", async () => {
+    const { ruleName } = await import("../lib/funnel");
+    const { num } = await import("../lib/jobs");
+    expect(ruleName("JUNK_TITLE")).toBe("junk title");
+    expect(ruleName("role_type")).toBe("role type");
+    expect(num(12331)).toBe("12,331");
+  });
+});

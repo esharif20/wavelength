@@ -616,3 +616,6 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 /* #32: on a tall screen the dock grows for the Engineering view's boxes; Today's radar needs ~300 px, so in that mode the
    height goes back to the stage and the Why panel (whose Stretch dial was clipped at 2560x1400). */
 @media (min-width: 1100px) and (min-height: 1100px) { .bench.jobs:not(.no-dock):has(> .a-dock.dock-today) { --dock-h: 316px; } }
+
+/* e2e-live #21: on a phone the stage tabs wrap rather than cut a label off ("COVER NOTE · laptop"). */
+@media (max-width: 899px) { .segtabs { flex-wrap: wrap; max-width: 100%; } .segtabs [role="tab"] { padding: 0 8px; } }

@@ -1,5 +1,6 @@
 // JR-65: today's radar in plain words, from GET /activity events: scanned -> passed your rules -> above your bar -> picked.
 import type { Activity, ActivityEvent, InboxItem } from "./jobtypes";
+import { postedKnown } from "./jobs";
 
 export interface Funnel {
   scanned: number; passed: number; above: number; picked: number;
@@ -25,6 +26,9 @@ export function funnelOf(a: Activity | null): Funnel {
 const SOURCE_LABEL: Record<string, string> = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", workable: "Workable", linkedin: "LinkedIn", hn: "Hacker News", github: "GitHub" };
 const sourceName = (s: string) => SOURCE_LABEL[s.toLowerCase()] ?? s;
 
+/** A rule name for people: "junk_title" reads "junk title". */
+export const ruleName = (rule: string): string => rule.replace(/_/g, " ").toLowerCase();
+
 export function span(ms: number): string {
   const m = Math.round(ms / 60000);
   if (m < 1) return "under a minute";
@@ -38,8 +42,8 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour:
 export function timelineOf(it: InboxItem): string[] {
   const out: string[] = [];
   const posted = Date.parse(it.event.published_at), reached = Date.parse(it.hops?.delivered ?? "");
-  if (Number.isFinite(posted)) out.push(`Posted ${clock(it.event.published_at)} on ${sourceName(String(it.event.source))}`);
-  if (Number.isFinite(reached)) out.push(`reached you ${clock(it.hops!.delivered!)}${Number.isFinite(posted) && reached >= posted ? ` (${span(reached - posted)})` : ""}`);
+  if (postedKnown(it.event.published_at)) out.push(`Posted ${clock(it.event.published_at)} on ${sourceName(String(it.event.source))}`);
+  if (Number.isFinite(reached)) out.push(`reached you ${clock(it.hops!.delivered!)}${postedKnown(it.event.published_at) && reached >= posted ? ` (${span(reached - posted)})` : ""}`);
   // JR-69: lead_s is how long before LinkedIn's copy this one reached you (seconds); else work it out from linkedin_at.
   const sg = it.sightings;
   const lead = sg?.lead_s ?? (sg?.linkedin_at && Number.isFinite(reached) ? (Date.parse(sg.linkedin_at) - reached) / 1000 : 0);
