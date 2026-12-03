@@ -53,7 +53,8 @@ describe("LinkedIn alerts (JR-34)", () => {
   it("is hidden with the sample profile (public visitors and sandbox)", async () => {
     await profile("?jobs=sample");
     await screen.findByRole("button", { name: /delete/i });
-    expect(screen.queryByText("LinkedIn alerts")).toBeNull();
+    // JR-62: Connections shows in sample mode too; the token is made only when asked for.
+    expect(screen.getByRole("region", { name: "Connections" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Make token" })).toBeNull();
   });
 

@@ -151,7 +151,9 @@ export function createSampleStore(): JobsApi {
     });
   };
   const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
-  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own) });
+  let calendarOn = false;
+  const labels: { eventId: string; verdict: string }[] = [];
+  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), calendar_active: calendarOn, ...(calendarOn ? { last_fetched_at: new Date(Date.now() - 2 * 3600e3).toISOString() } : {}) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -219,7 +221,13 @@ export function createSampleStore(): JobsApi {
         const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase();
         return own.find((s) => s.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, "")).every((w) => hay.includes(w)))?.id;
       };
-      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
+      const evidenceOf = (j: InboxItem) => {
+        const hay = new Set(`${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
+        const sc = need().bullets.map((b) => ({ bullet_id: b.id, score: +(b.text.toLowerCase().split(/\W+/).filter((w) => hay.has(w)).length / 10).toFixed(3) })).sort((a, c) => c.score - a.score).slice(0, 3);
+        // The sample ranks by score alone, so it sends the bullets but no evidence_score to order by.
+        return { evidence: sc };
+      };
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
       return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {
@@ -387,8 +395,17 @@ export function createSampleStore(): JobsApi {
     },
     async addPushDevice(t) { need(); if (!t) throw new ApiRequestError(400, "invalid", "No token."); return delay(undefined); },
     async removePushDevice() { need(); return delay(undefined); },
-    async calendarToken() { need(); const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
-    async deleteCalendarToken() { need(); return delay(undefined); },
+    async calendarToken() { need(); calendarOn = true; const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
+    async deleteCalendarToken() { need(); calendarOn = false; return delay(undefined); },
+    async activitySummary() {
+      const a = await this.activity();
+      const live = a.events.filter((e) => e.outcome !== "closed");
+      const gone = live.filter((e) => e.outcome === "removed");
+      const by: Record<string, number> = {};
+      for (const e of gone) by[e.rule ?? "a rule"] = (by[e.rule ?? "a rule"] ?? 0) + 1;
+      return { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length, removed_by_reason: by };
+    },
+    async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
     async emailIngestToken() { need(); return delay({ token: hex(24) + hex(24) }); },
     async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
