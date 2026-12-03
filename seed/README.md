@@ -31,3 +31,13 @@ The file is about 11 MB and is not committed.
 
 Workable feed (large, `Accept-Encoding: gzip` needed): save the GB-filtered XML and
 pass it as an extra `-slugs` path ending in `.xml`. `-slugs` takes comma-separated paths.
+
+## Signal handles
+
+`github_org` (75 of 81 companies) feeds the GitHub activity-spike signal
+(JR-22). Each was checked on 2026-12-03 against the org's own profile on
+GitHub: the org's website field must name the company's domain. The six
+with no matching org (Samsara, Ramp, Deel, Synthesia, Lovable, Harvey)
+have none. `companies_house_number` is empty until there is a Companies
+House key to look numbers up with; the seed writer never clears either
+field when it is absent.

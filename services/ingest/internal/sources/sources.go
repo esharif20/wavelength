@@ -46,6 +46,9 @@ type Result struct {
 	Postings   []jobs.Posting
 	Validators fetch.Validators
 	Complete   bool
+	// FirstPoll is set by the ticker when the source had never been
+	// polled: everything in it is new to the radar, not new on the board.
+	FirstPoll bool
 }
 
 // Board returns the Source for a company's ATS board.

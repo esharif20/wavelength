@@ -31,6 +31,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/index"
 	"github.com/esharif20/wavelength/services/api/internal/lab"
@@ -284,6 +285,7 @@ func main() {
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
 			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed},
 			Archive:  archive,
+			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 		}
 		srv.Extra = append(srv.Extra, jobs.Register)
 	}

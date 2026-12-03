@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
+	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
@@ -29,10 +30,36 @@ func jobsHarness(t *testing.T) (*harness, *search.Archive, *int) {
 			Trigger: func(context.Context) error { ticks++; return nil }},
 		Market:  &market.Service{Profiles: ps, Archive: a, Store: e.Store, Embed: e.Embed},
 		Archive: a,
+		Hiring:  &hiring.Service{Store: e.Store, Now: e.Clock.Now, Watchers: watchers{"acme": {"alice"}}},
 	}
 	h.srv.Extra = append(h.srv.Extra, j.Register)
 	h.h = h.srv.Handler()
 	return h, a, &ticks
+}
+
+type watchers map[string][]string
+
+func (w watchers) Watchers(_ context.Context, id string) ([]string, error) { return w[id], nil }
+
+func TestPushSignalsDeliversHiringSoon(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	ev := `{"event_id":"h1","kind":"hiring_soon","source":"radar","title":"Acme is likely hiring soon","url":"u",
+"published_at":"2026-12-03T12:00:00Z","company":{"id":"acme","name":"Acme"},
+"signals":[{"type":"funding","source":"uktn","at":"2026-11-20T00:00:00Z"},{"type":"launch","source":"yc","at":"2026-12-02T00:00:00Z"}]}`
+	for i := 0; i < 2; i++ { // the redelivery is harmless
+		if w := h.do("POST", "/push/signals", jobPush(ev), creds{}); w.Code != 204 {
+			t.Fatalf("push: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := h.do("POST", "/push/signals", jobPush(`{"kind":"hiring_soon"}`), creds{}); w.Code != 204 {
+		t.Fatalf("malformed must be acked: %d", w.Code)
+	}
+	p, _ := h.e.Store.GetProfile(context.Background(), "alice")
+	ds, err := h.e.Store.ListDeliveries(context.Background(), p.SubID, 10)
+	if err != nil || len(ds) != 1 || ds[0].Kind != "hiring_soon" || len(ds[0].Signals) != 2 {
+		t.Fatalf("%+v %v", ds, err)
+	}
 }
 
 func jobPush(event string) map[string]any {

@@ -1,0 +1,15 @@
+{
+  "etag": "fixture",
+  "items_per_page": 25,
+  "start_index": 0,
+  "total_count": 3,
+  "filing_history_status": "filing-history-available",
+  "items": [
+    {"category": "capital", "date": "2026-11-20", "description": "capital-allotment-shares", "type": "SH01",
+     "transaction_id": "MzQ1Njc4OTAxMmFkaXF6a2N4", "links": {"self": "/company/12345678/filing-history/MzQ1Njc4OTAxMmFkaXF6a2N4"}},
+    {"category": "capital", "date": "2026-06-02", "description": "capital-name-of-class-of-shares", "type": "SH08",
+     "transaction_id": "MzQ0MTIzNDU2N2FkaXF6a2N4"},
+    {"category": "capital", "date": "2025-03-14", "description": "capital-allotment-shares", "type": "SH01",
+     "transaction_id": "MzQwOTg3NjU0MzJhZGlxemtj"}
+  ]
+}

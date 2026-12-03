@@ -49,7 +49,7 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 
@@ -79,6 +79,8 @@ topic_pub lab.runs "$(sa api)"
 # poll, keeps per-source state and job lifecycle in Firestore.
 bucket_role "$(sa ingest)" roles/storage.objectViewer
 topic_pub events.raw "$(sa ingest)"
+# ingest publishes company signals and hiring_soon Events (JR-22).
+topic_pub signals "$(sa ingest)"
 project_role "$(sa ingest)" roles/datastore.user
 # api publishes a shortlisted job for tailoring and a pasted job onto
 # events.raw, and POST /check-now runs the ingest-tick Scheduler job.
@@ -130,6 +132,12 @@ if ! g secrets describe SANDBOX_HMAC_KEY >/dev/null 2>&1; then
 fi
 g secrets add-iam-policy-binding SANDBOX_HMAC_KEY --member "serviceAccount:$(sa api)" \
   --role roles/secretmanager.secretAccessor >/dev/null
+# The Companies House key (JR-22 signals) is added by hand when there is
+# one: printf %s "$KEY" | gcloud secrets create COMPANIES_HOUSE_API_KEY --data-file -
+if g secrets describe COMPANIES_HOUSE_API_KEY >/dev/null 2>&1; then
+  g secrets add-iam-policy-binding COMPANIES_HOUSE_API_KEY --member "serviceAccount:$(sa ingest)" \
+    --role roles/secretmanager.secretAccessor >/dev/null
+fi
 
 log "deployer roles (GitHub Actions)"
 for role in roles/run.admin roles/pubsub.editor roles/firebasehosting.admin roles/firebaserules.admin \

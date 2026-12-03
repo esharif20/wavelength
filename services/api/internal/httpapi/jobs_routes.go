@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
+	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 )
@@ -16,6 +18,7 @@ type JobsRoutes struct {
 	Activity *activity.Service
 	Market   *market.Service
 	Archive  *search.Archive
+	Hiring   *hiring.Service
 }
 
 // Register is appended to Server.Extra.
@@ -72,6 +75,7 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		writeJSON(w, 202, map[string]bool{"started": true})
 	})
 	m.HandleFunc("POST /push/job-vectors", j.pushJobVector(s))
+	m.HandleFunc("POST /push/signals", j.pushSignals(s))
 	// Cloud Scheduler calls this after each ingest tick slot (as PUSH_SA,
 	// the /admin/expire check); the owner may call it too.
 	m.HandleFunc("POST /admin/pack-jobs", func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +131,42 @@ func (j *JobsRoutes) pushJobVector(s *Server) http.HandlerFunc {
 			slog.Warn("archive job vector failed, will retry", "event_id", job.EventID, "err", err)
 			fail(w, "unavailable", "archive write failed")
 			return
+		}
+		w.WriteHeader(204)
+	}
+}
+
+// pushSignals takes the signals topic: hiring_soon Events become a
+// Delivery for each watcher. A storage error returns 503 so Pub/Sub
+// retries; Delivery ids make the retry harmless.
+func (j *JobsRoutes) pushSignals(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Push.Check(r); err != nil {
+			fail(w, "unauthenticated", "push token rejected")
+			return
+		}
+		var env struct {
+			Message struct {
+				Data      string `json:"data"`
+				MessageID string `json:"messageId"`
+			} `json:"message"`
+		}
+		var raw rawJSON
+		if err := decodePush(r, &env.Message.Data, &env, &raw); err != nil {
+			slog.Error("dropping malformed signals message", "message_id", env.Message.MessageID, "err", err)
+			w.WriteHeader(204)
+			return
+		}
+		n, err := j.Hiring.Handle(r.Context(), raw)
+		switch {
+		case errors.Is(err, hiring.ErrMalformed):
+			slog.Error("dropping malformed signals event", "message_id", env.Message.MessageID)
+		case err != nil:
+			slog.Warn("hiring_soon delivery failed, will retry", "message_id", env.Message.MessageID, "err", err)
+			fail(w, "unavailable", "delivery write failed")
+			return
+		case n > 0:
+			slog.Info("hiring_soon delivered", "deliveries", n)
 		}
 		w.WriteHeader(204)
 	}

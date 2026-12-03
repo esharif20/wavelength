@@ -6,26 +6,33 @@ package store
 import (
 	"context"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/radar"
+	"github.com/esharif20/wavelength/services/ingest/internal/signals"
 )
 
-// Firestore implements radar.Store.
+// Firestore implements radar.Store and signals.Store.
 type Firestore struct {
 	C *firestore.Client
-	// CompaniesTTL caches the company list between ticks. Companies change
-	// when someone watches one, and an hour's delay before the first poll of
-	// a new company is fine; it saves a full collection read every 15 min.
+	// CompaniesTTL is how long the full company list is reused between
+	// ticks; it saves a collection read every 15 min. New watches do not
+	// wait for it: each call also reads companies whose watched_at moved
+	// past the last one seen, which costs one read when none did.
 	CompaniesTTL time.Duration
 
 	mu        sync.Mutex
-	companies []radar.CompanyRow
+	companies map[string]companyDoc
 	loadedAt  time.Time
+	watchMark time.Time
 }
 
 type companyDoc struct {
@@ -34,35 +41,126 @@ type companyDoc struct {
 		Type string `firestore:"type"`
 		Slug string `firestore:"slug"`
 	} `firestore:"ats"`
-	Sponsor   *bool    `firestore:"sponsor"`
-	Tags      []string `firestore:"tags"`
-	WatchedBy []string `firestore:"watched_by"`
+	Sponsor   *bool     `firestore:"sponsor"`
+	Tags      []string  `firestore:"tags"`
+	WatchedBy []string  `firestore:"watched_by"`
+	WatchedAt time.Time `firestore:"watched_at"`
+	// Handles for the signal sources (JR-22); empty skips that source.
+	Website   string `firestore:"website"`
+	Domain    string `firestore:"domain"` // the seed's; used when website is unset
+	CHNumber  string `firestore:"companies_house_number"`
+	GitHubOrg string `firestore:"github_org"`
 }
 
-func (f *Firestore) PollableCompanies(ctx context.Context) ([]radar.CompanyRow, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.companies != nil && time.Since(f.loadedAt) < f.CompaniesTTL {
-		return f.companies, nil
+// loadCompanies refreshes the cached company docs. Callers hold f.mu.
+func (f *Firestore) loadCompanies(ctx context.Context) error {
+	col := f.C.Collection("companies")
+	if f.companies == nil || time.Since(f.loadedAt) >= f.CompaniesTTL {
+		docs, err := col.Documents(ctx).GetAll()
+		if err != nil {
+			return err
+		}
+		m := make(map[string]companyDoc, len(docs))
+		for _, d := range docs {
+			var c companyDoc
+			if err := d.DataTo(&c); err != nil {
+				continue
+			}
+			m[d.Ref.ID] = c
+			if c.WatchedAt.After(f.watchMark) {
+				f.watchMark = c.WatchedAt
+			}
+		}
+		f.companies, f.loadedAt = m, time.Now()
+		return nil
 	}
-	it := f.C.Collection("companies").Where("ats.type", "in", []string{"greenhouse", "lever", "ashby"}).Documents(ctx)
-	docs, err := it.GetAll()
+	docs, err := col.Where("watched_at", ">", f.watchMark).Documents(ctx).GetAll()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := []radar.CompanyRow{}
 	for _, d := range docs {
 		var c companyDoc
 		if err := d.DataTo(&c); err != nil {
 			continue
 		}
+		f.companies[d.Ref.ID] = c
+		if c.WatchedAt.After(f.watchMark) {
+			f.watchMark = c.WatchedAt
+		}
+	}
+	return nil
+}
+
+// PollableCompanies are companies with an ATS board that someone watches
+// or that the seed tagged as tech.
+func (f *Firestore) PollableCompanies(ctx context.Context) ([]radar.CompanyRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.loadCompanies(ctx); err != nil {
+		return nil, err
+	}
+	out := []radar.CompanyRow{}
+	for id, c := range f.companies {
+		switch c.ATS.Type {
+		case "greenhouse", "lever", "ashby":
+		default:
+			continue
+		}
 		if len(c.WatchedBy) == 0 && !slices.Contains(c.Tags, "tech") {
 			continue
 		}
-		out = append(out, radar.CompanyRow{ID: d.Ref.ID, Name: c.Name, ATSType: c.ATS.Type, ATSSlug: c.ATS.Slug, Sponsor: c.Sponsor})
+		out = append(out, radar.CompanyRow{ID: id, Name: c.Name, ATSType: c.ATS.Type, ATSSlug: c.ATS.Slug, Sponsor: c.Sponsor})
 	}
-	f.companies, f.loadedAt = out, time.Now()
+	sort.Slice(out, func(i, k int) bool { return out[i].ID < out[k].ID })
 	return out, nil
+}
+
+// Watched are the companies someone watches, with their signal handles.
+func (f *Firestore) Watched(ctx context.Context) ([]signals.Watched, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.loadCompanies(ctx); err != nil {
+		return nil, err
+	}
+	var out []signals.Watched
+	for id, c := range f.companies {
+		if len(c.WatchedBy) == 0 {
+			continue
+		}
+		site := c.Website
+		if site == "" {
+			site = c.Domain
+		}
+		out = append(out, signals.Watched{Company: jobs.Company{ID: id, Name: c.Name}, Website: site,
+			CHNumber: c.CHNumber, GitHubOrg: c.GitHubOrg})
+	}
+	sort.Slice(out, func(i, k int) bool { return out[i].Company.ID < out[k].Company.ID })
+	return out, nil
+}
+
+// Windows keeps each company's signal window in company_signals/{id}.
+type Windows struct{ C *firestore.Client }
+
+func (w Windows) Update(ctx context.Context, id string, fn func(signals.State) (signals.State, error)) error {
+	ref := w.C.Collection("company_signals").Doc(id)
+	return w.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		var st signals.State
+		snap, err := tx.Get(ref)
+		switch {
+		case status.Code(err) == codes.NotFound:
+		case err != nil:
+			return err
+		default:
+			if err := snap.DataTo(&st); err != nil {
+				return err
+			}
+		}
+		next, err := fn(st)
+		if err != nil {
+			return err
+		}
+		return tx.Set(ref, next)
+	})
 }
 
 // Source ids contain ':' which Firestore allows in doc ids; '/' never appears.
@@ -157,7 +255,7 @@ func (e Events) Put(ctx context.Context, s pipeline.Stored) error {
 		"published_at": s.PublishedAt, "content_hash": s.ContentHash, "canonical_key": s.CanonicalKey,
 		"lifecycle": s.Lifecycle, "ingest_scope": s.Scope, "simhash": s.SimHash, "simhash_bands": s.Bands,
 		"company": map[string]any{"id": s.Company.ID, "name": s.Company.Name},
-		"remote":  s.Remote, "seniority": s.Seniority, "ingest_at": s.IngestAt,
+		"remote":  s.Remote, "seniority": s.Seniority, "field": s.Field, "ingest_at": s.IngestAt,
 	}, firestore.MergeAll)
 	return err
 }
