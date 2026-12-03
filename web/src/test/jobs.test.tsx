@@ -64,7 +64,7 @@ describe("Profile onboarding", () => {
     await userEvent.setup().upload(screen.getByLabelText("CV file (.tex)"), file);
     expect(await screen.findByText("Read 10 bullets from cv.tex.")).toHaveAttribute("role", "status");
     expect(sent("POST", "/profile/cv")[0].body).toEqual({ tex: SAMPLE_TEX });
-    await userEvent.setup().click(await screen.findByRole("button", { name: "What we read" }));
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "What we read" }));
     expect(screen.getByText(/Read from your CV · 10 bullets/)).toBeInTheDocument();
   });
 
@@ -800,7 +800,7 @@ describe("JR-42 CV as it prints", () => {
     const frame = await screen.findByTitle("Your CV as it prints");
     expect(frame.getAttribute("src")).toBe("https://files.test/cv.pdf");
     expect(sent("POST", "/profile/cv/pdf")).toHaveLength(1);
-    await userEvent.setup().click(screen.getByRole("button", { name: "What we read" }));
+    await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
     expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
     expect(screen.queryByTitle("Your CV as it prints")).toBeNull();
   });

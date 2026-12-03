@@ -9,7 +9,8 @@ import (
 const jobEvent = `{"event_id":"j1","kind":"job","lifecycle":"opened","source":"greenhouse","source_id":"7","url":"https://x/7","title":"Backend Engineer","text":"Backend Engineer\nGo","published_at":"2026-12-01T09:00:00Z",
 "company":{"id":"monzo","name":"Monzo"},"location":{"raw":"London, UK","country":"GB","city":"London"},"remote":"hybrid","seniority":"junior",
 "salary":{"min":50000,"max":70000,"currency":"GBP"},"closes_at":"2026-12-31T00:00:00Z","apply_url":"https://x/7/apply","sponsor":true,
-"requirements":["Go","Postgres"],"field":"software","skills":["Go","PostgreSQL"]}`
+"requirements":["Go","Postgres"],"field":"software","skills":["Go","PostgreSQL"],
+"stated":[{"kind":"degree","value":"bachelor","essential":true,"quote":"A degree in Computer Science."}]}`
 
 // The Matches payload carries every job field by its schemas/event.json name.
 func TestMatchesCarryJobFields(t *testing.T) {
@@ -33,7 +34,7 @@ func TestMatchesCarryJobFields(t *testing.T) {
 	}
 	var in map[string]json.RawMessage
 	json.Unmarshal([]byte(jobEvent), &in)
-	for _, k := range []string{"kind", "lifecycle", "company", "location", "remote", "seniority", "salary", "closes_at", "apply_url", "sponsor", "requirements", "field", "skills"} {
+	for _, k := range []string{"kind", "lifecycle", "company", "location", "remote", "seniority", "salary", "closes_at", "apply_url", "sponsor", "requirements", "field", "skills", "stated"} {
 		if string(compact(t, got.Event[k])) != string(compact(t, in[k])) {
 			t.Errorf("event.%s = %s, want %s", k, got.Event[k], in[k])
 		}

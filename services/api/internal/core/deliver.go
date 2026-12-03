@@ -151,8 +151,15 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 			}
 			return s.refresh(ctx, old, d)
 		}
-		if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
+		v, err := s.judge(ctx, c.sub, m)
+		if err != nil {
 			return err
+		}
+		d.Verdict = &v
+		if v.Show {
+			if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
+				return err
+			}
 		}
 	}
 	err = s.Store.CreateDelivery(ctx, d)
@@ -276,9 +283,14 @@ func (s *Service) alertDeliver(ctx context.Context, m Matches, subID, delivered 
 	if exists {
 		return s.refresh(ctx, old, d)
 	}
-	if !rulesAllow(c.sub.Rules, d.Event) {
+	v, err := s.judge(ctx, c.sub, m)
+	if err != nil {
+		return err
+	}
+	if !v.Show {
 		return nil
 	}
+	d.Verdict = &v
 	if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
 		return err
 	}

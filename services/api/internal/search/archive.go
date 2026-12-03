@@ -41,10 +41,22 @@ type Job struct {
 	// Stated are the ad's stated requirements (JR-60), small enough for
 	// the day packs.
 	Stated []verdict.Stated `json:"stated,omitempty"`
+	// Pay is the ad's stated pay, nil when it states none (JR-59: sort and
+	// a "pay not stated" label only; never estimated).
+	Pay *Pay `json:"pay,omitempty"`
 	// FullText is the uncut ad. Put writes it to its own object
 	// (fullTextName) and never into the job object or a pack, so the
 	// in-memory archive stays the size it was.
 	FullText string `json:"-"`
+}
+
+// Pay is a stated pay range. Period is year|month|day|hour, "" when the
+// source does not say.
+type Pay struct {
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+	Currency string   `json:"currency,omitempty"`
+	Period   string   `json:"period,omitempty"`
 }
 
 type Company struct {

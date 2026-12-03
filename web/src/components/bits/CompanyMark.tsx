@@ -64,7 +64,7 @@ export function matchLevel(score: number, bar: number): MatchLevel {
   const gap = score - bar;
   return gap >= 0.1 ? "strong" : gap >= 0 ? "good" : gap >= -0.08 ? "stretch" : "below";
 }
-const MATCH_TEXT: Record<MatchLevel, string> = { strong: "Strong", good: "Good", stretch: "Stretch", below: "Below your bar" };
+export const MATCH_TEXT: Record<MatchLevel, string> = { strong: "Strong", good: "Good", stretch: "Stretch", below: "Below your bar" };
 export function MatchBadge({ score, bar }: { score: number; bar: number }) {
   const l = matchLevel(score, bar);
   return <span className={`pill t-label ${l === "strong" || l === "good" ? "match" : l === "stretch" ? "warn" : "below"}`}>{MATCH_TEXT[l]}</span>;

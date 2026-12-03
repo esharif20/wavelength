@@ -35,3 +35,23 @@ func (s *Server) putFacts(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, f)
 }
+
+// putLearn replaces the skills the owner wants to learn (JR-59).
+func (s *Server) putLearn(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		Skills []string `json:"skills"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	out, err := s.Core.SetLearn(r.Context(), uid, b.Skills)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string][]string{"skills": out})
+}

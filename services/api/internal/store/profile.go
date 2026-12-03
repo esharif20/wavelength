@@ -60,6 +60,13 @@ type Profile struct {
 	// asked, never inferred, private like the CV (GET/PUT
 	// /profile/facts only), never logged, deleted with the profile.
 	Facts *Facts `firestore:"facts,omitempty" json:"-"`
+	// Avoid are phrases of jobs the owner does not want (JR-59): a job
+	// near one is hidden, tech title or not. Not spokes: never steered,
+	// never on the radar. Phrase holds the label's vector.
+	Avoid []Spoke `firestore:"avoid,omitempty" json:"avoid"`
+	// Learn are skills (skill-list names) the owner wants to learn: a
+	// badge on jobs that use them, never a claim that the owner has them.
+	Learn []string `firestore:"learn,omitempty" json:"learn"`
 }
 
 // Facts are the owner's answers that a job's stated must-haves are checked
@@ -96,6 +103,9 @@ type FillStats struct {
 	// Gated passed the hard rules but was near none of the positively
 	// weighted own spokes and had no tech title (JR-58).
 	Gated int `firestore:"gated" json:"gated"`
+	// Avoided passed the rules but was near an avoid phrase (JR-59): the
+	// "hidden by your avoid list (N)" fold.
+	Avoided int `firestore:"avoided" json:"avoided"`
 	// ByRoleType counts open, recent, real-titled jobs per role type before
 	// any rule (JR-51), so the owner sees what an allow-list would keep.
 	ByRoleType map[string]int `firestore:"by_role_type,omitempty" json:"by_role_type,omitempty"`

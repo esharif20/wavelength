@@ -25,7 +25,7 @@ import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked } from "./Eligi
 import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
-import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
+import { CompanyMark, MATCH_TEXT, MatchBadge, matchLevel, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
 const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
@@ -405,9 +405,20 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   const st = it.application?.state;
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
   const fresh = freshness(it);
+  const met = fits.filter((f) => f.score >= 0.6).length;
+  // One spoken sentence for the card (impeccable #23: its text ran together as "FLFerrous Labs3 h ago…").
+  const name = [
+    `${it.event.title} at ${it.event.company?.name ?? "an unknown company"}`,
+    `${MATCH_TEXT[matchLevel(it.score, it.threshold)]} match, ${it.score.toFixed(2)}`,
+    fits.length ? `${met} of ${fits.length} requirements met` : "",
+    `posted ${age(it.event.published_at)}`,
+    st && st !== "new" && st !== "skipped" ? (st === "shortlist" ? "kept" : (STATE_LABEL[st] ?? st).toLowerCase()) : "",
+    closes !== null && closes <= 3 ? (closes <= 0 ? "closes today" : `${closes} days left`) : "",
+    below ? (it.score >= it.threshold ? "over the daily cap" : "below the bar") : "",
+  ].filter(Boolean).join(", ");
   return (
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
-      <button type="button" aria-pressed={on} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
+      <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
