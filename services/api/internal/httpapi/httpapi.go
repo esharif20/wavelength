@@ -36,6 +36,11 @@ type Server struct {
 	SyntheticDir string
 	Origins      []string // CORS allowlist; "*" allows any
 	Wake         func(ctx context.Context)
+	// Extra registers routes that live outside this file's list (lane jobs'
+	// jobs_routes.go). Each runs once, after the core routes, on the same
+	// mux, so it gets CORS and the body limit; a pattern that clashes with a
+	// core route panics at startup rather than silently shadowing it.
+	Extra []func(s *Server, m *http.ServeMux)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -61,6 +66,14 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /admin/faults", s.adminFaults)
 	m.HandleFunc("POST /admin/load-synthetic", s.loadSynthetic)
 	m.HandleFunc("POST /push/matches", s.pushMatches)
+	m.HandleFunc("POST /profile/cv", s.uploadCV)
+	m.HandleFunc("GET /profile", s.getProfile)
+	m.HandleFunc("PATCH /profile", s.patchProfile)
+	m.HandleFunc("DELETE /profile", s.deleteProfile)
+	m.HandleFunc("POST /admin/expire", s.adminExpire)
+	for _, register := range s.Extra {
+		register(s, m)
+	}
 	return s.cors(m)
 }
 
@@ -263,6 +276,10 @@ func (s *Server) patchSub(w http.ResponseWriter, r *http.Request) {
 		fail(w, "rate_limited", "sandbox subscriptions allow 10 changes a minute")
 		return
 	}
+	if sub.Kind == store.KindProfile {
+		fail(w, "invalid", "change the profile subscription with PATCH /profile")
+		return
+	}
 	var in core.Input
 	if !decode(w, r, &in) {
 		return
@@ -301,6 +318,9 @@ func (s *Server) deleteSub(w http.ResponseWriter, r *http.Request) {
 		return
 	case sub.OwnerUID != id.UID:
 		fail(w, "forbidden", "not your subscription")
+		return
+	case sub.Kind == store.KindProfile:
+		fail(w, "forbidden", "delete the profile subscription with DELETE /profile")
 		return
 	}
 	if err := s.Core.DeleteSubscription(r.Context(), subID, id.UID); err != nil {

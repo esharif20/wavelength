@@ -71,11 +71,14 @@ func (FaultRequest_Kind) EnumDescriptor() ([]byte, []int) {
 }
 
 type MatchRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
-	Vector        []float32              `protobuf:"fixed32,2,rep,packed,name=vector,proto3" json:"vector,omitempty"`                         // 384-d, unit-normalised, bge-small-en-v1.5
-	IndexVersion  int64                  `protobuf:"varint,3,opt,name=index_version,json=indexVersion,proto3" json:"index_version,omitempty"` // matcher reloads before answering if its version is older
-	ShardIds      []int32                `protobuf:"varint,4,rep,packed,name=shard_ids,json=shardIds,proto3" json:"shard_ids,omitempty"`      // shards to scan; must be placed on this matcher
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	EventId      string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	Vector       []float32              `protobuf:"fixed32,2,rep,packed,name=vector,proto3" json:"vector,omitempty"`                         // 384-d, unit-normalised, bge-small-en-v1.5
+	IndexVersion int64                  `protobuf:"varint,3,opt,name=index_version,json=indexVersion,proto3" json:"index_version,omitempty"` // matcher reloads before answering if its version is older
+	ShardIds     []int32                `protobuf:"varint,4,rep,packed,name=shard_ids,json=shardIds,proto3" json:"shard_ids,omitempty"`      // shards to scan; must be placed on this matcher
+	// Job filter inputs: country, seniority, remote, sponsor. Missing or
+	// "unknown" means the event does not say, and such attrs pass every rule.
+	Attrs         map[string]string `protobuf:"bytes,5,rep,name=attrs,proto3" json:"attrs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +137,13 @@ func (x *MatchRequest) GetIndexVersion() int64 {
 func (x *MatchRequest) GetShardIds() []int32 {
 	if x != nil {
 		return x.ShardIds
+	}
+	return nil
+}
+
+func (x *MatchRequest) GetAttrs() map[string]string {
+	if x != nil {
+		return x.Attrs
 	}
 	return nil
 }
@@ -486,12 +496,17 @@ var File_wavelength_v1_match_proto protoreflect.FileDescriptor
 
 const file_wavelength_v1_match_proto_rawDesc = "" +
 	"\n" +
-	"\x19wavelength/v1/match.proto\x12\rwavelength.v1\"\x83\x01\n" +
+	"\x19wavelength/v1/match.proto\x12\rwavelength.v1\"\xfb\x01\n" +
 	"\fMatchRequest\x12\x19\n" +
 	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x16\n" +
 	"\x06vector\x18\x02 \x03(\x02R\x06vector\x12#\n" +
 	"\rindex_version\x18\x03 \x01(\x03R\findexVersion\x12\x1b\n" +
-	"\tshard_ids\x18\x04 \x03(\x05R\bshardIds\"R\n" +
+	"\tshard_ids\x18\x04 \x03(\x05R\bshardIds\x12<\n" +
+	"\x05attrs\x18\x05 \x03(\v2&.wavelength.v1.MatchRequest.AttrsEntryR\x05attrs\x1a8\n" +
+	"\n" +
+	"AttrsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"R\n" +
 	"\x05Match\x12\x15\n" +
 	"\x06sub_id\x18\x01 \x01(\tR\x05subId\x12\x14\n" +
 	"\x05score\x18\x02 \x01(\x02R\x05score\x12\x1c\n" +
@@ -538,7 +553,7 @@ func file_wavelength_v1_match_proto_rawDescGZIP() []byte {
 }
 
 var file_wavelength_v1_match_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_wavelength_v1_match_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_wavelength_v1_match_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_wavelength_v1_match_proto_goTypes = []any{
 	(FaultRequest_Kind)(0), // 0: wavelength.v1.FaultRequest.Kind
 	(*MatchRequest)(nil),   // 1: wavelength.v1.MatchRequest
@@ -548,21 +563,23 @@ var file_wavelength_v1_match_proto_goTypes = []any{
 	(*HealthResponse)(nil), // 5: wavelength.v1.HealthResponse
 	(*FaultRequest)(nil),   // 6: wavelength.v1.FaultRequest
 	(*FaultResponse)(nil),  // 7: wavelength.v1.FaultResponse
+	nil,                    // 8: wavelength.v1.MatchRequest.AttrsEntry
 }
 var file_wavelength_v1_match_proto_depIdxs = []int32{
-	2, // 0: wavelength.v1.MatchResponse.matches:type_name -> wavelength.v1.Match
-	0, // 1: wavelength.v1.FaultRequest.kind:type_name -> wavelength.v1.FaultRequest.Kind
-	1, // 2: wavelength.v1.Matcher.Match:input_type -> wavelength.v1.MatchRequest
-	4, // 3: wavelength.v1.Matcher.Health:input_type -> wavelength.v1.HealthRequest
-	6, // 4: wavelength.v1.Matcher.SetFault:input_type -> wavelength.v1.FaultRequest
-	3, // 5: wavelength.v1.Matcher.Match:output_type -> wavelength.v1.MatchResponse
-	5, // 6: wavelength.v1.Matcher.Health:output_type -> wavelength.v1.HealthResponse
-	7, // 7: wavelength.v1.Matcher.SetFault:output_type -> wavelength.v1.FaultResponse
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	8, // 0: wavelength.v1.MatchRequest.attrs:type_name -> wavelength.v1.MatchRequest.AttrsEntry
+	2, // 1: wavelength.v1.MatchResponse.matches:type_name -> wavelength.v1.Match
+	0, // 2: wavelength.v1.FaultRequest.kind:type_name -> wavelength.v1.FaultRequest.Kind
+	1, // 3: wavelength.v1.Matcher.Match:input_type -> wavelength.v1.MatchRequest
+	4, // 4: wavelength.v1.Matcher.Health:input_type -> wavelength.v1.HealthRequest
+	6, // 5: wavelength.v1.Matcher.SetFault:input_type -> wavelength.v1.FaultRequest
+	3, // 6: wavelength.v1.Matcher.Match:output_type -> wavelength.v1.MatchResponse
+	5, // 7: wavelength.v1.Matcher.Health:output_type -> wavelength.v1.HealthResponse
+	7, // 8: wavelength.v1.Matcher.SetFault:output_type -> wavelength.v1.FaultResponse
+	6, // [6:9] is the sub-list for method output_type
+	3, // [3:6] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_wavelength_v1_match_proto_init() }
@@ -576,7 +593,7 @@ func file_wavelength_v1_match_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wavelength_v1_match_proto_rawDesc), len(file_wavelength_v1_match_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

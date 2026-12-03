@@ -260,6 +260,33 @@
       "items": {
         "type": "string"
       }
+    },
+    "guard_flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "set by ingest's posting guard (hidden text, zero-width chars, injection lines) when it stripped something"
+    },
+    "field": {
+      "enum": [
+        "software",
+        "data",
+        "ml",
+        "security",
+        "infra",
+        "other_engineering",
+        "non_tech",
+        null
+      ],
+      "description": "set by ingest from title + category (JR-18)"
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "canonical skill names from radars/skills/tech.json (JR-19)"
     }
   }
 }

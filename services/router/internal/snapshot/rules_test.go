@@ -1,0 +1,71 @@
+package snapshot
+
+import "testing"
+
+func TestRulesAllows(t *testing.T) {
+	gb := func(r Rules) *Rules { r.Country = "GB"; return &r }
+	def := []string{"software", "data", "ml", "security", "infra"} // profile default
+	tests := []struct {
+		name  string
+		rules *Rules
+		attrs map[string]string
+		want  bool
+	}{
+		{"no rules never filters", nil, map[string]string{"seniority": "senior", "country": "US", "sponsor": "false"}, true},
+		{"empty rules never filters", &Rules{}, map[string]string{"seniority": "senior", "country": "US"}, true},
+		{"intern max, intern", &Rules{SeniorityMax: "intern"}, map[string]string{"seniority": "intern"}, true},
+		{"intern max, grad", &Rules{SeniorityMax: "intern"}, map[string]string{"seniority": "grad"}, false},
+		{"grad max, grad", &Rules{SeniorityMax: "grad"}, map[string]string{"seniority": "grad"}, true},
+		{"grad max, junior", &Rules{SeniorityMax: "grad"}, map[string]string{"seniority": "junior"}, false},
+		{"junior max, junior", &Rules{SeniorityMax: "junior"}, map[string]string{"seniority": "junior"}, true},
+		{"junior max, mid", &Rules{SeniorityMax: "junior"}, map[string]string{"seniority": "mid"}, false},
+		{"mid max, mid", &Rules{SeniorityMax: "mid"}, map[string]string{"seniority": "mid"}, true},
+		{"mid max, senior", &Rules{SeniorityMax: "mid"}, map[string]string{"seniority": "senior"}, false},
+		{"senior max, senior", &Rules{SeniorityMax: "senior"}, map[string]string{"seniority": "senior"}, true},
+		{"junior max, intern", &Rules{SeniorityMax: "junior"}, map[string]string{"seniority": "intern"}, true},
+		{"seniority unknown passes", &Rules{SeniorityMax: "junior"}, map[string]string{"seniority": "unknown"}, true},
+		{"seniority absent passes", &Rules{SeniorityMax: "junior"}, nil, true},
+		{"country match", gb(Rules{}), map[string]string{"country": "GB"}, true},
+		{"country match case-insensitive", gb(Rules{}), map[string]string{"country": "gb"}, true},
+		{"country mismatch", gb(Rules{}), map[string]string{"country": "US"}, false},
+		{"country mismatch, remote_ok but onsite", gb(Rules{RemoteOK: true}), map[string]string{"country": "US", "remote": "onsite"}, false},
+		{"country mismatch, remote but not remote_ok", gb(Rules{}), map[string]string{"country": "US", "remote": "remote"}, false},
+		{"country mismatch, remote_ok and remote", gb(Rules{RemoteOK: true}), map[string]string{"country": "US", "remote": "remote"}, true},
+		{"country unknown passes", gb(Rules{}), map[string]string{"country": "unknown"}, true},
+		{"country absent passes", gb(Rules{}), map[string]string{"seniority": "mid"}, true},
+		{"visa needed, sponsor false", &Rules{VisaNeeded: true}, map[string]string{"sponsor": "false"}, false},
+		{"visa needed, sponsor true", &Rules{VisaNeeded: true}, map[string]string{"sponsor": "true"}, true},
+		{"visa needed, sponsor unknown", &Rules{VisaNeeded: true}, map[string]string{"sponsor": "unknown"}, true},
+		{"visa needed, sponsor absent", &Rules{VisaNeeded: true}, nil, true},
+		{"visa not needed, sponsor false", &Rules{}, map[string]string{"sponsor": "false"}, true},
+		{"fields allow software", &Rules{Fields: def}, map[string]string{"field": "software"}, true},
+		{"fields allow ml", &Rules{Fields: def}, map[string]string{"field": "ml"}, true},
+		{"fields drop non_tech", &Rules{Fields: def}, map[string]string{"field": "non_tech"}, false},
+		{"fields drop other_engineering", &Rules{Fields: def}, map[string]string{"field": "other_engineering"}, false},
+		{"fields allow-list drops a tech field not listed", &Rules{Fields: []string{"software"}}, map[string]string{"field": "data"}, false},
+		{"fields unknown passes", &Rules{Fields: def}, map[string]string{"field": "unknown"}, true},
+		{"fields absent passes", &Rules{Fields: def}, nil, true},
+		{"no fields allows non_tech", &Rules{}, map[string]string{"field": "non_tech"}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.rules.Allows(tc.attrs); got != tc.want {
+				t.Fatalf("Allows(%v) = %v, want %v", tc.attrs, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestScanAppliesRules(t *testing.T) {
+	s := &Shard{Dim: 2, Vecs: []float32{1, 0, 1, 0}, Subs: []Sub{
+		{SubID: "research", Threshold: 0.5},
+		{SubID: "job", Threshold: 0.5, Rules: &Rules{SeniorityMax: "junior"}},
+	}}
+	got := s.Scan([]float32{1, 0}, map[string]string{"seniority": "senior"}, nil)
+	if len(got) != 1 || got[0].SubID != "research" {
+		t.Fatalf("got %+v, want only research", got)
+	}
+	if got := s.Scan([]float32{1, 0}, nil, nil); len(got) != 2 {
+		t.Fatalf("unknown attrs: got %+v, want both", got)
+	}
+}

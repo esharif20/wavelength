@@ -1,0 +1,977 @@
+{
+ "source": "slugs verified 2026-12-02 against the public board APIs; see seed/README.md",
+ "companies": [
+  {
+   "name": "Monzo",
+   "domain": "monzo.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "monzo"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Stripe",
+   "domain": "stripe.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "stripe"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Deliveroo",
+   "domain": "deliveroo.co.uk",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "deliveroo"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Cloudflare",
+   "domain": "cloudflare.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "cloudflare"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Datadog",
+   "domain": "datadoghq.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "datadog"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Databricks",
+   "domain": "databricks.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "databricks"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "GitLab",
+   "domain": "gitlab.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "gitlab"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Elastic",
+   "domain": "elastic.co",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "elastic"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "MongoDB",
+   "domain": "mongodb.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "mongodb"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Figma",
+   "domain": "figma.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "figma"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Airbnb",
+   "domain": "airbnb.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "airbnb"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Anthropic",
+   "domain": "anthropic.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "anthropic"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Wise",
+   "domain": "wise.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "wise"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "GoCardless",
+   "domain": "gocardless.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "gocardless"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Graphcore",
+   "domain": "graphcore.ai",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "graphcore"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Intercom",
+   "domain": "intercom.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "intercom"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Jane Street",
+   "domain": "janestreet.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "janestreet"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "LaunchDarkly",
+   "domain": "launchdarkly.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "launchdarkly"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Okta",
+   "domain": "okta.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "okta"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "OVO Energy",
+   "domain": "ovoenergy.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "ovoenergy"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "PagerDuty",
+   "domain": "pagerduty.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "pagerduty"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Peak AI",
+   "domain": "peak.ai",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "peak"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Pinterest",
+   "domain": "pinterest.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "pinterest"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "PlanetScale",
+   "domain": "planetscale.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "planetscale"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Reddit",
+   "domain": "reddit.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "reddit"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Robinhood",
+   "domain": "robinhood.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "robinhood"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Samsara",
+   "domain": "samsara.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "samsara"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Scale AI",
+   "domain": "scale.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "scaleai"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "SumUp",
+   "domain": "sumup.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "sumup"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Tailscale",
+   "domain": "tailscale.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "tailscale"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Trustpilot",
+   "domain": "trustpilot.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "trustpilot"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Twilio",
+   "domain": "twilio.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "twilio"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Typeform",
+   "domain": "typeform.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "typeform"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Vercel",
+   "domain": "vercel.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "vercel"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Coinbase",
+   "domain": "coinbase.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "coinbase"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Asana",
+   "domain": "asana.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "asana"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Cleo",
+   "domain": "meetcleo.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "cleo"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Cockroach Labs",
+   "domain": "cockroachlabs.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "cockroachlabs"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Discord",
+   "domain": "discord.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "discord"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Duolingo",
+   "domain": "duolingo.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "duolingo"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Fastly",
+   "domain": "fastly.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "fastly"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Fivetran",
+   "domain": "fivetran.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "fivetran"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Grafana Labs",
+   "domain": "grafana.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "grafanalabs"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Palantir",
+   "domain": "palantir.com",
+   "ats": {
+    "type": "lever",
+    "slug": "palantir"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Spotify",
+   "domain": "spotify.com",
+   "ats": {
+    "type": "lever",
+    "slug": "spotify"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Binance",
+   "domain": "binance.com",
+   "ats": {
+    "type": "lever",
+    "slug": "binance"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Outreach",
+   "domain": "outreach.io",
+   "ats": {
+    "type": "lever",
+    "slug": "outreach"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Shield AI",
+   "domain": "shield.ai",
+   "ats": {
+    "type": "lever",
+    "slug": "shieldai"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Sonar",
+   "domain": "sonarsource.com",
+   "ats": {
+    "type": "lever",
+    "slug": "sonarsource"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Ramp",
+   "domain": "ramp.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "ramp"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Notion",
+   "domain": "notion.so",
+   "ats": {
+    "type": "ashby",
+    "slug": "notion"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "OpenAI",
+   "domain": "openai.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "openai"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Linear",
+   "domain": "linear.app",
+   "ats": {
+    "type": "ashby",
+    "slug": "linear"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Deel",
+   "domain": "deel.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "deel"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Supabase",
+   "domain": "supabase.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "supabase"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Replit",
+   "domain": "replit.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "replit"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Perplexity",
+   "domain": "perplexity.ai",
+   "ats": {
+    "type": "ashby",
+    "slug": "perplexity"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "ElevenLabs",
+   "domain": "elevenlabs.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "elevenlabs"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Synthesia",
+   "domain": "synthesia.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "synthesia"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Wayve",
+   "domain": "wayve.ai",
+   "ats": {
+    "type": "ashby",
+    "slug": "wayve"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Cohere",
+   "domain": "cohere.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "cohere"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Sanity",
+   "domain": "sanity.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "sanity"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "PostHog",
+   "domain": "posthog.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "posthog"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Modal",
+   "domain": "modal.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "modal"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Zapier",
+   "domain": "zapier.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "zapier"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Docker",
+   "domain": "docker.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "docker"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Multiverse",
+   "domain": "multiverse.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "multiverse"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Lovable",
+   "domain": "lovable.dev",
+   "ats": {
+    "type": "ashby",
+    "slug": "lovable"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Harvey",
+   "domain": "harvey.ai",
+   "ats": {
+    "type": "ashby",
+    "slug": "harvey"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Poolside",
+   "domain": "poolside.ai",
+   "ats": {
+    "type": "ashby",
+    "slug": "poolside"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "n8n",
+   "domain": "n8n.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "n8n"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Raycast",
+   "domain": "raycast.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "raycast"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Neon",
+   "domain": "neon.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "neon"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Resend",
+   "domain": "resend.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "resend"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Clerk",
+   "domain": "clerk.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "clerk"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Temporal Technologies",
+   "domain": "temporal.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "temporal"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Snowflake",
+   "domain": "snowflake.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "snowflake"
+   },
+   "stage": "big",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Benchling",
+   "domain": "benchling.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "benchling"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Plaid",
+   "domain": "plaid.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "plaid"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Airtable",
+   "domain": "airtable.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "airtable"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech"
+   ]
+  },
+  {
+   "name": "Phantom",
+   "domain": "phantom.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "phantom"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech"
+   ]
+  }
+ ]
+}

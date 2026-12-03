@@ -1,0 +1,193 @@
+package sources
+
+import (
+	"context"
+	"encoding/xml"
+	"fmt"
+	"html"
+	"io"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/esharif20/wavelength/services/ingest/internal/clean"
+	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+)
+
+func listItems(h string) []string { return clean.ListItems(h) }
+
+type workableJob struct {
+	Title       string `xml:"title"`
+	Date        string `xml:"date"`
+	Ref         string `xml:"referencenumber"`
+	URL         string `xml:"url"`
+	Company     string `xml:"company"`
+	City        string `xml:"city"`
+	Country     string `xml:"country"`
+	Remote      string `xml:"remote"`
+	Description string `xml:"description"`
+	Experience  string `xml:"experience"`
+	Category    string `xml:"category"`
+}
+
+// ParseWorkable streams the Workable feed and keeps UK rows. The full feed is
+// about 870 MB, so it is decoded one <job> at a time and never held whole.
+// The feed has one row per location; rows sharing an apply URL are one job,
+// and the first row wins.
+func ParseWorkable(r io.Reader, s Source) ([]jobs.Posting, error) {
+	d := xml.NewDecoder(r)
+	seen := map[string]bool{}
+	var out []jobs.Posting
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok || se.Name.Local != "job" {
+			continue
+		}
+		var j workableJob
+		if err := d.DecodeElement(&j, &se); err != nil {
+			return out, err
+		}
+		if jobs.Country(j.Country) != "GB" || seen[j.URL] {
+			continue
+		}
+		seen[j.URL] = true
+		loc := jobs.Location{Raw: strings.Trim(j.City+", "+j.Country, ", "), Country: jobs.Str("GB"), City: jobs.Str(j.City)}
+		slug := Slug(j.Company)
+		out = append(out, jobs.Posting{
+			Source: Workable, SourceID: j.Ref, Scope: s.ID,
+			ATS:     &jobs.ATS{Type: Workable, Slug: slug, JobID: j.Ref},
+			Company: jobs.Company{ID: slug, Name: j.Company},
+			Title:   j.Title, HTML: j.Description,
+			Location: loc, Remote: jobs.RemoteFrom(j.Remote), Seniority: j.Experience, Category: j.Category,
+			PublishedAt: parseTime([]string{time.RFC1123, time.RFC1123Z, time.RFC3339}, j.Date),
+			URL:         j.URL, ApplyURL: j.URL,
+		})
+	}
+}
+
+var hnMonth = regexp.MustCompile(`^Ask HN: Who is hiring\? \((\w+ \d{4})\)$`)
+
+// fetchHN finds this month's "Who is hiring?" story and reads its top-level
+// comments. Before the month's thread is posted it falls back to the latest.
+func fetchHN(ctx context.Context, g Getter, s Source, v fetch.Validators, now time.Time) (Result, error) {
+	resp, err := g.Get(ctx, s.URL+"/search_by_date?tags=story,author_whoishiring&hitsPerPage=10", fetch.Validators{})
+	if err != nil {
+		return Result{}, err
+	}
+	var stories struct {
+		Hits []struct {
+			Title    string `json:"title"`
+			ObjectID string `json:"objectID"`
+		} `json:"hits"`
+	}
+	err = decode(resp.Body, &stories)
+	resp.Body.Close()
+	if err != nil {
+		return Result{}, err
+	}
+	want := now.UTC().Format("January 2006")
+	var storyID string
+	for _, h := range stories.Hits {
+		m := hnMonth.FindStringSubmatch(h.Title)
+		if m == nil {
+			continue
+		}
+		if storyID == "" || m[1] == want {
+			storyID = h.ObjectID
+		}
+		if m[1] == want {
+			break
+		}
+	}
+	if storyID == "" {
+		return Result{}, fmt.Errorf("hn: no Who is hiring story")
+	}
+	resp, err = g.Get(ctx, s.URL+"/search?tags=comment,story_"+url.QueryEscape(storyID)+"&hitsPerPage=1000", v)
+	if err != nil {
+		return Result{}, err
+	}
+	defer resp.Body.Close()
+	ps, err := ParseHN(resp.Body, storyID, s)
+	return Result{Postings: ps, Validators: resp.Validators}, err
+}
+
+var hnRole = regexp.MustCompile(`(?i)\b(engineers?|developers?|scientists?|designers?|managers?|analysts?|researchers?|architects?|sre|devops|interns?|roles|positions|lead|founding|cto|head of)\b`)
+
+// ParseHN reads top-level comments that follow the thread's
+// "Company | Role | Location | ..." first-line convention. Replies and
+// comments without at least two pipes are not job posts.
+func ParseHN(r io.Reader, storyID string, s Source) ([]jobs.Posting, error) {
+	var body struct {
+		Hits []struct {
+			ObjectID    string `json:"objectID"`
+			CommentText string `json:"comment_text"`
+			CreatedAt   string `json:"created_at"`
+			ParentID    int64  `json:"parent_id"`
+		} `json:"hits"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	var out []jobs.Posting
+	for _, h := range body.Hits {
+		if fmt.Sprint(h.ParentID) != storyID {
+			continue
+		}
+		first := h.CommentText
+		if i := strings.Index(first, "<p>"); i >= 0 {
+			first = first[:i]
+		}
+		first = html.UnescapeString(stripTags(first))
+		parts := strings.Split(first, "|")
+		if len(parts) < 3 {
+			continue
+		}
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
+		company := parts[0]
+		title := ""
+		var loc jobs.Location
+		for _, p := range parts[1:] {
+			if title == "" && hnRole.MatchString(p) {
+				title = p
+				continue
+			}
+			if loc.Country == nil {
+				if l := jobs.ParseLocation(p); l.Country != nil {
+					loc = l
+				}
+			}
+		}
+		if title == "" {
+			title = parts[1]
+		}
+		if loc.Raw == "" {
+			loc.Raw = strings.Join(parts[2:], " | ")
+		}
+		full := html.UnescapeString(h.CommentText)
+		out = append(out, jobs.Posting{
+			Source: HNHiring, SourceID: h.ObjectID, Scope: s.ID,
+			Company: jobs.Company{ID: Slug(company), Name: company},
+			Title:   title, HTML: h.CommentText,
+			Location: loc, Remote: jobs.Remote(first),
+			Sponsor:     jobs.SponsorFromText(first + "\n" + stripTags(full)),
+			PublishedAt: parseTime([]string{time.RFC3339}, h.CreatedAt),
+			URL:         "https://news.ycombinator.com/item?id=" + h.ObjectID,
+		})
+	}
+	return out, nil
+}
+
+var tagRe = regexp.MustCompile(`<[^>]*>`)
+
+func stripTags(s string) string { return tagRe.ReplaceAllString(s, " ") }

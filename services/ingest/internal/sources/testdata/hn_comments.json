@@ -1,0 +1,38 @@
+{
+ "hits": [
+  {
+   "objectID": "50734886",
+   "author": "ddp26",
+   "comment_text": "FutureSearch | Research Scientist | REMOTE (London, SF) | Full-time |  $160k - $250k + equity | <a href=\"https:&#x2F;&#x2F;futuresearch.ai\" rel=\"nofollow\">https:&#x2F;&#x2F;futuresearch.ai</a><p>Note: I advertised other (non-technical) roles in last month&#x27;s &quot;Who is hiring?&quot; thread. I&#x27;m posting this month for Research Scientists, other roles are also at the link below.<p>FutureSearch builds AI that predicts the future. You can see our public track record on our site. We launched the FutureSearch product this August. We also publish papers, benchmarks, and datasets, and do work for frontier AI labs.<p>I&#x27;m the CEO, previously CTO of Metaculus and creator of Google&#x27;s current internal prediction market. FutureSearch is 11 people, remote-first and concentrated in London.<p>See the jobs and apply at <a href=\"https:&#x2F;&#x2F;futuresearch.ai&#x2F;careers&#x2F;\" rel=\"nofollow\">https:&#x2F;&#x2F;futuresearch.ai&#x2F;careers&#x2F;</a>",
+   "created_at": "2026-12-02T19:51:11Z",
+   "parent_id": 50716606,
+   "story_id": 50716606
+  },
+  {
+   "objectID": "50734772",
+   "author": "jayehackett1",
+   "comment_text": "VENNE | Multiple senior roles across product, marketing and commercial | London (UK) | Onsite 3+ days&#x2F;week<p>We&#x27;re the fraud bureau. AI has made fraud cheap and easy. We pool fraud reports and do active monitoring to help businesses spot fraud they can&#x27;t see alone.<p>I&#x27;m the CTO. We&#x27;re doubling our team size as we scale toward series A, and looking for:<p>- Founding marketing lead<p>- Founding account executives<p>- Data engineers<p>- AI&#x2F;ML engineers<p>- Finance and office manager (ideal for a startup keen bean!)<p>All roles come with competitive salary and generous equity. See more and apply: <a href=\"https:&#x2F;&#x2F;careers.venne.tech&#x2F;\" rel=\"nofollow\">https:&#x2F;&#x2F;careers.venne.tech&#x2F;</a>",
+   "created_at": "2026-12-02T19:44:01Z",
+   "parent_id": 50716606,
+   "story_id": 50716606
+  },
+  {
+   "objectID": "50738123",
+   "author": "mayankpm",
+   "comment_text": "Location: Amherst, MA, USA<p>Remote: Yes, also open to hybrid or onsite<p>Willing to relocate: Yes<p>Technologies: C++20, C, Python, Java, Linux, epoll, multithreading, Raft, LSM trees, Docker, Kubernetes, Kafka, AWS, Git, CI&#x2F;CD<p>R\u00e9sum\u00e9&#x2F;CV: <a href=\"https:&#x2F;&#x2F;drive.google.com&#x2F;file&#x2F;d&#x2F;1SoMwsUomynAbt-Xh5oWdBNsL5nVmYlUD&#x2F;view?usp=sharing\" rel=\"nofollow\">https:&#x2F;&#x2F;drive.google.com&#x2F;file&#x2F;d&#x2F;1SoMwsUomynAbt-Xh5oWdBNsL5nV...</a><p>Email: mayankpm285@gmail.com<p>MS CS student at UMass Amherst (graduating May 2028), looking for a systems software role: a Spring 2027 co-op (Jan to May) or a Summer 2027 internship.<p>What I&#x27;ve built, all open source:<p>Distributed key value store in C++20: sharded and 3x replicated, Raft consensus with ReadIndex reads over an LSM tree engine (WAL, SSTables, bloom filters, leveled compaction). 36.7k puts&#x2F;s at 0.84 ms p99 on a 3 node loopback cluster. A linearizability checker run under simulated crashes, partitions and message loss caught all three bugs I planted.\n<a href=\"https:&#x2F;&#x2F;github.com&#x2F;mayankpm&#x2F;distributed-kv-store\" rel=\"nofollow\">https:&#x2F;&#x2F;github.com&#x2F;mayankpm&#x2F;distributed-kv-store</a><p>Hybrid L4&#x2F;L7 load balancer in C++20 on non-blocking epoll I&#x2F;O: about 100k requests&#x2F;s on 8 threads, about 60 us added p50 latency, failover with 0 errors across 300k+ requests per run, 48 tests in CI with sanitizers.\n<a href=\"https:&#x2F;&#x2F;github.com&#x2F;mayankpm&#x2F;hybrid-load-balancer\" rel=\"nofollow\">https:&#x2F;&#x2F;github.com&#x2F;mayankpm&#x2F;hybrid-load-balancer</a><p>Low latency order book in C++: 36.4M messages&#x2F;s on one thread (27 ns&#x2F;message), 4.1x a std::map baseline on Linux, differentially tested against it on 5M messages.\n<a href=\"https:&#x2F;&#x2F;github.com&#x2F;mayankpm&#x2F;low-latency-orderbook\" rel=\"nofollow\">https:&#x2F;&#x2F;github.com&#x2F;mayankpm&#x2F;low-latency-orderbook</a><p>Before grad school I spent a year full time at Manhattan Associates building Java and Kafka microservices on Oracle Cloud, and I was my team&#x27;s go-to person for Docker and Kubernetes.",
+   "created_at": "2026-12-02T23:28:09Z",
+   "parent_id": 50716606,
+   "story_id": 50716606
+  },
+  {
+   "objectID": "50737934",
+   "author": "saleh_mobashar",
+   "comment_text": "Applied! Loved the puzzle approach. It as not too complex nor something a bot could do.",
+   "created_at": "2026-12-02T23:09:27Z",
+   "parent_id": 50716993,
+   "story_id": 50716606
+  }
+ ],
+ "nbHits": 4,
+ "nbPages": 1
+}

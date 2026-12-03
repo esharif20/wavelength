@@ -3,7 +3,7 @@
 set -e
 E=http://pubsub:8085/v1/projects/wavelength-local
 until curl -sf "$E/topics" >/dev/null; do sleep 1; done
-for t in events.raw events.embedded matches matches.dlq lab.runs; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq; do
   curl -s -X PUT "$E/topics/$t" >/dev/null
 done
 push() { # name topic endpoint [dlq]
@@ -15,5 +15,8 @@ push embedder-push events.raw http://embedder:8001/push
 push router-push events.embedded http://router:8002/push
 push api-matches matches http://api:8000/push/matches matches.dlq
 ACK=600 push ingest-lab lab.runs http://ingest:8003/push/lab-run
-curl -s -X PUT "$E/subscriptions/matches-dlq-pull" -H 'content-type: application/json' -d '{"topic":"projects/wavelength-local/topics/matches.dlq"}' >/dev/null
+ACK=300 push tailor-push tailor.requests http://tailor:8005/push/tailor tailor.dlq
+for d in matches tailor; do
+  curl -s -X PUT "$E/subscriptions/$d-dlq-pull" -H 'content-type: application/json' -d "{\"topic\":\"projects/wavelength-local/topics/$d.dlq\"}" >/dev/null
+done
 echo "pubsub topics and subscriptions ready"

@@ -45,6 +45,10 @@ push api-matches matches api /push/matches "$API_PUSH_AUDIENCE" matches.dlq
 # A Lab run's push returns only after the replay is published, which takes
 # count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
 push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600
+# A tailoring makes several Gemini calls per bullet, so give it 300 s.
+push tailor-push tailor.requests tailor /push/tailor "$(url tailor)" tailor.dlq 300
 
-g pubsub subscriptions describe matches-dlq-pull >/dev/null 2>&1 ||
-  g pubsub subscriptions create matches-dlq-pull --topic matches.dlq --message-retention-duration 7d >/dev/null
+for dlq in matches tailor; do
+  g pubsub subscriptions describe "${dlq}-dlq-pull" >/dev/null 2>&1 ||
+    g pubsub subscriptions create "${dlq}-dlq-pull" --topic "${dlq}.dlq" --message-retention-duration 7d >/dev/null
+done

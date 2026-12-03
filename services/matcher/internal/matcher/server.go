@@ -178,7 +178,7 @@ func (s *Server) Match(ctx context.Context, req *wavelengthv1.MatchRequest) (*wa
 			return nil, status.Errorf(codes.FailedPrecondition, "shard %d is not placed on %s", id, s.workerID)
 		}
 		if sh, ok := ix.Shards[id]; ok {
-			found = sh.Scan(req.GetVector(), found)
+			found = sh.Scan(req.GetVector(), req.GetAttrs(), found)
 		}
 	}
 	end := s.now()
