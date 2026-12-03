@@ -103,6 +103,16 @@ func parseHex64(s string) (uint64, bool) {
 	return h, err == nil && len(s) == 16
 }
 
+// alertSource is the api's LinkedIn alert ingest (JR-34): its Events carry
+// a title and no ad, so a board posting of the same job replaces it.
+const alertSource = "linkedin_alert"
+
+// takesOver reports whether e should be published under other's event_id:
+// other is an alert e upgrades, or e's own job already stored under one.
+func takesOver(other Stored, e jobs.Event) bool {
+	return other.CanonicalKey == e.CanonicalKey || other.Source == alertSource
+}
+
 // dedupe finds an open stored job from another listing that this posting
 // duplicates. ok is false when the posting is a job of its own.
 func dedupe(ctx context.Context, st Store, e jobs.Event, scope string, h uint64) (Stored, bool, error) {
@@ -112,7 +122,15 @@ func dedupe(ctx context.Context, st Store, e jobs.Event, scope string, h uint64)
 	}
 	for _, c := range cands {
 		ch, ok := parseHex64(c.SimHash)
-		if !ok || !open(c) || c.Scope == scope || c.EventID == e.EventID {
+		if !ok || c.EventID == e.EventID {
+			continue
+		}
+		// This board's job stored under an alert's event_id (takesOver), in
+		// any state: it is this posting, seen again.
+		if c.CanonicalKey == e.CanonicalKey {
+			return c, true, nil
+		}
+		if !open(c) || c.Scope == scope {
 			continue
 		}
 		if jobs.Near(h, ch) && sameJob(e.CanonicalKey, c.CanonicalKey) {

@@ -41,6 +41,29 @@ type Index interface {
 	SharingBand(ctx context.Context, bands []string) ([]Known, error)
 }
 
+// Seen is what ingest's dedupe reads from events/{id} (simhash_bands,
+// canonical_key, source and so on). An alert's Event gets it too, so a
+// board posting of the same job arriving later collapses into the alert's
+// event_id instead of publishing a second card.
+type Seen struct {
+	EventID      string
+	CanonicalKey string
+	SourceID     string
+	URL          string
+	Title        string
+	ContentHash  string
+	SimHash      string
+	Bands        []string
+	Company      struct{ ID, Name string }
+	Remote       string
+	At           time.Time
+}
+
+// Recorder stores Seen; FirestoreIndex is one.
+type Recorder interface {
+	Remember(ctx context.Context, s Seen) error
+}
+
 // Service publishes the jobs in an alert email.
 type Service struct {
 	Index  Index
@@ -142,6 +165,18 @@ func (s *Service) one(ctx context.Context, j Job) (string, bool, error) {
 	if err := s.Events.Publish(ctx, data); err != nil {
 		return "", false, fmt.Errorf("publish alert job: %w", err)
 	}
+	// Recorded after the publish, so a board posting never collapses into
+	// an Event that did not go out. A failure here is a 5xx: the script
+	// retries and the same event_id is published again.
+	if r, ok := s.Index.(Recorder); ok {
+		seen := Seen{EventID: id, CanonicalKey: key, SourceID: j.JobID, URL: url, Title: j.Title,
+			ContentHash: ev["content_hash"].(string), SimHash: fmt.Sprintf("%016x", h), Bands: Bands(h),
+			Remote: place.Remote, At: now}
+		seen.Company.ID, seen.Company.Name = CompanyName(j.Company), j.Company
+		if err := r.Remember(ctx, seen); err != nil {
+			return "", false, fmt.Errorf("record alert job: %w", err)
+		}
+	}
 	return id, false, nil
 }
 
@@ -170,7 +205,7 @@ func hexSum(s string) string {
 }
 
 // FirestoreIndex reads ingest's events docs (simhash_bands is written by
-// ingest for every job it publishes).
+// ingest for every job it publishes, and by Remember for alert jobs).
 type FirestoreIndex struct{ C *firestore.Client }
 
 func (f FirestoreIndex) SharingBand(ctx context.Context, bands []string) ([]Known, error) {
@@ -188,4 +223,18 @@ func (f FirestoreIndex) SharingBand(ctx context.Context, bands []string) ([]Know
 		out = append(out, k)
 	}
 	return out, nil
+}
+
+// Remember merges an alert job's dedupe fields into events/{id}, in the
+// shape ingest's store writes (services/ingest/internal/store), with
+// ingest_scope linkedin_alert so no board's closing pass touches it.
+func (f FirestoreIndex) Remember(ctx context.Context, s Seen) error {
+	_, err := f.C.Collection("events").Doc(s.EventID).Set(ctx, map[string]any{
+		"kind": "job", "source": "linkedin_alert", "source_id": s.SourceID, "url": s.URL, "title": s.Title,
+		"content_hash": s.ContentHash, "canonical_key": s.CanonicalKey, "lifecycle": "opened",
+		"ingest_scope": "linkedin_alert", "simhash": s.SimHash, "simhash_bands": s.Bands,
+		"company": map[string]any{"id": s.Company.ID, "name": s.Company.Name},
+		"remote":  s.Remote, "ingest_at": s.At,
+	}, firestore.MergeAll)
+	return err
 }
