@@ -309,6 +309,8 @@ export function createSampleStore(): JobsApi {
       sweepStart = now;
       return delay({ started: true }, 500);
     },
+    async addPushDevice(t) { need(); if (!t) throw new ApiRequestError(400, "invalid", "No token."); return delay(undefined); },
+    async removePushDevice() { need(); return delay(undefined); },
     async calendarToken() { need(); const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
     async deleteCalendarToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },

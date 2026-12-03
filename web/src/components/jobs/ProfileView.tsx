@@ -7,6 +7,7 @@ import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
+import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../lib/push";
 
 export function ProfileView() {
   const { profile, sample } = useJobs();
@@ -19,6 +20,7 @@ export function ProfileView() {
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
           <Steps p={p} />
           <UploadBox has={!!p} />
+          {p && !sample && <NotifyMe />}
           {p && !sample && <CalendarFeed />}
           {p && <DeleteData />}
         </div>
@@ -102,6 +104,62 @@ function UploadBox({ has }: { has: boolean }) {
         The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.
       </p>
       {msg && <p className={`t-meta m-0 ${msg.ok ? "text-match-text" : "text-fault"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
+    </div>
+  );
+}
+
+/**
+ * JR-32b: push to this device. Asks for permission only when clicked, then registers the FCM token with the
+ * api (POST /push/devices). Notifications carry a title, a company and a link: no CV text.
+ */
+function NotifyMe() {
+  const { api } = useJobs();
+  const push = pushPlatform();
+  const [on, setOn] = useState(() => !!savedToken() && push.supported() && push.permission() === "granted");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true); setMsg(null);
+    try { await f(); } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "That didn't work." }); } finally { setBusy(false); }
+  };
+  const enable = () => run(async () => {
+    const perm = push.permission() === "granted" ? "granted" : await push.requestPermission();
+    if (perm !== "granted") { setMsg({ ok: false, text: perm === "denied" ? "Notifications are blocked for this site. Allow them in the browser's site settings, then try again." : "No notifications without permission." }); return; }
+    const token = await push.token();
+    await api.addPushDevice(token);
+    saveToken(token); setOn(true);
+    setMsg({ ok: true, text: "This device will get a notification for new picks, hiring-soon companies, ready ladders and closing deadlines." });
+  });
+  const disable = () => run(async () => {
+    const token = savedToken();
+    if (token) await api.removePushDevice(token);
+    await push.forget();
+    saveToken(null); setOn(false);
+    setMsg({ ok: true, text: "Notifications off for this device." });
+  });
+  const test = () => run(async () => { await push.test(); setMsg({ ok: true, text: "Test sent. It should show on this device now." }); });
+  const ios = isIos();
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+      <span className="t-label">Notify me</span>
+      {!push.supported() ? (
+        <p className="t-meta m-0">{ios && !isStandalone() ? "On iPhone, add Wavelength to your Home Screen first (Share, then Add to Home Screen), then open it from there. Needs iOS 16.4 or later." : "This browser can't show push notifications."}</p>
+      ) : (
+        <>
+          <p className="t-meta m-0">A notification on this device when a job reaches you, even with the tab closed.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {on ? (
+              <>
+                <span className="pill match t-label">On for this device</span>
+                <button type="button" className="btn ghost t-tab" onClick={() => void test()} disabled={busy}>Send a test</button>
+                <button type="button" className="btn ghost t-tab" onClick={() => void disable()} disabled={busy}>Turn off</button>
+              </>
+            ) : <button type="button" className="btn ghost t-tab" onClick={() => void enable()} disabled={busy}>Notify me on this device</button>}
+          </div>
+          {ios && <p className="t-meta m-0">iPhone needs iOS 16.4 or later, with Wavelength added to the Home Screen.</p>}
+        </>
+      )}
+      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
     </div>
   );
 }
