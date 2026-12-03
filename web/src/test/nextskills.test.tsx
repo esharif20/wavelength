@@ -52,6 +52,13 @@ describe("What to learn next", () => {
     }
   });
 
+  it("starts folded inside the Market dock", async () => {
+    render(<NextSkills load={() => Promise.resolve(data)} bare />);
+    const list = await screen.findByRole("list", { name: /Skills to add/ });
+    expect(within(list).getAllByRole("button")[0].getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("heading", { name: "What to learn or put on your CV next" })).toBeTruthy();
+  });
+
   it("has no axe violations", async () => {
     const axe = (await import("axe-core")).default;
     const { container } = render(<NextSkills load={() => Promise.resolve(data)} />);

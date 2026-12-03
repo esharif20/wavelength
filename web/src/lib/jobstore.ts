@@ -459,7 +459,7 @@ export function createSampleStore(): JobsApi {
       need();
       // Fictional numbers in the shape of GET /market/next, from the sample jobs' own skills.
       const pool = jobs.filter((j) => !j.application || j.application.state !== "skipped");
-      const bar = 0.62;
+      const bar = profile?.threshold ?? BAR;
       const by = new Map<string, InboxItem[]>();
       for (const j of pool) for (const sk of j.event.skills ?? []) if (!covered(sk).covered) by.set(sk, [...(by.get(sk) ?? []), j]);
       const skills = [...by].map(([skill, js], i) => {
