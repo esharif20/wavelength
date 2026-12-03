@@ -23,7 +23,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/calendar/token`, () => run("POST", "/calendar/token", undefined, () => store().calendarToken())),
     http.delete(`${base}/calendar/token`, () => run("DELETE", "/calendar/token", undefined, () => store().deleteCalendarToken())),
     http.get(`${base}/mail/proposals`, () => run("GET", "/mail/proposals", undefined, () => store().mailProposals())),
-    http.post(`${base}/mail/proposals/:id/confirm`, ({ params }) => run("POST", `/mail/proposals/${params.id}/confirm`, undefined, () => store().confirmProposal(String(params.id)))),
+    http.post(`${base}/mail/proposals/:id/confirm`, async ({ request, params }) => { const b = await request.json().catch(() => ({})) as { application_id?: string }; return run("POST", `/mail/proposals/${params.id}/confirm`, b, () => store().confirmProposal(String(params.id), b.application_id)); }),
     http.post(`${base}/mail/proposals/:id/dismiss`, ({ params }) => run("POST", `/mail/proposals/${params.id}/dismiss`, undefined, () => store().dismissProposal(String(params.id)))),
     http.get(`${base}/email-ingest/accounts`, () => run("GET", "/email-ingest/accounts", undefined, () => store().emailAccounts())),
     http.post(`${base}/email-ingest/accounts`, async ({ request }) => { const b = await json(request); return run("POST", "/email-ingest/accounts", b, () => store().addEmailAccount(b.label)); }),
