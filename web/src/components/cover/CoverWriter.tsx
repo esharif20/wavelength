@@ -32,19 +32,27 @@ export function CoverWriter({ source, dials, onDials, onRestart, renderText, fil
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // The dials the open stream was written with: a release that lands back on them changes nothing, and
+  // reopening would cost a model call.
+  const streamed = useRef<Dials>(dials);
   useEffect(() => {
     if (!source) return;
     let live = true;
     setError(null);
+    // One iterator per effect run, returned on cleanup, so StrictMode's second run gets a fresh stream
+    // rather than a finished one (a source may hand out a new iterator each time it is asked).
+    const it = source[Symbol.asyncIterator]();
     (async () => {
-      try { for await (const e of source) { if (!live) return; dispatch(e); } }
+      try { for (;;) { const r = await it.next(); if (!live || r.done) return; dispatch(r.value); } }
       catch (err) { if (live) setError(err instanceof Error ? err.message : "The stream stopped"); }
     })();
-    return () => { live = false; };
+    return () => { live = false; void it.return?.(undefined)?.catch(() => {}); };
   }, [source]);
 
   function commit(next: Dials) {
     onDials(next);
+    if (DIAL_LABELS.every((d) => next[d.key] === streamed.current[d.key])) return;
+    streamed.current = next;
     // Text already shown stays; the writer continues after the last finished sentence.
     const n = finishedCount(stateRef.current);
     dispatch({ type: "cancel", from: n });
