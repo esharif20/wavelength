@@ -335,6 +335,41 @@ describe("Search, sweep and market", () => {
   });
 });
 
+describe("Mounted panels (JR-25, JR-28)", () => {
+  it("writes the cover note over the JR-24 stream and reopens from the shown text when a dial moves", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    const text = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    expect(text).toHaveTextContent(/^I am applying for the Backend Engineer role at Acme\./);
+    const first = log.find((c) => c.path.startsWith("/cover/"))!;
+    expect(first.path).toMatch(/warmth=0\.50&technical=0\.50&length=0\.50$/);
+    // A dial change reopens with from = the sentences already shown.
+    const length = within(stage).getByRole("slider", { name: /Length/ });
+    // jsdom's range input ignores arrow keys, so set the value as the browser would, then release the key.
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(length, { target: { value: "0.55" } });
+    fireEvent.keyUp(length, { key: "ArrowRight" });
+    await waitFor(() => expect(log.filter((c) => c.path.startsWith("/cover/")).length).toBe(2));
+    expect(log.filter((c) => c.path.startsWith("/cover/"))[1].path).toMatch(/length=0\.55&from=I\+am\+applying/);
+  }, 15000);
+
+  it("asks What if beside the market, and Taste accepts a proposal into the profile's dials", async () => {
+    await at("#/search");
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText("Skills to add"), "Rust");
+    await u.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sent("POST", "/whatif")[0]?.body).toEqual({ skills: ["Rust"] }));
+    location.hash = "#/profile";
+    await u.click(await screen.findByRole("button", { name: /^Accept change to / }));
+    await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual(expect.objectContaining({ weights: expect.objectContaining({ Systems: 0.45 }) })));
+  });
+});
+
 describe("Apply queue", () => {
   const column = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name} \\d+$`) });
 
