@@ -32,7 +32,12 @@ export function App() {
 
   // Opening the app wakes the scale-to-zero services so the first Event doesn't pay every cold start.
   // Once per api: StrictMode runs effects twice, and the second call would only hit the rate limit (429).
-  useEffect(() => { if (woken.has(api)) return; woken.add(api); api.wake().catch(() => {}); }, [api]);
+  // Also once per minute across reloads: a quick reload would only hit the rate limit (429) and put an error in the console.
+  useEffect(() => {
+    if (woken.has(api)) return; woken.add(api);
+    try { const at = Number(sessionStorage.getItem("wl.woke") ?? 0); if (Date.now() - at < 60_000) return; sessionStorage.setItem("wl.woke", String(Date.now())); } catch { /* private mode */ }
+    api.wake().catch(() => {});
+  }, [api]);
   // Moving between views puts focus on the new view for screen reader users.
   useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); }, [route.view]);
 

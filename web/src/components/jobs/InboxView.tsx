@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
-import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
+import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type ActivityEvent, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment, Working } from "../bits";
@@ -22,6 +22,7 @@ import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import type { ExtraSkip } from "./WhyJob";
+import { SHOW_ANYWAY } from "./TodayRadar";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
@@ -87,11 +88,26 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const saved = profile.state === "ready" ? profile.data.weights : undefined;
   const rank = (xs: InboxItem[]) => { const w = live ?? saved; return w && basis ? rerankInbox(xs, basis, w) : xs; };
   const hb = useHideBlocked();
+  // "Show anyway" on a job the rules removed: it joins today's list at once (the api learns from the label; its list may take a refill).
+  const [forced, setForced] = useState<InboxItem[]>([]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const ev = (e as CustomEvent<ActivityEvent>).detail;
+      setForced((f) => (f.some((x) => x.event_id === ev.event_id) ? f : [{
+        event_id: ev.event_id, kind: "job", score: ev.score, threshold: ev.bar, contributions: {}, shown_anyway: true,
+        event: { title: ev.title, url: ev.url, source: "", published_at: "", company: ev.company },
+      } as unknown as InboxItem, ...f]));
+    };
+    window.addEventListener(SHOW_ANYWAY, on);
+    return () => window.removeEventListener(SHOW_ANYWAY, on);
+  }, []);
   const top0 = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const below0 = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const older0 = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   // The owner's choice (off by default): jobs the ad says they can't apply to fold away, counted, with the sentence.
-  const top = top0.filter((x) => !hb.isBlocked(x)), below = below0.filter((x) => !hb.isBlocked(x)), older = older0.filter((x) => !hb.isBlocked(x));
+  const real = new Set([...top0, ...below0, ...older0].map((x) => x.event_id));
+  const withForced = forced.filter((f) => !real.has(f.event_id)).reduce((xs, f) => { const i = xs.findIndex((x) => x.score < f.score); return i < 0 ? [...xs, f] : [...xs.slice(0, i), f, ...xs.slice(i)]; }, top0); // each lands by its score; the api's own order (evidence) is untouched
+  const top = withForced.filter((x) => !hb.isBlocked(x)), below = below0.filter((x) => !hb.isBlocked(x)), older = older0.filter((x) => !hb.isBlocked(x));
   const cant = [...top0, ...below0, ...older0].filter((x) => hb.isBlocked(x));
   const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
@@ -440,6 +456,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
           <MatchBadge score={it.score} bar={it.threshold} />
+          {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-label">Shown anyway</span>}
           <BandBadge e={it.eligibility} />
           <RoleBadge title={it.event.title} seniority={it.event.seniority} />
           <SourceMark source={it.event.source} compact />

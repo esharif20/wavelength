@@ -4,7 +4,7 @@ import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
-import { UploadProgress, type UploadStage } from "./UploadProgress";
+import { STAGES, UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
@@ -20,6 +20,8 @@ export function ProfileView() {
   const { profile, sample } = useJobs();
   if (profile.state === "error" && !noProfile(profile)) return <ProfileError load={profile} />;
   const p = profile.state === "ready" ? profile.data : null;
+  // The stage beside the upload says what the upload is doing, not "No CV yet" (e2e-live #5).
+  const [uploading, setUploading] = useState<UploadStage | null>(null);
   return (
     <div className="bench no-dock jobs">
       <Panel area="a-list" title="Your CV" titleId="cv-title">
@@ -28,7 +30,7 @@ export function ProfileView() {
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
           {p && <LoopsPanel />}
           <Steps p={p} />
-          <UploadBox has={!!p} />
+          <UploadBox has={!!p} onStage={setUploading} />
           {p && (
             <dl className="facts" aria-label="What we hold">
               <dt>Bullets</dt><dd>{p.bullets.length} in {new Set(p.bullets.map((b) => b.section)).size} section{new Set(p.bullets.map((b) => b.section)).size === 1 ? "" : "s"}</dd>
@@ -45,7 +47,7 @@ export function ProfileView() {
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="scroll relative z-[1] flex-1 p-4">
-            {p ? <CvStage p={p} /> : <EmptyStage loading={profile.state === "loading"} />}
+            {p ? <CvStage p={p} /> : <EmptyStage loading={profile.state === "loading"} stage={uploading} />}
           </div>
         </div>
       </section>
@@ -103,7 +105,7 @@ function Steps({ p }: { p: Profile | null }) {
   );
 }
 
-function UploadBox({ has }: { has: boolean }) {
+function UploadBox({ has, onStage }: { has: boolean; onStage?(s: UploadStage | null): void }) {
   const { api, setProfile, sample, profile } = useJobs();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -111,6 +113,7 @@ function UploadBox({ has }: { has: boolean }) {
   const [over, setOver] = useState(false);
   // JR-57: the stages the upload really goes through; Retry sends the same file again.
   const [stage, setStage] = useState<UploadStage | null>(null);
+  useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const [got, setGot] = useState<{ skills: number; bullets: number } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const last = useRef<File | undefined>(undefined);
@@ -293,7 +296,14 @@ function DeleteData() {
   );
 }
 
-function EmptyStage({ loading }: { loading: boolean }) {
+function EmptyStage({ loading, stage }: { loading: boolean; stage: UploadStage | null }) {
+  const working = stage && stage !== "done" ? STAGES.find((s) => s.id === stage)?.label : null;
+  if (working) return (
+    <div className="mx-auto mt-16 max-w-[52ch] border bg-panel p-6" style={{ borderColor: "var(--line)" }} role="status" data-testid="reading-cv">
+      <h3 className="t-object m-0">{working}…</h3>
+      <p className="t-lede mb-0">Pulling out each bullet, your skills, seniority and where you can work, then matching jobs against them. A real CV can take a minute; this page fills in when it is done.</p>
+    </div>
+  );
   return (
     <div className="mx-auto mt-16 max-w-[52ch] border bg-panel p-6" style={{ borderColor: "var(--line)" }}>
       <h3 className="t-object m-0">{loading ? "Loading your profile" : "No CV yet"}</h3>
