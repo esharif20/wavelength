@@ -16,7 +16,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const notFound = (what: string) => new ApiRequestError(404, "not_found", `${what} not found.`);
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 
-const DIALS = ["startup", "research", "infra", "ml", "security", "frontend", "data"];
+const DIALS = ["startup", "research", "platform", "ml_ai", "security", "frontend", "data"];
 const seed = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
 
 /**
@@ -237,7 +237,7 @@ export function createSampleStore(): JobsApi {
       const p = need();
       const item: InboxItem = {
         ...withTrip({ ...clone(jobs[0]), event: { ...jobs[0].event, published_at: new Date(Date.now() - 4000).toISOString() } }), id: `${p.sub_id}__${event_id}`, event_id, score: 0.664, threshold: p.threshold,
-        contributions: { cv: 0.47, target: 0.15, ml: 0.024, infra: 0.02, frontend: 0 },
+        contributions: { cv: 0.47, target: 0.15, ml_ai: 0.024, platform: 0.02, frontend: 0 },
         event: {
           title: b.title, url: b.url ?? "", apply_url: b.url ?? "", source: "paste", published_at: hoursAgo(0), kind: "job",
           company: { id: b.company.toLowerCase().replace(/\W+/g, "-"), name: b.company }, location: { raw: "Not stated" },

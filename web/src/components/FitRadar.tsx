@@ -6,7 +6,7 @@ import { Radar, RADAR_H, RADAR_W } from "./Radar";
  * The radar sized so its outer chips fit the panel: the ring takes what is left after ~130px of chip room
  * on each side, and the SVG overflows its own viewBox into that room.
  */
-export function FitRadar({ room = 130, ...props }: { concepts: Concept[]; weights: Weights; onChange(w: Weights): void; onDragEnd?(): void; /** Chip room per side, px. */ room?: number }) {
+export function FitRadar({ room = 130, ...props }: { concepts: Concept[]; weights: Weights; onChange(w: Weights): void; onDragEnd?(w?: Weights): void; /** Chip room per side, px. */ room?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [s, setS] = useState(0.4);
   useLayoutEffect(() => {
