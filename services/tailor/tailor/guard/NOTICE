@@ -1,0 +1,18 @@
+Third-party code in services/tailor/tailor/guard
+
+numbers.py and facts.py are ported from Resume-Matcher
+(https://github.com/srbhr/Resume-Matcher, commit 959e458),
+Copyright the Resume-Matcher authors, licensed under the Apache License,
+Version 2.0 (LICENSE-Apache-2.0 in this directory). Sources:
+  apps/backend/app/services/resume_preservation.py: _NUMBER_RE,
+    _is_date_like_number, _novel_numbers
+  apps/backend/app/services/writing_quality.py: _WORD_RE, _starts_sentence,
+    _fact_tokens, _word_set, fact_violations
+Changes are listed in the header of each file: durations as one unit,
+number words and ordinals, additions only, compounds judged by their
+parts, acronyms of source words allowed, tokens returned as written.
+
+posting.py is ported from tools/posting_guard.py in ai-job-search
+(https://github.com/ai-job-search-dev/ai-job-search), MIT License,
+Copyright (c) 2026 Mads Lorentzen, by way of
+services/ingest/internal/clean/guard.go.
