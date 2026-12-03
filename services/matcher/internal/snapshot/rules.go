@@ -10,7 +10,36 @@ const (
 	AttrRemote    = "remote"
 	AttrSponsor   = "sponsor"
 	AttrField     = "field"
+	// AttrKind is the Event's kind; absent means research.
+	AttrKind = "kind"
 )
+
+// RadarJob marks a profile subscription's row: it sees job Events only.
+// Every other row (research and sandbox subscriptions) sees research only.
+const RadarJob = "job"
+
+// radar is the row's radar. Snapshots written before rows carried one
+// have rules on exactly the profile rows.
+func (s Sub) radar() string {
+	if s.Radar != "" {
+		return s.Radar
+	}
+	if s.Rules != nil {
+		return RadarJob
+	}
+	return "research"
+}
+
+// Allows reports whether an Event with attrs may be scored against s: the
+// Event's kind must be s's radar (a job never reaches a research or sandbox
+// subscription, nor a paper a profile), then s's rules must pass.
+func (s Sub) Allows(attrs map[string]string) bool {
+	kind := attrs[AttrKind]
+	if kind != RadarJob {
+		kind = "research"
+	}
+	return kind == s.radar() && s.Rules.Allows(attrs)
+}
 
 // Rules is a job subscription's hard filter, applied before scoring. Rows
 // without rules (research subscriptions) are never filtered.

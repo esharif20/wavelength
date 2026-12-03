@@ -101,6 +101,8 @@ func (e *Event) Attrs() map[string]string {
 			attrs[k] = v
 		}
 	}
+	// The matcher scores an Event only against subscriptions of its radar.
+	put("kind", e.Kind)
 	if e.Location != nil && e.Location.Country != nil {
 		put("country", *e.Location.Country)
 	}

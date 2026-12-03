@@ -61,11 +61,15 @@ func TestScanAppliesRules(t *testing.T) {
 		{SubID: "research", Threshold: 0.5},
 		{SubID: "job", Threshold: 0.5, Rules: &Rules{SeniorityMax: "junior"}},
 	}}
-	got := s.Scan([]float32{1, 0}, map[string]string{"seniority": "senior"}, nil)
-	if len(got) != 1 || got[0].SubID != "research" {
-		t.Fatalf("got %+v, want only research", got)
+	// A job Event reaches only job rows, and only where their rules pass.
+	if got := s.Scan([]float32{1, 0}, map[string]string{"kind": "job", "seniority": "senior"}, nil); len(got) != 0 {
+		t.Fatalf("senior job: got %+v, want none", got)
 	}
-	if got := s.Scan([]float32{1, 0}, nil, nil); len(got) != 2 {
-		t.Fatalf("unknown attrs: got %+v, want both", got)
+	if got := s.Scan([]float32{1, 0}, map[string]string{"kind": "job"}, nil); len(got) != 1 || got[0].SubID != "job" {
+		t.Fatalf("job, unknown attrs: got %+v, want only job", got)
+	}
+	// A research Event (no kind) reaches only research rows.
+	if got := s.Scan([]float32{1, 0}, nil, nil); len(got) != 1 || got[0].SubID != "research" {
+		t.Fatalf("research event: got %+v, want only research", got)
 	}
 }

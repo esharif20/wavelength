@@ -103,7 +103,7 @@ func TestUploadCVCreatesProfileSubscriptionWithRules(t *testing.T) {
 		t.Fatalf("sub %+v err %v", sub, err)
 	}
 	row, ok := indexRow(t, e, p.SubID)
-	if !ok || row.Rules == nil || !reflect.DeepEqual(*row.Rules, want) {
+	if !ok || row.Rules == nil || !reflect.DeepEqual(*row.Rules, want) || row.Radar != "job" {
 		t.Fatalf("index row %+v", row)
 	}
 	// Stretch 0 and no Concept weights: the steered vector is the CV vector.
@@ -219,6 +219,7 @@ func TestDeleteProfileCascadesEverything(t *testing.T) {
 	}
 	research := create(t, e, "alice", "sparse attention kernels", nil)
 	m := e.Matches("job1", testutil.Toward(c, 0.95, 3), e.Clock.Now(), nil)
+	m.Event.JobInfo = core.JobInfo{Kind: "job", Lifecycle: "opened"}
 	if err := e.Core.HandleMatches(ctx, m); err != nil {
 		t.Fatal(err)
 	}

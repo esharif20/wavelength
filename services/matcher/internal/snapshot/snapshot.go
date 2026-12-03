@@ -53,6 +53,8 @@ type Sub struct {
 	SubID     string  `json:"sub_id"`
 	Threshold float64 `json:"threshold"`
 	Rules     *Rules  `json:"rules,omitempty"`
+	// Radar is "job" for a profile subscription, empty for research.
+	Radar string `json:"radar,omitempty"`
 }
 
 // Shard is one shard's subscriptions, rows aligned with Vecs (n×Dim).
@@ -160,8 +162,8 @@ func (s *Shard) Scan(v []float32, attrs map[string]string, out []Match) []Match 
 		return out
 	}
 	for i, sub := range s.Subs {
-		if !sub.Rules.Allows(attrs) {
-			continue // filtered before scoring: a rule miss never costs a dot product
+		if !sub.Allows(attrs) {
+			continue // filtered before scoring: a rule or radar miss never costs a dot product
 		}
 		score := Dot(v, s.Vecs[i*s.Dim:(i+1)*s.Dim])
 		if float64(score) >= sub.Threshold {
