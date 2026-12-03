@@ -144,6 +144,7 @@ func (p *Parser) Parse(_ context.Context, tex string) (tailor.Parsed, error) {
 type RenderCall struct {
 	UID, EventID string
 	Choices      map[string]int
+	Alts         map[string]int
 }
 
 // Renderer is a fake tailor /render.
@@ -162,7 +163,7 @@ type Renderer struct {
 // RenderCV returns the stub PDF (or Err) for the owner's own CV.
 func (r *Renderer) RenderCV(_ context.Context, uid string) ([]byte, int, error) {
 	r.mu.Lock()
-	r.Calls = append(r.Calls, RenderCall{uid, "cv", nil})
+	r.Calls = append(r.Calls, RenderCall{uid, "cv", nil, nil})
 	err := r.Err
 	r.mu.Unlock()
 	if err != nil {
@@ -174,9 +175,9 @@ func (r *Renderer) RenderCV(_ context.Context, uid string) ([]byte, int, error) 
 	return []byte("%PDF-1.4 cv"), 1, nil
 }
 
-func (r *Renderer) Render(_ context.Context, uid, eventID string, choices map[string]int) ([]byte, int, int, error) {
+func (r *Renderer) Render(_ context.Context, uid, eventID string, choices, alts map[string]int) ([]byte, int, int, error) {
 	r.mu.Lock()
-	r.Calls = append(r.Calls, RenderCall{uid, eventID, choices})
+	r.Calls = append(r.Calls, RenderCall{uid, eventID, choices, alts})
 	err, during := r.Err, r.During
 	r.mu.Unlock()
 	if during != nil {

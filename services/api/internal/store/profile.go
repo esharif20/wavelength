@@ -119,6 +119,9 @@ type Rung struct {
 	Fit       float64 `firestore:"fit" json:"fit"`
 	// Addresses are indexes into Tailoring.Requirements this version speaks to.
 	Addresses []int `firestore:"addresses" json:"addresses"`
+	// Alternatives are this rung's candidates that passed every check, best fit
+	// first; the rung's own text is the first. Empty on rung 0 and refused rungs.
+	Alternatives []Rung `firestore:"alternatives,omitempty" json:"alternatives,omitempty"`
 }
 
 type TailoredBullet struct {

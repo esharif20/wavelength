@@ -249,11 +249,12 @@ func (s *Server) renderTailoring(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Choices map[string]int `json:"choices"`
+		Alts    map[string]int `json:"alts"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	res, err := s.Core.RenderTailoring(r.Context(), uid, r.PathValue("event_id"), body.Choices)
+	res, err := s.Core.RenderTailoring(r.Context(), uid, r.PathValue("event_id"), body.Choices, body.Alts)
 	if err != nil {
 		writeErr(w, r, err)
 		return

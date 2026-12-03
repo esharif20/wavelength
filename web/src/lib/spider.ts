@@ -28,3 +28,30 @@ export function pickSteps(bullets: TailoredBullet[], w: Weights, spokes = SPIDER
   }
   return out;
 }
+
+/** JR-68c: the editor's alternative per rung, keyed `${bullet_id}:${step}`; absent = the rung's first (its best fit). */
+export type Alts = Record<string, number>;
+export const altKey = (id: string, k: number) => `${id}:${k}`;
+
+/** The rung as shown: its chosen alternative when one is picked, else the rung itself. No network. */
+export function rungAt(b: TailoredBullet, k: number, alts: Alts): TailoredBullet["ladder"][number] {
+  const r = b.ladder[k];
+  const opts = r?.alternatives ?? [];
+  const j = alts[altKey(b.bullet_id, k)] ?? 0;
+  return j > 0 && j < opts.length ? opts[j] : r;
+}
+
+/** Cycles a rung's alternatives by `by` (wrapping), or returns `alts` unchanged when the rung has fewer than two. */
+export function cycleAlt(b: TailoredBullet, k: number, alts: Alts, by: number): Alts {
+  const n = b.ladder[k]?.alternatives?.length ?? 0;
+  if (n < 2) return alts;
+  const key = altKey(b.bullet_id, k);
+  return { ...alts, [key]: (((alts[key] ?? 0) + by) % n + n) % n };
+}
+
+/** The render request's `alts`: for each bullet with a chosen step, which alternative (only non-first ones are sent). */
+export function altsFor(choices: Record<string, number>, alts: Alts): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, k] of Object.entries(choices)) if ((alts[altKey(id, k)] ?? 0) > 0) out[id] = alts[altKey(id, k)];
+  return out;
+}
