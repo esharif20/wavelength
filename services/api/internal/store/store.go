@@ -57,8 +57,11 @@ type Subscription struct {
 // Spoke is one own spoke: the owner's phrase, embedded and contrasted
 // against their current top results. Dir is the unit direction.
 type Spoke struct {
-	ID        string    `firestore:"id" json:"id"`
-	Label     string    `firestore:"label" json:"label"`
+	ID    string `firestore:"id" json:"id"`
+	Label string `firestore:"label" json:"label"`
+	// Text is what was embedded when it differs from Label (an acronym
+	// spelled out, or a wider phrase: aim proposals); empty means Label.
+	Text      string    `firestore:"text,omitempty" json:"text,omitempty"`
 	CreatedAt time.Time `firestore:"created_at" json:"created_at"`
 	Dir       []float64 `firestore:"dir" json:"-"`
 	// Phrase is the label's own unit vector, before the contrast: the

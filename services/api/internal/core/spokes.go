@@ -96,6 +96,12 @@ func (s *Service) ProfileSub(ctx context.Context, uid string) (store.Profile, st
 // subscription into a new index version. Its weight starts at 0, so no
 // score changes until the owner moves it.
 func (s *Service) AddSpoke(ctx context.Context, uid, label string, dir, phrase []float64) (store.Spoke, store.Subscription, error) {
+	return s.AddSpokeText(ctx, uid, label, "", dir, phrase)
+}
+
+// AddSpokeText is AddSpoke for a phrase embedded from text rather than its
+// label (text is kept on the spoke; empty means the label).
+func (s *Service) AddSpokeText(ctx context.Context, uid, label, text string, dir, phrase []float64) (store.Spoke, store.Subscription, error) {
 	label, err := SpokeLabel(label)
 	if err != nil {
 		return store.Spoke{}, store.Subscription{}, err
@@ -117,6 +123,9 @@ func (s *Service) AddSpoke(ctx context.Context, uid, label string, dir, phrase [
 		id = OwnPrefix + slug + "-" + itoa(n)
 	}
 	sp := store.Spoke{ID: id, Label: label, CreatedAt: s.now().UTC(), Dir: dir, Phrase: phrase}
+	if t := strings.Join(strings.Fields(text), " "); t != "" && t != label {
+		sp.Text = t
+	}
 	sub.Spokes = append(sub.Spokes, sp)
 	sub, err = s.rewriteProfileSub(ctx, sub)
 	return sp, sub, err
