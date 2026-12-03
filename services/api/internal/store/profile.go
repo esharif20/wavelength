@@ -53,6 +53,9 @@ type Profile struct {
 	// EmailIngestTokenHashes mirrors EmailAccounts[].TokenHash so a token
 	// is found with one array-contains query.
 	EmailIngestTokenHashes []string `firestore:"email_ingest_token_hashes,omitempty" json:"-"`
+	// EmailIngestAddresses mirrors EmailAccounts[].Address (lower case) so
+	// a keyless script's verified email finds its profile in one query.
+	EmailIngestAddresses []string `firestore:"email_ingest_addresses,omitempty" json:"-"`
 	// EmailIngestOn is set while any account holds a token: Firestore cannot
 	// query "array is not empty", and AlertOwners needs exactly that.
 	EmailIngestOn bool `firestore:"email_ingest_on,omitempty" json:"-"`
@@ -289,9 +292,12 @@ const MaxEmailAccounts = 3
 // EmailAccount is one connected Gmail account. The label is the owner's own
 // name for it ("uni", "personal"); we never learn the address.
 type EmailAccount struct {
-	ID             string     `firestore:"id" json:"id"`
-	Label          string     `firestore:"label" json:"label"`
-	TokenHash      string     `firestore:"token_hash" json:"-"`
+	ID        string `firestore:"id" json:"id"`
+	Label     string `firestore:"label" json:"label"`
+	TokenHash string `firestore:"token_hash" json:"-"`
+	// Address is the Gmail address of a keyless account: the script's Google
+	// ID token must carry it, verified. Empty for a token account.
+	Address        string     `firestore:"address,omitempty" json:"address,omitempty"`
 	CreatedAt      time.Time  `firestore:"created_at" json:"created_at"`
 	LastReceivedAt *time.Time `firestore:"last_received_at,omitempty" json:"last_received_at"`
 	// Calendar marks the one account whose script creates calendar events.

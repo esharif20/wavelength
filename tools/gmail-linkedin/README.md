@@ -40,17 +40,27 @@ Script Property `MAIL_MODE`:
 
 ### Add a Gmail account (up to 3)
 
-1. In Job Radar > Connections press "Add a Gmail account", give it a label
-   and copy the token it shows (shown once).
+1. In Job Radar > Connections press "Add a Gmail account" and type that
+   account's Gmail address (and a label if you like).
 2. Open the "Make a copy" link while signed in to that Gmail account.
-3. In the copy, paste the token between the quotes on the `SETUP_TOKEN` line.
-4. Select `setup` and press Run. Google asks you to authorise the scopes
-   below. `setup` stores the token in Script Properties, sets `MAIL_MODE` to
-   `dry`, makes the 15-minute trigger and runs once.
-5. Delete the token from the `SETUP_TOKEN` line and Save.
+3. Open setup: select `setup` and press Run, then Allow. `setup` sets
+   `MAIL_MODE` to `dry`, makes the 15-minute trigger and runs once.
 
-Each account has its own token: deleting one in Connections stops only that
-copy. The owner of the shared project sets `DEFAULT_API` once before sharing.
+There is no key to copy. Each call sends the script's Google ID token
+(`ScriptApp.getIdentityToken()`, as `Authorization: Bearer`). The api checks
+Google's signature, that it was made for this script's OAuth client, that it
+has not expired and that its email is verified, then matches the email to the
+address you typed in step 1. A token for any other address is refused, so
+deleting an account in Connections stops that copy at once.
+
+The owner of the shared project sets `DEFAULT_API` once before sharing, and
+links every copy to the same Google Cloud project (Project Settings > Google
+Cloud Platform project), whose OAuth client id is in the api's
+`MAIL_SCRIPT_CLIENT_IDS`. A copy on its own default project has a different
+client id, and its calls are refused until it is linked or that id is added.
+
+A script set up before keyless setup keeps its `WAVELENGTH_TOKEN` and keeps
+working for one release; delete that property to switch it to keyless.
 
 
 LinkedIn has no API for job alerts, but it emails them. `Code.gs` is a Google
@@ -63,8 +73,9 @@ emails to the Wavelength api, which turns each job card into a job Event
 - Gmail search: `from:(jobalerts-noreply@linkedin.com OR jobs-noreply@linkedin.com) newer_than:2d -label:wavelength/sent`.
   The script checks the sender again before sending, so no other mail leaves
   the mailbox even if the search is edited.
-- For each match it POSTs the message's HTML to `POST /jobs/email` with your
-  email-ingest token in the `X-Wavelength-Token` header, the From line in
+- For each match it POSTs the message's HTML to `POST /jobs/email` with the
+  script's Google ID token as `Authorization: Bearer` (or, for a script set
+  up before keyless setup, its token in `X-Wavelength-Token`), the From line in
   `X-Wavelength-From`, and when Gmail received the message in
   `X-Wavelength-Date` (ISO 8601). That time is what Job Radar's "Vs LinkedIn"
   lead is measured against.
@@ -74,7 +85,8 @@ emails to the Wavelength api, which turns each job card into a job Event
 - Scopes, pinned in `appsscript.json`: `gmail.modify` (read the mail, add
   the labels), `script.external_request` (the POSTs) and `script.scriptapp`
   (`setup` makes the trigger) and `calendar` (the Wavelength calendar, used
-  only in the writer account). Nothing else.
+  only in the writer account), `openid` and `userinfo.email` (the ID token
+  and the address in it). Nothing else.
 
 The api keeps no copy of the email: it reads title, company, location and the
 LinkedIn job id from the HTML (1 MB cap, no links followed, no images

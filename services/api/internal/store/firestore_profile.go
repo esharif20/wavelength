@@ -23,10 +23,24 @@ func (f Firestore) ProfileByCalendarToken(ctx context.Context, hash string) (Pro
 }
 
 func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (Profile, error) {
-	if hash == "" {
+	p, err := f.profileByMember(ctx, "email_ingest_token_hashes", hash)
+	if errors.Is(err, ErrNotFound) && hash != "" {
+		// A JR-34 token not yet folded into an account.
+		return f.profileBy(ctx, "email_ingest_token_hash", hash)
+	}
+	return p, err
+}
+
+func (f Firestore) ProfileByEmailAddress(ctx context.Context, address string) (Profile, error) {
+	return f.profileByMember(ctx, "email_ingest_addresses", address)
+}
+
+// profileByMember is the one profile whose array field holds v.
+func (f Firestore) profileByMember(ctx context.Context, field, v string) (Profile, error) {
+	if v == "" {
 		return Profile{}, ErrNotFound
 	}
-	docs, err := f.C.Collection("profiles").Where("email_ingest_token_hashes", "array-contains", hash).Limit(1).Documents(ctx).GetAll()
+	docs, err := f.C.Collection("profiles").Where(field, "array-contains", v).Limit(1).Documents(ctx).GetAll()
 	if err != nil {
 		return Profile{}, err
 	}
@@ -38,8 +52,7 @@ func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (
 		p.UID = docs[0].Ref.ID
 		return p, nil
 	}
-	// A JR-34 token not yet folded into an account.
-	return f.profileBy(ctx, "email_ingest_token_hash", hash)
+	return Profile{}, ErrNotFound
 }
 
 func (f Firestore) AlertOwners(ctx context.Context) ([]Profile, error) {

@@ -39,6 +39,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/index"
@@ -227,6 +228,14 @@ func main() {
 		// Captured ATS links are read through public APIs only (JR-45).
 		Capture: capture.NewClient()}
 	idx.Drop = svc.SandboxExpired
+	// Keyless Gmail scripts send ScriptApp.getIdentityToken() as Bearer; its
+	// aud is the OAuth client id of the script's Cloud project (one id per
+	// project, comma-separated). Unset: only token-header scripts work.
+	if ids := splitList(os.Getenv("MAIL_SCRIPT_CLIENT_IDS")); len(ids) > 0 {
+		svc.IDTokens = &googleid.Verifier{Audiences: ids, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	} else {
+		slog.Info("MAIL_SCRIPT_CLIENT_IDS unset: keyless Gmail scripts are refused")
+	}
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
 	if tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {
@@ -448,6 +457,17 @@ func cachedMean(a *search.Archive, ttl time.Duration) func(context.Context) ([]f
 }
 
 // envInt reads a positive integer from the environment, else def.
+// splitList is a comma-separated env value, trimmed, empties dropped.
+func splitList(v string) []string {
+	var out []string
+	for _, x := range strings.Split(v, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func envInt(k string, def int) int {
 	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
 		return n
