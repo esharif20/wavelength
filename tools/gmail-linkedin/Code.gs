@@ -68,7 +68,9 @@ function sendAlerts_(cfg) {
       method: 'post',
       contentType: 'text/html; charset=utf-8',
       payload: html,
-      headers: { 'X-Wavelength-Token': cfg.token, 'X-Wavelength-From': from },
+      // When Gmail received the alert: the baseline time Wavelength's lead is
+      // measured against.
+      headers: { 'X-Wavelength-Token': cfg.token, 'X-Wavelength-From': from, 'X-Wavelength-Date': receivedAt_(msg) },
       muteHttpExceptions: true,
       followRedirects: false,
     });
@@ -94,6 +96,12 @@ function senderOk_(from) {
   var m = /<([^>]+)>\s*$/.exec(from || '');
   var addr = (m ? m[1] : from || '').trim().toLowerCase();
   return SENDERS.indexOf(addr) >= 0;
+}
+
+function receivedAt_(msg) {
+  var ms = Number(msg.internalDate);
+  if (ms > 0) return new Date(ms).toISOString();
+  return header_(msg.payload, 'Date') || '';
 }
 
 function header_(payload, name) {

@@ -339,7 +339,7 @@ func main() {
 	}
 	// JR-34 LinkedIn alert emails from the owner's Gmail script (lane gmail).
 	{
-		ei := &emailingest.Service{Index: emailingest.FirestoreIndex{C: fs}, Events: svc.Events, Now: time.Now}
+		ei := &emailingest.Service{Index: emailingest.FirestoreIndex{C: fs}, Events: svc.Events, Now: time.Now, Sightings: store.Firestore{C: fs}}
 		if svc.Skills != nil {
 			ei.Skills = svc.Skills
 		}

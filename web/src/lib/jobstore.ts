@@ -1,6 +1,7 @@
 // In-browser stand-in for the Job Radar api: the M5 contract's behaviour on made-up data. Used for public
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
+import { postedKnown } from "./jobs";
 import type { JobsApi } from "./jobsapi";
 import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
@@ -299,7 +300,7 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
-    async search({ text, weights, days = 7 }) {
+    async search({ text, weights, days = 30, all = false }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -317,16 +318,23 @@ export function createSampleStore(): JobsApi {
         // Rules first, as in the matcher: a removed job shows its score but is never above the bar.
         outcome: e.lifecycle === "closed" ? "closed" : rule ? "removed" : score >= p.threshold ? "above_bar" : "below_bar", ...(rule ? { rule } : {}),
       });
-      const results: SearchHit[] = [];
+      const scored: SearchHit[] = [];
       for (const j of jobs) {
-        if (Date.parse(j.event.published_at) < cut) continue;
         const a = aff.get(j.event_id) ?? affinities(j, w);
         let score = (j.contributions.cv ?? 0) + qpart(j.event);
         for (const d of DIALS) score += (w[d] ?? 0) * a[d];
-        results.push(judge(j.event_id, j.event, score));
+        scored.push(judge(j.event_id, j.event, score));
       }
-      for (const r of removed) if (Date.parse(r.event.published_at) >= cut) results.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
-      return delay<SearchResult>({ bar: p.threshold, days, results: results.sort((a, b) => b.score - a.score) }, 200);
+      for (const r of removed) scored.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
+      // As the api: rules apply unless `all`, and the window is the posting's own date.
+      const results: SearchHit[] = [], older: SearchHit[] = [];
+      let hidden = 0;
+      for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => b.score - a.score)) {
+        if (!all && h.outcome === "removed") { hidden++; continue; }
+        const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
+        (posted === "old" ? older : results).push({ ...h, posted });
+      }
+      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden }, 200);
     },
     async checkNow() {
       need();

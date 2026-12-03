@@ -19,7 +19,6 @@ func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
 			Location       struct{ Name string }   `json:"location"`
 			Content        string                  `json:"content"`
 			FirstPublished string                  `json:"first_published"`
-			UpdatedAt      string                  `json:"updated_at"`
 			Deadline       *string                 `json:"application_deadline"`
 			Departments    []struct{ Name string } `json:"departments"`
 		} `json:"jobs"`
@@ -32,10 +31,9 @@ func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
 		id := strconv.FormatInt(j.ID, 10)
 		// Greenhouse entity-escapes the HTML once more on the list endpoint.
 		h := html.UnescapeString(j.Content)
+		// updated_at is not a fallback: it moves on every edit, so an edited
+		// old job would look newly posted. No first_published is unknown.
 		pub := parseTime([]string{time.RFC3339}, j.FirstPublished)
-		if pub.IsZero() {
-			pub = parseTime([]string{time.RFC3339}, j.UpdatedAt)
-		}
 		p := jobs.Posting{
 			Source: Greenhouse, SourceID: id, Scope: s.ID,
 			ATS:     &jobs.ATS{Type: Greenhouse, Slug: s.Slug, JobID: id},

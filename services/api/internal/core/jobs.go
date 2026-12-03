@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/jobtext"
 	"slices"
 	"sort"
@@ -206,6 +207,12 @@ type Inbox struct {
 		Count int         `json:"count"`
 		Items []InboxItem `json:"items"`
 	} `json:"below"`
+	// Older holds open jobs delivered in the last 30 days whose own posted
+	// date is outside the window ("older, still open").
+	Older struct {
+		Count int         `json:"count"`
+		Items []InboxItem `json:"items"`
+	} `json:"older"`
 	// FromLinkedIn are LinkedIn alert jobs below the bar (JR-37), best
 	// first; they sit outside the daily cap.
 	FromLinkedIn struct {
@@ -214,7 +221,10 @@ type Inbox struct {
 	} `json:"from_linkedin"`
 }
 
-var inboxWindows = map[string]time.Duration{"24h": 24 * time.Hour, "3d": 72 * time.Hour, "7d": 7 * 24 * time.Hour}
+const day = 24 * time.Hour
+
+// inboxWindows filter on the posting's own date, not the delivery's (JR-44).
+var inboxWindows = map[string]time.Duration{"24h": day, "3d": 3 * day, "7d": 7 * day, "14d": 14 * day, "30d": jobclass.RecentDays * day}
 
 var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
 
@@ -241,19 +251,22 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 	return true
 }
 
-// Inbox lists the profile subscription's deliveries from the window, best
-// first: the top daily_cap and the rest "below the line". Closed jobs,
-// skipped jobs, and jobs the current threshold or rules exclude are left
-// out.
+// Inbox lists the profile subscription's deliveries posted within the
+// window (by the posting's date), best first: the top daily_cap and the
+// rest "below the line". A posting with no usable date is kept but ranked
+// after dated ones; open jobs delivered in the last 30 days but posted
+// before the window are folded into Older. Closed jobs, skipped jobs, and
+// jobs the current threshold or rules exclude are left out.
 func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) {
 	var in Inbox
 	in.Top, in.Below.Items, in.FromLinkedIn.Items = []InboxItem{}, []InboxItem{}, []InboxItem{}
+	in.Older.Items = []InboxItem{}
 	if within == "" {
-		within = "24h"
+		within = "30d"
 	}
 	win, ok := inboxWindows[within]
 	if !ok {
-		return in, errf("invalid", "within must be 24h, 3d or 7d")
+		return in, errf("invalid", "within must be 24h, 3d, 7d, 14d or 30d")
 	}
 	p, err := s.GetProfile(ctx, uid)
 	if err != nil {
@@ -266,7 +279,10 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	if err != nil {
 		return in, err
 	}
-	since := s.now().Add(-win).UTC().Format(time.RFC3339Nano)
+	// A job is delivered after it is posted, so 30 days of deliveries hold
+	// every posting from any window plus the older ones to fold.
+	now := s.now()
+	since := now.Add(-max(win, jobclass.RecentDays*day)).UTC().Format(time.RFC3339Nano)
 	ds, err := s.Store.ListDeliveriesSince(ctx, p.SubID, since)
 	if err != nil {
 		return in, err
@@ -279,7 +295,8 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	for _, a := range apps {
 		byEvent[a.EventID] = a
 	}
-	var items, alerts []InboxItem
+	var items, older, alerts []InboxItem
+	dated := map[string]bool{}
 	for _, d := range ds {
 		below := d.Score < p.Threshold
 		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
@@ -296,9 +313,24 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 			alerts = append(alerts, it)
 			continue
 		}
+		switch jobclass.RecencyWithin(d.Event.PublishedAt, now, win) {
+		case jobclass.PostedOld:
+			older = append(older, it)
+			continue
+		case jobclass.PostedRecent:
+			dated[d.EventID] = true
+		}
 		items = append(items, it)
 	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Score > items[j].Score })
+	sort.SliceStable(items, func(i, j int) bool {
+		if di, dj := dated[items[i].EventID], dated[items[j].EventID]; di != dj {
+			return di
+		}
+		return items[i].Score > items[j].Score
+	})
+	sort.SliceStable(older, func(i, j int) bool { return older[i].Score > older[j].Score })
+	in.Older.Items = append(in.Older.Items, older...)
+	in.Older.Count = len(older)
 	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].Score > alerts[j].Score })
 	in.FromLinkedIn.Items = append(in.FromLinkedIn.Items, alerts...)
 	in.FromLinkedIn.Count = len(alerts)

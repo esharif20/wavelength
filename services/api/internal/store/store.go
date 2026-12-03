@@ -240,6 +240,10 @@ type Store interface {
 	// AlertOwners are the profiles holding an email-ingest token: the
 	// owners whose LinkedIn alerts reach Wavelength.
 	AlertOwners(ctx context.Context) ([]Profile, error)
+	// CreateSighting writes a baseline_sightings doc once (ErrExists after).
+	CreateSighting(ctx context.Context, s Sighting) error
+	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
+	DeleteSightings(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
 	SetFeedback(ctx context.Context, id string, value int) error
 	// DeleteDeliveries removes a subscription's deliveries; a non-empty owner

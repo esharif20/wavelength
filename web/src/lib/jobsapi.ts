@@ -16,7 +16,7 @@ export interface JobsApi {
   getProfile(): Promise<Profile>;
   patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
   deleteProfile(): Promise<void>;
-  /** `within` (24h|3d|7d) is asked of the Lead; the contract's inbox covers 24 h, and the UI filters what comes back. */
+  /** `within` (24h|3d|7d|14d|30d, default 30d) filters on each posting's own date; older open jobs come back in `older`. */
   inbox(within?: string): Promise<Inbox>;
   paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
   /** JR-45: one-box add, also behind the bookmarklet and the Android share sheet. Owner only (sandbox gets 403). */
@@ -75,7 +75,8 @@ const enc = encodeURIComponent;
 export function normInbox(inb: Inbox): Inbox {
   const one = (x: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem =>
     x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
-  return { top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) } };
+  return { ...inb, top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) },
+    older: { count: inb.older?.count ?? 0, items: (inb.older?.items ?? []).map(one) } };
 }
 
 /** The server marshals a Go nil slice as null (a profile whose upload was cut off mid-way is stored with status "pending" and no skills); the views read these as arrays. */
