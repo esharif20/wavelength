@@ -22,7 +22,7 @@ Live: https://wavelength-es01.web.app (demo1-ff0f7, europe-west1). All services 
 - Integration QA on the local stack: .tsf/review/integration-qa.md; all B and C items fixed.
 
 ## Measured
-- Live: match delivered 1.3 s after publish; first cloud tick published 7,882 jobs; warm tick 1.3 s CPU.
+- Live: match delivered 1.3 s after publish; first full cloud pass of 81 boards in 4 ticks (778 s total, each under the 4-min budget), 12,205 jobs, 0 DLQ, no OOM.
 - Cold /search over 12k jobs: 12.8 s -> 0.63 s with day packs (warm 0.24 s).
 - Gemini 3.1 Flash-Lite (eu): claim check caught 15/15 fabrications, passed 86/86 faithful rewrites; tailoring about USD 0.008 per job; cover note first token about 1.2 s, whole note 3-4 s.
 

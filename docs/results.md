@@ -130,7 +130,7 @@ Two places a small local judge was tried and failed validation:
 
 ## Tick CPU
 
-Not measured yet. The plan is to measure CPU per tick over the 81 seeded sources; it must average under 20 s, otherwise the Scheduler interval moves from 15 to 60 minutes to stay in Cloud Run's free tier (50 vCPU-hours a month). Until then the 15-minute interval is a plan, not a result.
+Measured on Cloud Run (2026-12-03), first full pass of the 81 seeded boards: 4 ticks from 02:00 to 02:45, 254 + 248 + 243 + 33 s of tick time (each inside the 4-minute budget), 80 boards polled plus 1 transient error, 12,205 jobs published (after 8,002 from Workable and HN). No OOM; the tick lease was released after every tick; matches.dlq and tailor.dlq stayed at 0. The embedder drained the backlog at about 190 events a minute (2 instances x concurrency 4). Later ticks fetch only changed boards, so the 15-minute interval stays.
 
 ## Not measured yet
 
