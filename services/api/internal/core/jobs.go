@@ -475,7 +475,7 @@ func (s *Service) attachSightings(ctx context.Context, uid string, in *Inbox) {
 // --- applications
 
 var (
-	AppStates   = []string{"new", "shortlist", "tailoring", "ready", "applied", "interview", "skipped"}
+	AppStates   = []string{"new", "shortlist", "tailoring", "ready", "applied", "assessment", "interview", "skipped"}
 	SkipReasons = []string{"too_senior", "wrong_stack", "location", "company", "other"}
 )
 
@@ -559,7 +559,7 @@ func (s *Service) SetApplication(ctx context.Context, uid, eventID, state string
 }
 
 // KeptStates are the application states that mean the owner kept a job.
-var KeptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+var KeptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "assessment": true, "interview": true}
 
 // WatchCompany adds or removes the owner as a watcher of a company. It needs
 // a profile, so DELETE /profile (which unwatches all) covers every watch.

@@ -24,7 +24,7 @@ const History = 30 * 24 * time.Hour
 
 var (
 	// kept states show the job's closing date.
-	kept = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+	kept = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "assessment": true, "interview": true}
 	// waiting states (kept but not applied) get the nudge.
 	waiting = map[string]bool{"shortlist": true, "tailoring": true, "ready": true}
 )
