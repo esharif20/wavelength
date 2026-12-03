@@ -15,7 +15,9 @@ import { Panel, SampleNote } from "../shell/Panel";
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
-export function TripDock({ it, activity, sample, ready, profile, latestLive }: { latestLive?: InboxItem | null; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
+export function TripDock({ it, activity, sample, ready, profile, latestLive, open = true, onFold }: { latestLive?: InboxItem | null;
+  /** Folded, the dock is only its header; onFold switches it (wide screens only, see .dock-folded). */
+  open?: boolean; onFold?(): void; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
   const [view, setView] = useState<"route" | "boxes">("boxes");
   // JR-65: the plain-words funnel is the default; the pipeline internals sit behind "Engineering view".
@@ -48,6 +50,7 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
     {pop && <ArrivalPop it={pop} />}
     <Panel area="a-dock" title={mode === "today" ? "Today's radar" : "Trip and event log"} titleId="trip-title" note={sample ? <SampleNote>Sample timings</SampleNote> : undefined} headClass="dock-head" className={mode === "today" ? "dock-today" : ""}
       actions={<>
+        {onFold && <button type="button" className="btn ghost t-tab dock-fold hide-phone" aria-expanded={open} onClick={onFold}>{open ? "Hide" : "Show"}</button>}
         {sample && it && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={() => setPop(it)}>Simulate arrival</button>}
         <Segment label="Dock view" value={mode} onChange={(v) => setMode(v as "today" | "eng")} items={[{ value: "today", label: "Today's radar" }, { value: "eng", label: "Engineering view" }]} />
         {mode === "eng" && it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
