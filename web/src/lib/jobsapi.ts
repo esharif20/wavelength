@@ -5,6 +5,7 @@ import type { TasteResult, WhatIfResult } from "./whatif";
 import type { SubDots } from "./rescore";
 import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
+import type { Loops } from "../components/loops/types";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
@@ -78,6 +79,8 @@ export interface JobsApi {
   marketNext(): Promise<MarketNext>;
   /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
   baselines(days: number): Promise<Baselines>;
+  /** JR-55: the three process-power numbers (first to know, right for you, never invents). */
+  loops(): Promise<Loops>;
   /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
   addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
   removeSpoke(id: string): Promise<void>;
@@ -141,6 +144,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
     marketNext: () => call("GET", "/market/next"),
     baselines: (days) => call("GET", `/baselines?days=${days}`),
+    loops: () => call("GET", "/loops"),
     addSpoke: (label) => call("POST", "/profile/spokes", { label }),
     removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
   };

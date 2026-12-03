@@ -9,6 +9,7 @@ import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
 import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
 import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
+import { LoopsPanel } from "../loops/LoopsPanel";
 import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../lib/push";
 
 export function ProfileView() {
@@ -20,6 +21,7 @@ export function ProfileView() {
       <Panel area="a-list" title="Your CV" titleId="cv-title">
         <SampleLine />
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
+          {p && <LoopsPanel />}
           <Steps p={p} />
           <UploadBox has={!!p} />
           {p && !sample && <More><NotifyMe /><CalendarFeed /><LinkedInAlerts /><CaptureBookmarklet /></More>}
