@@ -34,6 +34,19 @@ type View struct {
 	Set  *steer.Set
 }
 
+// BulletIDs are the ids of v.BulletVecs (the profile's bullets, in order),
+// or nil when the vectors do not line up with the bullets.
+func (v View) BulletIDs() []string {
+	if len(v.BulletVecs) == 0 || len(v.BulletVecs) != len(v.Profile.Bullets) {
+		return nil
+	}
+	ids := make([]string, len(v.Profile.Bullets))
+	for i, b := range v.Profile.Bullets {
+		ids[i] = b.ID
+	}
+	return ids
+}
+
 // Profiles loads Views. Keys mirror core's: subs/{id}/base.f32 and
 // private/{uid}/bullets.f32 (one row per bullet, in profile order).
 type Profiles struct {
@@ -124,6 +137,11 @@ type Result struct {
 	// MatchedSpoke is the own spoke adding most to the score (Why:
 	// "matches your interest"), or empty.
 	MatchedSpoke string `json:"matched_spoke,omitempty"`
+	// Evidence is the CV bullets that match the job best (Why: "your
+	// strongest evidence") and EvidenceScore their mean similarity, which
+	// orders the top core.ReorderTop (JR-67).
+	Evidence      []core.EvidenceBullet `json:"evidence,omitempty"`
+	EvidenceScore float64               `json:"evidence_score,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -328,15 +346,16 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		r.RoleTypes = *q.RoleTypes
 		rules = &r
 	}
+	bulletIDs := v.BulletIDs()
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{}}
 	vecs := map[string][]float64{}
 	if set != nil {
 		res.SpokeIDs = set.IDs()
 		d := set.SubDots(base)
 		res.Dots = &d
-		for _, j := range jobs {
-			vecs[j.EventID] = j.Vector
-		}
+	}
+	for _, j := range jobs {
+		vecs[j.EventID] = j.Vector
 	}
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
@@ -350,16 +369,27 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			res.Hidden++
 			continue
 		}
-		if e := vecs[r.EventID]; len(e) == len(base) {
+		if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 			d := set.EventDots(e, base)
 			r.Dots = &d
 			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
+		}
+		if e := vecs[r.EventID]; len(e) == len(base) {
+			r.EvidenceScore, r.Evidence = core.Evidence(e, v.BulletVecs, bulletIDs)
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
 			res.Older = append(res.Older, r)
 		} else {
 			res.Results = append(res.Results, r)
 		}
+	}
+	// JR-67: the best shown jobs are ordered by evidence (removed ones,
+	// listed with all, keep their place).
+	if bulletIDs != nil {
+		shown := func(r Result) bool { return r.Outcome != OutcomeRemoved }
+		ev := func(r Result) float64 { return r.EvidenceScore }
+		core.ReorderByEvidence(res.Results, shown, ev)
+		core.ReorderByEvidence(res.Older, shown, ev)
 	}
 	return res, nil
 }

@@ -205,6 +205,10 @@ type InboxItem struct {
 	Dots *steer.EventDots `json:"dots,omitempty"`
 	// MatchedSpoke is the own spoke adding most to the score, or empty.
 	MatchedSpoke string `json:"matched_spoke,omitempty"`
+	// Evidence and EvidenceScore: the CV bullets matching the job best, and
+	// their mean similarity, which orders the top ReorderTop (JR-67).
+	Evidence      []EvidenceBullet `json:"evidence,omitempty"`
+	EvidenceScore float64          `json:"evidence_score,omitempty"`
 }
 
 type Inbox struct {
