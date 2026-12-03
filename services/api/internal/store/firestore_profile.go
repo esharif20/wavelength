@@ -216,3 +216,58 @@ func (f Firestore) WatchedCompanies(ctx context.Context, uid string) ([]string, 
 	sort.Strings(out)
 	return out, nil
 }
+
+func (f Firestore) devices(uid string) *firestore.CollectionRef {
+	return f.C.Collection("profiles").Doc(uid).Collection("devices")
+}
+
+func (f Firestore) PutDevice(ctx context.Context, uid, token string, at time.Time) error {
+	_, err := f.devices(uid).Doc(DeviceID(token)).Set(ctx, map[string]any{"token": token, "created_at": at})
+	return err
+}
+
+func (f Firestore) ListDevices(ctx context.Context, uid string) ([]string, error) {
+	docs, err := f.devices(uid).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, d := range docs {
+		if t, ok := d.Data()["token"].(string); ok && t != "" {
+			out = append(out, t)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (f Firestore) DeleteDevice(ctx context.Context, uid, token string) error {
+	_, err := f.devices(uid).Doc(DeviceID(token)).Delete(ctx)
+	return mapErr(err)
+}
+
+// DeleteDevices is needed because deleting profiles/{uid} leaves its
+// subcollections in place.
+func (f Firestore) DeleteDevices(ctx context.Context, uid string) error {
+	return f.deleteAll(ctx, f.devices(uid).Query)
+}
+
+func (f Firestore) CreatePushMarker(ctx context.Context, uid, key string, at time.Time) error {
+	_, err := f.C.Collection("push_sent").Doc(uid+"__"+key).Create(ctx, map[string]any{"at": at})
+	return mapErr(err)
+}
+
+func (f Firestore) DeletePushMarkers(ctx context.Context, uid string) error {
+	return f.deleteAll(ctx, f.byUID("push_sent", uid))
+}
+
+func (f Firestore) ListApplicationsClosing(ctx context.Context, from, to time.Time) ([]Application, error) {
+	it := f.C.Collection("applications").Where("closes_at", ">=", from).Where("closes_at", "<", to).Documents(ctx)
+	return all(it, func(a *Application, id string) { a.ID = id })
+}
+
+// ListApplicationsInState uses the automatic single-field index on state.
+func (f Firestore) ListApplicationsInState(ctx context.Context, state string) ([]Application, error) {
+	it := f.C.Collection("applications").Where("state", "==", state).Documents(ctx)
+	return all(it, func(a *Application, id string) { a.ID = id })
+}

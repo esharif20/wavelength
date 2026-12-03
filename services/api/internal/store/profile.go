@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"time"
+)
 
 // Bullet is one CV bullet. ID is the first 12 hex of sha1(normalised text),
 // computed by tailor /parse.
@@ -134,4 +138,10 @@ type Tailoring struct {
 	// CVHash and JobHash identify the inputs, so a repeat request is skipped.
 	CVHash  string `firestore:"cv_hash" json:"-"`
 	JobHash string `firestore:"job_hash" json:"-"`
+}
+
+// DeviceID is a device doc's id: a hash, so the token is not in the path.
+func DeviceID(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:16])
 }

@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"github.com/esharif20/wavelength/services/api/internal/notify"
+	"golang.org/x/oauth2/google"
 	"log/slog"
 	"net/http"
 	"os"
@@ -193,6 +195,19 @@ func main() {
 	idx := &index.Writer{Blob: st, Shards: index.DefaultShards, Workers: names}
 	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC}}
 	idx.Drop = svc.SandboxExpired
+	// JR-32a push notifications. Every Delivery writer goes through
+	// svc.Store, so wrapping it here buzzes on each doc that was really
+	// created; the Notifier itself reads the plain store.
+	notifier := &notify.Notifier{Store: svc.Store, Now: time.Now}
+	if authMode == "firebase" && os.Getenv("FCM_DISABLED") != "1" {
+		hc, err := google.DefaultClient(ctx, "https://www.googleapis.com/auth/firebase.messaging")
+		if err != nil {
+			fatal("fcm client", err)
+		}
+		hc.Timeout = 10 * time.Second
+		notifier.Sender = notify.FCM{HTTP: hc, Project: env("FCM_PROJECT", project), AppURL: os.Getenv("APP_URL")}
+	}
+	svc.Store = notify.Store{Store: svc.Store, N: notifier}
 	// tailor calls Gemini to read the CV, which can take tens of seconds.
 	tailorURL := env("TAILOR_URL", "http://tailor:8005")
 	tailorClient := &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
@@ -258,6 +273,7 @@ func main() {
 	srv := &httpapi.Server{
 		Core: svc, Lab: lb, Faults: faults, Auth: a, Sandbox: signer, Limits: &auth.Limiter{},
 		Push:         push,
+		Notify:       notifier,
 		SyntheticDir: env("SYNTHETIC_DIR", "/lab-out"),
 		Origins:      strings.Split(env("ALLOWED_ORIGINS", "*"), ","),
 		Wake:         waker(embedderURL, routerURL, client(ctx, embedderURL, 20*time.Second), client(ctx, routerURL, 20*time.Second), addrs),

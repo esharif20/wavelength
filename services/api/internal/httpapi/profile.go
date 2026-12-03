@@ -352,3 +352,50 @@ func (s *Server) watchedCompanies(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string][]string{"ids": ids})
 }
+
+func (s *Server) device(add bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Token string `json:"fcm_token"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		var err error
+		if add {
+			err = s.Core.RegisterDevice(r.Context(), uid, in.Token)
+		} else {
+			err = s.Core.DropDevice(r.Context(), uid, in.Token)
+		}
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		w.WriteHeader(204)
+	}
+}
+
+// pushTick is the scheduler's: ladder-ready and closing-soon pushes. Like
+// /admin/expire it takes the scheduler's OIDC token or the owner.
+func (s *Server) pushTick(w http.ResponseWriter, r *http.Request) {
+	scheduler := s.Push.Audience != "" && s.Push.Check(r) == nil
+	if !scheduler {
+		if _, ok := s.owner(w, r); !ok {
+			return
+		}
+	}
+	if s.Notify == nil {
+		writeJSON(w, 200, map[string]int{"ladder": 0, "closing": 0})
+		return
+	}
+	ladder, closing, err := s.Notify.Tick(r.Context())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]int{"ladder": ladder, "closing": closing})
+}
