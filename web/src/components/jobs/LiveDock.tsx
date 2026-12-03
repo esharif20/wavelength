@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { blipsOf, BAR_RING, FAMILIES, legMs, msText, NODES, stopOf, type Blip } from "../../lib/liveradar";
 import type { Activity, InboxItem } from "../../lib/jobtypes";
 import { useReducedMotionPref } from "../../lib/theme";
@@ -23,7 +23,8 @@ interface Colors { active: string; match: string; ink: string; soft: string; fai
  * sentences. Everything moving is drawn on one canvas from one requestAnimationFrame loop; React renders only when the
  * data changes, and hover writes the tooltip's text and transform directly.
  */
-export function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; items: InboxItem[]; activity: Activity | null;
+// Memoised: the dock's own pop-up and fold state re-render TripDock without changing what the canvas shows.
+export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; items: InboxItem[]; activity: Activity | null;
   /** The newest live arrival and a counter that changes each time one lands (or is simulated). */
   arrival: { it: InboxItem; n: number } | null }) {
   const day = startOfDay();
@@ -34,7 +35,12 @@ export function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; i
   const reduce = useReducedMotionPref();
   // The loop reads these refs; React only writes them.
   const data = useRef({ blips, mode, glows: new Map<string, number>(), dots: [] as Dot[], counts: [0, 0, 0, 0, 0], lastMs: [null, null, null, null] as (number | null)[], hover: null as Blip | null, dirty: true });
-  data.current.blips = blips;
+  // Arrivals that landed since the inbox was read: kept apart so a re-render (which hands in the inbox's blips again)
+  // doesn't wipe them; once the inbox holds one it is dropped from here. Capped: the radar is today's, not a log.
+  const extra = useRef<Blip[]>([]);
+  const ids = useMemo(() => new Set(blips.map((b) => b.id)), [blips]);
+  extra.current = extra.current.filter((b) => !ids.has(b.id)).slice(-200);
+  data.current.blips = extra.current.length ? [...blips, ...extra.current] : blips;
   data.current.dirty = true;
 
   // Switching to the pipeline replays today's arrivals as dots, so the counters tick up to today's totals.
@@ -57,7 +63,7 @@ export function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; i
     const d = data.current;
     const b = blipsOf([{ ...arrival.it, hops: { ...arrival.it.hops, delivered: arrival.it.hops?.delivered || new Date().toISOString() } }], [], 0)[0];
     if (!b) return;
-    if (!d.blips.some((x) => x.id === b.id)) d.blips = [...d.blips, b];
+    if (!d.blips.some((x) => x.id === b.id)) { extra.current.push(b); d.blips = [...d.blips, b]; }
     d.glows.set(b.id, performance.now());
     d.dots.push(dotOf(b, performance.now()));
     d.dirty = true;
@@ -101,7 +107,9 @@ export function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; i
         const g = geo();
         if (!still) still = radarStill(g, colors, dpr);
         if (!sweep) sweep = sweepWedge(g.R, colors, dpr);
-        ctx!.drawImage(still, 0, 0, w, h);
+        // At its own size: the still is only as wide as the radar and its labels, so stretching it to the canvas
+        // pulled the family names sideways off their sectors.
+        ctx!.drawImage(still, 0, 0, still.width / dpr, still.height / dpr);
         const a = reduce ? 0 : (((t - t0) / TURN_MS) * TAU) % TAU;
         if (!reduce) {
           ctx!.save();
@@ -167,7 +175,7 @@ export function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; i
   const removed = blips.filter((b) => b.fate === "removed").length;
   const label = mode === "radar"
     ? `Radar: ${blips.length} jobs today, ${above} above your bar, ${removed} removed`
-    : `Pipeline: ${blips.length} jobs today through ingest, embedder, router, shard, you`;
+    : `Pipeline: ${blips.length} jobs today through ingest, embedder, router, matcher, you`;
   return (
     <div className="live">
       <div ref={wrap} className="live-stage">
@@ -186,7 +194,7 @@ export function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; i
       </ul>
     </div>
   );
-}
+});
 
 function dotOf(b: Blip, t0: number): Dot {
   const stop = stopOf(b.fate);
@@ -199,10 +207,10 @@ function readColors(): Colors {
 }
 
 interface RadarGeo { cx: number; cy: number; R: number }
-/** The radar fills the dock's height, its centre a little in from the left; the figures sit to its right. */
+/** The radar fills the stage's height, centred; the figures have their own column beside the stage. */
 function radarGeo(w: number, h: number): RadarGeo {
   const R = Math.max(20, Math.min(h / 2 - 22, w / 2 - 70));
-  return { cx: Math.min(w / 2, R + 88), cy: h / 2, R };
+  return { cx: w / 2, cy: h / 2, R };
 }
 const blipXY = (g: RadarGeo, b: Blip): [number, number] => [g.cx + Math.sin(b.angle) * b.r * g.R, g.cy - Math.cos(b.angle) * b.r * g.R];
 
@@ -269,7 +277,7 @@ function drawBlips(x: CanvasRenderingContext2D, g: RadarGeo, blips: Blip[], swee
     const fade = reduce ? 1 : 0.28 + 0.72 * (1 - since / TAU) ** 2.5;
     const [bx, by] = blipXY(g, b);
     const color = b.fate === "removed" ? c.faint : b.fate === "below" ? c.soft : b.fate === "picked" ? c.match : c.active;
-    const size = b.fate === "removed" ? 2 : b.fate === "below" ? 2.5 : 3.5;
+    const size = b.fate === "removed" ? 2.5 : b.fate === "below" ? 3 : 4.5;
     x.globalAlpha = fade;
     x.fillStyle = color;
     x.beginPath(); x.arc(bx, by, size, 0, TAU); x.fill();

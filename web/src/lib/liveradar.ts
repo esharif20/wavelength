@@ -64,7 +64,7 @@ export interface Blip {
   at: number;
   /** In the inbox: a click opens it there. Otherwise a click opens the posting. */
   listed: boolean;
-  /** Real milliseconds into each pipeline node after ingest (embedder, router, shard, you); null where not recorded. */
+  /** Real milliseconds into each pipeline node after ingest (embedder, router, matcher, you); null where not recorded. */
   legs: (number | null)[];
   /** The matcher shard that scored it, when known. */
   shard?: number;
@@ -73,7 +73,7 @@ export interface Blip {
 const ms = (iso?: string | null) => (iso ? Date.parse(iso) : NaN);
 
 /** The pipeline's nodes, left to right. Labels are at most two words. */
-export const NODES = ["Ingest", "Embedder", "Router", "Shard", "You"] as const;
+export const NODES = ["Ingest", "Embedder", "Router", "Matcher", "You"] as const;
 
 /** Each hop's real time: embedded minus published, routed minus embedded, and so on. */
 export function legsOf(h: InboxItem["hops"] | undefined): (number | null)[] {
@@ -84,7 +84,7 @@ export function legsOf(h: InboxItem["hops"] | undefined): (number | null)[] {
   });
 }
 
-/** The last node (index into NODES) a job reached: removed by a rule at the router, under the bar at its shard. */
+/** The last node (index into NODES) a job reached: removed by a rule at the router, under the bar at the matcher. */
 export const stopOf = (fate: Fate) => (fate === "removed" ? 2 : fate === "below" ? 3 : 4);
 
 /**
@@ -126,3 +126,6 @@ export function legMs(real: number | null): number {
 
 /** "212 ms", "3.4 s". */
 export const msText = (x: number) => (x < 1000 ? `${Math.round(x)} ms` : `${(x / 1000).toFixed(1)} s`);
+
+/** Fired when the owner says "Show anyway" on a removed job; the detail is the ActivityEvent. The inbox listens. */
+export const SHOW_ANYWAY = "wl:show-anyway";

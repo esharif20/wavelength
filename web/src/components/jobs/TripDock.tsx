@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { tripOf } from "../../lib/joblog";
 import type { Activity, InboxItem, Profile } from "../../lib/jobtypes";
 import type { Load } from "../../lib/jobs";
@@ -49,7 +49,8 @@ export function TripDock({ it, activity, sample, latestLive, open = true, onFold
     const now = Date.now(), at = (ms: number) => new Date(now - ms).toISOString();
     const x: InboxItem = { ...base, event_id: `${base.event_id}~sim${now}`, hops: { published: at(2400), embedded: at(1900), routed: at(1500), matched: at(1340), delivered: at(0) } };
     land(x);
-    if (!reduceMotion) setPop(x);
+    // The pop-up mounts a frame later: rendering it with the click cost a 33 ms frame at 6x (dock trace).
+    if (!reduceMotion) startTransition(() => setPop(x));
   };
   return (
     <>
@@ -58,7 +59,7 @@ export function TripDock({ it, activity, sample, latestLive, open = true, onFold
       actions={<>
         {onFold && <button type="button" className="btn ghost t-tab dock-fold hide-phone" aria-expanded={open} onClick={onFold}>{open ? "Hide" : "Show"}</button>}
         {sample && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={simulate}>Simulate arrival</button>}
-        <Segment label="Live view" value={mode} onChange={(v) => setMode(v as LiveMode)} items={[{ value: "radar", label: "Radar" }, { value: "pipeline", label: "Pipeline" }]} />
+        <Segment label="Live view" value={mode} onChange={(v) => startTransition(() => setMode(v as LiveMode))} items={[{ value: "radar", label: "Radar" }, { value: "pipeline", label: "Pipeline" }]} />
       </>}>
       {activity.state === "error" && <p className="t-meta m-0 px-4 pt-2">Activity unavailable</p>}
       <LiveDock mode={mode} items={items} activity={act} arrival={arrival} />
