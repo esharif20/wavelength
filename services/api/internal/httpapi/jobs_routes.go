@@ -83,6 +83,40 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			w.WriteHeader(204)
 		})
 	}
+	if j.Spokes != nil {
+		// The avoid list (JR-59): phrases of jobs the owner does not want.
+		m.HandleFunc("POST /profile/avoid", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			var b struct {
+				Label string `json:"label"`
+			}
+			if !decode(w, r, &b) {
+				return
+			}
+			a, err := j.Spokes.AddAvoid(r.Context(), uid, b.Label)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			s.refill(r, uid)
+			writeJSON(w, 201, a)
+		})
+		m.HandleFunc("DELETE /profile/avoid/{id}", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			if err := s.Core.DeleteAvoid(r.Context(), uid, r.PathValue("id")); err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			s.refill(r, uid)
+			w.WriteHeader(204)
+		})
+	}
 	if j.Fill != nil {
 		// POST /profile/fill re-runs the inbox fill; ?dry_run=1 only lists
 		// the top picks (titles and scores) and delivers nothing.

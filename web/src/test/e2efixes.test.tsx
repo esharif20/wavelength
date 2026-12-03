@@ -39,3 +39,14 @@ describe("F3: event.company is a string from the api", () => {
     expect(a.events[0].company).toEqual({ id: "", name: "Peak AI" });
   });
 });
+
+describe("JR-60 shapes", () => {
+  it("reads eligibility from verdict on inbox items, and fills facts the api leaves out", async () => {
+    const { normInbox, normFacts } = await import("../lib/jobsapi");
+    const base = (await createSampleStore().inbox()).top[0];
+    const el = { band: "blocked", blocker: { kind: "years", value: "5", essential: true, quote: "5 years", status: "unmet" } } as const;
+    const out = normInbox({ top: [{ ...base, eligibility: undefined, verdict: { eligibility: el } }], below: { count: 0, items: [] }, older: { count: 0, items: [] } } as never);
+    expect(out.top[0].eligibility?.band).toBe("blocked");
+    expect(normFacts({ degree_level: "phd" })).toMatchObject({ degree_level: "phd", right_to_work: null, years_experience: null, needs_sponsorship: null });
+  });
+});

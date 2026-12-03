@@ -70,6 +70,24 @@ func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 	return Added{Spoke: sp, SpokeIDs: set.IDs(), Dots: set.SubDots(v.Base)}, nil
 }
 
+// AddAvoid embeds label and stores it as an avoid phrase (JR-59). The raw
+// phrase vector is kept: the verdict centres both sides itself.
+func (s *Service) AddAvoid(ctx context.Context, uid, label string) (store.Spoke, error) {
+	label, err := core.SpokeLabel(label)
+	if err != nil {
+		return store.Spoke{}, err
+	}
+	vs, err := s.Embed.Embed(ctx, []string{label})
+	if err != nil {
+		return store.Spoke{}, err
+	}
+	if len(vs) != 1 || len(vs[0]) != vec.Dim {
+		return store.Spoke{}, fmt.Errorf("embed: bad vector for avoid phrase")
+	}
+	phrase, _ := vec.Normalize(vs[0])
+	return s.Core.AddAvoid(ctx, uid, label, phrase)
+}
+
 // TopVectors are the vectors of the n best open jobs for the profile as it
 // stands (steered, rules applied, posted within RecentDays or undated).
 func TopVectors(jobs []search.Job, v search.View, n int) [][]float64 {

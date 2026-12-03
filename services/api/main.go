@@ -49,6 +49,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 	"github.com/esharif20/wavelength/services/api/internal/whatif"
 )
 
@@ -319,6 +320,13 @@ func main() {
 	{
 		archive := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
 		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts, Skills: svc.Skills}
+		// The one verdict (JR-59) on the push path centres on the same
+		// archive mean as search and fill. Every archived job moves the
+		// mean's generation, so push reuses it for meanTTL: ten minutes of
+		// new jobs barely move a 30-day mean.
+		hide := verdict.ParseHideKinds(os.Getenv("VERDICT_HIDE_KINDS"))
+		svc.Hide = hide
+		svc.Mean = cachedMean(archive, 10*time.Minute)
 		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
 		// locally there is no Scheduler, so it posts ingest /tick directly.
 		var trigger activity.Trigger
@@ -333,12 +341,12 @@ func main() {
 			trigger = activity.HTTPTrigger(client(ctx, ingestURL, 15*time.Minute), ingestURL)
 		}
 		jobs := &httpapi.JobsRoutes{
-			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch},
+			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch, Hide: hide},
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
-			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed},
+			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed, Hide: hide},
 			Archive:  archive,
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
-			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now},
+			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now, Hide: hide},
 			Spokes:   &spokes.Service{Core: svc, Profiles: profiles, Archive: archive, Embed: svc.Embed},
 		}
 		// The fill runs as its own push request (POST /push/fill), so the
@@ -377,5 +385,25 @@ func main() {
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()), "job_concepts", len(jobConcepts.List()))
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
 		fatal("serve", err)
+	}
+}
+
+// cachedMean is archive.Mean over search.RecentDays, reused for ttl.
+func cachedMean(a *search.Archive, ttl time.Duration) func(context.Context) ([]float64, error) {
+	var mu sync.Mutex
+	var mean []float64
+	var at time.Time
+	return func(ctx context.Context) ([]float64, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if mean != nil && time.Since(at) < ttl {
+			return mean, nil
+		}
+		m, err := a.Mean(ctx, search.RecentDays)
+		if err != nil {
+			return nil, err
+		}
+		mean, at = m, time.Now()
+		return mean, nil
 	}
 }

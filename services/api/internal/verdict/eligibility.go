@@ -8,15 +8,13 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
-// Stated is one requirement an ad states, as ingest tags it
-// (services/ingest/internal/reqs).
-type Stated struct {
-	Kind      string `json:"kind"`
-	Value     string `json:"value"`
-	Subject   string `json:"subject,omitempty"`
-	Essential bool   `json:"essential"`
-	Quote     string `json:"quote"`
-}
+// Stated, Check and Eligibility are stored on deliveries, so they are
+// defined in store.
+type (
+	Stated      = store.Stated
+	Check       = store.Check
+	Eligibility = store.Eligibility
+)
 
 // Eligibility bands (JR-60). No percentages: a band and the sentence.
 const (
@@ -32,20 +30,6 @@ const (
 	Unmet   = "unmet"
 	Unknown = "unknown"
 )
-
-// Check is one stated requirement held against the owner's facts.
-type Check struct {
-	Stated
-	Status string `json:"status"`
-}
-
-// Eligibility is a job's band, every check behind it, and the check that
-// blocks it (nil unless the band is Blocked).
-type Eligibility struct {
-	Band    string  `json:"band"`
-	Checks  []Check `json:"checks,omitempty"`
-	Blocker *Check  `json:"blocker,omitempty"`
-}
 
 var degreeRank = map[string]int{"degree": 1, "bachelor": 1, "master": 2, "phd": 3}
 var classRank = map[string]int{"2:2": 1, "2:1": 2, "first": 3}
