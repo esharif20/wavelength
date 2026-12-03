@@ -1,7 +1,7 @@
 import type { Weights } from "./types";
 
 /** Weight-independent dot products for one Subscription (b) and its Concepts (d_i), in `ids` order. */
-export interface SubDots { bb: number; bd: number[]; dd: number[][] }
+export interface SubDots { bb: number; bd: number[]; dd: number[][]; add?: boolean[] }
 /** Per Event: e.b and e.d_i. */
 export interface EventDots { eb: number; ed: number[] }
 
@@ -11,17 +11,21 @@ export interface EventDots { eb: number; ed: number[] }
  */
 export function rescore(ids: string[], sub: SubDots, ev: EventDots, w: Weights) {
   const wv = ids.map((id) => w[id] ?? 0);
+  // Own interest spokes (sub.add) are added after the normalisation, so a job unrelated to them keeps its
+  // score exactly (services/api/internal/steer Concept.Additive, e2e-live P0 #4).
+  const add = (i: number) => sub.add?.[i] === true;
   let z2 = sub.bb;
   for (let i = 0; i < wv.length; i++) {
+    if (add(i)) continue;
     z2 += 2 * wv[i] * (sub.bd?.[i] ?? 0);
-    for (let j = 0; j < wv.length; j++) z2 += wv[i] * wv[j] * (sub.dd?.[i]?.[j] ?? 0);
+    for (let j = 0; j < wv.length; j++) if (!add(j)) z2 += wv[i] * wv[j] * (sub.dd?.[i]?.[j] ?? 0);
   }
   const z = Math.sqrt(Math.max(z2, 1e-12));
   const contributions: Record<string, number> = { base: ev.eb / z };
   let score = contributions.base;
   ids.forEach((id, i) => {
     if (!wv[i]) return;
-    contributions[id] = (wv[i] * (ev.ed?.[i] ?? 0)) / z;
+    contributions[id] = (wv[i] * (ev.ed?.[i] ?? 0)) / (add(i) ? 1 : z);
     score += contributions[id];
   });
   return { score, contributions };

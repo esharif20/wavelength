@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
-import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
+import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type ActivityEvent, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment, Working } from "../bits";
@@ -22,6 +22,7 @@ import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import type { ExtraSkip } from "./WhyJob";
+import { SHOW_ANYWAY } from "./TodayRadar";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
@@ -87,11 +88,26 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const saved = profile.state === "ready" ? profile.data.weights : undefined;
   const rank = (xs: InboxItem[]) => { const w = live ?? saved; return w && basis ? rerankInbox(xs, basis, w) : xs; };
   const hb = useHideBlocked();
+  // "Show anyway" on a job the rules removed: it joins today's list at once (the api learns from the label; its list may take a refill).
+  const [forced, setForced] = useState<InboxItem[]>([]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const ev = (e as CustomEvent<ActivityEvent>).detail;
+      setForced((f) => (f.some((x) => x.event_id === ev.event_id) ? f : [{
+        event_id: ev.event_id, kind: "job", score: ev.score, threshold: ev.bar, contributions: {}, shown_anyway: true,
+        event: { title: ev.title, url: ev.url, source: "", published_at: "", company: ev.company },
+      } as unknown as InboxItem, ...f]));
+    };
+    window.addEventListener(SHOW_ANYWAY, on);
+    return () => window.removeEventListener(SHOW_ANYWAY, on);
+  }, []);
   const top0 = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const below0 = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const older0 = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   // The owner's choice (off by default): jobs the ad says they can't apply to fold away, counted, with the sentence.
-  const top = top0.filter((x) => !hb.isBlocked(x)), below = below0.filter((x) => !hb.isBlocked(x)), older = older0.filter((x) => !hb.isBlocked(x));
+  const real = new Set([...top0, ...below0, ...older0].map((x) => x.event_id));
+  const withForced = forced.filter((f) => !real.has(f.event_id)).reduce((xs, f) => { const i = xs.findIndex((x) => x.score < f.score); return i < 0 ? [...xs, f] : [...xs.slice(0, i), f, ...xs.slice(i)]; }, top0); // each lands by its score; the api's own order (evidence) is untouched
+  const top = withForced.filter((x) => !hb.isBlocked(x)), below = below0.filter((x) => !hb.isBlocked(x)), older = older0.filter((x) => !hb.isBlocked(x));
   const cant = [...top0, ...below0, ...older0].filter((x) => hb.isBlocked(x));
   const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
@@ -127,6 +143,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
+  // The dock folds to its header on laptop screens so the stage keeps the height; the owner's choice is remembered.
+  const [dockOpen, setDockOpen] = useState(dockStartsOpen);
+  const foldDock = () => setDockOpen((o) => { try { localStorage.setItem(DOCK_KEY, o ? "folded" : "open"); } catch { /* private mode: it resets next visit */ } return !o; });
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   useScrollCue(stageRef, `${tab}:${current?.event_id}`);
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
@@ -261,7 +280,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   if (profile.state === "error") return <ProfileError load={profile} />;
 
   return (
-    <div className="bench jobs">
+    <div className={`bench jobs ${dockOpen ? "" : "dock-folded"}`}>
       <Panel area="a-list" title="Today" titleId="today-title"
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
@@ -351,7 +370,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             )}
           </div>
           <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
-          <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
+          <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
               <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
                 {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />
@@ -360,7 +379,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[520px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -375,10 +394,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <JobsTour ready={!!data && !!p} />
 
-      <TripDock latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <TripDock open={dockOpen} onFold={foldDock} latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
+}
+
+const DOCK_KEY = "wl.jobs.dock";
+/** Open by default only where the stage has room to spare (a large external screen); a saved choice wins. */
+function dockStartsOpen(): boolean {
+  try { const saved = localStorage.getItem(DOCK_KEY); if (saved) return saved === "open"; } catch { /* fall through */ }
+  return typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1800px) and (min-height: 1100px)").matches;
 }
 
 /** "first seen N min ago, reached you in M" from hop times: ingest's first sight and the delivery. */
@@ -434,12 +460,13 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
       <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
-        {fresh && <span className="t-meta block">{fresh}</span>}
+        {fresh && <span className="row-fresh t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
           <MatchBadge score={it.score} bar={it.threshold} />
+          {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-label">Shown anyway</span>}
           <BandBadge e={it.eligibility} />
           <RoleBadge title={it.event.title} seniority={it.event.seniority} />
           <SourceMark source={it.event.source} compact />

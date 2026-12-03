@@ -211,7 +211,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                 <span className="t-meta">Addresses {step.addresses.length} of {requirements.length}:</span>
                 {step.addresses.length === 0 ? <span className="t-meta">none of the job's requirements</span> : (
                   <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Requirements this version addresses">
-                    {step.addresses.filter((i) => requirements[i]).map((i) => <li key={i} className="pill match t-data max-w-[260px] truncate" title={requirements[i]}>{requirements[i]}</li>)}
+                    {step.addresses.filter((i) => requirements[i]).map((i) => <li key={i} className="pill match pill-wrap t-data">{requirements[i]}</li>)}
                   </ul>
                 )}
               </div>
@@ -249,7 +249,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
 
       <div className={`tailor-split ${showTex || showSpider ? "" : "one"}`}>
         {showSpider && (
-          <section aria-label="Requirement spider" className="tailor-pane">
+          <section aria-label="Requirement spider" className="tailor-pane pane-spider">
             <h3 className="t-label m-0 px-3 py-2">Requirement spider <span className="t-meta normal-case">· drag a spoke out to lean toward it</span></h3>
             <div className="min-h-0 flex-1 overflow-hidden px-2">
               <FitRadar concepts={spokes} weights={sw} onChange={(w) => { setSw(w); setChoice(pickSteps(tb, w, spokes.length)); }} room={110} />
@@ -274,7 +274,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             ))}
           </pre>
         </section>}
-        <section aria-label="Preview" className="tailor-pane">
+        <section aria-label="Preview" className="tailor-pane pane-preview">
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
             <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
               tabs={[{ id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }, { id: "page", label: "Text" }]} />

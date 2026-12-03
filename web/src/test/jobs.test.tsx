@@ -57,6 +57,16 @@ describe("Radar switch", () => {
 });
 
 describe("Profile onboarding", () => {
+  it("while the CV uploads the stage says what is happening, not 'No CV yet'", async () => {
+    await at("#/profile", (st) => st.deleteProfile());
+    await screen.findByText("No CV yet");
+    const file = new File([SAMPLE_TEX], "cv.tex", { type: "text/x-tex" });
+    await userEvent.setup().upload(screen.getByLabelText("CV file (.tex)"), file);
+    const stage = await screen.findByTestId("reading-cv");
+    expect(stage).toHaveTextContent(/Uploading your CV|Reading your CV|Finding your skills|Filling your inbox/);
+    expect(screen.queryByText("No CV yet")).toBeNull();
+  });
+
   it("uploads a .tex, shows the parsed bullets, and the setup steps tick", async () => {
     await at("#/profile", (s) => s.deleteProfile());
     expect(await screen.findByText("No CV yet")).toBeInTheDocument();
@@ -275,7 +285,9 @@ describe("Job workbench", () => {
     expect(screen.getByRole("list", { name: /^Jobs removed: / }).children.length).toBeGreaterThan(0);
     // JR-69: "Show anyway" labels the removal as wrong.
     await u.click(screen.getAllByRole("button", { name: "Show anyway" })[0]);
-    expect(await screen.findByText(/Noted: this kind of job will be shown/)).toBeInTheDocument();
+    expect(await screen.findByText(/Added to your list/)).toBeInTheDocument();
+    // e2e-live #12: the job joins today's list at once, marked as shown at the owner's request.
+    expect(await screen.findAllByText("Shown anyway")).not.toHaveLength(0);
     await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
     expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
@@ -287,6 +299,7 @@ describe("Job workbench", () => {
     const slider = await screen.findByRole("slider", { name: /How picky/ });
     await waitFor(() => expect(slider).not.toBeDisabled());
     const count = () => Number(/(\d+) jobs? would show/.exec(slider.getAttribute("aria-valuetext") ?? "")?.[1]);
+    await waitFor(() => expect(count()).toBeGreaterThan(0)); // the list is in before the bar moves
     const before = count();
     slider.focus();
     await u.keyboard("{Home}");
@@ -315,7 +328,9 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("PATCH", "/profile").some((c) => (c.body as { weights?: Record<string, number> }).weights?.startup === 0.5)).toBe(true));
     await new Promise((r) => setTimeout(r, 400));
     expect(text()).not.toBe(before);
-    if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw); if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch);
+    // jsdom defines these on Element.prototype, so there is usually nothing to put back: remove the override.
+    if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw); else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch); else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
   });
 
   it("links Add a job to the one-box capture page", async () => {
@@ -930,6 +945,26 @@ describe("Jobs tour (JR-63)", () => {
       expect(localStorage.getItem("wl.jobs.tour")).toBe("done");
     } finally { spy.mockRestore(); }
   });
+});
+
+describe("Jobs tour start (e2e-live #7)", () => {
+  afterEach(() => { vi.unstubAllEnvs(); localStorage.setItem("wl.jobs.tour", "done"); });
+  it("opens by itself only after 1.5 s of no input, and a click postpones it", async () => {
+    vi.stubEnv("MODE", "production");
+    localStorage.removeItem("wl.jobs.tour");
+    const rect = () => ({ x: 10, y: 10, left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100, toJSON() {} }) as DOMRect;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(rect);
+    try {
+      await at("#/jobs");
+      await screen.findByRole("list", { name: "Picked for you" });
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(screen.queryByRole("dialog")).toBeNull(); // still inside the quiet period
+      fireEvent.pointerDown(document.body); // the owner is mid-click: the clock restarts
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await screen.findByRole("dialog", undefined, { timeout: 2500 })).toHaveTextContent("Step 1 of 5");
+    } finally { spy.mockRestore(); }
+  }, 10000);
 });
 
 describe("Eligibility (JR-60)", () => {

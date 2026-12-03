@@ -1,0 +1,3 @@
+# Pub/Sub subscriptions that deploy/pubsub.sh must leave alone, one per
+# line. Add a name (and commit it to main) to keep an incident pause from
+# being undone by the CI deploy; remove it to resume.
