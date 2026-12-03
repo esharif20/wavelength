@@ -15,7 +15,7 @@ export const dialConcepts = (own: OwnSpoke[] = []): Concept[] => [
  *  stored vector has none and keeps its server score). */
 export interface Basis { ids: string[]; sub: SubDots }
 export function basisOf(ids: string[] | undefined, sub: SubDots | undefined, items: { dots?: unknown }[]): Basis | null {
-  return ids && sub && items.some((x) => x.dots) ? { ids, sub } : null;
+  return Array.isArray(ids) && ids.length && sub && Array.isArray(sub.bd) && Array.isArray(sub.dd) && items.some((x) => x.dots) ? { ids, sub } : null;
 }
 
 /** Inbox items at weights `w`, best first. Base parts (cv, target) keep their split; each dial's part is w_i·(e·d_i)/Z. */

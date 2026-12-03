@@ -91,8 +91,10 @@ const enc = encodeURIComponent;
 /** The api sends the application state flat on each inbox item (`state`, `skip_reason`); the views read it as `application`.
  *  Without this a reload forgets which jobs were kept, and the Tailor and Cover note tabs stay shut. */
 export function normInbox(inb: Inbox): Inbox {
-  const one = (x: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem =>
-    x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
+  const one = (raw: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem => {
+    const x = { ...raw, contributions: raw.contributions ?? {} };
+    return x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
+  };
   return { ...inb, top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) },
     older: { count: inb.older?.count ?? 0, items: (inb.older?.items ?? []).map(one) } };
 }

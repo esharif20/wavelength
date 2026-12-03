@@ -13,15 +13,15 @@ export function rescore(ids: string[], sub: SubDots, ev: EventDots, w: Weights) 
   const wv = ids.map((id) => w[id] ?? 0);
   let z2 = sub.bb;
   for (let i = 0; i < wv.length; i++) {
-    z2 += 2 * wv[i] * sub.bd[i];
-    for (let j = 0; j < wv.length; j++) z2 += wv[i] * wv[j] * sub.dd[i][j];
+    z2 += 2 * wv[i] * (sub.bd?.[i] ?? 0);
+    for (let j = 0; j < wv.length; j++) z2 += wv[i] * wv[j] * (sub.dd?.[i]?.[j] ?? 0);
   }
   const z = Math.sqrt(Math.max(z2, 1e-12));
   const contributions: Record<string, number> = { base: ev.eb / z };
   let score = contributions.base;
   ids.forEach((id, i) => {
     if (!wv[i]) return;
-    contributions[id] = (wv[i] * ev.ed[i]) / z;
+    contributions[id] = (wv[i] * (ev.ed?.[i] ?? 0)) / z;
     score += contributions[id];
   });
   return { score, contributions };
