@@ -1,0 +1,49 @@
+// ?heavy=1 on the mock build: a dense fictional profile (26 bullets, 41 skills, own spokes, long requirements and
+// titles), so layout is checked against what real accounts carry rather than the tidy sample.
+import type { JobsApi } from "../lib/jobsapi";
+import { SAMPLE_JOBS, SAMPLE_PROFILE } from "../lib/jobsample";
+
+const VERBS = ["Built", "Designed", "Migrated", "Led", "Shipped", "Cut", "Automated", "Rewrote", "Scaled", "Owned", "Profiled", "Introduced", "Ran"];
+const THINGS = [
+  "a Go ingestion service that deduplicates partner webhooks across 14 regions, cutting duplicate deliveries by 41%",
+  "the GPU scheduling layer for three research teams, raising cluster utilisation from 38% to 71% over two quarters",
+  "a PostgreSQL to Spanner migration for the billing ledger with zero downtime and a dual-write verification window",
+  "an on-call rotation of 9 engineers with runbooks, SLOs and an alert budget that halved pages per week",
+  "a TypeScript design system of 60 components adopted by 4 product teams, with visual regression tests",
+  "a feature store serving 2,000 features to online models at p99 under 12 ms over gRPC",
+];
+const tex = (n: number) => String.raw`\begin{document}\section{Experience}\begin{itemize}` +
+  Array.from({ length: n }, (_, i) => String.raw`\item ${VERBS[i % VERBS.length]} ${THINGS[i % THINGS.length]}${i >= THINGS.length ? `, phase ${Math.floor(i / THINGS.length) + 1}` : ""}`).join("\n") +
+  String.raw`\end{itemize}\end{document}`;
+
+const SKILLS = ["Go", "Python", "TypeScript", "Rust", "C++", "Java", "Kotlin", "SQL", "PostgreSQL", "MySQL", "Redis", "Kafka", "Pub/Sub", "Spanner", "BigQuery",
+  "Kubernetes", "Docker", "Terraform", "Helm", "Argo CD", "GitHub Actions", "GCP", "AWS", "Linux", "eBPF", "gRPC", "GraphQL", "React", "Next.js", "Tailwind",
+  "PyTorch", "JAX", "CUDA", "Ray", "MLflow", "Airflow", "dbt", "Spark", "Prometheus", "Grafana", "OpenTelemetry"];
+
+const LONG_REQS = [
+  "Five or more years building and operating distributed systems in production at meaningful scale, including on-call ownership",
+  "Deep experience with Kubernetes internals: schedulers, operators, custom resources and multi-tenant cluster isolation",
+  "Strong Go or Rust, with a track record of performance work measured by profiling rather than guesswork",
+  "Experience with GPU workloads, CUDA or accelerator scheduling for training and inference",
+  "Comfort writing design documents and leading reviews across teams with competing priorities",
+  "Familiarity with data pipelines (Kafka, Spark or Beam) and the trade-offs of exactly-once delivery",
+  "Right to work in the UK; hybrid three days a week in central London",
+];
+
+/** Rewrites the sample profile's skills and the sample jobs in place before the store is created: longer titles and requirements. */
+export function heavyJobs() {
+  SAMPLE_PROFILE.skills = SKILLS;
+  SAMPLE_PROFILE.locations = ["London, GB", "Cambridge, GB", "Remote, GB", "Berlin, DE"];
+  SAMPLE_JOBS.forEach((j, i) => {
+    if (i % 2 === 0) j.event.title = `${j.event.title}, Distributed Training Infrastructure and Developer Platform`;
+    j.event.requirements = [...(j.event.requirements ?? []), ...LONG_REQS.slice(0, 3 + (i % 5))];
+  });
+}
+
+/** Fills the store's profile once it exists. */
+export async function heavyProfile(api: JobsApi) {
+  await api.uploadCv(tex(27)); // the first \item sits outside the parsed list, so 27 lines give 26 bullets
+  await api.patchProfile({ target_role: "Senior machine learning platform engineer, distributed training" });
+  for (const s of ["robotics software", "compilers", "data platforms"]) await api.addSpoke(s).catch(() => {});
+  await api.putLearn(["Rust", "CUDA", "Ray", "eBPF"]).catch(() => {});
+}

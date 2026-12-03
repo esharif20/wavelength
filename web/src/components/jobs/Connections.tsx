@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { GmailAccounts } from "./GmailAccounts";
 import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
 import { useJobs } from "./JobRadar";
+import { Help } from "../bits/Help";
 
 type Status = { text: string; on: boolean | null };
 
@@ -36,18 +37,22 @@ export function Connections({ calendar }: { calendar: ReactNode }) {
     { id: "docs", name: "Docs template", what: "A Google Doc your cover letters are filled into.",
       status: doc === null ? { text: "checking…", on: null } : doc ? { text: "active", on: true } : { text: "not set", on: false }, button: "Set the template" },
   ];
+  const on = rows.filter((r) => r.status.on).length;
+  // One line per connection: name, "?" for what it is, status, and the set-up button (its full name stays the
+  // accessible name; the visible word is short so the row fits the CV column).
   return (
-    <section aria-label="Connections" className="flex flex-col gap-3">
-      <span className="t-label">Connections</span>
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+    <section aria-label="Connections" className="flex flex-col gap-1 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+      <div className="flex items-baseline justify-between gap-2"><span className="t-label">Connections</span><span className="t-meta">{on} of {rows.length} on</span></div>
+      <ul className="m-0 flex list-none flex-col p-0">
         {rows.map((r) => (
-          <li key={r.id} className="flex flex-col gap-1 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="t-body font-semibold">{r.name}</span>
-              <span className={`t-meta ${r.status.on ? "text-match-text" : ""}`} role="status">{r.status.text}</span>
+          <li key={r.id} className="flex flex-col gap-2 py-2">
+            <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="flex items-center"><span className="t-body truncate font-semibold">{r.name}</span><Help label={r.name}>{r.what}</Help></span>
+                <span className={`t-meta truncate ${r.status.on ? "text-match-text" : ""}`} role="status">{r.status.text}</span>
+              </div>
+              <button type="button" className="btn ghost t-tab flex-none" aria-label={open === r.id ? `Close ${r.name}` : r.button} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.status.on ? "Edit" : "Set up"}</button>
             </div>
-            <p className="t-meta m-0">{r.what}</p>
-            <button type="button" className="btn ghost t-tab self-start" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.button}</button>
             {open === r.id && r.id === "gmail" && <GmailAccounts />}
             {open === r.id && r.id === "linkedin" && <LinkedInAlerts />}
             {open === r.id && r.id === "calendar" && calendar}

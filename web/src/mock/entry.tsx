@@ -10,9 +10,13 @@ import type { LiveSource } from "../lib/feed";
 import { concepts, deliveries, runs, subscription } from "./data";
 import { jobHandlers } from "./jobs";
 import { createSampleStore } from "../lib/jobstore";
+import { heavyJobs, heavyProfile } from "./heavy";
 
+const heavy = new URLSearchParams(location.search).has("heavy");
+if (heavy) heavyJobs();
 // One store for the page, so keep/skip and moves persist until reload.
 const jobStore = createSampleStore();
+if (heavy) await heavyProfile(jobStore);
 
 const q = new URLSearchParams(location.search);
 const as = q.get("as") ?? "owner"; // owner | public
