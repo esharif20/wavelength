@@ -154,6 +154,12 @@ if g secrets describe COMPANIES_HOUSE_API_KEY >/dev/null 2>&1; then
   g secrets add-iam-policy-binding COMPANIES_HOUSE_API_KEY --member "serviceAccount:$(sa ingest)" \
     --role roles/secretmanager.secretAccessor >/dev/null
 fi
+# The Cerebras key (Cover v2 fast rewrites) is added by hand when there is
+# one: printf %s "$KEY" | gcloud secrets create CEREBRAS_API_KEY --data-file -
+if g secrets describe CEREBRAS_API_KEY >/dev/null 2>&1; then
+  g secrets add-iam-policy-binding CEREBRAS_API_KEY --member "serviceAccount:$(sa tailor)" \
+    --role roles/secretmanager.secretAccessor >/dev/null
+fi
 
 # Connections option B: refresh tokens for the owner's Google calendar and
 # Docs template are sealed with this key; only the api may use it. Old key

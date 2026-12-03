@@ -30,6 +30,8 @@ from typing import Iterator
 import cvparse
 import letter
 import research
+import fast as fastmod
+import time
 from deps import BudgetExceeded
 from llm import LLMError
 from tailoring import DRAWS_THRESHOLD, Deps, _cos, doc_id, screen_job
@@ -175,6 +177,8 @@ class Note:
         # or a pasted letter's check counts them as support; stream() searches if none are cached.
         hit = research.cached(d.store, letter.company_of(self.job)) if hasattr(d.store, "get_research") else None
         self.facts: list[dict] | None = hit["facts"] if hit else None
+        # Which model wrote this stream, why the fast one was not used, and how long it took (Cover v2 part 4).
+        self.provider, self.fallback, self.timing = "gemini", None, None
         self._req_vecs: list[list[float]] | None = None  # self.reqs embedded, on first use
 
     def bullet_vectors(self) -> list[tuple[str, str, list[float]]]:
@@ -304,8 +308,45 @@ def _cap(note: Note) -> dict | None:
 def _done(note: Note, text: str) -> str:
     checks = [{**note.known.get(key(s), {"supported": False, "unsupported": ["not checked"]}), "text": s}
               for p in sentences(text) for s in p]
-    return _sse("done", {"text": text, "dials": note.dials, "checks": checks, "model": note.d.cover_llm.model,
-                         "cap": _cap(note), "letter": _letter(note, text)})
+    model = note.d.fast.model if note.provider == "cerebras" else note.d.cover_llm.model
+    out = {"text": text, "dials": note.dials, "checks": checks, "model": model, "cap": _cap(note),
+           "letter": _letter(note, text), "provider": note.provider}
+    if note.fallback:
+        out["fallback"] = note.fallback
+    if note.timing:
+        out["timing"] = note.timing
+    return _sse("done", out)
+
+
+def _write(note: Note, prompt: str, max_output: int):
+    """The model stream for one pass and its first piece. A live rewrite (text kept before it, or one sentence) goes
+    to the fast model when it is set and its limits allow, redacted; anything else, or any fallback, to Gemini. The
+    first piece is taken here, so a spent Gemini cap or a dead model raises before any event."""
+    t0 = time.monotonic()
+    live = note.mode == "sentence" or (note.mode == "note" and bool(note.prefix.strip()))
+    gate = getattr(note.d, "fast", None)
+    if live and gate is not None:
+        c = letter.contact(note._cv_tex)
+        try:
+            pieces = gate.stream(fastmod.redact(prompt, c), fastmod.redact(SYSTEM, c), max_output)
+            first = next(pieces, "")
+            note.provider = "cerebras"
+            note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
+            return pieces, first
+        except fastmod.Fallback as e:
+            note.fallback = e.reason
+        except LLMError as e:
+            log.warning("cover fast first piece: %s", e)
+            note.fallback = "error"
+    pieces = note.d.cover_llm.stream(prompt, SYSTEM, max_output)
+    first = next(pieces, "")
+    note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
+    return pieces, first
+
+
+def _finish_timing(note: Note):
+    if note.timing and "t0" in note.timing:
+        note.timing = {"first_ms": note.timing["first_ms"], "total_ms": int((time.monotonic() - note.timing["t0"]) * 1000)}
 
 
 def _letter(note: Note, text: str) -> dict:
@@ -326,8 +367,7 @@ def _restore(note: Note) -> Iterator[str]:
 def _one_sentence(note: Note) -> Iterator[str]:
     """Spaceship batch 2 (a): one sentence rewritten between its neighbours. One model call, cut at the first
     sentence; then the claim check on that sentence alone (one call, none if it is already known)."""
-    pieces = note.d.cover_llm.stream(note.prompt(), SYSTEM, SENTENCE_TOKENS)
-    first = next(pieces, "")  # raises here, before any event, if the model or the cap says no
+    pieces, first = _write(note, note.prompt(), SENTENCE_TOKENS)  # raises before any event if the model or cap says no
     text, shown, s = "", 0, ""
     try:
         def chunks():
@@ -385,8 +425,8 @@ def stream(note: Note) -> Iterator[str]:
     found = research.find(note.d, letter.company_of(note.job), str(note.job.get("title") or ""), letter.place_of(note.job))
     if found is not None:
         note.facts = found["facts"]
-    pieces = note.d.cover_llm.stream(note.prompt(), SYSTEM, MAX_OUTPUT_TOKENS)
-    first = next(pieces, "")  # raises here, before any event, if the model is unavailable
+    # Raises before any event if the model is unavailable (first piece taken in _write).
+    pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
     if found is not None:
         yield _sse("facts", found)
     lead = " " if continuing and not note.prefix[-1:].isspace() else ""
@@ -447,4 +487,5 @@ def stream(note: Note) -> Iterator[str]:
         pieces.close()
         pool.shutdown(wait=False, cancel_futures=True)
 
+    _finish_timing(note)
     yield _done(note, (note.prefix + "".join(written)).strip())
