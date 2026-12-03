@@ -206,6 +206,10 @@ type Service struct {
 	cacheOnce sync.Once
 	results   *lru[Response]
 	vectors   *lru[[]float64]
+
+	// Remember, when set, keeps the search as a recent-search subscription
+	// (core.RememberSearch). It runs after the answer, off the request.
+	Remember func(ctx context.Context, uid, text string, w map[string]float64, base []float64) (string, error)
 }
 
 // Query is the POST /search body. Days is the posted-date window; All
@@ -244,6 +248,9 @@ type Response struct {
 	IndexVersion uint64 `json:"index_version"`
 	Cached       bool   `json:"cached"`
 	TookMs       int64  `json:"took_ms"`
+	// SearchID names this search's recent-search subscription: GET
+	// /search/{id}/new lists jobs that arrived for it since last looked.
+	SearchID string `json:"search_id,omitempty"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -274,6 +281,16 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		return res, err
 	}
 	res.IndexVersion = version
+	if s.Remember != nil {
+		res.SearchID = core.RecentSearchID(uid, q.Text)
+		if base, ok := s.vectors.get(normText(q.Text), t0); ok {
+			go func(ctx context.Context) {
+				if _, err := s.Remember(ctx, uid, q.Text, q.Weights, base); err != nil {
+					slog.WarnContext(ctx, "search: remember failed", "err", err)
+				}
+			}(context.WithoutCancel(ctx))
+		}
+	}
 	s.results.put(key, res, t0)
 	res.TookMs = time.Since(t0).Milliseconds()
 	return res, nil
