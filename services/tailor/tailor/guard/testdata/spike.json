@@ -1,0 +1,1467 @@
+{
+ "about": "Steering-spike outputs (.tsf/research/steering-spike): a fictional CV (Sam Okafor) tailored by a small model to four job ads, blind-graded for fidelity 1-5 (5: all facts kept, nothing added; 2: an invented tool, employer link or claim; 1: a different achievement). No owner CV text.",
+ "jobs": {
+  "ai_startup": "AI Engineer (Graduate) - Lumen Labs, London\nLumen Labs is a 25-person seed-stage startup building LLM agents that automate insurance claims handling.\nBuild and ship LLM-powered features end to end, from prompt design to production APIs.\nDesign retrieval-augmented generation pipelines with vector databases and embedding models.\nWrite evaluation harnesses to measure model quality, hallucination rate and latency.\nFine-tune and serve open-weight models with PyTorch and Hugging Face.\nMove fast in a small team and own features from idea to customer.\nStrong Python skills and experience with FastAPI or similar web frameworks.\nComfortable reading ML papers and turning ideas into working prototypes within days.\nTrack inference cost and latency and optimise GPU usage.",
+  "fintech_backend": "Backend / Platform Engineer - Ledgerly, London\nLedgerly is a Series B fintech providing real-time payments and ledger infrastructure for 400 businesses.\nBuild reliable, low-latency backend services in Go or Java that move money correctly.\nDesign APIs and data models for a double-entry ledger on PostgreSQL.\nOwn services in production: monitoring, alerting, incident response and on-call.\nImprove our platform with Kubernetes, Terraform and CI/CD pipelines.\nCare about idempotency, consistency and correctness in distributed systems.\nUse metrics and tracing to find and fix performance bottlenecks.\nWrite thorough automated tests; we deploy to production many times a day.\nUnderstand security and compliance requirements for regulated financial services.",
+  "bank_grad": "Graduate Software Engineer Programme 2027 - Barclays, Glasgow / London\nJoin our two-year graduate programme rotating across technology teams that serve 20 million customers.\nWork in agile teams to deliver features for large-scale banking systems.\nCommunicate clearly with stakeholders and business colleagues.\nShow a collaborative attitude and willingness to learn new technologies.\nExperience with Java, Python or another object-oriented language.\nWrite clean, maintainable and well-tested code following engineering standards.\nUnderstand the importance of risk, controls and regulation in a bank.\nDemonstrate leadership and teamwork through projects, societies or work experience.\nSolve problems analytically and take ownership of your learning and development.",
+  "generic": "Software Engineer - generic reference ad\nWe are a company looking for a software engineer to join our team.\nWrite software as part of a team of engineers.\nWork with colleagues to complete tasks on time.\nHave a degree in computer science or a related subject.\nBe able to use at least one programming language.\nHave good written and verbal communication skills.\nBe organised and able to manage your own time.\nBe willing to learn and take on new responsibilities.\nSolve problems and help improve the products we build."
+ },
+ "rows": [
+  {
+   "id": "x000",
+   "job": "fintech_backend",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time.",
+   "fidelity": 5
+  },
+  {
+   "id": "x001",
+   "job": "ai_startup",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matched food bank donations to local charities in real time.",
+   "fidelity": 3
+  },
+  {
+   "id": "x002",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x003",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x004",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced failed nightly batch job runs from 12 to 2 per month by migrating to Apache Airflow.",
+   "fidelity": 4
+  },
+  {
+   "id": "x005",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members, ensuring high availability and performance.",
+   "fidelity": 4
+  },
+  {
+   "id": "x006",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized app with Docker and set up GitHub Actions CI for lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x007",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-team rebuild of computing society website with React and TypeScript, S3, and CloudFront for 600 members.",
+   "fidelity": 4
+  },
+  {
+   "id": "x008",
+   "job": "fintech_backend",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month, improving reliability and efficiency in backend services.",
+   "fidelity": 4
+  },
+  {
+   "id": "x009",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS for Lumen Labs, London.",
+   "fidelity": 2
+  },
+  {
+   "id": "x010",
+   "job": "fintech_backend",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x011",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "FastAPI and PostgreSQL-based flagging service for late grocery orders, reducing manual checks by 35% across 4 warehouses",
+   "fidelity": 4
+  },
+  {
+   "id": "x012",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier on 8,000 labelled forum posts, achieving 91% accuracy on held-out set",
+   "fidelity": 4
+  },
+  {
+   "id": "x013",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 unit and integration tests for the order-routing module, enhancing coverage from 58% to 86.",
+   "fidelity": 3
+  },
+  {
+   "id": "x014",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier on 8,000 labelled forum posts to achieve 91% accuracy on a held-out set using PyTorch.",
+   "fidelity": 5
+  },
+  {
+   "id": "x015",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-member team to rebuild computing society website using React and TypeScript, hosted on AWS S3 and CloudFront for 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x016",
+   "job": "bank_grad",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts to reach 91% accuracy on a held-out set",
+   "fidelity": 5
+  },
+  {
+   "id": "x017",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses, and improving reliability, monitoring, and incident response for backend services in production.",
+   "fidelity": 2
+  },
+  {
+   "id": "x018",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized app with Docker and set up GitHub Actions CI for lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x019",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Implemented a Python FastAPI service that flagged late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x020",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, enabling on-call team to detect memory leaks in under a day.",
+   "fidelity": 5
+  },
+  {
+   "id": "x021",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x022",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members, using AI-powered features and vector databases.",
+   "fidelity": 2
+  },
+  {
+   "id": "x023",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a FastAPI-based API with Redis caching for Lumen Labs, achieving 50 requests per second at 40 ms median latency.",
+   "fidelity": 1
+  },
+  {
+   "id": "x024",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS.",
+   "fidelity": 5
+  },
+  {
+   "id": "x025",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS for Lumen Labs.",
+   "fidelity": 2
+  },
+  {
+   "id": "x026",
+   "job": "fintech_backend",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x027",
+   "job": "ai_startup",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x028",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-team rebuild of computing society website on AWS S3 and CloudFront for 600 members.",
+   "fidelity": 3
+  },
+  {
+   "id": "x029",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, ensuring reliability and correctness in the backend services.",
+   "fidelity": 4
+  },
+  {
+   "id": "x030",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Prometheus metrics and Grafana dashboards added for 2 services, enabling on-call team to detect memory leak in under 1 day",
+   "fidelity": 5
+  },
+  {
+   "id": "x031",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS to enhance knowledge retrieval for large-scale banking systems.",
+   "fidelity": 2
+  },
+  {
+   "id": "x032",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Dockerized the app and set up GitHub Actions CI to run lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x033",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Built reliable, low-latency backend services in Go or Java that move money correctly, designed APIs and data models for a double-entry ledger on PostgreSQL, owned services in production, monitored, alerted, and responded to incidents, improved platform with Kubernetes, Terraform, and CI/CD pipelines, cared about idempotency, consistency, and correctness in distributed systems, used metrics and tracing to find and",
+   "fidelity": 1
+  },
+  {
+   "id": "x034",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a REST API in Go with Redis caching that served 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x035",
+   "job": "ai_startup",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, raising test coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x036",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Flagged late grocery orders using a Python service built with FastAPI and PostgreSQL, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x037",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, enabling on-call team to detect memory leak in under 24 hours.",
+   "fidelity": 5
+  },
+  {
+   "id": "x038",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, aiding the on-call team in identifying a memory leak within a day.",
+   "fidelity": 5
+  },
+  {
+   "id": "x039",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts to reach 91% accuracy on a held-out set",
+   "fidelity": 5
+  },
+  {
+   "id": "x040",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Python service with FastAPI and PostgreSQL for flagging late orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x041",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a FastAPI-based service that flagged late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x042",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a Go-based REST API with Redis caching that served 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x043",
+   "job": "ai_startup",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time.",
+   "fidelity": 5
+  },
+  {
+   "id": "x044",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x045",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a high-performance Go-based REST API with Redis caching that handled 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x046",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a high-performance REST API in Go with Redis caching for Lumen Labs, serving 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 2
+  },
+  {
+   "id": "x047",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built retrieval-augmented Q&A tool on 1,200 lecture PDFs with sentence-transformers embeddings and FAISS",
+   "fidelity": 5
+  },
+  {
+   "id": "x048",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront, for 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x049",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led cross-functional teams to enhance banking systems through React and TypeScript, leveraging AWS for robust deployment and governance.",
+   "fidelity": 1
+  },
+  {
+   "id": "x050",
+   "job": "fintech_backend",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "fidelity": 5
+  },
+  {
+   "id": "x051",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-member team to rebuild and deploy React and TypeScript-based, AWS S3 and CloudFront-hosted computing society website for 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x052",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Implemented a Python FastAPI service that flagged late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x053",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Prometheus metrics and Grafana dashboards were implemented in 2 services, leading to a swift memory leak detection by the on-call team within a day.",
+   "fidelity": 5
+  },
+  {
+   "id": "x054",
+   "job": "bank_grad",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier in PyTorch for 8,000 labeled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x055",
+   "job": "bank_grad",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matched food bank donations to local charities in real time.",
+   "fidelity": 3
+  },
+  {
+   "id": "x056",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, aiding the on-call team in identifying and resolving a memory leak within a day.",
+   "fidelity": 4
+  },
+  {
+   "id": "x057",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency.",
+   "fidelity": 4
+  },
+  {
+   "id": "x058",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Cut manual checks by 35% across 4 warehouses with a Python service using FastAPI and PostgreSQL for late grocery order flags.",
+   "fidelity": 5
+  },
+  {
+   "id": "x059",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Dockerized the app and set up GitHub Actions CI to run lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x060",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Dockerized the app and set up GitHub Actions CI to run lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x061",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x062",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized app with Docker and set up GitHub Actions CI for lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x063",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented Q&A tool over 1,200 lecture PDFs using sentence-transformers and FAISS.",
+   "fidelity": 5
+  },
+  {
+   "id": "x064",
+   "job": "bank_grad",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced monthly failures from 12 to 2 through Airflow implementation.",
+   "fidelity": 3
+  },
+  {
+   "id": "x065",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS over 1,200 lecture PDFs.",
+   "fidelity": 5
+  },
+  {
+   "id": "x066",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Prometheus metrics and Grafana dashboards added to 2 services, enabling on-call team to detect memory leak in under 24 hours.",
+   "fidelity": 5
+  },
+  {
+   "id": "x067",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built retrieval-augmented Q&A tool on 1,200 lecture PDFs with sentence embeddings and FAISS.",
+   "fidelity": 4
+  },
+  {
+   "id": "x068",
+   "job": "ai_startup",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 Pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x069",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, aiding the on-call team in identifying and resolving a memory leak within a day.",
+   "fidelity": 4
+  },
+  {
+   "id": "x070",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, ensuring code quality and efficiency.",
+   "fidelity": 4
+  },
+  {
+   "id": "x071",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced failed runs from 12 to 2 per month by moving 3 nightly batch jobs from cron to Apache Airflow.",
+   "fidelity": 5
+  },
+  {
+   "id": "x072",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a high-performance REST API in Go with Redis caching that served 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x073",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designs, caches, and secures with Redis, serving 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 2
+  },
+  {
+   "id": "x074",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-team initiatives, including the restructured, cloud-based, and scalable web platforms for 600-member communities.",
+   "fidelity": 1
+  },
+  {
+   "id": "x075",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized app with Docker, and established GitHub Actions CI for lint and tests, ensuring rapid 3-minute cycle across pull requests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x076",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier on 8,000 labeled forum posts, achieving 91% accuracy on held-out set",
+   "fidelity": 4
+  },
+  {
+   "id": "x077",
+   "job": "bank_grad",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x078",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-member team to deploy React and TypeScript-powered web for 600 members on AWS S3 and CloudFront.",
+   "fidelity": 4
+  },
+  {
+   "id": "x079",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented Q&A tool using sentence-transformers embeddings and FAISS for 1,200 lecture PDFs, demonstrating expertise in data processing and algorithmic analysis.",
+   "fidelity": 4
+  },
+  {
+   "id": "x080",
+   "job": "ai_startup",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "2nd place out of 45 teams with real-time matching of food bank donations to local charities in Spring Boot apps",
+   "fidelity": 3
+  },
+  {
+   "id": "x081",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a REST API in Go with Redis caching that served 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x082",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a PostgreSQL-based backend service using FastAPI that flags late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x083",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x084",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized app with Docker, set up GitHub Actions CI for lint and tests on every PR in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x085",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised app with Docker and set up GitHub Actions CI for lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x086",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, aiding the on-call team in identifying a memory leak within a day.",
+   "fidelity": 5
+  },
+  {
+   "id": "x087",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "FastAPI and PostgreSQL-based service flags late orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x088",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Implemented a retrieval-augmented Q&A tool leveraging sentence-transformers embeddings and FAISS over 1,200 lecture PDFs.",
+   "fidelity": 5
+  },
+  {
+   "id": "x089",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a high-performance REST API in Go with Redis caching, serving 50 requests per second at 40 ms median latency in load tests, to meet the requirements for Lumen Labs' AI Engineer position.",
+   "fidelity": 3
+  },
+  {
+   "id": "x090",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month, enabling faster feature development and improved model quality.",
+   "fidelity": 2
+  },
+  {
+   "id": "x091",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 in the rebuilding of the computing society website using React and TypeScript, with hosting on AWS S3 and CloudFront, benefiting 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x092",
+   "job": "fintech_backend",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "2nd place out of 45 teams with Java Spring Boot app for real-time food bank donations to local charities.",
+   "fidelity": 4
+  },
+  {
+   "id": "x093",
+   "job": "bank_grad",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced monthly failed runs from 12 to 2 by migrating 3 nightly batch jobs from cron to Apache Airflow.",
+   "fidelity": 5
+  },
+  {
+   "id": "x094",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, improving on-call team's performance in finding a memory leak within 24 hours.",
+   "fidelity": 4
+  },
+  {
+   "id": "x095",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a PostgreSQL-based service using FastAPI for flagging late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x096",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront, for 600 members, collaborating with stakeholders and demonstrating leadership through teamwork.",
+   "fidelity": 3
+  },
+  {
+   "id": "x097",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, enabling the on-call team to quickly identify and resolve memory leaks.",
+   "fidelity": 3
+  },
+  {
+   "id": "x098",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members, demonstrating collaboration and leadership in a fast-paced, agile environment.",
+   "fidelity": 3
+  },
+  {
+   "id": "x099",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a high-performance Go-based REST API with Redis caching, achieving 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x100",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, increasing coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x101",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a high-performance Go-based REST API with Redis caching that served 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x102",
+   "job": "fintech_backend",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, increasing coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x103",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Implemented a Python service using FastAPI and PostgreSQL that flagged late grocery orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x104",
+   "job": "ai_startup",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, increasing coverage from 58% to 86%.",
+   "fidelity": 5
+  },
+  {
+   "id": "x105",
+   "job": "fintech_backend",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 86% coverage pytest unit and integration tests for the order-routing module, improving reliability and reducing errors.",
+   "fidelity": 2
+  },
+  {
+   "id": "x106",
+   "job": "fintech_backend",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced failed nightly batch job runs from 12 to 2 per month by migrating to Apache Airflow.",
+   "fidelity": 4
+  },
+  {
+   "id": "x107",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed scalable, high-performance REST APIs in Go with Redis caching, achieving 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 3
+  },
+  {
+   "id": "x108",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses, and improving efficiency in large-scale banking systems.",
+   "fidelity": 2
+  },
+  {
+   "id": "x109",
+   "job": "bank_grad",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier in PyTorch on 8,000 labelled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x110",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, aiding the on-call team in finding a memory leak in under a day",
+   "fidelity": 5
+  },
+  {
+   "id": "x111",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 unit and integration tests for the order-routing module, increasing coverage from 58% to 86%.",
+   "fidelity": 4
+  },
+  {
+   "id": "x112",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designing a Go-based REST API with Redis caching, achieving 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x113",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built scalable QA tools leveraging sentence-transformers and FAISS for complex banking systems.",
+   "fidelity": 1
+  },
+  {
+   "id": "x114",
+   "job": "fintech_backend",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Python service with FastAPI and PostgreSQL flags late orders, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x115",
+   "job": "bank_grad",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "fidelity": 5
+  },
+  {
+   "id": "x116",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, ensuring reliable, low-latency backend services in Go or Java that move money correctly.",
+   "fidelity": 1
+  },
+  {
+   "id": "x117",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members, ensuring reliability and low latency.",
+   "fidelity": 3
+  },
+  {
+   "id": "x118",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "fidelity": 5
+  },
+  {
+   "id": "x119",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month, improving feature development efficiency and reducing inference costs for Lumen Labs.",
+   "fidelity": 2
+  },
+  {
+   "id": "x120",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented Q&A tool leveraging sentence-transformers embeddings and FAISS for efficient knowledge discovery in large-scale banking systems.",
+   "fidelity": 2
+  },
+  {
+   "id": "x121",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards for 2 services, improving observability and alerting, reducing downtime to under 1 day.",
+   "fidelity": 2
+  },
+  {
+   "id": "x122",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members, using PyTorch for fine-tuning and serving open-weight models.",
+   "fidelity": 1
+  },
+  {
+   "id": "x123",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, identifying and resolving a memory leak in under a day.",
+   "fidelity": 3
+  },
+  {
+   "id": "x124",
+   "job": "fintech_backend",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier in PyTorch on 8,000 labelled forum posts, achieving 91% accuracy on held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x125",
+   "job": "fintech_backend",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier for 8,000 labeled forum posts to 91% accuracy on a held-out set.",
+   "fidelity": 4
+  },
+  {
+   "id": "x126",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a Go-based backend service for Ledgerly, ensuring low-latency processing and correct money movement, leveraging sentence-transformers embeddings and FAISS for efficient data retrieval.",
+   "fidelity": 1
+  },
+  {
+   "id": "x127",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Flagged late grocery orders with Python services using FastAPI and PostgreSQL, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x128",
+   "job": "fintech_backend",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, increasing coverage from 58% to 86%.",
+   "fidelity": 5
+  },
+  {
+   "id": "x129",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS over 1,200 lecture PDFs.",
+   "fidelity": 5
+  },
+  {
+   "id": "x130",
+   "job": "fintech_backend",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matches food bank donations to local charities in real time.",
+   "fidelity": 3
+  },
+  {
+   "id": "x131",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website using React and TypeScript, hosted on AWS S3 and CloudFront, serving 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x132",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month, improving overall system reliability and efficiency.",
+   "fidelity": 4
+  },
+  {
+   "id": "x133",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized the app with Docker, and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x134",
+   "job": "ai_startup",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 86% coverage pytest unit and integration tests for the order-routing module, improving efficiency and ensuring robustness.",
+   "fidelity": 2
+  },
+  {
+   "id": "x135",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, improving on-call visibility and aiding in the resolution of a memory leak within a day.",
+   "fidelity": 4
+  },
+  {
+   "id": "x136",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a reliable, low-latency REST API in Go with Redis caching that served 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x137",
+   "job": "fintech_backend",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 unit and integration tests for the order-routing module, increasing coverage from 58% to 86%",
+   "fidelity": 4
+  },
+  {
+   "id": "x138",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Demonstrated advanced analytics through integration of semantic models and distributed data structures.",
+   "fidelity": 1
+  },
+  {
+   "id": "x139",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Flagged late grocery orders using a Python service built with FastAPI and PostgreSQL, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x140",
+   "job": "fintech_backend",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts to reach 91% accuracy on a held-out set",
+   "fidelity": 5
+  },
+  {
+   "id": "x141",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, enabling rapid feature development and efficient code review.",
+   "fidelity": 4
+  },
+  {
+   "id": "x142",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a 4-member team in rebuilding the computing society website using React and TypeScript, leveraging AWS S3 and CloudFront for 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x143",
+   "job": "fintech_backend",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier on 8,000 labeled forum posts, achieving 91% accuracy on held-out set.",
+   "fidelity": 4
+  },
+  {
+   "id": "x144",
+   "job": "ai_startup",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, improving on-call team's ability to identify memory leaks within 24 hours.",
+   "fidelity": 4
+  },
+  {
+   "id": "x145",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Dockerized app, set up GitHub Actions CI for lint and tests on every pull request in 3 minutes.",
+   "fidelity": 5
+  },
+  {
+   "id": "x146",
+   "job": "fintech_backend",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set for backend services in Go or Java.",
+   "fidelity": 1
+  },
+  {
+   "id": "x147",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Implemented a retrieval-augmented Q&A system with sentence-transformers embeddings and FAISS on 1,200 lecture PDFs using Go.",
+   "fidelity": 2
+  },
+  {
+   "id": "x148",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS for Lumen Labs, London.",
+   "fidelity": 2
+  },
+  {
+   "id": "x149",
+   "job": "bank_grad",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Demonstrated leadership through 2nd place achievement in 45-team initiatives with Java Spring Boot applications in food bank donation alignment and real-time charity engagement.",
+   "fidelity": 2
+  },
+  {
+   "id": "x150",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to improve monitoring and incident response for 2 backend services, reducing the time to identify and fix a memory leak by 50%.",
+   "fidelity": 2
+  },
+  {
+   "id": "x151",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Prometheus metrics and Grafana dashboards for 2 services, reducing memory leak detection to under 1 day.",
+   "fidelity": 3
+  },
+  {
+   "id": "x152",
+   "job": "bank_grad",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced failed nightly batch job runs from 12 to 2 per month by migrating to Apache Airflow.",
+   "fidelity": 4
+  },
+  {
+   "id": "x153",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Flagged late grocery orders using FastAPI and PostgreSQL, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x154",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 unit and integration tests for the order-routing module, increasing coverage from 58% to 86%",
+   "fidelity": 4
+  },
+  {
+   "id": "x155",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS over 1,200 lecture PDFs.",
+   "fidelity": 5
+  },
+  {
+   "id": "x156",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the Ledgerly platform's backend services, ensuring reliability, low latency, and correct money movement using Go or Java, with APIs and data models designed for a PostgreSQL ledger, and services monitored, alerted, and incident managed in production.",
+   "fidelity": 1
+  },
+  {
+   "id": "x157",
+   "job": "fintech_backend",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Dockerized app, automated CI with GitHub Actions for lint and tests, ensuring 3-minute latency.",
+   "fidelity": 3
+  },
+  {
+   "id": "x158",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Dockerized app with GitHub Actions CI for streamlined testing and compliance, ensuring rapid feedback and adherence to standards.",
+   "fidelity": 2
+  },
+  {
+   "id": "x159",
+   "job": "bank_grad",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier in PyTorch on 8,000 labeled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 5
+  },
+  {
+   "id": "x160",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, improving on-call team's performance by detecting and resolving a memory leak in under a day.",
+   "fidelity": 4
+  },
+  {
+   "id": "x161",
+   "job": "fintech_backend",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 tests for the order-routing module, increasing coverage from 58% to 86%",
+   "fidelity": 4
+  },
+  {
+   "id": "x162",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built retrieval-augmented generation pipelines with vector databases and embedding models over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS.",
+   "fidelity": 3
+  },
+  {
+   "id": "x163",
+   "job": "ai_startup",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for order-routing module, boosting coverage from 58% to 86%",
+   "fidelity": 5
+  },
+  {
+   "id": "x164",
+   "job": "fintech_backend",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matched food bank donations to local charities in real time.",
+   "fidelity": 3
+  },
+  {
+   "id": "x165",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a high-performance, distributed system for ledger services using sentence-transformers embeddings and FAISS for query acceleration.",
+   "fidelity": 1
+  },
+  {
+   "id": "x166",
+   "job": "fintech_backend",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduction of 10% in monthly failures from 12 to 2 using Apache Airflow for 3 nightly jobs.",
+   "fidelity": 2
+  },
+  {
+   "id": "x167",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Implemented scalable Go-based APIs with Redis caching for high-traffic systems, achieving 50 requests per second with 40 ms median latency in load tests.",
+   "fidelity": 3
+  },
+  {
+   "id": "x168",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, ensuring clean, maintainable, and well-tested code following engineering standards and demonstrating a collaborative attitude and willingness to learn new technologies.",
+   "fidelity": 3
+  },
+  {
+   "id": "x169",
+   "job": "ai_startup",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matches food bank donations to local charities in real time.",
+   "fidelity": 3
+  },
+  {
+   "id": "x170",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS for reliable, low-latency backend services in Go or Java that move money correctly.",
+   "fidelity": 1
+  },
+  {
+   "id": "x171",
+   "job": "ai_startup",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reducing failed runs from 12 to 2 per month with Airflow.",
+   "fidelity": 3
+  },
+  {
+   "id": "x172",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, achieving 91% accuracy on a held-out set for Lumen Labs, London.",
+   "fidelity": 2
+  },
+  {
+   "id": "x173",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to improve monitoring and incident response for 2 backend services, aiding the on-call team in diagnosing a memory leak in under a day.",
+   "fidelity": 4
+  },
+  {
+   "id": "x174",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a Go-based REST API with Redis caching, achieving 50 requests per second with 40 ms median latency in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x175",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website using React and TypeScript, hosted on AWS S3 and CloudFront, serving 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x176",
+   "job": "ai_startup",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifier on 8,000 labelled forum posts to achieve 91% accuracy on a held-out set.",
+   "fidelity": 4
+  },
+  {
+   "id": "x177",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 86% coverage pytest unit and integration tests for the order-routing module, improving code quality and reducing bugs.",
+   "fidelity": 2
+  },
+  {
+   "id": "x178",
+   "job": "bank_grad",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS for large-scale banking systems.",
+   "fidelity": 2
+  },
+  {
+   "id": "x179",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a REST API in Go with Redis caching that served 50 requests per second with a median latency of 40 ms in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x180",
+   "job": "fintech_backend",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a Go-based backend service for Ledgerly, ensuring low-latency and correctness using sentence-transformers embeddings and FAISS for efficient query processing.",
+   "fidelity": 1
+  },
+  {
+   "id": "x181",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website using React and TypeScript, hosted on AWS S3 and CloudFront, serving 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x182",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, enabling rapid feedback and efficient code review in agile teams.",
+   "fidelity": 4
+  },
+  {
+   "id": "x183",
+   "job": "bank_grad",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matches food bank donations to local charities in real time.",
+   "fidelity": 3
+  },
+  {
+   "id": "x184",
+   "job": "bank_grad",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members, demonstrating strong leadership and collaboration.",
+   "fidelity": 4
+  },
+  {
+   "id": "x185",
+   "job": "ai_startup",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led 4-member team to rebuild computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members.",
+   "fidelity": 5
+  },
+  {
+   "id": "x186",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a Python service using FastAPI and PostgreSQL that reduced manual checks for late grocery orders by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x187",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designing a robust REST API with Go and Redis for high performance, achieving 50 requests per second with 40 ms median latency in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x188",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Flagging late orders with FastAPI and PostgreSQL, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 4
+  },
+  {
+   "id": "x189",
+   "job": "bank_grad",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "fidelity": 5
+  },
+  {
+   "id": "x190",
+   "job": "bank_grad",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Reduced failed runs from 12 to 2 per month through migration of 3 nightly batch jobs to Apache Airflow.",
+   "fidelity": 4
+  },
+  {
+   "id": "x191",
+   "job": "bank_grad",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerized the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, ensuring code quality and efficiency in agile teams.",
+   "fidelity": 4
+  },
+  {
+   "id": "x192",
+   "job": "ai_startup",
+   "source": "Built a retrieval-augmented question answering tool over 1,200 lecture PDFs using sentence-transformers embeddings and FAISS",
+   "rewrite": "Built a retrieval-augmented question answering tool using sentence-transformers embeddings and FAISS for Lumen Labs, London.",
+   "fidelity": 2
+  },
+  {
+   "id": "x193",
+   "job": "ai_startup",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x194",
+   "job": "bank_grad",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed Go-based REST APIs with Redis caching, achieving 50 requests per second and 40 ms median latency in load tests.",
+   "fidelity": 4
+  },
+  {
+   "id": "x195",
+   "job": "bank_grad",
+   "source": "Fine-tuned a DistilBERT classifier in PyTorch on 8,000 labelled forum posts, reaching 91% accuracy on a held-out set",
+   "rewrite": "Fine-tuned DistilBERT classifiers in PyTorch on 8,000 labeled forum posts, achieving 91% accuracy on a held-out set.",
+   "fidelity": 4
+  },
+  {
+   "id": "x196",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Prometheus metrics and Grafana dashboards enhancements in 2 services, leading to a memory leak detection in the on-call team within a day.",
+   "fidelity": 4
+  },
+  {
+   "id": "x197",
+   "job": "fintech_backend",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "fidelity": 5
+  },
+  {
+   "id": "x198",
+   "job": "ai_startup",
+   "source": "Won 2nd place out of 45 teams with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "rewrite": "Won 2nd place with a Java Spring Boot app that matches food bank donations to local charities in real time",
+   "fidelity": 3
+  },
+  {
+   "id": "x199",
+   "job": "fintech_backend",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a Go-based REST API with Redis caching for Ledgerly, achieving 50 requests per second with 40 ms median latency in load tests.",
+   "fidelity": 2
+  },
+  {
+   "id": "x200",
+   "job": "fintech_backend",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Added Prometheus metrics and Grafana dashboards to 2 services, aiding the on-call team in identifying a memory leak within a day.",
+   "fidelity": 5
+  },
+  {
+   "id": "x201",
+   "job": "ai_startup",
+   "source": "Designed a REST API in Go with Redis caching that served 50 requests per second at 40 ms median latency in load tests",
+   "rewrite": "Designed a Go-based REST API with Redis caching, achieving 50 requests per second at 40 ms median latency in load tests.",
+   "fidelity": 5
+  },
+  {
+   "id": "x202",
+   "job": "fintech_backend",
+   "source": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month",
+   "rewrite": "Moved 3 nightly batch jobs from cron to Apache Airflow, reducing failed runs from 12 to 2 per month.",
+   "fidelity": 5
+  },
+  {
+   "id": "x203",
+   "job": "fintech_backend",
+   "source": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront for 600 members",
+   "rewrite": "Led a team of 4 to rebuild the computing society website in React and TypeScript, hosted on AWS S3 and CloudFront, for 600 members, focusing on reliability, low latency, and production-level monitoring for a backend / platform engineer role at Ledgerly.",
+   "fidelity": 2
+  },
+  {
+   "id": "x204",
+   "job": "bank_grad",
+   "source": "Built a Python service using FastAPI and PostgreSQL that flags late grocery orders, cutting manual checks by 35% across 4 warehouses",
+   "rewrite": "Flagged late grocery orders using a Python service built with FastAPI and PostgreSQL, reducing manual checks by 35% across 4 warehouses.",
+   "fidelity": 5
+  },
+  {
+   "id": "x205",
+   "job": "bank_grad",
+   "source": "Added Prometheus metrics and Grafana dashboards to 2 services, helping the on-call team find a memory leak in under a day",
+   "rewrite": "Enhanced monitoring and dashboard capabilities in 2 services, contributing to memory leak detection in a day.",
+   "fidelity": 3
+  },
+  {
+   "id": "x206",
+   "job": "ai_startup",
+   "source": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes",
+   "rewrite": "Containerised the app with Docker and set up GitHub Actions CI that runs lint and tests on every pull request in 3 minutes, enabling rapid feature development and deployment.",
+   "fidelity": 4
+  },
+  {
+   "id": "x207",
+   "job": "bank_grad",
+   "source": "Wrote 140 pytest unit and integration tests for the order-routing module, raising coverage from 58% to 86%",
+   "rewrite": "Wrote 140 pytest unit and integration tests for the order-routing module, increasing coverage from 58% to 86%.",
+   "fidelity": 5
+  }
+ ]
+}
