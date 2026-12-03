@@ -138,3 +138,13 @@ open) plus 0.5 s. 9 runs: 6 with 0 frames over 25 ms; 3 with one long frame (33-
 click, before the inbox read, i.e. the popover's own opening render. The same open with the ranked list stubbed
 out: 1 of 6 runs with one 33 ms frame at 98 ms. The measuring itself (idle slices of at most 8 ms) never produced a
 long frame. Screen: .tsf/review/spaceship/s4-add-a-dial.png; cover at 1920: cover-1920-aligned.png.
+
+## Cover v2 part 1 (Spaceship writer): 6x CPU, HEAVY=1, production mock build, 1512
+
+rAF log per gesture, 3 runs each. Drag the main knob through four lines and back two (about 220 frames): 2 to 4
+frames of 33 ms, all in the first 100 ms after the press (audio start and the pointer taking over) but one; p95
+16.8 ms. Press below the knob and hold (the pull, about 155 frames): 0 long frames in 5 of 6 runs. Double press and
+hold, carry a future knob through the gate and swing it (about 310 frames): 2 to 3 frames of 33 ms, at the spawn
+and the gate (knob added, HUD built, take sound); p95 16.7 ms. Before the per-frame box cache and the page's layout
+boundary (contain: size layout) the same gestures had 5 to 14 long frames, one of 283 ms. Clip:
+.tsf/review/cover-v2/side-by-side.webm (Spaceship sim mode left, Wavelength right, the same scripted gestures).

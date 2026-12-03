@@ -1,6 +1,6 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/sound/engine.ts), MIT License,
 // Copyright (c) 2026 Sun. See web/NOTICE. Changes: storage key, sound on unless switched off (owner's call),
-// a listener set for the toggle, the drag bed removed, and a test hook that records cues instead of
+// a listener set for the toggle, and a test hook that records cues instead of
 // needing an AudioContext.
 /**
  * Short synthesized sounds on native Web Audio nodes. The nodes render on the audio thread; the page only builds a handful per sound
@@ -19,6 +19,11 @@ const SILENCE = 1e-4
 /** Time constant of the fade when a sound is cut short. */
 const CUT_SECONDS = 0.012
 const STORAGE_KEY = "wl-sound"
+/** The bed's clicks are scheduled this far ahead on the audio clock, topped up every tick, so main-thread stalls do not make them stutter. */
+const BED_LOOKAHEAD_SECONDS = 0.1
+const BED_TICK_MS = 25
+/** The bed counts the pointer as resting once its speed has not been updated for this long. */
+const BED_SPEED_HOLD_MS = 90
 
 /**
  * One sound: a tone (FM when `index` is set), or filtered white noise when `filter` is set.
@@ -52,6 +57,10 @@ export type Voice = {
 
 /** A sound that can be cut short, e.g. a hold sweep the pointer abandons. */
 export type Sound = { stop(): void }
+
+/** A continuous click train while a future knob is dragged: its rate follows `strength`, its pitch `position`, its level `speed`; all 0 to 1. */
+export type BedState = { position: number; strength: number; speed: number; pan: number }
+export type Bed = { set(state: BedState): void; stop(): void }
 
 
 type Graph = { context: AudioContext; master: GainNode; reverb: ConvolverNode; noise: AudioBuffer }
@@ -110,6 +119,36 @@ export function play(voices: Voice[]): Sound {
   if (!isPlayable()) return SILENT
   const started = voices.flatMap((voice) => safely(() => start(voice)) ?? [])
   return { stop: () => started.forEach((sound) => safely(() => sound.stop())) }
+}
+
+/** Starts the click train; `set` it as the pointer moves. */
+export function startBed(initial: BedState): Bed {
+  if (!isPlayable()) return { set() {}, stop() {} }
+  const { context } = graph!
+  let state = initial
+  let setAt = performance.now()
+  let nextAt = context.currentTime
+  const fill = () => {
+    if (!isPlayable()) return
+    const now = context.currentTime
+    nextAt = Math.max(nextAt, now)
+    const speed = performance.now() - setAt > BED_SPEED_HOLD_MS ? 0 : state.speed
+    while (nextAt < now + BED_LOOKAHEAD_SECONDS) {
+      safely(() =>
+        start({ filter: "bandpass", f: 1200 + state.position * 2400, q: 3, decay: 0.003, gain: 0.05 + speed * 0.25, pan: state.pan, delay: nextAt - now }),
+      )
+      nextAt += 1 / (5 + state.strength * 25)
+    }
+  }
+  fill()
+  const timer = setInterval(fill, BED_TICK_MS)
+  return {
+    set(next) {
+      state = next
+      setAt = performance.now()
+    },
+    stop: () => clearInterval(timer),
+  }
 }
 
 /** Sound is feedback, never control: a failure is logged and the interaction that triggered it carries on. */

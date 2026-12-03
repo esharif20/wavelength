@@ -815,6 +815,164 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .dial-effect-bar { position: relative; flex: none; width: 48px; height: 6px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, transparent); align-self: center; }
 .dial-effect-bar > b { position: absolute; inset: 0; background: var(--active); transform-origin: left center; }
 
+/* ---- Cover v2: Spaceship's writer (components/cover/SpaceshipWriter, lib/spaceship). Styles ported from Spaceship by
+   Sun (github.com/chuanqisun/spaceship, index.html), MIT License, Copyright (c) 2026 Sun; see web/NOTICE. Changes:
+   scoped under .sp; Spaceship's white-on-black ink steps are drawn from this theme's ink on its panel; its orange
+   (--hot) kept for what is changing right now; the text is set larger (13/22 against 11/18). ---- */
+@property --fill { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --buffer { syntax: "<number>"; inherits: false; initial-value: 0; }
+.sp {
+  --bg: var(--panel);
+  --ink-1: var(--ink-strong);
+  --ink-2: color-mix(in srgb, var(--ink-strong) 64%, transparent);
+  --ink-3: color-mix(in srgb, var(--ink-strong) 40%, transparent);
+  --ink-4: color-mix(in srgb, var(--ink-strong) 22%, transparent);
+  --ink-5: color-mix(in srgb, var(--ink-strong) 10%, transparent);
+  --hot: #ff5a1f;
+  --hot-wash: rgb(255 90 31 / 0.3);
+  --hair: 1px; --stroke: 1.5px; --selected-stroke: 3px; --dash: 3 3;
+  --text-size: 13px; --line: 22px;
+  --hud-size: 10px; --hud-line: 14px; --numeral-size: 9px;
+  --knob: 14px; --knob-future: 12px; --gap: 8px;
+  --fast: 120ms; --settle: 300ms; --pin: 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dimmed: 0.3;
+  display: flex; flex-direction: column; gap: 8px;
+  border: 1px solid var(--line-soft); background: var(--bg); color: var(--ink-1);
+  font-family: var(--font-data);
+}
+.sp [data-dimmed] { opacity: var(--dimmed); }
+.sp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; font-family: var(--font-text); }
+.sp-page { position: relative; height: 460px; padding: 0 16px; overflow: visible; touch-action: none; contain: size layout style; }
+.sp-text {
+  width: clamp(30ch, 100% - 2 * 16ch, 72ch); margin-inline: auto; padding-block: 24px;
+  white-space: pre; line-height: var(--line); font: var(--text-size) / var(--line) var(--font-data); color: var(--ink-1);
+  text-underline-position: under;
+}
+.sp-text::selection { background: var(--hot-wash); color: inherit; }
+::highlight(cover-unsupported) { text-decoration: underline dashed var(--hair) var(--fault-text); text-underline-offset: 4px; }
+.sp-hint { position: absolute; left: 50%; top: 64px; translate: -50% 0; margin: 0; color: var(--ink-3); font-family: var(--font-data); font-size: var(--hud-size); pointer-events: none; }
+.sp-layer { position: absolute; inset: 0; pointer-events: none; }
+.sp-layer > * { pointer-events: auto; }
+.sp-links { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none !important; }
+.sp-links > path { fill: none; stroke: var(--ink-2); stroke-width: var(--hair); transition: opacity var(--fast); }
+.sp-links .sp-future-links, .sp-links .sp-tuned-link[data-choosing] { stroke-dasharray: var(--dash); }
+.sp-links .sp-tuned-link { stroke: var(--ink-1); }
+.sp-hud { pointer-events: none; }
+.sp-hud path { fill: none; stroke: var(--ink-1); stroke-width: var(--hair); }
+.sp-hud [data-role="backdrop"] { fill: var(--bg); stroke: none; opacity: 0.92; }
+.sp-hud [data-role="rim"][data-dashed] { stroke-dasharray: var(--dash); }
+.sp-hud [data-role="ring"] { stroke: var(--ink-5); }
+.sp-hud [data-role="minor"] { stroke: var(--ink-3); }
+.sp-hud [data-role="ruler"] { stroke: var(--ink-2); }
+.sp-hud [data-role="selected"] { stroke: var(--hot); stroke-width: var(--selected-stroke); }
+.sp-hud circle { fill: var(--hot); stroke: none; }
+.sp-hud rect[data-plate] { fill: var(--hot); }
+.sp-hud text { fill: var(--ink-2); stroke: var(--bg); stroke-width: 4px; paint-order: stroke; font-size: var(--hud-size); font-family: var(--font-data); }
+.sp-hud text[data-numeral] { fill: var(--ink-3); font-size: var(--numeral-size); }
+.sp-hud text[data-selected] { fill: var(--bg); stroke: none; }
+.sp-hud text[data-readout] { fill: var(--ink-1); }
+.sp-hud [data-tone="dim"] { fill: var(--ink-3); }
+.sp-hud [data-tone="live"] { fill: var(--hot); }
+.sp .knob {
+  --size: var(--knob);
+  position: absolute; top: 0; left: 0; width: var(--size); height: var(--size); padding: 0;
+  border: var(--hair) solid var(--ink-1); border-radius: 50%;
+  background: conic-gradient(var(--hot) calc(var(--fill, 0) * 1turn), transparent 0);
+  color: inherit; font: inherit; cursor: grab; user-select: none; touch-action: none;
+  transition: opacity var(--fast), border-color var(--settle);
+}
+.sp .knob:focus-visible { outline: 2px solid var(--active); outline-offset: 3px; }
+.sp .sp-main {
+  --arc: var(--ink-1);
+  --gap-bar: transparent calc(50% - 0.75px), var(--bg) 0 calc(50% + 0.75px), transparent 0;
+  background:
+    radial-gradient(circle closest-side, var(--bg) 2.5px, transparent 3px 4.5px, var(--bg) 5px), linear-gradient(90deg, var(--gap-bar)),
+    linear-gradient(30deg, var(--gap-bar)), linear-gradient(150deg, var(--gap-bar)),
+    conic-gradient(var(--arc) calc(round(up, var(--buffer), 1 / 6) * 1turn), var(--ink-5) 0);
+  transition: opacity var(--fast), border-color var(--settle), --buffer var(--settle);
+}
+.sp .sp-main::before { content: ""; position: absolute; inset: calc(50% - 1px); border-radius: 50%; background: var(--ink-1); }
+.sp .sp-main::after {
+  content: ""; position: absolute; inset: -5px; border: var(--hair) solid var(--ink-3); border-radius: 50%;
+  opacity: var(--near, 0); scale: calc(0.7 + 0.3 * var(--near, 0)); transition: opacity var(--fast), scale var(--fast);
+}
+.sp .sp-main:hover::after { opacity: 1; scale: 1; }
+.sp .sp-main[data-generating] { --arc: var(--hot); }
+.sp .sp-main[data-generating]::after { opacity: 1; scale: 1; border-color: transparent; border-top-color: var(--hot); animation: sp-spin 0.9s linear infinite; }
+.sp .sp-main[data-holding] { border-color: var(--hot); background: conic-gradient(var(--hot) calc(var(--fill, 0) * 1turn), transparent 0); transition: none; }
+.sp .sp-main[data-dragging] { border-color: var(--hot); cursor: grabbing; transition: none; }
+.sp .sp-main[data-dragging]::before { background: var(--hot); }
+.sp .sp-main[data-dragging]::after {
+  inset: -9px; border: none; opacity: 1; scale: 1; animation: none;
+  background:
+    linear-gradient(var(--hot), var(--hot)) 50% 0 / 1px 5px no-repeat, linear-gradient(var(--hot), var(--hot)) 50% 100% / 1px 5px no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 0 50% / 5px 1px no-repeat, linear-gradient(var(--hot), var(--hot)) 100% 50% / 5px 1px no-repeat;
+}
+@keyframes sp-spin { to { rotate: 1turn; } }
+.sp .future { --size: var(--knob-future); --fill-color: var(--ink-1); border-style: dashed; background: conic-gradient(var(--fill-color) calc(var(--fill, 0) * 1turn), var(--bg) 0); }
+.sp .future > span {
+  position: absolute; top: 50%; left: calc(100% + var(--gap)); translate: 0 -50%; white-space: nowrap; pointer-events: none;
+  background: var(--bg); font-size: var(--hud-size); line-height: var(--hud-line);
+}
+.sp .future > span[hidden] { display: none; }
+.sp .future > span b { font-weight: inherit; color: var(--ink-3); }
+.sp .future[data-tuned] { border-style: solid; }
+.sp .future[data-dragging] { --fill-color: var(--hot); border-color: var(--hot); cursor: grabbing; transition: none; }
+.sp .future[data-dimmed] > span { background: transparent; }
+.sp .future[data-side="left"] > span { left: auto; right: calc(100% + var(--gap)); }
+.sp-tray {
+  display: flex; justify-content: center; align-items: center; height: 18px; padding-inline: 12px; border-top: var(--hair) solid var(--ink-5);
+  color: var(--ink-3); font-size: var(--numeral-size); line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sp-tray .zone { display: flex; }
+.sp-tray .zone + .zone, .sp-tray > button, .sp-tray > .zone { border-left: var(--hair) solid var(--ink-5); }
+.sp-tray [data-field] { padding-inline: var(--gap); }
+.sp-tray [data-field] + [data-field] { border-left: var(--hair) solid var(--ink-5); }
+.sp-tray abbr { margin-right: 0.5ch; text-decoration: none; cursor: help; }
+.sp-tray b { display: inline-block; margin-left: 0.5ch; font-weight: inherit; color: var(--ink-1); }
+.sp-tray abbr + b { margin-left: 0; }
+.sp-tray small { font-size: inherit; color: var(--ink-3); }
+.sp-tray [data-field="rate"] b, .sp-tray [data-field="latency"] b { width: 7ch; }
+.sp-tray [data-field="words"] b { width: 9ch; }
+.sp-tray [data-field="steering"] b { width: 2ch; }
+.sp-tray [data-field="calls"] b { width: 5ch; }
+.sp-status { display: contents; }
+.sp-status[data-streaming] :is([data-field="rate"] b, [data-field="words"] small) { color: var(--hot); }
+.sp-tray button {
+  padding: 0 var(--gap); border: none; background: none; font: inherit; text-align: start; cursor: pointer;
+  color: color-mix(in srgb, var(--ink-1) calc(var(--near, 0) * 100%), var(--ink-2));
+}
+.sp-tray button:hover { color: var(--ink-1); }
+.sp-tray button b { width: 3ch; text-align: start; }
+.sp-tray button[aria-pressed="false"] { color: var(--ink-4); }
+/* The writer's pointer (lib/spaceship/pointer): a crosshair at the hand, brackets on what it is near, a steering vector. */
+.sp-page[data-cursor="custom"], .sp-page[data-cursor="custom"] * { cursor: none !important; }
+.sp-cursor { --x: -1000px; --y: -1000px; --line: var(--ink-5); position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 30; overflow: hidden; pointer-events: none; }
+.sp-page:not([data-cursor="custom"]) .sp-cursor { display: none; }
+.sp-cursor[data-live] { --line: rgb(255 90 31 / 0.3); }
+.sp-cursor .hairline { position: absolute; top: 0; left: 0; }
+.sp-cursor .vertical { bottom: 0; width: 1px; translate: var(--x) 0; background: linear-gradient(to bottom, var(--line) calc(var(--y) - 6px), transparent 0 calc(var(--y) + 6px), var(--line) 0); }
+.sp-cursor .horizontal { right: 0; height: 1px; translate: 0 var(--y); background: linear-gradient(to right, var(--line) calc(var(--x) - 6px), transparent 0 calc(var(--x) + 6px), var(--line) 0); }
+.sp-cursor .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sp-cursor .marks path, .sp-cursor .marks line { fill: none; stroke-width: var(--hair); }
+.sp-cursor .marks .corners { stroke: var(--ink-2); }
+.sp-cursor .marks .contour { stroke: var(--ink-2); stroke-opacity: 0.35; }
+.sp-cursor .marks .ibeam { stroke: var(--ink-2); }
+.sp-cursor .marks .tether { stroke: var(--ink-3); stroke-dasharray: var(--dash); }
+.sp-cursor .marks .grabbable :is(.corners, .contour) { stroke: var(--hot); }
+.sp-cursor .marks .live-marks :is(.corners, .contour, .ends) { stroke: var(--hot); }
+.sp-cursor .marks :is(.vector, .vector-ticks) { display: none; }
+.sp-cursor[data-steer="pulling"] .vector { display: inline; stroke: rgb(255 90 31 / 0.7); }
+.sp-cursor[data-steer="pulling"] .vector-ticks { display: inline; stroke: var(--hot); }
+.sp-cursor[data-steer="behind"] .vector { display: inline; stroke: var(--ink-4); stroke-dasharray: var(--dash); }
+.sp-cursor .dot { position: absolute; top: 0; left: 0; display: none; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--ink-1); box-shadow: 0 0 0 1.5px var(--bg); translate: var(--x) var(--y); }
+.sp-cursor:is([data-zone="ahead"], [data-zone="box"]) .dot { display: block; }
+.sp-cursor:is([data-zone="ahead"], [data-zone="box"])[data-live] .dot { background: var(--hot); }
+.sp-cursor .readout { position: absolute; top: 0; left: 0; padding: 0 3px; background: var(--bg); white-space: nowrap; font-size: var(--numeral-size); line-height: 12px; color: var(--ink-3); font-family: var(--font-data); }
+.sp-cursor .readout b { font-weight: inherit; color: var(--ink-1); }
+.sp-cursor .readout:empty { display: none; }
+.sp-cursor[data-steer="pulling"] .vector-label b { color: var(--hot); }
+
 /* The Live dock (LiveDock): one canvas fills the stage and is redrawn by one rAF loop; the three figures sit to its
    right. The tooltip moves by transform only, written from the pointer handler, so hover never lays out. */
 .live { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }

@@ -170,6 +170,10 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await click(within(stage).getByRole("tab", { name: "Cover note" }));
     await click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await heading("Cover note");
+    // Cover v2: the letter shows up to the knob; End on the knob shows all of it.
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 8000 });
+    within(stage).getByRole("button", { name: /^Drag to read the letter/ }).focus();
+    await userEvent.setup().keyboard("{End}");
     await waitFor(() => expect(within(stage).getByTestId("cover-text")).toHaveTextContent("I build data platforms."));
     await clean();
   }, 20000);
