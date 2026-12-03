@@ -314,19 +314,29 @@ describe("Job workbench", () => {
     expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
-  it("JR-62: How picky moves the bar in the browser with a live count and saves the threshold on release", async () => {
+  it("How picky is a rank: the dial says about N a day and saves pick_k only, never a threshold", async () => {
     await at("#/jobs");
     await openFilters();
     const u = userEvent.setup();
     const slider = await screen.findByRole("slider", { name: /How picky/ });
-    await waitFor(() => expect(slider).not.toBeDisabled());
-    const count = () => Number(/(\d+) jobs? would show/.exec(slider.getAttribute("aria-valuetext") ?? "")?.[1]);
-    await waitFor(() => expect(count()).toBeGreaterThan(0)); // the list is in before the bar moves
-    const before = count();
+    await waitFor(() => expect(slider).not.toHaveAttribute("aria-disabled")); // the inbox is in
+    // The default k is 60 a month: about 2 a day, with the api's calibrated bar read-only beside it.
+    expect(slider).toHaveAttribute("aria-valuetext", "about 2 a day");
+    expect(screen.getByTestId("picky-bar")).toHaveTextContent(/bar 0\.\d\d: your top 60 this month/);
     slider.focus();
-    await u.keyboard("{Home}");
-    expect(count()).toBeGreaterThanOrEqual(before);
-    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => typeof (c.body as { threshold?: number }).threshold === "number" && (c.body as { threshold: number }).threshold === 0.3)).toBe(true));
+    await u.keyboard("{Home}"); // all the way to Broad: the most jobs
+    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => (c.body as { pick_k?: number }).pick_k === 500)).toBe(true));
+    expect(sent("PATCH", "/profile").every((c) => !("threshold" in (c.body as object)))).toBe(true);
+  });
+
+  it("a manual bar (pick_k -1) says so, and Use automatic PATCHes pick_k 60", async () => {
+    await at("#/jobs", async (s) => { const get = s.getProfile.bind(s); s.getProfile = async () => ({ ...(await get()), pick_k: -1 }); });
+    await openFilters();
+    const bar = await screen.findByTestId("picky-bar");
+    expect(bar).toHaveTextContent(/Manual bar 0\.\d\d/);
+    expect(screen.getByRole("slider", { name: /How picky/ })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().click(within(bar).getByRole("button", { name: "Use automatic" }));
+    await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ pick_k: 60 }));
   });
 
   it("F5: after a dial is released the inbox and Why follow the saved weights, even when the api's inbox is stale", async () => {
@@ -491,6 +501,9 @@ describe("Search, sweep and market", () => {
     // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
     expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
     expect(await screen.findByText(/removed by your rules/)).toBeInTheDocument();
+    // The bar is the query's own (response.bar), so it is named as this search's, never "your bar".
+    expect(screen.getByText(/above this search's bar of 0\.\d\d/)).toBeInTheDocument();
+    expect(screen.queryByText(/above your bar/i)).toBeNull();
     expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
     await userEvent.setup().click(screen.getByRole("radio", { name: "Everything" }));
     await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
@@ -507,7 +520,9 @@ describe("Search, sweep and market", () => {
     expect(await within(det).findByText(/Watching Halden Systems: its job board/)).toBeInTheDocument();
     // "Watch this" saves the search itself as a Subscription.
     await u.click(screen.getByRole("button", { name: "Watch this" }));
-    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", threshold: 0.69, radar: "job" }));
+    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", radar: "job" }));
+    // No threshold: that would make the watch's bar manual; the api calibrates it.
+    expect(sent("POST", "/subscriptions")[0].body).not.toHaveProperty("threshold");
     expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
   });
 
