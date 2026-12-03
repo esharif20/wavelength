@@ -100,3 +100,4 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - Pair-by-code UI and the script's real "make a copy" link (the Open setup link still points at the tools folder).
 - Pale "Cap" label contrast (vendored component) and the 2560 stage height.
 - Web Push certificate (console only) and the optional Companies House key.
+- scheduler.sh is manual (CI lacks cloudscheduler.admin): run `bash deploy/scheduler.sh` by hand after a change to the Scheduler jobs (last run for the 03:45 `calibrate` job).
