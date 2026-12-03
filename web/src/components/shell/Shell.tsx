@@ -19,7 +19,7 @@ export function BrandMark({ size = 28 }: { size?: number }) {
 
 const VIEW_ICON: Record<View, (p: { size?: number }) => ReactNode> = {
   steer: SteerIcon, inspect: InspectIcon, lab: LabIcon, briefing: BriefIcon,
-  jobs: InboxIcon, search: SearchIcon, queue: QueueIcon, tailor: TailorIcon, profile: ProfileIcon,
+  jobs: InboxIcon, search: SearchIcon, queue: QueueIcon, tailor: TailorIcon, capture: QueueIcon, profile: ProfileIcon,
 };
 const SUBTITLE: Record<Radar, string> = {
   research: "Subscribe to meaning. Steer it. See why it reached you.",

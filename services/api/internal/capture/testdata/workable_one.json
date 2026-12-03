@@ -1,0 +1,20 @@
+{
+ "id": 123,
+ "shortcode": "AB12CD34EF",
+ "title": "Graduate Software Engineer",
+ "remote": false,
+ "location": {
+  "city": "London",
+  "country": "United Kingdom",
+  "countryCode": "GB",
+  "region": "England"
+ },
+ "published": "2026-11-20T00:00:00.000Z",
+ "department": [
+  "Engineering"
+ ],
+ "workplace": "hybrid",
+ "description": "<p>Fictional Co builds payment tools.</p><h3>What you'll do</h3><ul><li>Build Go services</li></ul>",
+ "requirements": "<ul><li>Python or Go</li><li>A computing degree</li></ul>",
+ "benefits": "<ul><li>Pension</li></ul>"
+}

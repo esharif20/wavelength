@@ -201,6 +201,23 @@ func (s *Server) pasteJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]string{"event_id": id})
 }
 
+func (s *Server) captureJob(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var in core.CaptureInput
+	if !decode(w, r, &in) {
+		return
+	}
+	res, err := s.Core.CaptureJob(r.Context(), uid, in)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 201, res)
+}
+
 func (s *Server) getTailoring(w http.ResponseWriter, r *http.Request) {
 	uid, ok := s.owner(w, r)
 	if !ok {
