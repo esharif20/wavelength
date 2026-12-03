@@ -50,14 +50,20 @@ type Profile struct {
 	FillStats *FillStats `firestore:"fill_stats,omitempty" json:"fill_stats,omitempty"`
 }
 
-// FillStats counts one inbox fill: open archived jobs, those passing the
-// hard rules, those at or above the bar, and those delivered.
+// FillStats counts one inbox fill: open archived jobs posted within 30 days
+// (or undated) with a real title, those passing the hard rules, those at or
+// above the bar, and those delivered. TooOld and JunkTitle count what was
+// left out before Open; StretchIgnored says a stretch was set with no
+// target role, so it had no effect.
 type FillStats struct {
-	Open        int       `firestore:"open" json:"open"`
-	PassedRules int       `firestore:"passed_rules" json:"passed_rules"`
-	AboveBar    int       `firestore:"above_bar" json:"above_bar"`
-	Picked      int       `firestore:"picked" json:"picked"`
-	At          time.Time `firestore:"at" json:"at"`
+	TooOld         int       `firestore:"too_old" json:"too_old"`
+	JunkTitle      int       `firestore:"junk_title" json:"junk_title"`
+	StretchIgnored bool      `firestore:"stretch_ignored" json:"stretch_ignored"`
+	Open           int       `firestore:"open" json:"open"`
+	PassedRules    int       `firestore:"passed_rules" json:"passed_rules"`
+	AboveBar       int       `firestore:"above_bar" json:"above_bar"`
+	Picked         int       `firestore:"picked" json:"picked"`
+	At             time.Time `firestore:"at" json:"at"`
 }
 
 const ProfileDeleting = "deleting"

@@ -3,6 +3,7 @@ package fill
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -55,7 +56,17 @@ func TestFillRulesBarCapAndStats(t *testing.T) {
 		{EventID: "fourth", Title: "Platform Engineer", Company: search.Company{Name: "F"}, Vector: testutil.Toward(q, 0.75, 7), Attrs: gb(nil), Lifecycle: "opened"},
 		{EventID: "low", Title: "Data Engineer", Company: search.Company{Name: "G"}, Vector: testutil.RandUnit(8), Attrs: gb(nil), Lifecycle: "opened"},
 		{EventID: "closed", Title: "Software Engineer", Company: search.Company{Name: "H"}, Vector: q, Attrs: gb(nil), Lifecycle: "closed"},
+		// JR-41 changes: posted 60 days ago is left out however good; a
+		// junk title is left out; an undated job ranks after every dated one.
+		{EventID: "old", Title: "Compiler Engineer", Company: search.Company{Name: "I"}, Vector: q, Attrs: gb(nil), Lifecycle: "opened",
+			PublishedAt: e.Clock.Now().AddDate(0, 0, -60).Format(time.RFC3339)},
+		{EventID: "junk", Title: "Full-time", Company: search.Company{Name: "J"}, Vector: q, Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "undated", Title: "Go Engineer", Company: search.Company{Name: "K"}, Vector: testutil.Toward(q, 0.99, 9), Attrs: gb(nil), Lifecycle: "opened",
+			PublishedAt: "0001-01-01T00:00:00Z"},
 	} {
+		if j.PublishedAt == "" {
+			j.PublishedAt = e.Clock.Now().AddDate(0, 0, -3).Format(time.RFC3339)
+		}
 		if err := a.Put(ctx, j); err != nil {
 			t.Fatal(err)
 		}
@@ -67,10 +78,10 @@ func TestFillRulesBarCapAndStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := dry.Stats
-	if st.Open != 8 || st.PassedRules != 6 || st.AboveBar != 5 || st.Picked != 3 || dry.Delivered != 0 {
+	if st.Open != 9 || st.TooOld != 1 || st.JunkTitle != 1 || st.PassedRules != 7 || st.AboveBar != 6 || st.Picked != 3 || dry.Delivered != 0 {
 		t.Fatalf("dry stats %+v delivered %d", st, dry.Delivered)
 	}
-	if got := ids(dry.Picks); got != "best,ml,third,fourth" {
+	if got := ids(dry.Picks); got != "best,ml,third,fourth,undated" {
 		t.Fatalf("dry picks %s", got)
 	}
 	if ds, _ := e.Store.ListDeliveries(ctx, sub.ID, 50); len(ds) != 0 {
@@ -91,12 +102,20 @@ func TestFillRulesBarCapAndStats(t *testing.T) {
 		t.Fatal("stale senior tag delivered")
 	}
 	p, _ = e.Store.GetProfile(ctx, "alice")
-	if p.FillStats == nil || p.FillStats.Picked != 3 || p.FillStats.Open != 8 {
+	if p.FillStats == nil || p.FillStats.Picked != 3 || p.FillStats.Open != 9 || p.FillStats.StretchIgnored {
 		t.Fatalf("fill_stats %+v", p.FillStats)
 	}
 	again, err := f.Run(ctx, "alice", true)
 	if err != nil || again.Delivered != 0 {
 		t.Fatalf("second run %+v %v", again, err)
+	}
+	// A stretch with no target role has no effect, and the stats say so.
+	p.Stretch, p.TargetRole = 0.4, ""
+	if err := e.Store.PutProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.Run(ctx, "alice", false); !r.Stats.StretchIgnored {
+		t.Fatalf("stretch_ignored not set: %+v", r.Stats)
 	}
 }
 

@@ -20,9 +20,10 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
-// Days of archive replayed; the inbox shows the last day, and a week gives
-// the first run enough to choose from.
-const Days = 7
+// Days of archive replayed (by arrival day). A job is archived when first
+// seen and again only when it changes, so an open posting first seen weeks
+// ago is still in this window; recency is then judged by its posted date.
+const Days = search.RecentDays
 
 const defaultCap = 8
 
@@ -82,14 +83,28 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		return res, err
 	}
 	bar := v.Sub.Threshold
+	// The profile vector mixes in the target role only when there is one
+	// (core.MixBase); say so when a stretch was set with no target.
+	res.Stats.StretchIgnored = v.Profile.Stretch > 0 && v.Profile.TargetRole == ""
+	now := f.Now().UTC()
 	type cand struct {
 		j     search.Job
 		attrs map[string]string
 		score float64
+		dated bool
 	}
 	var above []cand
 	for _, j := range jobs {
 		if j.Lifecycle == "closed" || len(j.Vector) != len(v.Vector) {
+			continue
+		}
+		rec := search.Recency(j.PublishedAt, now, search.RecentDays)
+		if rec == search.PostedOld {
+			res.Stats.TooOld++
+			continue
+		}
+		if search.JunkTitle(j.Title) {
+			res.Stats.JunkTitle++
 			continue
 		}
 		res.Stats.Open++
@@ -100,11 +115,16 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		res.Stats.PassedRules++
 		sc := vec.Dot(j.Vector, v.Vector)
 		if sc >= bar {
-			above = append(above, cand{j, attrs, sc})
+			above = append(above, cand{j, attrs, sc, rec == search.PostedRecent})
 		}
 	}
 	res.Stats.AboveBar = len(above)
+	// Dated postings first, then those with no usable date; best score first
+	// within each.
 	sort.Slice(above, func(i, k int) bool {
+		if above[i].dated != above[k].dated {
+			return above[i].dated
+		}
 		if above[i].score != above[k].score {
 			return above[i].score > above[k].score
 		}
@@ -143,7 +163,7 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		i++
 	}
 	res.Stats.Picked = len(picks)
-	res.Stats.At = f.Now().UTC()
+	res.Stats.At = now
 	if !deliver {
 		return res, nil
 	}
