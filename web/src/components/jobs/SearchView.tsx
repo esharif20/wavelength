@@ -197,18 +197,27 @@ function Results({ hits, sel, onSelect, by, older }: { hits: SearchHit[]; sel: s
   return (
     <table ref={ref} className="dtable bg-panel">
       <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : "newest first"}</caption>
-      <thead><tr><th scope="col" className="r">Score</th><th scope="col">Job</th><th scope="col">What happened</th></tr></thead>
+      <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
           <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel}>
             <td className="r t-data">{h.score.toFixed(2)}</td>
-            <td className="t-body whitespace-normal">
+            <td className="t-body max-w-[560px] whitespace-normal">
               <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
                 <span className="font-semibold text-ink-strong">{h.title}</span>
               </button>
               <span className="t-meta"> · {h.company.name} · {age(h.published_at)}</span>
             </td>
-            <td><span className={`pill t-label ${outcomePill(h)}`}>{outcomeText(h)}</span></td>
+            <td>
+              <span className="flex items-center gap-3">
+                <span className={`pill t-label shrink-0 ${outcomePill(h)}`}>{outcomeText(h)}</span>
+                {/* The score against the bar: the fill is the score, the tick is your bar. */}
+                <span className="relative block h-[6px] min-w-[40px] flex-1 bg-tint" aria-hidden="true">
+                  <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, h.score)) * 100}%`, background: h.score >= h.bar ? "var(--match)" : "var(--primary)" }} />
+                  <span className="absolute -top-[3px] h-[12px] w-px bg-ink-strong" style={{ left: `${Math.max(0, Math.min(1, h.bar)) * 100}%` }} />
+                </span>
+              </span>
+            </td>
           </tr>
         ))}
       </tbody>
@@ -294,7 +303,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
     catch (e) { setCheck({ state: "error", msg: e instanceof Error ? e.message : "Check failed." }); }
   };
   return (
-    <section aria-labelledby="sweep-title" className="mt-auto border-t" style={{ borderColor: "var(--line-soft)" }}>
+    <section aria-labelledby="sweep-title" className="border-t" style={{ borderColor: "var(--line-soft)" }}>
       <div className="flex items-center gap-2 px-4 pb-1 pt-3">
         <h3 id="sweep-title" className="t-label m-0 text-ink-strong">Sweep</h3>
         {Number.isFinite(next) && <span className="t-meta" aria-label="Next check">next in <span className="t-num">{countdown(next - now)}</span></span>}
@@ -307,6 +316,17 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
       <p className="t-meta m-0 px-4" role="status">
         {check.state === "done" ? (cooling ? `Checked. Again in ${countdown(check.until! - now)}.` : "Checked.") : check.state === "error" ? <span className="text-fault">{check.msg}</span> : null}
       </p>
+      {sources.length > 0 && (
+        <dl className="m-0 grid grid-cols-3 gap-2 px-4 pb-3 pt-1" aria-label="Last sweep">
+          {[
+            ["Sources", String(sources.length)],
+            ["New found", String(sources.reduce((n, s) => n + (s.outcome === "published" ? s.published : 0), 0))],
+            ["Last check", sources.some((s) => s.last_check) ? age(sources.map((s) => s.last_check).filter(Boolean).sort().at(-1)!, now) : "never"],
+          ].map(([k, v]) => (
+            <div key={k} className="flex flex-col"><dt className="t-label">{k}</dt><dd className="t-num m-0 text-ink-strong">{v}</dd></div>
+          ))}
+        </dl>
+      )}
       {activity.state === "error" && <p className="t-meta m-0 px-4 text-fault">Sweep status unavailable: {activity.message}</p>}
       <table className="dtable">
         <caption className="sr-only">Job sources</caption>
