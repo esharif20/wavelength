@@ -107,6 +107,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
   // moment: that is not a new job, so the tab the owner chose stays.
+  // On a phone the filters fold into one summary button so the first job is on the first screen; wide screens show them.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const tabNow = useRef(tab);
   tabNow.current = tab;
   const lastJob = useRef<string | null>(null);
@@ -231,7 +233,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
         <p className="t-meta m-0 px-4 pt-3" data-testid="today-help">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</p>
-        <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
+        <div className="show-phone border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
+          <button type="button" className="btn t-tab" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
+            {filtersOpen ? "Hide filters" : `Filters: ${WITHIN_LABEL[within].toLowerCase()} · ${(p?.rules?.role_types?.length ?? 0) || "all"} ${(p?.rules?.role_types?.length ?? 0) ? "role types" : "types"}${data ? ` · ${pickyCount} would show` : ""}`}
+          </button>
+        </div>
+        <div className={`${filtersOpen ? "flex" : "hide-phone flex"} flex-col gap-2 border-b px-4 py-3`} style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}

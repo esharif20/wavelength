@@ -584,3 +584,8 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 
 /* Copy (#34): no one-word last lines in body copy. */
 .t-meta, .t-body { text-wrap: pretty; }
+
+/* #15: Tailor and Cover note need a laptop; say so on the tab itself on a phone (CSS only, the tab name stays the same). */
+@media (max-width: 899px) {
+  #jobstage-tab-tailor::after, #jobstage-tab-cover::after { content: " · laptop"; font-weight: 400; text-transform: none; letter-spacing: 0; opacity: .8; }
+}
