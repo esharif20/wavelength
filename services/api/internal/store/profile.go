@@ -40,6 +40,9 @@ type Profile struct {
 	// CalendarTokenHash is sha256(hex) of the secret in the owner's calendar
 	// URL; the secret itself is never stored, so a leaked doc gives no feed.
 	CalendarTokenHash string `firestore:"calendar_token_hash,omitempty" json:"-"`
+	// EmailIngestTokenHash is sha256(hex) of the secret the owner's Gmail
+	// script sends to POST /jobs/email (JR-34); stored like the calendar's.
+	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }

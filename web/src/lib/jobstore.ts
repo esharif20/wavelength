@@ -314,6 +314,8 @@ export function createSampleStore(): JobsApi {
     async removePushDevice() { need(); return delay(undefined); },
     async calendarToken() { need(); const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
     async deleteCalendarToken() { need(); return delay(undefined); },
+    async emailIngestToken() { need(); return delay({ token: hex(24) + hex(24) }); },
+    async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
     async taste() { need(); return delay(await mockTaste(), 200); },
     async *cover(id, dials, _shown, from) {

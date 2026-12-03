@@ -22,6 +22,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.delete(`${base}/push/devices`, async ({ request }) => { const b = await json(request); return run("DELETE", "/push/devices", b, () => store().removePushDevice(b?.fcm_token)); }),
     http.post(`${base}/calendar/token`, () => run("POST", "/calendar/token", undefined, () => store().calendarToken())),
     http.delete(`${base}/calendar/token`, () => run("DELETE", "/calendar/token", undefined, () => store().deleteCalendarToken())),
+    http.post(`${base}/email-ingest/token`, () => run("POST", "/email-ingest/token", undefined, () => store().emailIngestToken())),
+    http.delete(`${base}/email-ingest/token`, () => run("DELETE", "/email-ingest/token", undefined, () => store().deleteEmailIngestToken())),
     http.post(`${base}/whatif`, async ({ request }) => { const b = await json(request); return run("POST", "/whatif", b, () => store().whatIf(b.skills ?? [])); }),
     http.get(`${base}/taste`, () => run("GET", "/taste", undefined, () => store().taste())),
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
