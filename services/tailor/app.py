@@ -123,6 +123,21 @@ def render(body: RenderIn, d: tailoring.Deps = Depends(get_deps)):
                     headers={"X-Pages": str(pages), "X-Overflow-Lines": str(overflow)})
 
 
+class RenderCVIn(BaseModel):
+    uid: str
+
+
+@app.post("/render-cv")
+def render_cv(body: RenderCVIn, d: tailoring.Deps = Depends(get_deps)):
+    try:
+        pdf, pages = tailoring.render_cv(d, body.uid)
+    except LookupError:
+        return error(404, "not_found", "no CV uploaded")
+    except deps.LatexError as e:
+        return error(422, "invalid", f"your CV did not compile ({e})")
+    return Response(pdf, media_type="application/pdf", headers={"X-Pages": str(pages)})
+
+
 class CoverIn(BaseModel):
     uid: str
     event_id: str

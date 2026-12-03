@@ -165,3 +165,41 @@ func (c *Client) Render(ctx context.Context, uid, eventID string, choices map[st
 	}
 	return pdf, pages, over, nil
 }
+
+// RenderCV compiles the owner's own CV as uploaded (JR-42) and returns the PDF with its page count.
+func (c *Client) RenderCV(ctx context.Context, uid string) ([]byte, int, error) {
+	body, _ := json.Marshal(map[string]string{"uid": uid})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/render-cv", bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 200:
+	case 404:
+		return nil, 0, ErrNotFound
+	case 400, 422:
+		var e struct {
+			Message string `json:"message"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = json.Unmarshal(b, &e)
+		return nil, 0, fmt.Errorf("%w: %s", ErrInvalid, e.Message)
+	default:
+		return nil, 0, fmt.Errorf("tailor /render-cv: HTTP %d", resp.StatusCode)
+	}
+	pdf, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, 0, err
+	}
+	pages, err := strconv.Atoi(resp.Header.Get("X-Pages"))
+	if err != nil {
+		return nil, 0, fmt.Errorf("tailor /render-cv: bad X-Pages %q", resp.Header.Get("X-Pages"))
+	}
+	return pdf, pages, nil
+}
