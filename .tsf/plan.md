@@ -314,3 +314,18 @@ RULE (all lanes, from now): no ranking, rule, prompt or model change ships witho
 Priority: the api latency item moves up (the fill runs on the same single api instance that returned 429).
 - Owner answers 2026-12-03: role_types = graduate only (junior OFF); Docs by paste (no Google permission); own tool for now (no multi-user, no startup work).
 JR-53 (lane baselines, after JR-48) Spaceship everywhere something is steered or arrives (owner: "more Space IDE"): every steerable surface follows one pattern: spider + instant in-browser re-rank + rows that move to their new place (FLIP motion, reduced-motion respected) + the existing sounds. Applies to: the inbox (own spokes, JR-49), Search results, the first fill (jobs land one by one with the arrival cue and the counts ticking: open -> passed rules -> above bar -> picked), Tailor (JR-47 requirement spider: only changed words animate), cover letter (JR-52 spider rewrites the instruction block / reopens the stream on release), and the status strip on every page. No model call on drag anywhere.
+
+## 2026-12-03 one-hour push: lanes split (owner goal: everything polished, working, fast, responsive)
+lane jobs: deploys + api latency (pack-jobs off the api; /market and /activity fast) + JR-49 own spokes (index row change, also carries JR-51's role_types field).
+lane recency: JR-44 then JR-51 (owns services/api/internal/search/**, the inbox/fill filter code in core, libs/go/jobclass, web search + inbox filter chips). JR-51 role_types on the index row: coordinate with lane jobs (JR-49) by message; lane jobs makes the row change.
+lane alerts: JR-37, JR-38a, JR-39 (owns services/api/internal/emailingest/**, delivery's alert path, baseline_sightings writes, ingest discovery under services/ingest/internal/discover/**).
+lane capture: JR-45 (merges JR-36), JR-43, JR-52 (api fields + its UI: web/src/components/cover/** handoff/paste-back/Docs, web capture route, bookmarklet).
+lane baselines: JR-50, JR-53, JR-47 UI.
+Every ranking/rule/prompt change: replay diff in the ready line. Every lane hands off per issue; lane jobs deploys after each landing.
+
+### JR-49 contract (Lead, binding for lanes jobs + baselines; reuses web/src/lib/rescore.ts SubDots/EventDots)
+- Profile: `own_spokes: [{id: "own:<slug>", label: string, created_at}]` max 6, label 2..40 chars; weights stay in the existing profile `weights` map keyed by spoke id (curated ids and own ids share one map, range -1..1).
+- POST /profile/spokes {label} -> 201 {spoke, dots: SubDots} (embeds the phrase on embedder-live, contrast = phrase minus mean of the profile's current top 50 results, normalised; recomputes the sub's dots). 400 bad_label, 409 too_many_spokes. DELETE /profile/spokes/{id} -> 204.
+- PATCH /profile {weights} (existing) saves on release; the server re-scores and re-delivers as today.
+- GET /inbox and GET /search add: top-level `spoke_ids: string[]` (curated + own, the order of every ed[] and bd[]), `dots: SubDots` (bb, bd[], dd[][]), and per item `dots: EventDots` (eb, ed[]). The client re-ranks with rescore(spoke_ids, dots, item.dots, weights): instant, no request on drag.
+- Tests: rescore of the API's dots equals the server score to 1e-6 for the fixed fictional profile.

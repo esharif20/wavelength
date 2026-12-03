@@ -42,6 +42,7 @@ function load({ props = {}, messages = {}, status = 200 } = {}) {
 }
 
 const alert = (from, html) => ({
+  internalDate: "1764748800000",
   payload: {
     mimeType: "multipart/alternative",
     headers: [{ name: "From", value: from }, { name: "Subject", value: "Your job alert" }],
@@ -64,6 +65,7 @@ test("searches only LinkedIn alert senders, posts HTML with the token, labels on
   assert.equal(o.payload, HTML);
   assert.equal(o.headers["X-Wavelength-Token"], TOKEN);
   assert.equal(o.headers["X-Wavelength-From"], "LinkedIn <jobalerts-noreply@linkedin.com>");
+  assert.equal(o.headers["X-Wavelength-Date"], new Date(1764748800000).toISOString());
   assert.equal(o.followRedirects, false);
   assert.deepEqual(calls.created, ["wavelength/sent"]);
   assert.equal(JSON.stringify(calls.modify), JSON.stringify([{ id: "m1", body: { addLabelIds: ["L9"] } }]));

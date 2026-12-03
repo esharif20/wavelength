@@ -26,6 +26,23 @@ func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (
 	return f.profileBy(ctx, "email_ingest_token_hash", hash)
 }
 
+func (f Firestore) AlertOwners(ctx context.Context) ([]Profile, error) {
+	docs, err := f.C.Collection("profiles").Where("email_ingest_token_hash", ">", "").Limit(10).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Profile, 0, len(docs))
+	for _, d := range docs {
+		var p Profile
+		if err := d.DataTo(&p); err != nil {
+			return nil, err
+		}
+		p.UID = d.Ref.ID
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 // profileBy finds the one profile whose token-hash field is hash.
 func (f Firestore) profileBy(ctx context.Context, field, hash string) (Profile, error) {
 	if hash == "" {

@@ -40,7 +40,7 @@ interface Hop {
   coldStart: boolean;
 }
 
-function hopsOf(d: Delivery, segs: Segment[]): Hop[] {
+export function hopsOf(d: Delivery, segs: Segment[]): Hop[] {
   const by = (id: string) => segs.filter((s) => s.id === id || (id === "call" && s.id.startsWith("call-")));
   const span = (ls: Segment[]) => (ls.length ? { startMs: Math.min(...ls.map((s) => s.startMs)), ms: Math.max(...ls.map((s) => s.startMs + s.durMs)) - Math.min(...ls.map((s) => s.startMs)) } : { startMs: null, ms: null });
   const calls = by("call");
@@ -60,7 +60,7 @@ function hopsOf(d: Delivery, segs: Segment[]): Hop[] {
 }
 
 /** On-screen time for one hop: long hops take longer, but nothing waits more than 1.6 s at 1x. */
-const hopDuration = (ms: number | null) => Math.min(1600, Math.max(300, 120 * Math.log2(1 + (ms ?? 0))));
+export const hopDuration = (ms: number | null) => Math.min(1600, Math.max(300, 120 * Math.log2(1 + (ms ?? 0))));
 
 export function Inspector({ deliveries, pinned, onPin }: { deliveries: Delivery[]; pinned?: string; onPin?(id: string): void }) {
   const [localPin, setLocalPin] = useState<string | null>(null);
@@ -233,8 +233,9 @@ function useCamera(target: [number, number, number, number], reduce: boolean) {
   return vb;
 }
 
-function frameFor(nodes: string[]): [number, number, number, number] {
-  if (nodes.length === 0) return [0, 0, VW, VH];
+// `wide` crops the idle frame to the nodes (no bowed api lane): a short, wide dock shows them larger.
+function frameFor(nodes: string[], wide = false): [number, number, number, number] {
+  if (nodes.length === 0) return wide ? [20, 10, VW - 40, 380] : [0, 0, VW, VH];
   const xs = nodes.map((n) => center(n)[0]), ys = nodes.map((n) => center(n)[1]);
   let x0 = Math.min(...xs) - NW, x1 = Math.max(...xs) + NW, y0 = Math.min(...ys) - NH, y1 = Math.max(...ys) + NH;
   // Keep the stage's aspect and never zoom past 1.6x, so the camera moves rather than jumps.
@@ -245,13 +246,13 @@ function frameFor(nodes: string[]): [number, number, number, number] {
   return [x0, y0, w, h];
 }
 
-function Network({ d, hops, step, phase, playing, current, reduce, totalMs }: {
-  d: Delivery; hops: Hop[]; step: number; phase: number; playing: boolean; current: number | null; reduce: boolean; totalMs: number;
+export function Network({ d, hops, step, phase, playing, current, reduce, totalMs, wide }: {
+  d: Delivery; hops: Hop[]; step: number; phase: number; playing: boolean; current: number | null; reduce: boolean; totalMs: number; wide?: boolean;
 }) {
   const called = hops[3].lanes.map((l) => l.to);
   const nodes = ["ingest", "embedder", "router", "matcher-0", "matcher-1", "matcher-2", "api"];
   const focusNodes = current !== null && playing ? hops[current].nodes : [];
-  const vb = useCamera(frameFor(focusNodes), reduce);
+  const vb = useCamera(frameFor(focusNodes, wide), reduce);
   const lanes = hops.flatMap((h, i) => h.lanes.map((s) => ({ s, i, h })));
   return (
     <svg viewBox={vb.join(" ")} className="block h-full w-full" role="img"

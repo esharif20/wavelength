@@ -94,6 +94,9 @@ type DeliveryEvent struct {
 	Sponsor   *bool  `firestore:"sponsor,omitempty" json:"sponsor,omitempty"`
 	ClosesAt  string `firestore:"closes_at,omitempty" json:"closes_at,omitempty"`
 	ApplyURL  string `firestore:"apply_url,omitempty" json:"apply_url,omitempty"`
+	// LinkedInURL is the alert's link, kept when a board posting later
+	// upgrades the same event_id so the card still opens on LinkedIn.
+	LinkedInURL string `firestore:"linkedin_url,omitempty" json:"linkedin_url,omitempty"`
 }
 
 type Call struct {
@@ -138,7 +141,11 @@ type Delivery struct {
 	Signals        []DeliverySignal `firestore:"signals,omitempty" json:"signals,omitempty"`
 	RequirementFit []RequirementFit `firestore:"requirement_fit,omitempty" json:"requirement_fit,omitempty"`
 	// ClosedAt is set when ingest reports the job closed (lifecycle closed).
-	ClosedAt  *time.Time `firestore:"closed_at,omitempty" json:"closed_at,omitempty"`
+	ClosedAt *time.Time `firestore:"closed_at,omitempty" json:"closed_at,omitempty"`
+	// BelowBar marks a LinkedIn alert job delivered to the alert owner's
+	// profile below their threshold (JR-37): shown in its own inbox group,
+	// never pushed, outside the daily cap.
+	BelowBar  bool       `firestore:"below_bar,omitempty" json:"below_bar,omitempty"`
 	Sandbox   bool       `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
 	ExpiresAt *time.Time `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
 }
@@ -226,6 +233,17 @@ type Store interface {
 	// CreateDelivery returns ErrExists if the document is already there.
 	CreateDelivery(ctx context.Context, d Delivery) error
 	GetDelivery(ctx context.Context, id string) (Delivery, error)
+	// RefreshDelivery overwrites an existing Delivery's score, threshold,
+	// contributions, below_bar, index_version, route, hops and event;
+	// ErrNotFound if it is not there.
+	RefreshDelivery(ctx context.Context, d Delivery) error
+	// AlertOwners are the profiles holding an email-ingest token: the
+	// owners whose LinkedIn alerts reach Wavelength.
+	AlertOwners(ctx context.Context) ([]Profile, error)
+	// CreateSighting writes a baseline_sightings doc once (ErrExists after).
+	CreateSighting(ctx context.Context, s Sighting) error
+	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
+	DeleteSightings(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
 	SetFeedback(ctx context.Context, id string, value int) error
 	// SetRequirementFit stores a delivery's requirement fit, computed when

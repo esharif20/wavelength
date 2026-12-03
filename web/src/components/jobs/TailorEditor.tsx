@@ -8,6 +8,9 @@ import { Dial } from "./Dial";
 import { DiffText } from "../stream";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
+import { FitRadar } from "../FitRadar";
+import { pickSteps, spokeId, SPIDER_MAX } from "../../lib/spider";
+import type { Concept, Weights } from "../../lib/types";
 
 /** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
 type Choice = number | null | undefined;
@@ -28,6 +31,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [choice, setChoice] = useState<Record<string, Choice>>({});
   const [view, setView] = useState<"page" | "pdf">("pdf");
   const [showTex, setShowTex] = useState(false);
+  const [showSpider, setShowSpider] = useState(false);
+  const [sw, setSw] = useState<Weights>({});
   const [applied, setApplied] = useState<{ busy: boolean; done: boolean; err?: string }>({ busy: false, done: false });
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
 
@@ -72,6 +77,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   }, [ready, chosenKey, sample]);
 
   const tb = t?.bullets ?? [];
+  const spokes: Concept[] = requirements.slice(0, SPIDER_MAX).map((r, i) => ({ id: spokeId(i), name: r.length > 28 ? `${r.slice(0, 26)}…` : r, description: r, max_weight: 1 }));
   const cur: TailoredBullet | undefined = tb[sel];
   const p = cur ? pos[cur.bullet_id] ?? 0 : 0;
   // The step shown before this one, for the same bullet: only the words that differ from it land.
@@ -191,8 +197,23 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         </div>
       </div>
 
-      <div className={`tailor-split ${showTex ? "" : "one"}`}>
-        {showTex && <section aria-label="CV source" className="tailor-pane">
+      <div className={`tailor-split ${showTex || showSpider ? "" : "one"}`}>
+        {showSpider && (
+          <section aria-label="Requirement spider" className="tailor-pane">
+            <h3 className="t-label m-0 px-3 py-2">Requirement spider <span className="t-meta normal-case">· drag a spoke out to lean toward it</span></h3>
+            <div className="min-h-0 flex-1 overflow-hidden px-2">
+              <FitRadar concepts={spokes} weights={sw} onChange={(w) => { setSw(w); setChoice(pickSteps(tb, w, spokes.length)); }} room={110} />
+            </div>
+            <p className="t-meta m-0 px-3 pb-2">Each spoke is one of the job's requirements. Moving one picks, for every bullet, the already-written version that addresses it most; nothing is rewritten and nothing is sent. Versions your CV can't back, or that run over the line budget, are never picked.</p>
+            <ul className="scroll m-0 max-h-[160px] list-none px-3 pb-2" aria-label="Bullets the spider changed">
+              {tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => (
+                <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><ChangedText text={b.ladder[choice[b.bullet_id] as number].text} /></li>
+              ))}
+            </ul>
+            <div className="flex gap-2 px-3 pb-3"><button type="button" className="btn ghost t-tab" onClick={() => { setSw({}); setChoice({}); }}>Reset spider</button></div>
+          </section>
+        )}
+        {showTex && !showSpider && <section aria-label="CV source" className="tailor-pane">
           <h3 className="t-label m-0 px-3 py-2">{partial ? "Your bullet lines (.tex)" : "cv.tex"} <span className="t-meta normal-case">· read only</span></h3>
           <pre className="texsrc scroll t-data m-0" tabIndex={0} aria-label="CV source with changes">
             {source.map((l) => (
@@ -204,10 +225,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           </pre>
         </section>}
         <section aria-label="Preview" className="tailor-pane">
-          <div className="flex items-center gap-2 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2">
             <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
               tabs={[{ id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }, { id: "page", label: "Text" }]} />
             <span className="ml-auto" />
+            {requirements.length > 0 && <button type="button" className="btn ghost t-tab" aria-pressed={showSpider} onClick={() => setShowSpider((v) => !v)}>{showSpider ? "Hide spider" : "Requirement spider"}</button>}
             <button type="button" className="btn ghost t-tab" aria-pressed={showTex} onClick={() => setShowTex((v) => !v)}>{showTex ? "Hide .tex" : "Show .tex"}</button>
             <button type="button" className="btn primary t-tab" onClick={() => void doRender()} disabled={render.busy} aria-label="Render PDF">{render.busy ? "Rendering…" : "Render PDF"}</button>
           </div>
@@ -221,7 +243,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                     <h4 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h4>
                     <ul className="m-0 mt-1 pl-5">
                       {bullets.filter((b) => b.section === s).map((b) => (
-                        <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}>{shown[b.id] ?? b.text}</li>
+                        <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}><ChangedText text={shown[b.id] ?? b.text} /></li>
                       ))}
                     </ul>
                   </section>
@@ -248,4 +270,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       </div>
     </div>
   );
+}
+
+/** A bullet's text on the page view: when the spider or the dial swaps its version, only the words that differ land. */
+function ChangedText({ text }: { text: string }) {
+  const seen = useRef<{ text: string; before?: string }>({ text });
+  if (seen.current.text !== text) seen.current = { text, before: seen.current.text };
+  return <DiffText text={text} prev={seen.current.before} />;
 }

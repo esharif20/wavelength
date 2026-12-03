@@ -27,6 +27,7 @@ type Mem struct {
 	companyNames map[string]string
 	markers      map[string]bool
 	tails        map[string]Tailoring
+	sights       map[string]Sighting
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error
 }
@@ -140,6 +141,21 @@ func (m *Mem) CreateDelivery(_ context.Context, d Delivery) error {
 		return ErrExists
 	}
 	m.dels[d.ID] = cp(d)
+	return nil
+}
+
+func (m *Mem) RefreshDelivery(_ context.Context, d Delivery) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	old, ok := m.dels[d.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	old.Score, old.Threshold, old.Contributions, old.BelowBar = d.Score, d.Threshold, d.Contributions, d.BelowBar
+	old.IndexVersion, old.Route, old.Hops, old.Event = d.IndexVersion, d.Route, d.Hops, d.Event
+	m.dels[d.ID] = cp(old)
 	return nil
 }
 

@@ -36,6 +36,28 @@ type Stored struct {
 	// IngestAt is when ingest last published this job (opened, edited or
 	// closed); the activity feed orders by it.
 	IngestAt time.Time `firestore:"ingest_at"`
+	// FirstSeen is when ingest first published this job from a board or
+	// feed, set once. A LinkedIn alert or a capture never sets it: those are
+	// the baselines Wavelength is measured against (baseline_sightings).
+	FirstSeen time.Time `firestore:"first_seen"`
+}
+
+// baselineSources are Event sources written by the api, not by a sweep.
+var baselineSources = map[string]bool{alertSource: true, "capture": true}
+
+// firstSeen keeps an earlier sweep's first_seen. A doc from before
+// first_seen existed falls back to its last ingest_at, the earliest time
+// still on record; a baseline's doc never counts as ours.
+func firstSeen(prev *Stored, now time.Time) time.Time {
+	switch {
+	case prev == nil:
+		return now
+	case !prev.FirstSeen.IsZero():
+		return prev.FirstSeen
+	case !baselineSources[prev.Source] && !prev.IngestAt.IsZero():
+		return prev.IngestAt
+	}
+	return now
 }
 
 // Store reads and merges ingest's fields of the events docs.
