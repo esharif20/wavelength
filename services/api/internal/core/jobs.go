@@ -206,6 +206,12 @@ type Inbox struct {
 		Count int         `json:"count"`
 		Items []InboxItem `json:"items"`
 	} `json:"below"`
+	// FromLinkedIn are LinkedIn alert jobs below the bar (JR-37), best
+	// first; they sit outside the daily cap.
+	FromLinkedIn struct {
+		Count int         `json:"count"`
+		Items []InboxItem `json:"items"`
+	} `json:"from_linkedin"`
 }
 
 var inboxWindows = map[string]time.Duration{"24h": 24 * time.Hour, "3d": 72 * time.Hour, "7d": 7 * 24 * time.Hour}
@@ -241,7 +247,7 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 // out.
 func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) {
 	var in Inbox
-	in.Top, in.Below.Items = []InboxItem{}, []InboxItem{}
+	in.Top, in.Below.Items, in.FromLinkedIn.Items = []InboxItem{}, []InboxItem{}, []InboxItem{}
 	if within == "" {
 		within = "24h"
 	}
@@ -273,9 +279,10 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	for _, a := range apps {
 		byEvent[a.EventID] = a
 	}
-	var items []InboxItem
+	var items, alerts []InboxItem
 	for _, d := range ds {
-		if d.ClosedAt != nil || d.Score < p.Threshold || !rulesAllow(sub.Rules, d.Event) {
+		below := d.Score < p.Threshold
+		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
 			continue
 		}
 		it := InboxItem{Delivery: d, State: "new"}
@@ -285,9 +292,16 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 			}
 			it.State, it.SkipReason = a.State, a.SkipReason
 		}
+		if below {
+			alerts = append(alerts, it)
+			continue
+		}
 		items = append(items, it)
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Score > items[j].Score })
+	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].Score > alerts[j].Score })
+	in.FromLinkedIn.Items = append(in.FromLinkedIn.Items, alerts...)
+	in.FromLinkedIn.Count = len(alerts)
 	n := min(p.DailyCap, len(items))
 	in.Top = append(in.Top, items[:n]...)
 	in.Below.Items = append(in.Below.Items, items[n:]...)
