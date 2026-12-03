@@ -347,7 +347,9 @@ func (s *Service) SetApplication(ctx context.Context, uid, eventID, state string
 	// polled from the next tick (JR-29). Before the write: if the watch
 	// fails, a retry still sees the old state and watches again.
 	if KeptStates[state] && !KeptStates[a.State] && a.Event.CompanyID != "" {
-		if err := s.Store.WatchCompany(ctx, a.Event.CompanyID, uid, true); err != nil && !errors.Is(err, store.ErrNotFound) {
+		// The name is from the owner's own application, so a company ingest
+		// never seeded is created.
+		if err := s.Store.WatchCompany(ctx, a.Event.CompanyID, a.Event.Company, uid, true); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return a, err
 		}
 	}
@@ -396,7 +398,22 @@ func (s *Service) WatchCompany(ctx context.Context, uid, companyID string, on bo
 	if err != nil {
 		return err
 	}
-	if err := s.Store.WatchCompany(ctx, companyID, uid, on); errors.Is(err, store.ErrNotFound) {
+	// The id comes from the client, so a company is created only when it is
+	// on one of the owner's own jobs, named from that job; otherwise only a
+	// company that already exists can be watched.
+	name := ""
+	if on {
+		switch n, err := s.Store.CompanyOnOwnersJob(ctx, uid, p.SubID, companyID); {
+		case err == nil:
+			name = strings.TrimSpace(n)
+			if name == "" {
+				name = companyID
+			}
+		case !errors.Is(err, store.ErrNotFound):
+			return err
+		}
+	}
+	if err := s.Store.WatchCompany(ctx, companyID, name, uid, on); errors.Is(err, store.ErrNotFound) {
 		return errf("not_found", "no company %s", companyID)
 	} else if err != nil {
 		return err

@@ -178,10 +178,10 @@ func TestFirestoreEmulatorWatchCompany(t *testing.T) {
 	if _, err := ref.Set(ctx, map[string]any{"name": "Acme", "tags": []string{"tech"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.WatchCompany(ctx, "w-acme", "u1", true); err != nil {
+	if err := f.WatchCompany(ctx, "w-acme", "Acme Renamed", "u1", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.WatchCompany(ctx, "w-acme", "u2", true); err != nil {
+	if err := f.WatchCompany(ctx, "w-acme", "", "u2", true); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := ref.Get(ctx)
@@ -195,18 +195,59 @@ func TestFirestoreEmulatorWatchCompany(t *testing.T) {
 	if err := f.UnwatchAll(ctx, "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.WatchCompany(ctx, "w-acme", "u2", false); err != nil {
+	if err := f.WatchCompany(ctx, "w-acme", "", "u2", false); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = ref.Get(ctx)
 	if w, _ := d.Data()["watched_by"].([]any); len(w) != 0 {
 		t.Fatalf("after unwatch: %v", d.Data())
 	}
-	if err := f.WatchCompany(ctx, "w-missing", "u1", true); err != ErrNotFound {
+	// An existing company keeps its own name and fields.
+	if d, _ := ref.Get(ctx); d.Data()["name"] != "Acme" || d.Data()["tags"] == nil {
+		t.Fatalf("seeded fields changed: %v", d.Data())
+	}
+	// A company ingest never seeded is created from the owner's job.
+	if err := f.WatchCompany(ctx, "w-new", "NewCo", "u1", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WatchCompany(ctx, "w-new", "NewCo", "u2", true); err != nil {
+		t.Fatal(err)
+	}
+	nd, err := f.C.Collection("companies").Doc("w-new").Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := nd.Data()["watched_by"].([]any); len(w) != 2 || nd.Data()["name"] != "NewCo" || nd.Data()["watched_at"] == nil {
+		t.Fatalf("created: %v", nd.Data())
+	}
+	if err := f.WatchCompany(ctx, "w-gone", "", "u1", false); err != nil {
+		t.Fatalf("unwatch with no doc: %v", err)
+	}
+	if err := f.WatchCompany(ctx, "w-missing", "", "u1", true); err != ErrNotFound {
 		t.Fatalf("missing company: %v", err)
 	}
 	if _, err := f.C.Collection("companies").Doc("w-missing").Get(ctx); err == nil {
 		t.Fatal("a watch created a stub company")
+	}
+}
+
+func TestFirestoreEmulatorCompanyOnOwnersJob(t *testing.T) {
+	ctx, f := emulator(t)
+	if err := f.PutApplication(ctx, Application{ID: UserDocID("co-u1", "e1"), UID: "co-u1", EventID: "e1",
+		Event: DeliveryEvent{Company: "App Co", CompanyID: "co-app"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateDelivery(ctx, Delivery{ID: DeliveryID("co-sub1", "e2"), SubID: "co-sub1", OwnerUID: "co-u1", EventID: "e2",
+		Event: DeliveryEvent{Company: "Del Co", CompanyID: "co-del"}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"co-app": "App Co", "co-del": "Del Co"} {
+		if name, err := f.CompanyOnOwnersJob(ctx, "co-u1", "co-sub1", id); err != nil || name != want {
+			t.Fatalf("%s: %q %v", id, name, err)
+		}
+	}
+	if _, err := f.CompanyOnOwnersJob(ctx, "co-u2", "co-sub2", "co-app"); err != ErrNotFound {
+		t.Fatalf("another user's job: %v", err)
 	}
 }
 
