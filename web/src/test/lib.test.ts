@@ -63,6 +63,23 @@ describe("demo re-scoring", () => {
   });
 });
 
+describe("own interest spokes (e2e-live P0 #4)", () => {
+  it("add after the normalisation: an unrelated job keeps its score", async () => {
+    const { rescore } = await import("../lib/rescore");
+    // base and a curated dial (b·d=0.5), plus one own spoke orthogonal to both.
+    const sub = { bb: 1, bd: [0.5, 0], dd: [[1, 0], [0, 1]], add: [false, true] };
+    const ids = ["startup", "own:robotics"];
+    const unrelated = { eb: 0.72, ed: [0.4, 0] };
+    const about = { eb: 0.72, ed: [0.4, 0.3] };
+    const w0 = { startup: 0.2 };
+    const w1 = { startup: 0.2, "own:robotics": 0.25 };
+    expect(rescore(ids, sub, unrelated, w1).score).toBeCloseTo(rescore(ids, sub, unrelated, w0).score, 12);
+    expect(rescore(ids, sub, about, w1).score).toBeCloseTo(rescore(ids, sub, about, w0).score + 0.25 * 0.3, 12);
+    const r = rescore(ids, sub, about, w1);
+    expect(Object.values(r.contributions).reduce((a, b) => a + b, 0)).toBeCloseTo(r.score, 12);
+  });
+});
+
 describe("shard placement", () => {
   it("reproduces the deployed rendezvous placement (12 shards, 2 replicas)", () => {
     expect(shardsByWorker()).toEqual({

@@ -58,7 +58,14 @@ type Spoke struct {
 	// relevance gate (JR-58) asks whether a job is near the phrase itself.
 	// Spokes added before JR-58 have none and do not gate.
 	Phrase []float64 `firestore:"phrase,omitempty" json:"-"`
+	// DirV is how Dir was made: 2 is steer.OwnDir (orthogonal to the base
+	// and the archive mean); older spokes used a contrast that pulled the
+	// inbox down (e2e-live P0 #4) and are rewritten (core.MigrateSpokes).
+	DirV int `firestore:"dir_v,omitempty" json:"-"`
 }
+
+// SpokeDirV is the current Spoke.DirV.
+const SpokeDirV = 2
 
 const KindProfile = "profile"
 
@@ -259,6 +266,8 @@ type Store interface {
 	CreateSubscription(ctx context.Context, s Subscription) error
 	GetSubscription(ctx context.Context, id string) (Subscription, error)
 	ListSubscriptions(ctx context.Context, ownerUID string) ([]Subscription, error)
+	// ListSubscriptionsByKind lists every subscription of kind (migrations).
+	ListSubscriptionsByKind(ctx context.Context, kind string) ([]Subscription, error)
 	UpdateSubscription(ctx context.Context, s Subscription) error
 	DeleteSubscription(ctx context.Context, id string) error
 
