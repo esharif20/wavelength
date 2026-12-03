@@ -81,6 +81,10 @@ type Service struct {
 	archMu     sync.Mutex
 	arch       map[string]archived
 	archLoaded bool
+
+	// alertCache holds the email-ingest token holders until alertUntil (under mu).
+	alertCache []store.Profile
+	alertUntil time.Time
 }
 
 type cached struct {

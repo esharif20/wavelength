@@ -189,7 +189,7 @@ func (n *Notifier) Delivered(ctx context.Context, d store.Delivery) {
 			Body: fmt.Sprintf("%d signals in the last 30 days", len(d.Signals)), Link: "/#/jobs", Kind: d.Kind, EventID: d.EventID})
 		return
 	}
-	if d.Score < p.Threshold || d.ClosedAt != nil {
+	if d.BelowBar || d.Score < p.Threshold || d.ClosedAt != nil {
 		return
 	}
 	now := n.now().UTC()
@@ -323,5 +323,18 @@ func (s Store) CreateDelivery(ctx context.Context, d store.Delivery) error {
 		return err
 	}
 	s.N.Delivered(ctx, d)
+	return nil
+}
+
+// RefreshDelivery passes a below-bar alert delivery that now clears the
+// bar to the Notifier. Core refreshes only deliveries that were below the
+// bar, so this buzzes at most once per job.
+func (s Store) RefreshDelivery(ctx context.Context, d store.Delivery) error {
+	if err := s.Store.RefreshDelivery(ctx, d); err != nil {
+		return err
+	}
+	if !d.BelowBar {
+		s.N.Delivered(ctx, d)
+	}
 	return nil
 }

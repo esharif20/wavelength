@@ -105,6 +105,9 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 			return err
 		}
 	}
+	if m.Event.Kind == "job" {
+		return s.alertPath(ctx, m, delivered)
+	}
 	return nil
 }
 
@@ -131,6 +134,31 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 		// research or sandbox subscription, nor a paper a profile.
 		return nil
 	}
+	d := s.newDelivery(m, mt, c, delivered)
+	if m.Event.Kind == "job" && c.sub.Kind == store.KindProfile {
+		// Skip the embedder calls when a redelivered message would
+		// change nothing. A below-bar alert delivery is the exception: a
+		// board posting of the same job now clears the bar, so it moves
+		// into the normal picks.
+		if old, err := s.Store.GetDelivery(ctx, d.ID); err == nil {
+			if !old.BelowBar {
+				return nil
+			}
+			return s.refresh(ctx, old, d)
+		}
+		if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
+			return err
+		}
+	}
+	err = s.Store.CreateDelivery(ctx, d)
+	if errors.Is(err, store.ErrExists) {
+		return nil
+	}
+	return err
+}
+
+// newDelivery is the Delivery doc for one (event, subscription) pair.
+func (s *Service) newDelivery(m Matches, mt Match, c cached, delivered string) store.Delivery {
 	// Contributions use the subscription's current weights. If the router
 	// matched this event against an older index_version (it was in flight
 	// during a PATCH), they describe the new vector and may not add up to the
@@ -153,15 +181,8 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 	if m.Event.Kind == "job" {
 		d.Kind = "job"
 		d.Event = m.Event.cardFields(d.Event)
-		if c.sub.Kind == store.KindProfile {
-			// Skip the embedder calls when a redelivered message would
-			// change nothing.
-			if _, err := s.Store.GetDelivery(ctx, d.ID); err == nil {
-				return nil
-			}
-			if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
-				return err
-			}
+		if m.Event.Source == AlertSource {
+			d.Event.LinkedInURL = m.Event.URL
 		}
 	}
 	if IsSandbox(mt.SubID) {
@@ -169,11 +190,108 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 		e := s.now().Add(SandboxTTL).UTC()
 		d.ExpiresAt = &e
 	}
+	return d
+}
+
+// AlertSource is the Event source of a job read from a LinkedIn alert email.
+const AlertSource = "linkedin_alert"
+
+// alertOwnersTTL bounds how stale the cached alert owners may be; minting
+// or dropping an email-ingest token takes effect within it.
+const alertOwnersTTL = 5 * time.Minute
+
+func (s *Service) alertOwners(ctx context.Context) ([]store.Profile, error) {
+	s.mu.Lock()
+	if s.now().Before(s.alertUntil) {
+		o := s.alertCache
+		s.mu.Unlock()
+		return o, nil
+	}
+	s.mu.Unlock()
+	o, err := s.Store.AlertOwners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.alertCache, s.alertUntil = o, s.now().Add(alertOwnersTTL)
+	s.mu.Unlock()
+	return o, nil
+}
+
+// alertPath is JR-37 option A: a LinkedIn alert job that passes the hard
+// rules reaches the alert owner's profile subscription even below the bar
+// (and nobody else's: watched searches and other users only get what the
+// matcher matched). A later Event for the same event_id (a board posting
+// that collapsed into the alert's id) refreshes that below-bar delivery's
+// score, which the matcher alone would not do while it stays below.
+func (s *Service) alertPath(ctx context.Context, m Matches, delivered string) error {
+	owners, err := s.alertOwners(ctx)
+	if err != nil || len(owners) == 0 {
+		return err
+	}
+	matched := map[string]bool{}
+	for _, mt := range m.Matches {
+		matched[mt.SubID] = true
+	}
+	for _, p := range owners {
+		if p.SubID == "" || matched[p.SubID] || p.Status == store.ProfileDeleting {
+			continue
+		}
+		if err := s.alertDeliver(ctx, m, p.SubID, delivered); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) alertDeliver(ctx context.Context, m Matches, subID, delivered string) error {
+	defer s.lockSub(subID)()
+	c, ok, err := s.lookup(ctx, subID)
+	if err != nil || !ok || c.sub.Kind != store.KindProfile {
+		return err
+	}
+	old, err := s.Store.GetDelivery(ctx, store.DeliveryID(subID, m.EventID))
+	exists := err == nil
+	switch {
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return err
+	case exists && !old.BelowBar:
+		return nil
+	case !exists && m.Event.Source != AlertSource:
+		return nil
+	}
+	steered, _ := s.Concepts.Steer(c.base, c.sub.Weights)
+	score := vec.Dot(m.Vector, steered)
+	d := s.newDelivery(m, Match{SubID: subID, Score: score, Threshold: c.sub.Threshold}, c, delivered)
+	d.BelowBar = score < c.sub.Threshold
+	if exists {
+		return s.refresh(ctx, old, d)
+	}
+	if !rulesAllow(c.sub.Rules, d.Event) {
+		return nil
+	}
+	if d.RequirementFit, err = s.requirementFit(ctx, c.sub.OwnerUID, m.Event.Requirements); err != nil {
+		return err
+	}
 	err = s.Store.CreateDelivery(ctx, d)
 	if errors.Is(err, store.ErrExists) {
 		return nil
 	}
 	return err
+}
+
+// refresh updates a below-bar alert delivery with a later Event's score
+// (update, not create-if-absent). The alert's LinkedIn link stays on the
+// card. Hops restart only when it clears the bar, so it lands in today's
+// picks rather than in the day the alert arrived.
+func (s *Service) refresh(ctx context.Context, old, d store.Delivery) error {
+	if d.Event.LinkedInURL == "" {
+		d.Event.LinkedInURL = old.Event.LinkedInURL
+	}
+	if d.BelowBar {
+		d.Hops, d.Route = old.Hops, old.Route
+	}
+	return s.Store.RefreshDelivery(ctx, d)
 }
 
 // archive keeps the event and its vector for replay: the vector goes to the
