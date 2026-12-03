@@ -340,8 +340,13 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 }
 
 func (s *Service) profileNotFound(uid string) error {
-	return errf("not_found", "no profile yet: upload a CV first")
+	return ErrNoProfile
 }
+
+// ErrNoProfile is the account with no CV uploaded yet. GET /profile
+// answers it as 404 not_found (the web's "upload a CV" signal); the other
+// owner reads answer an empty 200 (e2e-live #25).
+var ErrNoProfile = &Error{Code: "not_found", Message: "no profile yet: upload a CV first"}
 
 // GetProfile returns the caller's profile with its rules and records the
 // visit (last_active_at) so it does not expire.

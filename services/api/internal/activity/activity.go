@@ -114,6 +114,10 @@ type Service struct {
 // status, and the owner's latest deliveries.
 func (s *Service) Activity(ctx context.Context, uid string) (Response, error) {
 	v, err := s.Profiles.Load(ctx, uid)
+	if errors.Is(err, core.ErrNoProfile) {
+		// No CV yet: nothing judged or delivered (e2e-live #25).
+		return Response{Events: []Item{}, Sources: []Source{}, Deliveries: []store.Delivery{}}, nil
+	}
 	if err != nil {
 		return Response{}, err
 	}

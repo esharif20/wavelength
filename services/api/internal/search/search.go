@@ -77,7 +77,7 @@ func notFound(msg string) error { return &core.Error{Code: "not_found", Message:
 func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 	prof, err := p.Store.GetProfile(ctx, uid)
 	if errors.Is(err, store.ErrNotFound) {
-		return View{}, notFound("no profile: upload a CV first")
+		return View{}, core.ErrNoProfile
 	}
 	if err != nil {
 		return View{}, err
