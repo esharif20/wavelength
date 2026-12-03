@@ -21,12 +21,14 @@ describe("live re-rank (JR-49)", () => {
     expect(local.map((x) => x.score)).toEqual([...local.map((x) => x.score)].sort((a, b) => b - a));
   });
 
-  it("re-ranks search hits and moves the outcome across the bar", async () => {
+  it("rescores search hits in place and moves the outcome across the bar", async () => {
     const s = createSampleStore();
     const r = await s.search({ text: "ml platform engineer", days: 7 });
     const basis = basisOf(r.spoke_ids, r.dots, r.results.filter((h) => h.outcome === "above_bar" || h.outcome === "below_bar"))!;
     const hits = rerankHits(r.results, basis, { ml_ai: -0.5, platform: -0.5 });
-    expect(hits.map((h) => h.score)).toEqual([...hits.map((h) => h.score)].sort((a, b) => b - a));
+    // The query decides the order (hybrid search): a dial changes scores, not places.
+    expect(hits.map((h) => h.event_id)).toEqual(r.results.map((h) => h.event_id));
+    expect(hits.some((h, i) => h.score !== r.results[i].score)).toBe(true);
     for (const h of hits) if (h.outcome === "above_bar" || h.outcome === "below_bar") expect(h.outcome).toBe(h.gap >= 0 ? "above_bar" : "below_bar");
   });
 

@@ -614,6 +614,33 @@ describe("Search, sweep and market", () => {
     expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
   });
 
+  it("follows the typing: one search per pause, the last results kept on screen, and what the api read", async () => {
+    await at("#/search", async (s) => {
+      const search = s.search.bind(s);
+      // As the api: a misspelt word comes back corrected, with the company it filtered to.
+      s.search = async (b) => {
+        const r = await search(b);
+        return /engeineer/.test(b.text) ? { ...r, read: { text: "ai engineer", shown: "ai engineer", company: "Halden Systems" } } : r;
+      };
+    });
+    const u = userEvent.setup();
+    await screen.findByRole("table", { name: /Search results/ });
+    const before = sent("POST", "/search").length;
+    const q = screen.getByLabelText("What are you looking for?");
+    await u.clear(q);
+    await u.type(q, "halden ai engeineer");
+    // The old results stay while typing: no loader in between.
+    expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
+    // Generous timeout: under a loaded full run the pause timer and the mock's reply land late.
+    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "halden ai engeineer" })), { timeout: 5000 });
+    // A request per pause, not per key: 19 keys. A loaded run can stretch a gap between keys past the pause, so the
+    // bound is loose; without the pause it would be one per key.
+    expect(sent("POST", "/search").length - before).toBeLessThanOrEqual(6);
+    const read = await screen.findByTestId("searching-for", {}, { timeout: 5000 });
+    expect(read).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
+    expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
+  });
+
   it("overrides role types for one search", async () => {
     await at("#/search");
     await screen.findByRole("table", { name: /Search results/ });
@@ -821,7 +848,7 @@ describe("Watch and Taste fixes (integration QA)", () => {
     await u.click(await screen.findByRole("button", { name: "Ledger ML Platform Engineer" }));
     await waitFor(() => expect(within(det()).getByText(/Acme Ledger Ltd/)).toBeInTheDocument());
     expect(within(det()).queryByRole("button", { name: /^Watch / })).toBeNull();
-    const table = screen.getByRole("table", { name: "Search results, best score first" });
+    const table = screen.getByRole("table", { name: "Search results, best match first" });
     const other = within(table).getAllByRole("button").find((b) => b.textContent !== "Ledger ML Platform Engineer")!;
     await u.click(other);
     await u.click(await within(det()).findByRole("button", { name: /^Watch / }));
