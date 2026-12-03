@@ -1,0 +1,127 @@
+package core
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
+)
+
+// CoverStreamer starts a cover note generation (tailor /cover/stream).
+type CoverStreamer interface {
+	CoverStream(ctx context.Context, req tailor.CoverRequest) (io.ReadCloser, error)
+}
+
+const (
+	maxCoverPrefix = 4000
+	coverTimeout   = 3 * time.Minute
+	maxSSELine     = 1 << 20
+)
+
+// StreamCover relays tailor's cover note events to emit in order. The done
+// event is forwarded only after the note is stored, so a client that saw it
+// can read the note back. An emit error means the client is gone: the body
+// is closed so tailor stops generating.
+func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials store.CoverDials, prefix string, emit func(event string, data []byte) error) error {
+	for _, d := range []float64{dials.Warmth, dials.Technical, dials.Length} {
+		if !(d >= 0 && d <= 1) {
+			return errf("invalid", "dials must each be between 0 and 1")
+		}
+	}
+	if len(prefix) > maxCoverPrefix {
+		return errf("invalid", "prefix is longer than %d bytes", maxCoverPrefix)
+	}
+	if err := s.coverProfileOK(ctx, uid); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
+	defer cancel()
+	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix})
+	switch {
+	case errors.Is(err, tailor.ErrNotFound):
+		return errf("not_found", "no tailoring for job %s", eventID)
+	case errors.Is(err, tailor.ErrInvalid):
+		return errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrBudget):
+		return errf("budget_exhausted", "the daily model budget is spent")
+	case err != nil:
+		return err
+	}
+	defer body.Close()
+
+	sc := bufio.NewScanner(body)
+	sc.Buffer(make([]byte, 0, 64<<10), maxSSELine)
+	var event string
+	var data []string
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case line == "":
+			if event == "" && len(data) == 0 {
+				continue
+			}
+			payload := []byte(strings.Join(data, "\n"))
+			name := event
+			event, data = "", nil
+			if name == "done" {
+				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
+					return err
+				}
+			}
+			if err := emit(name, payload); err != nil {
+				return err
+			}
+			if name == "done" || name == "error" {
+				return nil
+			}
+		case strings.HasPrefix(line, ":"):
+		case strings.HasPrefix(line, "event:"):
+			event = strings.TrimSpace(line[len("event:"):])
+		case strings.HasPrefix(line, "data:"):
+			data = append(data, strings.TrimPrefix(line[len("data:"):], " "))
+		}
+	}
+	if ctx.Err() != nil {
+		// The client went away or the cap hit; nobody is left to tell, or
+		// the cap makes the early end the user-visible failure below.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return emit("error", []byte(`{"code":"error","message":"the note stream timed out"}`))
+		}
+		return ctx.Err()
+	}
+	return emit("error", []byte(`{"code":"error","message":"the note stream ended early"}`))
+}
+
+func (s *Service) coverProfileOK(ctx context.Context, uid string) error {
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
+		return s.profileNotFound(uid)
+	}
+	return err
+}
+
+func (s *Service) storeCover(ctx context.Context, uid, eventID string, payload []byte) error {
+	var done struct {
+		Text   string                `json:"text"`
+		Dials  store.CoverDials      `json:"dials"`
+		Checks []store.SentenceCheck `json:"checks"`
+		Model  string                `json:"model"`
+	}
+	if err := json.Unmarshal(payload, &done); err != nil {
+		return errf("error", "bad done event from tailor: %v", err)
+	}
+	// Under the user lock so a DELETE /profile cascade cannot run between the
+	// check and the write and leave a tailoring behind.
+	defer s.lockUser(uid)()
+	if err := s.coverProfileOK(ctx, uid); err != nil {
+		return err
+	}
+	return s.Store.SetCover(ctx, uid, eventID, store.CoverNote{Text: done.Text, Dials: done.Dials,
+		Checks: done.Checks, Model: done.Model, CreatedAt: s.now().UTC()})
+}

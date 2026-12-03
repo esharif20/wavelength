@@ -10,9 +10,10 @@ import json
 import logging
 
 from fastapi import Depends, FastAPI
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
+import cover
 import cvparse
 import cvprofile
 import deps
@@ -44,7 +45,8 @@ def get_llm() -> LLM:
 @lru_cache(maxsize=1)
 def _deps() -> tailoring.Deps:
     return tailoring.Deps(store=_store(), blob=deps.GCSBlob(), embedder=deps.HTTPEmbedder(),
-                          latex=deps.HTTPLatex(), llm=_gemini(), guard=deps.truth_guard)
+                          latex=deps.HTTPLatex(), llm=_gemini(), guard=deps.truth_guard,
+                          cover_llm=deps.Budgeted(Gemini(), _store(), deps.cover_cap(), name="cover"))
 
 
 def get_deps() -> tailoring.Deps:
@@ -116,6 +118,41 @@ def render(body: RenderIn, d: tailoring.Deps = Depends(get_deps)):
         return error(422, "invalid", f"the tailored CV did not compile ({e})")
     return Response(pdf, media_type="application/pdf",
                     headers={"X-Pages": str(pages), "X-Overflow-Lines": str(overflow)})
+
+
+class CoverIn(BaseModel):
+    uid: str
+    event_id: str
+    dials: dict[str, float] = {}
+    prefix: str = ""
+
+
+@app.post("/cover/stream")
+def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
+    if len(body.prefix) > cover.MAX_PREFIX or any(not 0 <= v <= 1 for v in body.dials.values()):
+        return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
+    try:
+        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix)
+    except LookupError:
+        return error(404, "not_found", "no profile or job for this note")
+    events = cover.stream(note)
+    try:
+        # The first event runs the cap check and the model's first token, so a spent cap or a
+        # dead model is an HTTP error the api can map, not a half-open stream.
+        first = next(events)
+    except deps.BudgetExceeded:
+        return error(429, "budget", "the daily cover note budget is spent")
+    except deps.LLMError:
+        return error(502, "error", "the model is unavailable")
+    except StopIteration:
+        return error(502, "error", "the model wrote nothing")
+
+    def rest():
+        yield first
+        yield from events
+
+    return StreamingResponse(rest(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 if __name__ == "__main__":

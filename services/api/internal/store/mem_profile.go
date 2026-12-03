@@ -133,6 +133,20 @@ func (m *Mem) GetTailoring(_ context.Context, id string) (Tailoring, error) {
 	return t, nil
 }
 
+func (m *Mem) SetCover(_ context.Context, uid, eventID string, note CoverNote) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	id := UserDocID(uid, eventID)
+	t := m.tails[id]
+	t.UID, t.EventID = uid, eventID
+	n := cp(note)
+	t.Cover = &n
+	m.tails[id] = t
+	return nil
+}
+
 func (m *Mem) DeleteTailorings(_ context.Context, uid string) error {
 	defer m.lock()()
 	if m.Fail != nil {

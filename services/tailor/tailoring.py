@@ -129,6 +129,7 @@ class Deps:
     llm: LLM
     guard: Guard
     now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC)
+    cover_llm: LLM | None = None  # cover notes have their own daily cap
 
 
 @dataclass

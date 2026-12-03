@@ -17,7 +17,8 @@ class Store(Protocol):
     def get_tailoring(self, doc_id: str) -> dict | None: ...
     def put_tailoring(self, uid: str, doc_id: str, data: dict) -> bool: ...
     def set_application_state(self, doc_id: str, from_states: set[str], to: str) -> None: ...
-    def take_call(self, day: str, cap: int) -> bool: ...
+    def merge_tailoring(self, uid: str, doc_id: str, fields: dict) -> bool: ...
+    def take_call(self, key: str, cap: int) -> bool: ...
 
 
 class Blob(Protocol):
@@ -46,22 +47,39 @@ class BudgetExceeded(LLMError):
 
 
 class Budgeted:
-    """Counts every Gemini call against GEMINI_DAILY_CALLS (UTC day) before making it, and fails
-    closed when the count is spent: the money rule outranks a tailoring."""
+    """Counts every Gemini call against a daily cap (UTC day) before making it, and fails
+    closed when the count is spent: the money rule outranks a tailoring or a note. `name`
+    keeps separate caps apart (tailoring and /parse share "gemini"; cover notes have "cover")."""
 
-    def __init__(self, llm: LLM, store: Store, cap: int, now=lambda: dt.datetime.now(dt.UTC)):
-        self.llm, self.store, self.cap, self.now = llm, store, cap, now
+    def __init__(self, llm: LLM, store: Store, cap: int, now=lambda: dt.datetime.now(dt.UTC),
+                 name: str = "gemini"):
+        self.llm, self.store, self.cap, self.now, self.name = llm, store, cap, now, name
         self.model = llm.model
 
+    def _take(self):
+        if not self.store.take_call(f"{self.name}_{self.now().strftime('%Y-%m-%d')}", self.cap):
+            raise BudgetExceeded(f"daily {self.name} call budget spent")
+
     def json(self, prompt: str, schema: dict, system: str = "") -> dict:
-        if not self.store.take_call(self.now().strftime("%Y-%m-%d"), self.cap):
-            raise BudgetExceeded("daily Gemini call budget spent")
+        self._take()
         return self.llm.json(prompt, schema, system)
+
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024):
+        self._take()  # before the generator exists, so a spent cap fails before any output
+        return self.llm.stream(prompt, system, max_output)
 
 
 # A full day at the cap must cost at most £0.10 (README.md has the arithmetic): 14 calls of the
 # worst case, 4096 output and 8k input tokens on gemini-3.1-flash-lite, is $0.13 = £0.10.
 DEFAULT_DAILY_CALLS = 14
+
+
+# Cover notes get £0.05 a day ($0.0635): the worst call (8k input, 1024 output) is $0.0039.
+DEFAULT_COVER_CALLS = 16
+
+
+def cover_cap() -> int:
+    return int(os.environ.get("COVER_DAILY_CALLS", str(DEFAULT_COVER_CALLS)))
 
 
 def daily_cap() -> int:
@@ -114,8 +132,22 @@ class FirestoreStore:
 
         txn(self.db.transaction())
 
-    def take_call(self, day, cap):
-        ref = self.db.collection("usage").document("gemini_" + day)
+    def merge_tailoring(self, uid, doc_id, fields):
+        prof = self.db.collection("profiles").document(uid)
+        ref = self.db.collection("tailorings").document(doc_id)
+
+        @self._fs.transactional
+        def txn(t):
+            s = prof.get(transaction=t)  # as in put_tailoring: never after a DELETE began
+            if not s.exists or (s.to_dict() or {}).get("status") == "deleting":
+                return False
+            t.set(ref, fields, merge=True)
+            return True
+
+        return txn(self.db.transaction())
+
+    def take_call(self, key, cap):
+        ref = self.db.collection("usage").document(key)
 
         @self._fs.transactional
         def txn(t):
@@ -123,7 +155,7 @@ class FirestoreStore:
             n = (s.to_dict() or {}).get("calls", 0) if s.exists else 0
             if n >= cap:
                 return False
-            t.set(ref, {"calls": n + 1, "day": day})
+            t.set(ref, {"calls": n + 1})
             return True
 
         return txn(self.db.transaction())

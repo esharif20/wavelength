@@ -238,6 +238,9 @@ type Store interface {
 	CreateTailoring(ctx context.Context, t Tailoring) error
 	GetTailoring(ctx context.Context, id string) (Tailoring, error)
 	DeleteTailorings(ctx context.Context, uid string) error
+	// SetCover writes only uid, event_id and cover, creating the document if
+	// absent, so the tailor service's fields are never overwritten.
+	SetCover(ctx context.Context, uid, eventID string, note CoverNote) error
 
 	CreateRun(ctx context.Context, r Run) error
 	GetRun(ctx context.Context, id string) (Run, error)

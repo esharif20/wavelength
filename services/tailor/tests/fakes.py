@@ -26,6 +26,15 @@ class MemStore:
         self.docs["tailorings/" + doc_id] = data
         return True
 
+    def merge_tailoring(self, uid, doc_id, fields):
+        p = self.get_profile(uid)
+        if p is None or p.get("status") == "deleting":
+            return False
+        doc = self.docs.setdefault("tailorings/" + doc_id, {})
+        for k, v in fields.items():  # Firestore's merge=True merges nested maps key by key
+            doc[k] = {**doc[k], **v} if isinstance(v, dict) and isinstance(doc.get(k), dict) else v
+        return True
+
     def set_application_state(self, doc_id, from_states, to):
         a = self.docs.get("applications/" + doc_id)
         if a and a.get("state") in from_states:
