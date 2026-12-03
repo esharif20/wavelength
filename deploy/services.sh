@@ -140,7 +140,8 @@ deploy_service() {
       # 30 days of job vectors on the api's single instance starved owner
       # requests (429 "no available instance"), so it runs here, private,
       # one request at a time. Same identity as the api (bucket access).
-      ENV_EXTRA="|ROLE=packer"
+      # AUTH_MODE: main checks it before the packer branch; the packer serves no user routes.
+      ENV_EXTRA="|ROLE=packer|AUTH_MODE=firebase"
       deploy jobs-packer --port 8000 --cpu 1 --memory 1Gi --max-instances 1 --concurrency 1 --timeout 300
       ;;
     briefing)
