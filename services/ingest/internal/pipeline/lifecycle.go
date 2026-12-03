@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 )
@@ -29,6 +30,9 @@ type Stored struct {
 	Company      jobs.Company `firestore:"company"`
 	Remote       string       `firestore:"remote"`
 	Seniority    string       `firestore:"seniority"`
+	// IngestAt is when ingest last published this job (opened, edited or
+	// closed); the activity feed orders by it.
+	IngestAt time.Time `firestore:"ingest_at"`
 }
 
 // Store reads and merges ingest's fields of the events docs.
@@ -85,7 +89,7 @@ func closedEvent(s Stored) jobs.Event {
 		ContentHash: jobs.ContentHash(s.Title, s.Title),
 		Company:     s.Company, Remote: orUnknown(s.Remote), Seniority: orUnknown(s.Seniority),
 		CanonicalKey: s.CanonicalKey, Lifecycle: "closed",
-		Requirements: []string{}, Responsibilities: []string{},
+		Requirements: []string{}, Responsibilities: []string{}, Skills: []string{},
 	}
 }
 

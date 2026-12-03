@@ -12,15 +12,16 @@ import (
 func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
 	var body struct {
 		Jobs []struct {
-			ID             int64                 `json:"id"`
-			Title          string                `json:"title"`
-			AbsoluteURL    string                `json:"absolute_url"`
-			CompanyName    string                `json:"company_name"`
-			Location       struct{ Name string } `json:"location"`
-			Content        string                `json:"content"`
-			FirstPublished string                `json:"first_published"`
-			UpdatedAt      string                `json:"updated_at"`
-			Deadline       *string               `json:"application_deadline"`
+			ID             int64                   `json:"id"`
+			Title          string                  `json:"title"`
+			AbsoluteURL    string                  `json:"absolute_url"`
+			CompanyName    string                  `json:"company_name"`
+			Location       struct{ Name string }   `json:"location"`
+			Content        string                  `json:"content"`
+			FirstPublished string                  `json:"first_published"`
+			UpdatedAt      string                  `json:"updated_at"`
+			Deadline       *string                 `json:"application_deadline"`
+			Departments    []struct{ Name string } `json:"departments"`
 		} `json:"jobs"`
 	}
 	if err := decode(r, &body); err != nil {
@@ -45,6 +46,9 @@ func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
 			PublishedAt: pub,
 			URL:         j.AbsoluteURL, ApplyURL: j.AbsoluteURL,
 		}
+		for _, d := range j.Departments {
+			p.Category += d.Name + " "
+		}
 		if j.Deadline != nil {
 			if t := parseTime([]string{time.RFC3339, "2006-01-02"}, *j.Deadline); !t.IsZero() {
 				p.ClosesAt = &t
@@ -62,6 +66,8 @@ func parseLever(r io.Reader, s Source) ([]jobs.Posting, error) {
 		Categories struct {
 			Location     string   `json:"location"`
 			AllLocations []string `json:"allLocations"`
+			Team         string   `json:"team"`
+			Department   string   `json:"department"`
 		} `json:"categories"`
 		Country         string `json:"country"`
 		WorkplaceType   string `json:"workplaceType"`
@@ -108,6 +114,7 @@ func parseLever(r io.Reader, s Source) ([]jobs.Posting, error) {
 			Title:   j.Text, HTML: h, Sections: secs,
 			Location:    loc,
 			Remote:      jobs.RemoteFrom(j.WorkplaceType),
+			Category:    j.Categories.Department + " " + j.Categories.Team,
 			PublishedAt: time.UnixMilli(j.CreatedAt).UTC(),
 			URL:         j.HostedURL, ApplyURL: j.ApplyURL,
 		}
@@ -124,6 +131,8 @@ func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
 		Jobs []struct {
 			ID            string `json:"id"`
 			Title         string `json:"title"`
+			Department    string `json:"department"`
+			Team          string `json:"team"`
 			Location      string `json:"location"`
 			IsListed      bool   `json:"isListed"`
 			IsRemote      bool   `json:"isRemote"`
@@ -174,7 +183,7 @@ func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
 			ATS:     &jobs.ATS{Type: Ashby, Slug: s.Slug, JobID: j.ID},
 			Company: companyOr(s, s.Slug),
 			Title:   j.Title, HTML: j.DescriptionHTML,
-			Location: loc, Remote: remote,
+			Location: loc, Remote: remote, Category: j.Department + " " + j.Team,
 			PublishedAt: parseTime([]string{time.RFC3339Nano}, j.PublishedAt),
 			URL:         j.JobURL, ApplyURL: j.ApplyURL,
 		}

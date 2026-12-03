@@ -4,6 +4,7 @@ import "testing"
 
 func TestRulesAllows(t *testing.T) {
 	gb := func(r Rules) *Rules { r.Country = "GB"; return &r }
+	def := []string{"software", "data", "ml", "security", "infra"} // profile default
 	tests := []struct {
 		name  string
 		rules *Rules
@@ -37,6 +38,14 @@ func TestRulesAllows(t *testing.T) {
 		{"visa needed, sponsor unknown", &Rules{VisaNeeded: true}, map[string]string{"sponsor": "unknown"}, true},
 		{"visa needed, sponsor absent", &Rules{VisaNeeded: true}, nil, true},
 		{"visa not needed, sponsor false", &Rules{}, map[string]string{"sponsor": "false"}, true},
+		{"fields allow software", &Rules{Fields: def}, map[string]string{"field": "software"}, true},
+		{"fields allow ml", &Rules{Fields: def}, map[string]string{"field": "ml"}, true},
+		{"fields drop non_tech", &Rules{Fields: def}, map[string]string{"field": "non_tech"}, false},
+		{"fields drop other_engineering", &Rules{Fields: def}, map[string]string{"field": "other_engineering"}, false},
+		{"fields allow-list drops a tech field not listed", &Rules{Fields: []string{"software"}}, map[string]string{"field": "data"}, false},
+		{"fields unknown passes", &Rules{Fields: def}, map[string]string{"field": "unknown"}, true},
+		{"fields absent passes", &Rules{Fields: def}, nil, true},
+		{"no fields allows non_tech", &Rules{}, map[string]string{"field": "non_tech"}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

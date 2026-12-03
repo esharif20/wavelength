@@ -20,6 +20,7 @@ import (
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/radar"
 	"github.com/esharif20/wavelength/services/ingest/internal/replay"
+	"github.com/esharif20/wavelength/services/ingest/internal/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/store"
 )
 
@@ -179,11 +180,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Without the taxonomy jobs still publish, with empty skills; the
+	// replay path does not need it.
+	tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json"))
+	if err != nil {
+		slog.Error("skills taxonomy not loaded", "err", err)
+	}
+
 	s := &server{pub: psPublisher{p}, runs: map[string]bool{}}
 	s.ticker = &radar.Ticker{
 		Store:    &store.Firestore{C: fs, CompaniesTTL: time.Hour},
 		Getter:   fetch.New(env("INGEST_USER_AGENT", "wavelength-job-radar/1.0")),
-		Pipeline: &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Now: time.Now},
+		Pipeline: &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Skills: tax, Now: time.Now},
 		Now:      time.Now,
 		Budget:   budget,
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/ingest/internal/clean"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/sources"
 )
 
@@ -20,8 +21,10 @@ type Publisher interface {
 }
 
 // Build makes the job Event for a Posting. sponsor is the company's sponsor
-// register flag; the ad's own visa line wins over it when present.
-func Build(p jobs.Posting, sponsor *bool) jobs.Event {
+// register flag (true or nil); the ad's own visa line wins over it. Skills
+// come from the requirements, or from the whole text when the ad has no
+// requirements section (HN posts).
+func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	key := jobs.CanonicalKey(p)
 	c := clean.Clean(p.Title, p.HTML, p.Sections)
 	e := jobs.Event{
@@ -32,6 +35,7 @@ func Build(p jobs.Posting, sponsor *bool) jobs.Event {
 		Company:     p.Company, Location: p.Location,
 		Remote:    orUnknown(p.Remote),
 		Seniority: jobs.Seniority(p.Seniority, p.Title),
+		Field:     jobs.Field(p.Title, p.Category),
 		Salary:    p.Salary, ApplyURL: jobs.Str(p.ApplyURL), ATS: p.ATS,
 		Sponsor:      p.Sponsor,
 		CanonicalKey: key, Lifecycle: "opened",
@@ -44,12 +48,20 @@ func Build(p jobs.Posting, sponsor *bool) jobs.Event {
 	if e.Sponsor == nil {
 		e.Sponsor = jobs.SponsorFromText(c.Visible)
 	}
-	if e.Sponsor == nil {
+	// Only a register match counts. A register miss is often a brand vs
+	// legal name mismatch, so a false here (from an older seed) is ignored;
+	// the ad's own "we cannot sponsor" above is the only source of false.
+	if e.Sponsor == nil && sponsor != nil && *sponsor {
 		e.Sponsor = sponsor
 	}
 	if e.Remote == "unknown" {
 		e.Remote = jobs.Remote(p.Location.Raw + "\n" + c.Visible)
 	}
+	src := c.Requirements
+	if len(src) == 0 {
+		src = []string{c.Text}
+	}
+	e.Skills = tx.Extract(src)
 	e.ContentHash = jobs.ContentHash(e.Title, e.Text)
 	return e
 }
@@ -63,9 +75,10 @@ func orUnknown(s string) string {
 
 // Pipeline publishes the changes in one listing.
 type Pipeline struct {
-	Pub   Publisher
-	Store Store
-	Now   func() time.Time
+	Pub    Publisher
+	Store  Store
+	Skills *skills.Taxonomy
+	Now    func() time.Time
 }
 
 type built struct {
@@ -84,7 +97,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 	var batch []built
 	seen := map[string]bool{}
 	for _, p := range res.Postings {
-		e := Build(p, sponsor)
+		e := Build(p, sponsor, pl.Skills)
 		h := jobs.SimHash(p.Company.Name, p.Title, deref(p.Location.City))
 		dup := seen[e.EventID]
 		for _, b := range batch {
@@ -153,7 +166,9 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			return n, err
 		}
 		n++
-		if err := pl.Store.Put(ctx, storedFrom(e, src.ID, b.h)); err != nil {
+		st := storedFrom(e, src.ID, b.h)
+		st.IngestAt = pl.Now().UTC()
+		if err := pl.Store.Put(ctx, st); err != nil {
 			return n, err
 		}
 	}
@@ -171,6 +186,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 		n++
 		s.Lifecycle = "closed"
+		s.IngestAt = pl.Now().UTC()
 		if err := pl.Store.Put(ctx, s); err != nil {
 			return n, err
 		}

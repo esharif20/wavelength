@@ -1,0 +1,1137 @@
+{
+ "description": "Job Radar tech skills taxonomy (JR-19). Each skill has a canonical name and aliases matched at word boundaries; exact_case aliases match only as written (Go, not go-to); a reject phrase overlapping the match cancels it. Curated by hand, deterministic, no LLM.",
+ "skills": [
+  {
+   "name": "Python",
+   "aliases": [
+    "Python",
+    "Python3"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Go",
+   "aliases": [
+    "Go",
+    "Golang"
+   ],
+   "exact_case": true,
+   "reject": [
+    "Go-to-market",
+    "Go to market",
+    "Go-live",
+    "Go live",
+    "Go-getter",
+    "Go above",
+    "Go beyond",
+    "Go the extra"
+   ]
+  },
+  {
+   "name": "Java",
+   "aliases": [
+    "Java"
+   ],
+   "exact_case": false,
+   "reject": [
+    "JavaScript"
+   ]
+  },
+  {
+   "name": "JavaScript",
+   "aliases": [
+    "JavaScript",
+    "JS",
+    "ECMAScript"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "TypeScript",
+   "aliases": [
+    "TypeScript",
+    "TS"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Rust",
+   "aliases": [
+    "Rust"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "C",
+   "aliases": [
+    "C"
+   ],
+   "exact_case": true,
+   "reject": [
+    "C-suite",
+    "C-level",
+    "Series C",
+    "C1",
+    "C2"
+   ]
+  },
+  {
+   "name": "C++",
+   "aliases": [
+    "C++",
+    "cpp"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "C#",
+   "aliases": [
+    "C#",
+    "CSharp"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Kotlin",
+   "aliases": [
+    "Kotlin"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Swift",
+   "aliases": [
+    "Swift"
+   ],
+   "exact_case": true,
+   "reject": [
+    "SWIFT payments",
+    "SWIFT network"
+   ]
+  },
+  {
+   "name": "Scala",
+   "aliases": [
+    "Scala"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Ruby",
+   "aliases": [
+    "Ruby"
+   ],
+   "exact_case": false,
+   "reject": [
+    "Ruby on Rails"
+   ]
+  },
+  {
+   "name": "Ruby on Rails",
+   "aliases": [
+    "Ruby on Rails",
+    "Rails"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "PHP",
+   "aliases": [
+    "PHP"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Elixir",
+   "aliases": [
+    "Elixir"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Erlang",
+   "aliases": [
+    "Erlang"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Haskell",
+   "aliases": [
+    "Haskell"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "OCaml",
+   "aliases": [
+    "OCaml"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Clojure",
+   "aliases": [
+    "Clojure"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "R",
+   "aliases": [
+    "R"
+   ],
+   "exact_case": true,
+   "reject": [
+    "R&D",
+    "R & D"
+   ]
+  },
+  {
+   "name": "SQL",
+   "aliases": [
+    "SQL"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Bash",
+   "aliases": [
+    "Bash",
+    "shell scripting"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Dart",
+   "aliases": [
+    "Dart"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Julia",
+   "aliases": [
+    "Julia"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Solidity",
+   "aliases": [
+    "Solidity"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Zig",
+   "aliases": [
+    "Zig"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Lua",
+   "aliases": [
+    "Lua"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "React",
+   "aliases": [
+    "React",
+    "React.js",
+    "ReactJS"
+   ],
+   "exact_case": false,
+   "reject": [
+    "React Native"
+   ]
+  },
+  {
+   "name": "React Native",
+   "aliases": [
+    "React Native"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Vue",
+   "aliases": [
+    "Vue",
+    "Vue.js",
+    "VueJS"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Angular",
+   "aliases": [
+    "Angular"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Svelte",
+   "aliases": [
+    "Svelte",
+    "SvelteKit"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Next.js",
+   "aliases": [
+    "Next.js",
+    "NextJS"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "HTML",
+   "aliases": [
+    "HTML",
+    "HTML5"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "CSS",
+   "aliases": [
+    "CSS",
+    "CSS3"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Tailwind",
+   "aliases": [
+    "Tailwind",
+    "TailwindCSS"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Redux",
+   "aliases": [
+    "Redux"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "GraphQL",
+   "aliases": [
+    "GraphQL"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "WebAssembly",
+   "aliases": [
+    "WebAssembly",
+    "WASM"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Node.js",
+   "aliases": [
+    "Node.js",
+    "NodeJS",
+    "Node"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Django",
+   "aliases": [
+    "Django"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Flask",
+   "aliases": [
+    "Flask"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "FastAPI",
+   "aliases": [
+    "FastAPI"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Spring",
+   "aliases": [
+    "Spring Boot",
+    "Spring"
+   ],
+   "exact_case": true,
+   "reject": [
+    "Spring Week",
+    "Spring Insight"
+   ]
+  },
+  {
+   "name": ".NET",
+   "aliases": [
+    ".NET",
+    "dotnet",
+    "ASP.NET"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "gRPC",
+   "aliases": [
+    "gRPC"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "REST APIs",
+   "aliases": [
+    "REST",
+    "RESTful"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Microservices",
+   "aliases": [
+    "microservices",
+    "micro-services"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Kafka",
+   "aliases": [
+    "Kafka"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "RabbitMQ",
+   "aliases": [
+    "RabbitMQ"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Pub/Sub",
+   "aliases": [
+    "Pub/Sub",
+    "PubSub"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "PostgreSQL",
+   "aliases": [
+    "PostgreSQL",
+    "Postgres"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "MySQL",
+   "aliases": [
+    "MySQL"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "MongoDB",
+   "aliases": [
+    "MongoDB",
+    "Mongo"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Redis",
+   "aliases": [
+    "Redis"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Elasticsearch",
+   "aliases": [
+    "Elasticsearch",
+    "Elastic Search",
+    "OpenSearch"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Cassandra",
+   "aliases": [
+    "Cassandra"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "DynamoDB",
+   "aliases": [
+    "DynamoDB"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Snowflake",
+   "aliases": [
+    "Snowflake"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "BigQuery",
+   "aliases": [
+    "BigQuery"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Redshift",
+   "aliases": [
+    "Redshift"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Databricks",
+   "aliases": [
+    "Databricks"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "ClickHouse",
+   "aliases": [
+    "ClickHouse"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "SQLite",
+   "aliases": [
+    "SQLite"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Firestore",
+   "aliases": [
+    "Firestore"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Neo4j",
+   "aliases": [
+    "Neo4j"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Spark",
+   "aliases": [
+    "Spark",
+    "PySpark"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Airflow",
+   "aliases": [
+    "Airflow"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "dbt",
+   "aliases": [
+    "dbt"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Flink",
+   "aliases": [
+    "Flink"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Hadoop",
+   "aliases": [
+    "Hadoop"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Pandas",
+   "aliases": [
+    "pandas"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "NumPy",
+   "aliases": [
+    "NumPy"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Polars",
+   "aliases": [
+    "Polars"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "ETL",
+   "aliases": [
+    "ETL",
+    "ELT"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Tableau",
+   "aliases": [
+    "Tableau"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Looker",
+   "aliases": [
+    "Looker"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Power BI",
+   "aliases": [
+    "Power BI",
+    "PowerBI"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "PyTorch",
+   "aliases": [
+    "PyTorch",
+    "Torch"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "TensorFlow",
+   "aliases": [
+    "TensorFlow"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "JAX",
+   "aliases": [
+    "JAX"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "scikit-learn",
+   "aliases": [
+    "scikit-learn",
+    "sklearn",
+    "scikit learn"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Hugging Face",
+   "aliases": [
+    "Hugging Face",
+    "HuggingFace",
+    "Transformers"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "LLMs",
+   "aliases": [
+    "LLM",
+    "LLMs",
+    "large language models",
+    "large language model"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "RAG",
+   "aliases": [
+    "RAG",
+    "retrieval-augmented generation",
+    "retrieval augmented generation"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "NLP",
+   "aliases": [
+    "NLP",
+    "natural language processing"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Computer Vision",
+   "aliases": [
+    "computer vision",
+    "CV models"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Deep Learning",
+   "aliases": [
+    "deep learning"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Machine Learning",
+   "aliases": [
+    "machine learning",
+    "ML"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Reinforcement Learning",
+   "aliases": [
+    "reinforcement learning",
+    "RLHF"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "MLOps",
+   "aliases": [
+    "MLOps"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "CUDA",
+   "aliases": [
+    "CUDA"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Triton",
+   "aliases": [
+    "Triton"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "vLLM",
+   "aliases": [
+    "vLLM"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "LangChain",
+   "aliases": [
+    "LangChain"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "XGBoost",
+   "aliases": [
+    "XGBoost"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Statistics",
+   "aliases": [
+    "statistics",
+    "statistical modelling",
+    "statistical modeling"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "A/B Testing",
+   "aliases": [
+    "A/B testing",
+    "experimentation"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Kubernetes",
+   "aliases": [
+    "Kubernetes",
+    "k8s",
+    "K8s",
+    "EKS",
+    "GKE",
+    "AKS"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Docker",
+   "aliases": [
+    "Docker",
+    "containers",
+    "containerisation",
+    "containerization"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Terraform",
+   "aliases": [
+    "Terraform"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Ansible",
+   "aliases": [
+    "Ansible"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Helm",
+   "aliases": [
+    "Helm"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Pulumi",
+   "aliases": [
+    "Pulumi"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "AWS",
+   "aliases": [
+    "AWS",
+    "Amazon Web Services"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "GCP",
+   "aliases": [
+    "GCP",
+    "Google Cloud",
+    "Google Cloud Platform"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Azure",
+   "aliases": [
+    "Azure"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Linux",
+   "aliases": [
+    "Linux",
+    "Unix"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "CI/CD",
+   "aliases": [
+    "CI/CD",
+    "CICD",
+    "continuous integration",
+    "continuous delivery",
+    "continuous deployment"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "GitHub Actions",
+   "aliases": [
+    "GitHub Actions"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Jenkins",
+   "aliases": [
+    "Jenkins"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Prometheus",
+   "aliases": [
+    "Prometheus"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Grafana",
+   "aliases": [
+    "Grafana"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Datadog",
+   "aliases": [
+    "Datadog"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "OpenTelemetry",
+   "aliases": [
+    "OpenTelemetry",
+    "OTel"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Nginx",
+   "aliases": [
+    "Nginx"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Serverless",
+   "aliases": [
+    "serverless",
+    "Lambda"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Cloud Run",
+   "aliases": [
+    "Cloud Run"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Istio",
+   "aliases": [
+    "Istio"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Networking",
+   "aliases": [
+    "TCP/IP",
+    "networking"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Distributed Systems",
+   "aliases": [
+    "distributed systems"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Penetration Testing",
+   "aliases": [
+    "penetration testing",
+    "pentesting",
+    "pen testing"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "OWASP",
+   "aliases": [
+    "OWASP"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "SIEM",
+   "aliases": [
+    "SIEM"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "IAM",
+   "aliases": [
+    "IAM"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Cryptography",
+   "aliases": [
+    "cryptography"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Threat Modelling",
+   "aliases": [
+    "threat modelling",
+    "threat modeling"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "SOC 2",
+   "aliases": [
+    "SOC 2",
+    "SOC2"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Zero Trust",
+   "aliases": [
+    "zero trust"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "iOS",
+   "aliases": [
+    "iOS"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Android",
+   "aliases": [
+    "Android"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Flutter",
+   "aliases": [
+    "Flutter"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Unity",
+   "aliases": [
+    "Unity"
+   ],
+   "exact_case": true
+  },
+  {
+   "name": "Unreal Engine",
+   "aliases": [
+    "Unreal Engine",
+    "Unreal"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Embedded",
+   "aliases": [
+    "embedded systems",
+    "firmware"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "RTOS",
+   "aliases": [
+    "RTOS"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Git",
+   "aliases": [
+    "Git"
+   ],
+   "exact_case": true,
+   "reject": [
+    "GitHub",
+    "GitLab"
+   ]
+  },
+  {
+   "name": "Agile",
+   "aliases": [
+    "Agile",
+    "Scrum"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "System Design",
+   "aliases": [
+    "system design",
+    "systems design"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Testing",
+   "aliases": [
+    "unit testing",
+    "test-driven development",
+    "TDD",
+    "integration testing"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Observability",
+   "aliases": [
+    "observability"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Blockchain",
+   "aliases": [
+    "blockchain",
+    "Web3"
+   ],
+   "exact_case": false
+  },
+  {
+   "name": "Figma",
+   "aliases": [
+    "Figma"
+   ],
+   "exact_case": false
+  }
+ ]
+}

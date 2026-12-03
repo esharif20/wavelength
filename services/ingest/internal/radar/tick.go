@@ -29,6 +29,11 @@ type SourceState struct {
 	Validators fetch.Validators `firestore:"validators"`
 	PolledAt   time.Time        `firestore:"polled_at"`
 	Error      string           `firestore:"error"`
+	// Outcome of the last poll for the sweep panel: "unchanged" (304 or
+	// nothing new), "published" with Published Events, or "error".
+	Outcome   string    `firestore:"outcome"`
+	Published int       `firestore:"published"`
+	NextDueAt time.Time `firestore:"next_due_at"`
 }
 
 // Store is what the tick reads and writes besides the events docs.
@@ -113,22 +118,27 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 			res.Deferred = len(list) - i
 			break
 		}
-		st := SourceState{Validators: d.state.Validators, PolledAt: t.Now()}
+		polled := t.Now()
+		st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
+			NextDueAt: polled.Add(Intervals[d.src.Kind])}
 		fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
 		switch {
 		case errors.Is(err, fetch.ErrNotModified):
 			res.NotModified++
 		case err != nil:
-			st.Error = err.Error()
+			st.Error, st.Outcome = err.Error(), "error"
 			res.Errors = append(res.Errors, d.src.ID+": "+err.Error())
 		default:
 			res.Polled++
 			n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
 			res.Published += n
+			if st.Published = n; n > 0 {
+				st.Outcome = "published"
+			}
 			if perr != nil {
 				// Keep the old validators so the next poll fetches the
 				// listing again instead of getting a 304 for it.
-				st.Error = perr.Error()
+				st.Error, st.Outcome = perr.Error(), "error"
 				res.Errors = append(res.Errors, d.src.ID+": "+perr.Error())
 				break
 			}
