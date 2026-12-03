@@ -132,6 +132,9 @@ func event(e mailEvent) *calendar.Event {
 		Start:              &calendar.EventDateTime{DateTime: e.Start.UTC().Format(time.RFC3339)},
 		End:                &calendar.EventDateTime{DateTime: e.End.UTC().Format(time.RFC3339)},
 		ExtendedProperties: &calendar.EventExtendedProperties{Private: map[string]string{"wavelength_key": e.Key, "wavelength_version": e.Version}},
+		// The script's reminders: a day and two hours before.
+		Reminders: &calendar.EventReminders{UseDefault: false, ForceSendFields: []string{"UseDefault"},
+			Overrides: []*calendar.EventReminder{{Method: "popup", Minutes: 24 * 60}, {Method: "popup", Minutes: 120}}},
 	}
 }
 
