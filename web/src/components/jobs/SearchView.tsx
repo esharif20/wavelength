@@ -157,11 +157,13 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
   const [watched, setWatched] = useState<Set<string>>(new Set());
   useEffect(() => { let off = false; api.watchedCompanies().then((ids) => { if (!off) setWatched(new Set(ids)); }, () => {}); return () => { off = true; }; }, [api]);
   const co = hit?.company;
+  // A pasted job's company is just a name, with no board to poll: the api has no company to watch.
+  const canWatch = !!co?.id && !hit?.event_id.startsWith("paste:");
   const doWatch = async () => {
-    if (!co) return;
+    if (!co || !canWatch) return;
     setWatch({ state: "busy" });
     try { await api.watchCompany(co.id); setWatch({ id: co.id, state: "done" }); setWatched((w) => new Set(w).add(co.id)); }
-    catch (e) { setWatch({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
+    catch (e) { setWatch({ id: co.id, state: "error", msg: `Couldn't watch ${co.name}: ${e instanceof Error && e.message ? e.message : "not saved"}.` }); }
   };
   return (
     <Panel area="a-details" title="Result" titleId="result-title">
@@ -192,14 +194,15 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {co?.id && (watched.has(co.id)
+              {canWatch && co && (watched.has(co.id)
                 ? <span className="pill match t-label"><Eye size={12} />Watching {co.name}</span>
                 : <button type="button" className="btn primary t-tab" onClick={() => void doWatch()} disabled={watch.state === "busy"}><Eye />Watch {co.name}</button>)}
               <a className="btn ghost t-tab no-underline" href={hit.url} target="_blank" rel="noreferrer">Posting <External /></a>
             </div>
             <p className="t-meta m-0" role="status">
-              {watch.state === "done" ? `Watching ${co?.name}: its job board is now checked on every sweep.` : watch.state === "error" ? <span className="text-fault">{watch.msg}</span> : null}
+              {watch.state === "done" ? `Watching ${co?.name}: its job board is now checked on every sweep.` : null}
             </p>
+            {watch.state === "error" && <p role="alert" className="t-meta m-0 text-fault">{watch.msg}</p>}
             {sample && <SampleNote>Sample scores</SampleNote>}
           </div>
         )}

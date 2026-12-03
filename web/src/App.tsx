@@ -21,6 +21,8 @@ function useEntrance(): boolean {
   return on;
 }
 
+const woken = new WeakSet<object>();
+
 export function App() {
   const { api } = useSession();
   const route = useRoute();
@@ -28,7 +30,8 @@ export function App() {
   const entering = useEntrance();
 
   // Opening the app wakes the scale-to-zero services so the first Event doesn't pay every cold start.
-  useEffect(() => { api.wake().catch(() => {}); }, [api]);
+  // Once per api: StrictMode runs effects twice, and the second call would only hit the rate limit (429).
+  useEffect(() => { if (woken.has(api)) return; woken.add(api); api.wake().catch(() => {}); }, [api]);
   // Moving between views puts focus on the new view for screen reader users.
   useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); }, [route.view]);
 

@@ -181,7 +181,8 @@ export function createSampleStore(): JobsApi {
       return delay(clone({ top: [...top, ...hiring], below: { count: rest.length, items: rest } }));
     },
     async paste(b) {
-      const event_id = hex(16);
+      // The api keys pasted jobs "paste:<hash>" (core/jobs.go); the views tell them apart by it.
+      const event_id = `paste:${hex(16)}`;
       const reqs = b.text.split("\n").map((l) => l.replace(/^[-*•]\s*/, "").trim()).filter((l) => l.length > 8).slice(0, 5);
       const p = need();
       const item: InboxItem = {
