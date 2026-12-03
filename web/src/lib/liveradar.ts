@@ -68,6 +68,28 @@ export interface Blip {
   legs: (number | null)[];
   /** The matcher shard that scored it, when known. */
   shard?: number;
+  /** A removed job's log entry: its rule names the reason, and "Show anyway" sends it to the inbox. */
+  ev?: ActivityEvent;
+}
+
+/** A removed job sits outside the bar ring whatever its score: a rule cut it, so its fit is not the point. */
+export function removedRadius(id: string): number {
+  return BAR_RING + 0.12 + 0.33 * hash01(`${id}:r`);
+}
+
+// The router's rule ids (search.Rule*, plus the sample's wording) as two words.
+const REASONS: Record<string, string> = {
+  seniority: "Too senior", "too senior": "Too senior", country: "Wrong country", visa: "Needs visa", field: "Wrong field",
+  role_type: "Wrong role", interest: "Off interest", avoid: "Avoided topic", eligibility: "Not eligible", junk_title: "Not a job",
+};
+
+/** A removal reason in at most two words. */
+export function reasonOf(rule?: string): string {
+  if (!rule) return "Rule";
+  const known = REASONS[rule.toLowerCase()];
+  if (known) return known;
+  const w = rule.replace(/_/g, " ").trim().split(/\s+/).slice(0, 2).join(" ").toLowerCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
 const ms = (iso?: string | null) => (iso ? Date.parse(iso) : NaN);
@@ -112,7 +134,8 @@ export function blipsOf(items: InboxItem[], events: ActivityEvent[], dayStart: n
     const fate: Fate = e.outcome === "removed" ? "removed" : e.outcome === "delivered" ? "picked" : e.outcome === "above_bar" ? "above" : "below";
     out.set(e.event_id, {
       id: e.event_id, title: e.title, company: e.company?.name ?? "", url: e.url, family, angle: angleOf(e.event_id, family),
-      r: radiusOf(e.score ?? 0, e.bar ?? 0.5), score: e.score ?? 0, fate, at, listed: false, legs: [null, null, null, null],
+      r: fate === "removed" ? removedRadius(e.event_id) : radiusOf(e.score ?? 0, e.bar ?? 0.5), score: e.score ?? 0, fate, at, listed: false, legs: [null, null, null, null],
+      ...(fate === "removed" ? { ev: e } : {}),
     });
   }
   return [...out.values()].sort((a, b) => a.at - b.at);
