@@ -11,8 +11,10 @@ emails to the Wavelength api, which turns each job card into a job Event
   The script checks the sender again before sending, so no other mail leaves
   the mailbox even if the search is edited.
 - For each match it POSTs the message's HTML to `POST /jobs/email` with your
-  email-ingest token in the `X-Wavelength-Token` header and the From line in
-  `X-Wavelength-From`.
+  email-ingest token in the `X-Wavelength-Token` header, the From line in
+  `X-Wavelength-From`, and when Gmail received the message in
+  `X-Wavelength-Date` (ISO 8601). That time is what Job Radar's "Vs LinkedIn"
+  lead is measured against.
 - On a 2xx it labels the message `wavelength/sent`, so the next run skips it.
   On a 422 (not an alert the api can read) or a server error it leaves the
   message unlabelled; `newer_than:2d` stops retries after two days.
@@ -42,6 +44,22 @@ not published again: the board's Event carries the full ad.
 To pause without removing the trigger, set Script Property `DRY_RUN` to `1`.
 To stop, delete the trigger, or press Turn off in Job Radar (the token stops
 working at once; the script then logs 401s).
+
+## Updating the script (needed once for `X-Wavelength-Date`)
+
+A script pasted before 2026-12-03 does not send `X-Wavelength-Date`, so every
+alert is timed when the api received it rather than when Gmail did. To update
+it (the token, properties and trigger stay as they are):
+
+1. Open <https://script.google.com>, signed in to the Gmail account that gets
+   the alerts, and open the Wavelength project.
+2. Click `Code.gs`, select all of it, and paste the `Code.gs` from this folder
+   over it. Press Save.
+3. Select `dryRun` and press Run. The log should list the alerts it would send
+   and nothing should fail; Google asks for no new permission.
+4. Leave the trigger alone: the next 15-minute run uses the new code.
+5. Check: after the next LinkedIn alert arrives, Job Radar > Search > More >
+   "Vs LinkedIn and Trackr" shows it with LinkedIn's time as Gmail received it.
 
 ## Rotating the token
 

@@ -68,6 +68,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
       return run("GET", `/baselines?days=${days}`, undefined, () => store().baselines(days));
     }),
+    http.get(`${base}/market/next`, () => run("GET", "/market/next", undefined, () => store().marketNext())),
     http.get(`${base}/market`, ({ request }) => {
       const scope = (new URL(request.url).searchParams.get("scope") ?? "seen") as "seen";
       return run("GET", `/market?scope=${scope}`, undefined, () => store().market(scope));

@@ -7,6 +7,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
@@ -64,8 +65,12 @@ type Service struct {
 	Store    store.Store
 	Embed    Embedder
 
+	Now func() time.Time
+
 	mu    sync.Mutex
 	cache map[string][]float64 // skill name -> vector; the taxonomy is small and fixed
+	// bullets caches "Experience with <skill>." vectors for /market/next.
+	bullets map[string][]float64
 }
 
 func (s *Service) Market(ctx context.Context, uid, scope string) (Response, error) {

@@ -200,6 +200,12 @@ export interface MarketSkill {
 }
 export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[] }
 
+/** JR-54 GET /market/next: one job in a skill's what-if preview, scored before and after. */
+export interface NextJob { event_id: string; title: string; company: string; before: number; after: number }
+/** One skill to add: near misses asking for it, lifted over the bar, picks dropped under it. */
+export interface NextSkill { skill: string; asked: number; lifted: number; dropped: number; best_score: number; examples: NextJob[]; gained: NextJob[] }
+export interface MarketNext { threshold: number; jobs: number; above: number; near_miss: number; margin: number; skills: NextSkill[] }
+
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
 /** `role_types` replaces the profile's list for this query only. */
 export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
