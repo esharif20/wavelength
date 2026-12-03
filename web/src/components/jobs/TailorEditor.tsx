@@ -151,7 +151,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const doRender = async () => {
     setRender({ busy: true });
     try { setRender({ busy: false, out: await api.render(eventId, chosen, altsFor(chosen, alts)) }); if (!sample) setView("pdf"); }
-    catch (e) { setRender({ busy: false, err: e instanceof Error ? e.message : "Render failed." }); }
+    catch (e) { setRender({ busy: false, err: renderWhy(e instanceof Error ? e.message : "") }); }
   };
   renderRef.current = () => void doRender();
   const markApplied = async () => {
@@ -323,4 +323,13 @@ function ChangedText({ text }: { text: string }) {
   const seen = useRef<{ text: string; before?: string }>({ text });
   if (seen.current.text !== text) seen.current = { text, before: seen.current.text };
   return <DiffText text={text} prev={seen.current.before} />;
+}
+
+/** A failed PDF in plain words (e2e-live P0 #1 showed the raw "tailor: invalid cv:"); the choices stay put. */
+export function renderWhy(msg: string): string {
+  const reason = msg.replace(/^tailor:\s*/i, "").replace(/^invalid cv:\s*/i, "").trim();
+  const head = "Couldn't make the PDF";
+  if (/not found|404/i.test(reason)) return `${head}: this tailoring is gone. Open Tailor CV again to rewrite it.`;
+  if (/unavailable|503|502|timeout/i.test(reason)) return `${head}: the PDF service is busy. Try again in a minute; your choices are kept.`;
+  return reason ? `${head} (${reason}). Try again; your choices are kept.` : `${head}. Try again; your choices are kept.`;
 }

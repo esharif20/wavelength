@@ -1,13 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { age, daysLeft, useLoad } from "../../lib/jobs";
-import { STATE_LABEL, type AppState, type ApplicationRow } from "../../lib/jobtypes";
+import { STATE_LABEL, type AppState, type ApplicationRow, type MailProposals } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { CompanyMark } from "../bits/CompanyMark";
 import { Arrow, Back, Chevron, External } from "../shell/Icons";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 
 /** Board order. "new" only appears when something was put back (Undo, or moved left from Shortlist). */
-const COLUMNS: AppState[] = ["new", "shortlist", "tailoring", "ready", "applied", "interview", "skipped"];
+const COLUMNS: AppState[] = ["new", "shortlist", "tailoring", "ready", "applied", "assessment", "interview", "skipped"];
 const SOON = 3;
 
 const when = (r: ApplicationRow) => {
@@ -15,12 +15,13 @@ const when = (r: ApplicationRow) => {
   if (r.shortlisted_at && (r.state === "shortlist" || r.state === "tailoring" || r.state === "ready")) return `kept ${age(r.shortlisted_at)}`;
   return r.updated_at ? `moved ${age(r.updated_at)}` : "";
 };
-const closing = (r: ApplicationRow) => r.closes_at ?? r.event.closes_at ?? null;
-const active = (s: AppState) => s !== "applied" && s !== "interview" && s !== "skipped";
+// An assessment's own deadline (from the mail) comes before the posting's closing date.
+const closing = (r: ApplicationRow) => (r.state === "assessment" && r.mail?.deadline) || r.closes_at || r.event.closes_at || null;
+const active = (s: AppState) => s !== "applied" && s !== "interview" && s !== "skipped"; // an assessment is active: its deadline matters
 
 export function QueueView() {
   const { api, profile } = useJobs();
-  const [rows, , setRows] = useLoad<ApplicationRow[]>((a) => a.applications(), api);
+  const [rows, reloadRows, setRows] = useLoad<ApplicationRow[]>((a) => a.applications(), api);
   const [said, setSaid] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
@@ -71,6 +72,7 @@ export function QueueView() {
             ))}
           </p>
         )}
+        <Proposals onApplied={(t) => { setSaid(t); reloadRows(); }} />
         <p role="status" className="sr-only">{said}</p>
         {err && <p role="alert" className="t-meta m-0 px-4 py-2 text-fault">{err}</p>}
         {rows.state === "loading" && <p className="t-meta m-0 p-4">Loading your queue.</p>}
@@ -107,17 +109,20 @@ export function QueueView() {
                           <h4 id={`t-${r.event_id}`} className="t-body m-0 font-semibold text-ink-strong">{r.event.title}</h4>
                           <p className="t-meta m-0 mt-1">{when(r)}{r.state === "skipped" && r.skip_reason ? ` · ${r.skip_reason.replace("_", " ")}` : ""}</p>
                           <p className="t-meta m-0 mt-1 text-ink" data-testid="next-step">{NEXT[r.state]}</p>
+                          {r.outcome && <span className={`pill t-label mt-1 ${r.outcome === "offer" ? "match" : "fault"}`}>{r.outcome === "offer" ? "Offer" : "Rejected"}</span>}
+                          {r.state === "assessment" && r.mail && <MailNote m={r.mail} />}
                           {d !== null && active(r.state) && d <= SOON && <span className={`pill t-label mt-2 ${d < 0 ? "fault" : "warn"}`}>{fmtLeft(d)}</span>}
-                          <div className="mt-2 flex flex-nowrap items-center gap-1 [&>.btn]:whitespace-nowrap">
+                          <div className="mt-2 flex flex-wrap items-center gap-1 [&>.btn]:whitespace-nowrap">
                             {(r.state === "shortlist" || r.state === "tailoring" || r.state === "ready") && (
                               <a className="btn t-tab no-underline" href={href("tailor", r.event_id)}>Tailor <Arrow /></a>
                             )}
                             {r.state === "ready" && (r.event.apply_url || r.event.url) && (
                               <a className="btn ghost t-tab no-underline" href={r.event.apply_url || r.event.url} target="_blank" rel="noreferrer">Apply <External /></a>
                             )}
-                            <span className="ml-auto" />
+                            <span className="ml-auto flex flex-none gap-1">
                             {left && <button type="button" className="btn icon" aria-label={`Move ${r.event.title} to ${STATE_LABEL[left]}`} onClick={() => void move(r, left)}><Back /></button>}
                             {right && <button type="button" className="btn icon" aria-label={`Move ${r.event.title} to ${STATE_LABEL[right]}`} onClick={() => void move(r, right)}><Chevron /></button>}
+                          </span>
                           </div>
                         </article>
                       </li>
@@ -140,6 +145,7 @@ const NEXT: Record<string, string> = {
   tailoring: "Next: finish the tailoring.",
   ready: "Next: apply, then mark it applied.",
   applied: "Next: wait for a reply.",
+  assessment: "Next: take the assessment before its deadline.",
   interview: "Next: prepare for the interview.",
   skipped: "Move it back if you change your mind.",
 };
@@ -148,4 +154,64 @@ function fmtLeft(d: number): string {
   if (d < 0) return "Closed";
   if (d === 0) return "Closes today";
   return `Closes in ${d} day${d === 1 ? "" : "s"}`;
+}
+
+/** What the recruiting mail said about an assessment: platform, deadline (or "not found"), the quoted sentence, and the link as its host. Never fetched. */
+function MailNote({ m }: { m: NonNullable<ApplicationRow["mail"]> }) {
+  const d = m.deadline ? daysLeft(m.deadline) : null;
+  return (
+    <div className="t-meta mt-1 flex flex-col gap-1" data-testid="mail-note">
+      <span>{m.platform ? `${m.platform}: ` : ""}{m.deadline_found && m.deadline ? `due ${new Date(m.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}${d !== null && d >= 0 && d <= 7 ? ` (${d === 0 ? "today" : `in ${d} day${d === 1 ? "" : "s"}`})` : d !== null && d < 0 ? " (passed)" : ""}` : "deadline not found"}</span>
+      <span>“{m.deadline_found && m.deadline_sentence ? m.deadline_sentence : m.sentence}”</span>
+      {m.link && <a href={m.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {m.link_host || new URL(m.link).host}</a>}
+    </div>
+  );
+}
+
+const PROPOSAL_TEXT: Record<string, string> = { applied: "applied", assessment: "an assessment", interview: "an interview", offer: "an offer", rejected: "a rejection" };
+
+/** What the mail suggests. Each is a change to an application that waits for the owner: Confirm applies it, Dismiss drops it. */
+function Proposals({ onApplied }: { onApplied(said: string): void }) {
+  const { api } = useJobs();
+  const [data, , , setData] = useLoadMail();
+  const [err, setErr] = useState<string | null>(null);
+  if (!data || (data.proposals.length === 0 && data.unsettled.length === 0)) return null;
+  const act = async (id: string, what: "confirm" | "dismiss", text: string) => {
+    setErr(null);
+    try {
+      await (what === "confirm" ? api.confirmProposal(id) : api.dismissProposal(id));
+      setData({ ...data, proposals: data.proposals.filter((p) => p.id !== id) });
+      onApplied(text);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't do that."); }
+  };
+  return (
+    <section aria-label="From your mail" className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
+      <span className="t-label">From your mail</span>
+      {data.proposals.length > 0 && <p className="t-meta m-0">Your mail suggests these. Nothing changes until you confirm.</p>}
+      <ul className="scroll m-0 flex max-h-[200px] list-none flex-col gap-3 overflow-y-auto p-0" aria-label="Suggestions from your mail" tabIndex={0}>
+        {data.proposals.map((p) => (
+          <li key={p.id} className="flex flex-col gap-1">
+            <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
+            <span className="t-meta">“{p.sentence}”</span>
+            <span className="t-meta">{p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{p.by === "model" ? "Read by the model: check it." : "Read by rules."}{!p.application_id ? " Not matched to one of your applications yet." : ""}</span>
+            {p.link && <a className="t-meta" href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a>}
+            <span className="flex gap-2">
+              <button type="button" className="btn t-tab" onClick={() => void act(p.id, "confirm", `Confirmed: ${p.company || p.role} is ${PROPOSAL_TEXT[p.label] ?? p.label}.`)}>Confirm</button>
+              <button type="button" className="btn ghost t-tab" onClick={() => void act(p.id, "dismiss", "Dismissed.")}>Dismiss</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {data.unsettled.length > 0 && <p className="t-meta m-0" aria-live="polite">{data.unsettled.length} {data.unsettled.length === 1 ? "email" : "emails"} not read yet ({[...new Set(data.unsettled.map((u) => u.reason.replace(/_/g, " ")))].join(", ")}). They are kept as a count only.</p>}
+      {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
+    </section>
+  );
+}
+
+/** GET /mail/proposals once; an api without it (or a sandbox) simply shows nothing. */
+function useLoadMail(): [MailProposals | null, void, void, (d: MailProposals) => void] {
+  const { api } = useJobs();
+  const [d, setD] = useState<MailProposals | null>(null);
+  useEffect(() => { let off = false; api.mailProposals().then((x) => { if (!off) setD(x); }, () => {}); return () => { off = true; }; }, [api]);
+  return [d, undefined, undefined, setD];
 }

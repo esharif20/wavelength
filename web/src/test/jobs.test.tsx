@@ -1065,3 +1065,34 @@ describe("Gmail accounts (JR-70)", () => {
     await waitFor(() => expect(sent("DELETE", "/email-ingest/accounts/acc-uni")).toHaveLength(1));
   });
 });
+
+describe("Queue and mail (JR-70)", () => {
+  it("shows an assessment column with the deadline, the quoted sentence and the link as its host", async () => {
+    await at("#/queue");
+    const col = await screen.findByRole("heading", { name: /^Assessment/ });
+    expect(col).toBeInTheDocument();
+    const notes = await screen.findAllByTestId("mail-note");
+    expect(notes[0]).toHaveTextContent("HackerRank");
+    expect(notes[0]).toHaveTextContent("Please complete the test within 48 hours of this email.");
+    const link = within(notes[0]).getByRole("link", { name: "Open on hackerrank.com" });
+    expect(link).toHaveAttribute("href", "https://www.hackerrank.com/test/abc123");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    // No deadline in the mail: say so, never guess.
+    expect(notes.some((n) => n.textContent?.includes("deadline not found"))).toBe(true);
+  });
+
+  it("lists mail suggestions: Confirm applies one (a rejection becomes a badge), Dismiss drops one, and unread mail is counted", async () => {
+    await at("#/queue");
+    const box = await screen.findByRole("region", { name: "From your mail" });
+    expect(within(box).getByText(/1 email not read yet/)).toBeInTheDocument();
+    const u = userEvent.setup();
+    const list = within(box).getByRole("list", { name: "Suggestions from your mail" });
+    expect(list).toHaveTextContent("Unfortunately we will not be taking your application further.");
+    expect(list).toHaveTextContent("Read by the model: check it.");
+    await u.click(within(list).getAllByRole("button", { name: "Confirm" })[0]);
+    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-1/confirm")).toHaveLength(1));
+    expect(await screen.findByText("Rejected", { selector: ".pill" })).toBeInTheDocument();
+    await u.click(within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-2/dismiss")).toHaveLength(1));
+  });
+});

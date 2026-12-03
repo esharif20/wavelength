@@ -78,12 +78,16 @@ export interface JobEvent {
 
 export interface RequirementFit { requirement: string; bullet_id: string; score: number }
 
-export type AppState = "new" | "shortlist" | "tailoring" | "ready" | "applied" | "interview" | "skipped";
+export type AppState = "new" | "shortlist" | "tailoring" | "ready" | "applied" | "assessment" | "interview" | "skipped";
 export type SkipReason = "too_senior" | "wrong_stack" | "location" | "company" | "other";
 
 export interface Application {
   state: AppState;
   skip_reason?: SkipReason | null;
+  /** JR-70: set only when the owner confirms a mail proposal. */
+  outcome?: "offer" | "rejected" | null;
+  /** JR-70: what the recruiting mail said (never the mail itself): the label, the platform, the deadline and the one quoted sentence. */
+  mail?: MailInfo | null;
   shortlisted_at?: string | null;
   applied_at?: string | null;
   closes_at?: string | null;
@@ -168,9 +172,9 @@ export interface Tailoring {
 
 export interface RenderResult { pdf_url: string | null; pages: number; overflow_lines: number }
 
-export const APP_STATES: AppState[] = ["new", "shortlist", "tailoring", "ready", "applied", "interview", "skipped"];
+export const APP_STATES: AppState[] = ["new", "shortlist", "tailoring", "ready", "applied", "assessment", "interview", "skipped"];
 export const STATE_LABEL: Record<AppState, string> = {
-  new: "New", shortlist: "Shortlist", tailoring: "Tailoring", ready: "Ready", applied: "Applied", interview: "Interview", skipped: "Skipped",
+  new: "New", shortlist: "Shortlist", tailoring: "Tailoring", ready: "Ready", applied: "Applied", assessment: "Assessment", interview: "Interview", skipped: "Skipped",
 };
 export const SKIP_LABEL: Record<SkipReason, string> = {
   too_senior: "Too senior", wrong_stack: "Wrong stack", location: "Location", company: "Company", other: "Other",
@@ -269,9 +273,20 @@ export const NO_FACTS: Facts = { degree_level: "", degree_subject: "", degree_cl
 
 /** JR-70: one Gmail account's script. The token is shown once, when the account is made or its token rotated. */
 export interface MailCounts { received: number; by_rules: number; needs_model: number; by_label: Record<string, number>; since?: string; latest_at?: string }
-export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; calendar: boolean; dry_run?: MailCounts | null }
+export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; /** The calendar writer's last event write. */ last_written_at?: string | null; calendar: boolean; dry_run?: MailCounts | null }
 export interface EmailAccounts { accounts: EmailAccount[]; max: number }
 
 /** JR-59. `reason` is why a job is hidden (avoid, interest, eligibility, or a rule name); `pay_stated` false reads "pay not stated". */
 export interface Verdict { show?: boolean; reason?: string; avoided?: string; eligibility?: Eligibility; learn?: string[]; pay_stated?: boolean }
 export interface Pay { min?: number; max?: number; currency?: string; period?: "year" | "month" | "week" | "day" | "hour" }
+
+/** JR-70. `deadline` is RFC3339 or null; `deadline_found` false reads "deadline not found". The link is shown as its host and is never fetched. */
+export interface MailInfo { deadline: string | null; deadline_found: boolean; deadline_sentence?: string; platform?: string; link: string | null; link_host?: string; sentence: string; label: string; at: string }
+/** A change the mail suggests to an application: nothing moves until the owner confirms it. */
+export interface MailProposal {
+  id: string; label: string; company: string; role: string; platform?: string; sentence: string; deadline: string | null; deadline_sentence?: string; deadline_found?: boolean;
+  link: string | null; link_host?: string; sender_domain: string; received_at: string; application_id: string | null; account_id?: string; event_start?: string | null;
+  by: "rules" | "model"; confidence: string; reason?: "outcome" | "low_confidence" | "ambiguous" | "no_company";
+}
+/** `unsettled`: mails nothing could read yet; `reason` is daily_budget, monthly_budget, model_failed, model_invalid or no_model. */
+export interface MailProposals { proposals: MailProposal[]; unsettled: (Omit<MailProposal, "label" | "reason"> & { label: ""; reason: string })[] }

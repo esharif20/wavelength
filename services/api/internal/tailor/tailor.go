@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
@@ -161,6 +162,13 @@ func (c *Client) Parse(ctx context.Context, tex string) (Parsed, error) {
 // Render compiles the tailoring with one ladder rung chosen per bullet and
 // returns the PDF with its page count and the lines over the one-page budget.
 func (c *Client) Render(ctx context.Context, uid, eventID string, choices, alts map[string]int) ([]byte, int, int, error) {
+	// A nil map marshals as null, which tailor's dict fields reject (e2e-live P0 #1): send {}.
+	if choices == nil {
+		choices = map[string]int{}
+	}
+	if alts == nil {
+		alts = map[string]int{}
+	}
 	body, _ := json.Marshal(map[string]any{"uid": uid, "event_id": eventID, "choices": choices, "alts": alts})
 	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/render", bytes.NewReader(body))
 	if err != nil {
@@ -177,12 +185,8 @@ func (c *Client) Render(ctx context.Context, uid, eventID string, choices, alts 
 	case 404:
 		return nil, 0, 0, ErrNotFound
 	case 400, 422:
-		var e struct {
-			Message string `json:"message"`
-		}
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		_ = json.Unmarshal(b, &e)
-		return nil, 0, 0, fmt.Errorf("%w: %s", ErrInvalid, e.Message)
+		return nil, 0, 0, fmt.Errorf("%w: %s", ErrInvalid, errorText(b))
 	default:
 		return nil, 0, 0, fmt.Errorf("tailor /render: HTTP %d", resp.StatusCode)
 	}
@@ -238,4 +242,37 @@ func (c *Client) RenderCV(ctx context.Context, uid string) ([]byte, int, error) 
 		return nil, 0, fmt.Errorf("tailor /render-cv: bad X-Pages %q", resp.Header.Get("X-Pages"))
 	}
 	return pdf, pages, nil
+}
+
+// errorText reads tailor's error body: {"message": ...} from its own handlers, or FastAPI's
+// validation {"detail": [{"loc": [...], "msg": ...}]}, so a 422 never reads as an empty reason.
+func errorText(b []byte) string {
+	var e struct {
+		Message string          `json:"message"`
+		Detail  json.RawMessage `json:"detail"`
+	}
+	_ = json.Unmarshal(b, &e)
+	if e.Message != "" {
+		return e.Message
+	}
+	var items []struct {
+		Loc []any  `json:"loc"`
+		Msg string `json:"msg"`
+	}
+	if json.Unmarshal(e.Detail, &items) == nil && len(items) > 0 {
+		parts := make([]string, 0, len(items))
+		for _, it := range items {
+			loc := make([]string, 0, len(it.Loc))
+			for _, l := range it.Loc {
+				loc = append(loc, fmt.Sprint(l))
+			}
+			parts = append(parts, strings.Join(loc, ".")+": "+it.Msg)
+		}
+		return strings.Join(parts, "; ")
+	}
+	var s string
+	if json.Unmarshal(e.Detail, &s) == nil && s != "" {
+		return s
+	}
+	return "the request was not valid"
 }
