@@ -751,3 +751,9 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 }
 /* Below 1440 the outcome pill says it alone; the score-against-bar strip needs room the titles need more. */
 @media (min-width: 900px) and (max-width: 1439px) { .results-table td:nth-child(3) .bg-tint { display: none; } }
+/* Teach by doing (spaceship-gap #5): a ghost handle slides out along a dial and back, twice, once ever. */
+.ghost-drag { position: absolute; z-index: 5; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid var(--active); background: color-mix(in srgb, var(--active) 18%, transparent); pointer-events: none; animation: ghost-drag 1400ms var(--ease-relayout) 600ms 2 both; }
+@keyframes ghost-drag { 0%, 100% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 55% { transform: translate(var(--gx), var(--gy)); opacity: 1; } 85% { opacity: .6; } }
+.dial-thumb.ghost-nudge { animation: ghost-nudge 1400ms var(--ease-relayout) 600ms 2 both; }
+@keyframes ghost-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(48px); box-shadow: 0 0 0 6px color-mix(in srgb, var(--active) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .ghost-drag { display: none; } .dial-thumb.ghost-nudge { animation: none; } }
