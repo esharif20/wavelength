@@ -85,6 +85,9 @@ export interface Application {
 }
 
 /** Delivery + {application state}. Contributions gain "cv" and "target" (the base split by Stretch). */
+/** JR-58: the live preview of a typed phrase: how many jobs it would match and the top three titles. */
+export interface SpokePreview { count: number; titles: string[] }
+
 export interface InboxItem extends Omit<Delivery, "event"> {
   /** "hiring_soon" (JR-22): no score; a watched company whose signals line up. */
   kind?: "job" | "hiring_soon";
@@ -100,6 +103,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   application?: Application | null;
   /** Delivered by the 7-day replay that runs on the first CV upload, not live. */
   replayed?: boolean;
+  /** JR-58: the own spoke (phrase) with the largest contribution to this job: "matches your interest: X". */
+  matched_interest?: string;
 }
 
 export type SignalType = "funding" | "launch" | "first_eng_post" | "github_spike";

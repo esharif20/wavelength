@@ -182,12 +182,18 @@ export function createSampleStore(): JobsApi {
       need();
       const l = label.trim();
       if (l.length < 2 || l.length > 40) throw new ApiRequestError(400, "bad_label", "A spoke's name is 2 to 40 characters.");
-      if (own.length >= 6) throw new ApiRequestError(409, "too_many_spokes", "You can have up to 6 own spokes.");
+      if (own.length >= 8) throw new ApiRequestError(409, "too_many_spokes", "You can have up to 8 phrases.");
       // The api embeds the phrase against the profile's top results; here a spoke gets made-up affinities per job.
       const spoke: OwnSpoke = { id: `own:${l.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, label: l, created_at: new Date().toISOString() };
       own = [...own, spoke];
       for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; a[spoke.id] ??= (((seed(j.event_id + spoke.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
       return delay({ spoke: clone(spoke), dots: subDots() });
+    },
+    async previewSpoke(label) {
+      need();
+      const words = label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, ""));
+      const hit = words.length ? jobs.filter((j) => { const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : [];
+      return delay({ count: hit.length, titles: hit.slice(0, 3).map((j) => j.event.title) }, 150);
     },
     async removeSpoke(id) {
       need();
@@ -209,7 +215,11 @@ export function createSampleStore(): JobsApi {
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
       // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
-      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j) });
+      const matchOf = (j: InboxItem) => {
+        const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase();
+        return own.find((s) => s.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, "")).every((w) => hay.includes(w)))?.label;
+      };
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...(matchOf(j) ? { matched_interest: matchOf(j) } : {}) });
       return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {
