@@ -186,7 +186,9 @@ func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, bas
 	if err != nil {
 		return sub, err
 	}
-	s.remember(sub, base)
+	// Not remember(): a profile's cache entry also needs its cv and target
+	// vectors, which the next lookup loads.
+	s.forget(sub.ID)
 	return sub, nil
 }
 
@@ -275,7 +277,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 			}
 		}
 	}
-	sub.Text, sub.Weights, sub.Threshold, sub.Rules = subText(p), p.Weights, p.Threshold, rules
+	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
 	if _, err := s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), create); err != nil {
 		return p, err
 	}
@@ -425,7 +427,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 		p.VisaNeeded, p.RemoteOK = r.VisaNeeded, r.RemoteOK
 	}
 	p.LastActiveAt = s.now().UTC()
-	sub.Text, sub.Weights, sub.Threshold = subText(p), p.Weights, p.Threshold
+	sub.Text, sub.Weights, sub.Threshold, sub.Stretch = subText(p), p.Weights, p.Threshold, p.Stretch
 	sub, err = s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), false)
 	if err != nil {
 		return p, 0, err
@@ -503,4 +505,39 @@ func (s *Service) forgetBullets(uid string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.bvecs, uid)
+}
+
+// explain returns the contributions for an event against a cached
+// subscription. For a profile the "base" term is split into "cv" and
+// "target": base = mix/N with mix = (1−s)·cv + s·target, so
+// e·base/Z = (1−s)(e·cv)/(N·Z) + s(e·target)/(N·Z), and the parts still add
+// to the score (up to the float32 rounding of the stored base vector).
+func (s *Service) explain(ev []float64, c cached) map[string]float64 {
+	_, contrib := s.Concepts.Explain(ev, c.base, c.sub.Weights)
+	if c.sub.Kind != store.KindProfile || c.cv == nil {
+		return contrib
+	}
+	st := c.sub.Stretch
+	if c.target == nil {
+		st = 0
+	}
+	mix := make([]float64, len(c.cv))
+	for i := range mix {
+		mix[i] = (1 - st) * c.cv[i]
+		if c.target != nil {
+			mix[i] += st * c.target[i]
+		}
+	}
+	_, n := vec.Normalize(mix)
+	_, z := s.Concepts.Steer(c.base, c.sub.Weights)
+	if n == 0 || z == 0 {
+		return contrib
+	}
+	delete(contrib, "base")
+	contrib["cv"] = (1 - st) * vec.Dot(ev, c.cv) / (n * z)
+	contrib["target"] = 0
+	if c.target != nil {
+		contrib["target"] = st * vec.Dot(ev, c.target) / (n * z)
+	}
+	return contrib
 }

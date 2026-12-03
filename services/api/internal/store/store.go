@@ -32,6 +32,9 @@ type Subscription struct {
 	// Kind is "profile" for a Job Radar profile subscription; empty means research.
 	Kind  string `firestore:"kind,omitempty" json:"kind,omitempty"`
 	Rules *Rules `firestore:"rules,omitempty" json:"rules,omitempty"`
+	// Stretch is the profile's CV/target mix, kept here so an Explanation
+	// can split the base into cv and target without reading the profile.
+	Stretch float64 `firestore:"stretch,omitempty" json:"-"`
 }
 
 const KindProfile = "profile"

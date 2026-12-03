@@ -112,7 +112,7 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 	// matched this event against an older index_version (it was in flight
 	// during a PATCH), they describe the new vector and may not add up to the
 	// recorded score; index_version records which vector matched.
-	_, contrib := s.Concepts.Explain(m.Vector, c.base, c.sub.Weights)
+	contrib := s.explain(m.Vector, c)
 	d := store.Delivery{
 		ID:            store.DeliveryID(mt.SubID, m.EventID),
 		SubID:         mt.SubID,
@@ -287,7 +287,7 @@ func (s *Service) Replay(ctx context.Context, sub store.Subscription, days int) 
 			continue
 		}
 		if score := vec.Dot(a.vec, steered); score >= c.sub.Threshold {
-			_, contrib := s.Concepts.Explain(a.vec, c.base, c.sub.Weights)
+			contrib := s.explain(a.vec, c)
 			out = append(out, ReplayMatch{Event: a.ev, Score: score, Contributions: contrib})
 		}
 	}

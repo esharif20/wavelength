@@ -90,6 +90,7 @@ func (f Firestore) UpdateSubscription(ctx context.Context, s Subscription) error
 		{Path: "index_version", Value: s.IndexVersion},
 		{Path: "updated_at", Value: s.UpdatedAt},
 		{Path: "rules", Value: s.Rules},
+		{Path: "stretch", Value: s.Stretch},
 	})
 	return mapErr(err)
 }
