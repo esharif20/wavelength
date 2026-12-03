@@ -205,6 +205,19 @@ def test_push_endpoint_acks_malformed_and_runs_valid(env):
         appmod.app.dependency_overrides.clear()
 
 
+def test_render_cv_compiles_the_owners_own_tex_unchanged(env):
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        pdf, pages = tailoring.render_cv(env, UID)
+        assert pdf and pages == 1
+        c = TestClient(appmod.app)
+        r = c.post("/render-cv", json={"uid": UID})
+        assert r.status_code == 200 and r.headers["X-Pages"] == "1"
+        assert c.post("/render-cv", json={"uid": "nobody"}).status_code == 404
+    finally:
+        appmod.app.dependency_overrides.clear()
+
+
 def test_missing_truth_guard_refuses_every_rewrite(monkeypatch):
     import sys
     monkeypatch.setitem(sys.modules, "tailor.guard", None)

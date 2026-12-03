@@ -13,6 +13,51 @@ import (
 // Renderer compiles a tailoring to a PDF (tailor /render).
 type Renderer interface {
 	Render(ctx context.Context, uid, eventID string, choices map[string]int) (pdf []byte, pages, overflowLines int, err error)
+	// RenderCV compiles the owner's own CV as uploaded (JR-42).
+	RenderCV(ctx context.Context, uid string) (pdf []byte, pages int, err error)
+}
+
+// CVPDFResult is what POST /profile/cv/pdf returns.
+type CVPDFResult struct {
+	PDFURL string `json:"pdf_url"`
+	Pages  int    `json:"pages"`
+}
+
+func cvPDFKey(uid string) string { return privatePrefix(uid) + "cv.pdf" }
+
+// RenderCV compiles the owner's CV and returns a 10-minute signed link to the PDF. The PDF sits under
+// private/{uid}/, so DELETE /profile removes it with the rest.
+func (s *Service) RenderCV(ctx context.Context, uid string) (CVPDFResult, error) {
+	var res CVPDFResult
+	if _, err := s.CV(ctx, uid); err != nil {
+		return res, err
+	}
+	pdf, pages, err := s.Render.RenderCV(ctx, uid)
+	switch {
+	case errors.Is(err, tailor.ErrNotFound):
+		return res, s.profileNotFound(uid)
+	case errors.Is(err, tailor.ErrInvalid):
+		return res, errf("invalid", "%s", err.Error())
+	case err != nil:
+		return res, err
+	}
+	key := cvPDFKey(uid)
+	if err := s.Blob.Put(ctx, key, pdf); err != nil {
+		return res, err
+	}
+	if p, err := s.Store.GetProfile(ctx, uid); errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
+		if derr := s.Blob.Delete(ctx, key); derr != nil {
+			return res, derr
+		}
+		return res, s.profileNotFound(uid)
+	} else if err != nil {
+		return res, err
+	}
+	url, err := s.Blob.SignedURL(ctx, key, pdfURLTTL)
+	if err != nil {
+		return res, err
+	}
+	return CVPDFResult{PDFURL: url, Pages: pages}, nil
 }
 
 // RenderResult is what POST /tailorings/{event_id}/render returns.

@@ -357,6 +357,10 @@ export function createSampleStore(): JobsApi {
       need();
       return delay({ ...clone(SAMPLE_BASELINES), days });
     },
+    async cvPdf() {
+      need();
+      throw new ApiRequestError(404, "not_found", "The sample CV has no PDF.");
+    },
     async market(scope) {
       need();
       const pool = jobs.filter((j) => scope === "seen" ? true : scope === "kept" ? !!j.application && j.application.state !== "skipped" && j.application.state !== "new" : j.application?.state === "shortlist");

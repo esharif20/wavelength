@@ -116,6 +116,20 @@ func (s *Server) getCV(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"tex": tex})
 }
 
+// cvPDF compiles the owner's own .tex and returns a short-lived link (JR-42).
+func (s *Server) cvPDF(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	res, err := s.Core.RenderCV(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
 func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 	uid, ok := s.owner(w, r)
 	if !ok {
