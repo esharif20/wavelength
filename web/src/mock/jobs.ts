@@ -3,7 +3,7 @@
 import { http, HttpResponse } from "msw";
 import { ApiRequestError } from "../lib/api";
 import type { JobsApi } from "../lib/jobsapi";
-import { mockCoverSource, sentences } from "../lib/cover";
+import { sentences } from "../lib/cover";
 
 export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string, path: string, body?: unknown) => void) {
   const run = async (method: string, path: string, body: unknown, f: () => Promise<unknown>) => {
@@ -35,12 +35,12 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
           let current = q.get("from") ?? "";
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
-          for await (const e of mockCoverSource(dials, from, 45)) {
+          for await (const e of store().cover(String(params.id), dials, q.get("from") ?? "", from, request.signal)) {
             if (request.signal.aborted) break;
             if (e.type === "token") { current += e.text; c.enqueue(frame("chunk", { text: e.text, para: 0 })); }
             else if (e.type === "claim") {
               const all = sentences(current);
-              if (!e.ok) bad.set(all.length - 1, [(e.reason ?? "").replace(/^.*mentions /, "")]);
+              if (!e.ok) bad.set(e.sentence, [(e.reason ?? "").replace(/^No CV bullet shows /, "")]);
               c.enqueue(frame("check", { para: 0, sentences: all.map((t, i) => ({ text: t, supported: !bad.has(i), unsupported: bad.get(i) ?? [] })) }));
             } else if (e.type === "done") c.enqueue(frame("done", {}));
           }
@@ -55,6 +55,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/search`, async ({ request }) => { const b = await json(request); return run("POST", "/search", b, () => store().search(b)); }),
     http.post(`${base}/subscriptions`, async ({ request }) => { const b = await json(request); return run("POST", "/subscriptions", b, () => store().watchSearch(b)); }),
     http.post(`${base}/check-now`, () => run("POST", "/check-now", undefined, () => store().checkNow())),
+    http.get(`${base}/companies/watched`, () => run("GET", "/companies/watched", undefined, async () => ({ ids: await store().watchedCompanies() }))),
+    http.delete(`${base}/companies/:id/watch`, ({ params }) => run("DELETE", `/companies/${params.id}/watch`, undefined, () => store().unwatchCompany(String(params.id)))),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity`, () => run("GET", "/activity", undefined, () => store().activity())),
     http.get(`${base}/market`, ({ request }) => {

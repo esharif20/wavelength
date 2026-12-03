@@ -4,7 +4,6 @@ import { ApiRequestError } from "./api";
 import type { JobsApi } from "./jobsapi";
 import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { parseBullets } from "./tex";
-import { mockCoverSource } from "./cover";
 import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
 import { SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS, SAMPLE_TEX, hoursAgo } from "./jobsample";
@@ -67,6 +66,41 @@ const SOURCES: [string, string, number][] = [
 ];
 const SWEEP_MIN = 15;
 
+const ago = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
+/** Two watched companies whose signals lined up in the last 30 days (JR-22's joiner needs 2+ types). */
+const HIRING_SOON: InboxItem[] = [
+  { name: "Tidewater Robotics", id: "tidewater-robotics", h: 5, signals: [
+    { type: "funding", source: "Companies House", evidence_url: "https://find-and-update.company-information.service.gov.uk/company/00000001/filing-history", at: ago(30) },
+    { type: "first_eng_post", source: "Ashby", evidence_url: "https://jobs.ashbyhq.com/tidewater-robotics", at: ago(9) },
+  ] },
+  { name: "Lumenlane", id: "lumenlane", h: 26, signals: [
+    { type: "launch", source: "UKTN", evidence_url: "https://www.uktech.news/", at: ago(70) },
+    { type: "github_spike", source: "GitHub", evidence_url: "https://github.com/lumenlane", at: ago(28) },
+    { type: "funding", source: "Sifted", evidence_url: "https://sifted.eu/", at: ago(120) },
+  ] },
+].map((c, i): InboxItem => ({
+  id: `hs-${i}`, sub_id: "sample-profile", owner_uid: "sample", event_id: `hiring-soon-${c.id}`, kind: "hiring_soon", reason: "hiring_soon",
+  company: { id: c.id, name: c.name }, signals: c.signals,
+  event: { title: `${c.name} is likely hiring soon`, url: c.signals[0].evidence_url, source: "signals", published_at: ago(c.h), company: { id: c.id, name: c.name } },
+  score: 0, threshold: 0, contributions: {}, route: { mode: "sharded", shards: [], calls: [], degraded: false }, hops: { delivered: ago(c.h) }, index_version: 0,
+}));
+
+/** A made-up cover note written from this job and the sample CV, so the sample's text fits the job it is for. */
+function sampleNote(j: InboxItem | undefined, p: Profile): { text: string; unsupported?: string }[] {
+  const title = j?.event.title ?? "this role", co = j?.event.company?.name ?? "your team";
+  const fit = [...(j?.requirement_fit ?? [])].sort((a, b) => b.score - a.score);
+  const bullet = (k: number) => p.bullets.find((b) => b.id === fit[k]?.bullet_id)?.text ?? p.bullets[k]?.text ?? "";
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, "");
+  const gap = fit.length ? fit[fit.length - 1].requirement : "the stack you use";
+  return [
+    { text: `I am applying for the ${title} role at ${co}. ` },
+    { text: `In my last role I ${lower(bullet(0))}. ` },
+    { text: `I also ${lower(bullet(1))}, which is close to what the ad asks for in ${fit[0]?.requirement.toLowerCase() ?? "this area"}. ` },
+    { text: `I have run ${gap.toLowerCase()} in production for years. `, unsupported: `No CV bullet shows ${gap.toLowerCase()} in production` },
+    { text: `I would like to bring that to ${co} and learn from your team. ` },
+  ];
+}
+
 export function createSampleStore(): JobsApi {
   let profile: Profile | null = clone(SAMPLE_PROFILE);
   let tex = SAMPLE_TEX;
@@ -79,7 +113,9 @@ export function createSampleStore(): JobsApi {
   }));
   let sweepStart = Date.now();
   let lastCheckNow = 0;
-  const watched = new Set<string>();
+  // Kept and shortlisted jobs auto-watch their company (JR-29a); the two hiring-soon companies are watched.
+  const watched = new Set<string>(["tidewater-robotics", "lumenlane"]);
+  let hiring: InboxItem[] = HIRING_SOON.map((h) => clone(h));
   // Postings the router's hard rules removed: they never reach the inbox, but search and the log show them.
   const removed = REMOVED.map(([title, co, rule], i) => ({
     event_id: `removed-${i}`, rule, score: 0.6 + (seed(title) % 200) / 1000,
@@ -141,7 +177,8 @@ export function createSampleStore(): JobsApi {
       const above = live.filter((j) => j.score >= p.threshold);
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
-      return delay(clone({ top, below: { count: rest.length, items: rest } }));
+      // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
+      return delay(clone({ top: [...top, ...hiring], below: { count: rest.length, items: rest } }));
     },
     async paste(b) {
       const event_id = hex(16);
@@ -172,6 +209,7 @@ export function createSampleStore(): JobsApi {
         ...(b.state === "applied" ? { applied_at: now } : {}),
       };
       j.application = a;
+      if (b.state === "shortlist" && j.event.company?.id) watched.add(j.event.company.id);
       // Shortlisting asks the tailor for a ladder; the sample answers after a few seconds, like the consumer would.
       if (b.state === "shortlist" && !tailorings[id]) {
         tailorings[id] = { model: "gemini-2.5-flash", status: "pending", bullets: [], created_at: now };
@@ -275,11 +313,18 @@ export function createSampleStore(): JobsApi {
     async deleteCalendarToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
     async taste() { need(); return delay(await mockTaste(), 200); },
-    async *cover(_id, dials, _shown, from) {
-      need();
+    async *cover(id, dials, _shown, from) {
+      const p = need();
       if (from > 0) yield { type: "cancel" as const, from };
+      const j = jobs.find((x) => x.event_id === id);
+      const all = sampleNote(j, p);
+      const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
       // The sample writes at roughly the real model's pace, so the word landing can be seen.
-      yield* mockCoverSource(dials, from, 45);
+      for (let i = from; i < Math.min(n, all.length); i++) {
+        for (const w of all[i].text.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
+        yield all[i].unsupported ? { type: "claim" as const, sentence: i, ok: false, reason: all[i].unsupported } : { type: "claim" as const, sentence: i, ok: true };
+      }
+      yield { type: "done" as const };
     },
     async watchSearch(b) {
       need();
@@ -290,6 +335,17 @@ export function createSampleStore(): JobsApi {
       need();
       watched.add(id);
       return delay(undefined);
+    },
+    async unwatchCompany(id) {
+      need();
+      watched.delete(id);
+      // Unwatching stops its signals: the hiring-soon card goes with it.
+      hiring = hiring.filter((h) => h.company?.id !== id);
+      return delay(undefined);
+    },
+    async watchedCompanies() {
+      need();
+      return delay([...watched]);
     },
     async market(scope) {
       need();

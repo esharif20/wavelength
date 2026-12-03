@@ -28,6 +28,10 @@ export interface JobsApi {
   checkNow(): Promise<CheckNow>;
   /** JR-29: add a company to the ones ingest polls for me. */
   watchCompany(companyId: string): Promise<void>;
+  /** JR-29: stop watching it. */
+  unwatchCompany(companyId: string): Promise<void>;
+  /** Asked of the Lead: the ids of companies whose watched_by contains me (companies isn't client-readable). */
+  watchedCompanies(): Promise<string[]>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
   watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
   /** JR-27: a new secret calendar feed of my deadlines (rotates any old one). */
@@ -74,6 +78,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     search: (b) => call("POST", "/search", b),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
+    unwatchCompany: (id) => call("DELETE", `/companies/${enc(id)}/watch`),
+    watchedCompanies: () => call<{ ids: string[] }>("GET", "/companies/watched").then((r) => r.ids, () => []),
     watchSearch: (b) => call("POST", "/subscriptions", b),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
   };
