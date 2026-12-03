@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"hash/fnv"
 	"math"
 	"slices"
@@ -305,6 +306,10 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 			if old.Rules != nil && old.Rules.Fields != nil {
 				rules.Fields = old.Rules.Fields
 			}
+			// Role types are the owner's choice, never read from the CV.
+			if old.Rules != nil {
+				rules.RoleTypes = old.Rules.RoleTypes
+			}
 		}
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
@@ -374,6 +379,11 @@ func validRules(r *store.Rules) error {
 	for _, f := range r.Fields {
 		if !slices.Contains(JobFields, f) {
 			return errf("invalid", "fields must be from %s", strings.Join(JobFields, "|"))
+		}
+	}
+	for _, t := range r.RoleTypes {
+		if !slices.Contains(jobclass.RoleTypes, t) {
+			return errf("invalid", "role_types must be from %s", strings.Join(jobclass.RoleTypes, "|"))
 		}
 	}
 	return nil

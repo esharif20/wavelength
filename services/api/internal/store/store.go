@@ -56,6 +56,11 @@ type Rules struct {
 	// Fields is an allow-list of job fields (software|data|ml|security|infra);
 	// empty never filters.
 	Fields []string `firestore:"fields,omitempty" json:"fields,omitempty"`
+	// RoleTypes is an allow-list of role types (jobclass.RoleTypes:
+	// internship|placement|graduate|junior|unstated); empty never filters.
+	// Unlike the other rules, "unstated" is a value here, so a list without
+	// it drops jobs whose title and tags name no level (JR-51).
+	RoleTypes []string `firestore:"role_types,omitempty" json:"role_types,omitempty"`
 }
 
 // Event is the archived copy of an Event, kept 30 days for replay.

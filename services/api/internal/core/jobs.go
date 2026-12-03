@@ -248,6 +248,9 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 	if r.VisaNeeded && e.Sponsor != nil && !*e.Sponsor {
 		return false
 	}
+	if len(r.RoleTypes) > 0 && !slices.Contains(r.RoleTypes, jobclass.RoleType(e.Title, e.Seniority)) {
+		return false
+	}
 	return true
 }
 

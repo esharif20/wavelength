@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
-import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
+import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
@@ -16,6 +16,7 @@ import { WhyJob } from "./WhyJob";
 import { useFlip } from "../../lib/flip";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
+import { RoleChips } from "./RoleChips";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
 const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
@@ -150,7 +151,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     } catch (e) { setErr(e instanceof Error ? e.message : "That didn't save."); }
     finally { setBusy(null); }
   };
-  const patchProfile = async (b: { weights?: Weights; stretch?: number }) => {
+  const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
     catch (e) { setErr(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
   };
@@ -165,6 +166,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
+          <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
+            onChange={(v) => void patchProfile({ rules: { ...p?.rules, role_types: v } })} />
           {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
@@ -129,8 +132,8 @@ func Judge(j Job, q []float64, bar float64, rules *store.Rules) Result {
 	switch {
 	case j.Lifecycle == "closed":
 		r.Outcome = OutcomeClosed
-	case Removed(rules, j.Attrs) != "":
-		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, j.Attrs)
+	case Removed(rules, WithRole(j.Title, j.Attrs)) != "":
+		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, WithRole(j.Title, j.Attrs))
 	case r.Score >= bar:
 		r.Outcome = OutcomeAbove
 	default:
@@ -161,6 +164,9 @@ type Query struct {
 	Weights map[string]float64 `json:"weights"`
 	Days    int                `json:"days"`
 	All     bool               `json:"all"`
+	// RoleTypes, when set, replaces the profile's role_types for this
+	// query only (the search chips); an empty list allows every type.
+	RoleTypes *[]string `json:"role_types"`
 }
 
 // MaxDays bounds how far back the market and pack routes read (one object
@@ -222,8 +228,22 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	if s.Archive.Now != nil {
 		now = s.Archive.Now()
 	}
+	rules := v.Sub.Rules
+	if q.RoleTypes != nil {
+		for _, t := range *q.RoleTypes {
+			if !slices.Contains(jobclass.RoleTypes, t) {
+				return Response{}, &core.Error{Code: "invalid", Message: "role_types must be from " + strings.Join(jobclass.RoleTypes, "|")}
+			}
+		}
+		r := store.Rules{}
+		if rules != nil {
+			r = *rules
+		}
+		r.RoleTypes = *q.RoleTypes
+		rules = &r
+	}
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}}
-	for _, r := range Rank(jobs, qv, v.Sub.Threshold, v.Sub.Rules) {
+	for _, r := range Rank(jobs, qv, v.Sub.Threshold, rules) {
 		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 			res.Hidden++
 			continue
