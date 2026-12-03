@@ -78,6 +78,11 @@ func (s *Server) patchProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
+	// "Graduate only" must refill the inbox, not empty it (e2e F2). A
+	// weight-only PATCH (a dial drag) re-ranks in place and does not.
+	if in.Rules != nil || in.Threshold != nil || in.TargetRole != nil || in.Stretch != nil || in.DailyCap != nil {
+		s.refill(r, uid)
+	}
 	writeJSON(w, 200, map[string]any{"profile": p, "index_version": v})
 }
 
@@ -443,4 +448,14 @@ func (s *Server) pushTick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]int{"ladder": ladder, "closing": closing})
+}
+
+// refill queues the inbox fill; a failure is logged and the change stands.
+func (s *Server) refill(r *http.Request, uid string) {
+	if s.Refill == nil {
+		return
+	}
+	if err := s.Refill(r.Context(), uid); err != nil {
+		slog.Error("queue refill failed", "path", logPath(r.URL.Path), "err", err)
+	}
 }
