@@ -353,6 +353,12 @@ func (s *Service) GetProfile(ctx context.Context, uid string) (store.Profile, er
 	if err != nil {
 		return p, err
 	}
+	if p.Avoid == nil {
+		p.Avoid = []store.Spoke{}
+	}
+	if p.Learn == nil {
+		p.Learn = []string{}
+	}
 	if s.now().Sub(p.LastActiveAt) > touchEvery {
 		// Only last_active_at, and never creating: a full write here could
 		// bring back a profile a DELETE just removed, or overwrite bullets

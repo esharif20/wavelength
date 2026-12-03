@@ -60,3 +60,42 @@ func TestSearchBandsEligibilityWithoutHiding(t *testing.T) {
 		}
 	}
 }
+
+// JR-59: sort=pay puts stated pay first, highest yearly first; the rest
+// keep match order, labelled by pay_stated=false. Nothing is estimated.
+func TestSearchSortsByStatedPay(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	q := testutil.RandUnit(42)
+	e.Embed.Vectors["engineer"] = q
+	a := newArchive(e)
+	f := func(x float64) *float64 { return &x }
+	for _, j := range []Job{
+		{EventID: "best", Title: "Graduate Engineer", Vector: testutil.Toward(q, 0.95, 5)},
+		{EventID: "hourly", Title: "Graduate Engineer", Vector: testutil.Toward(q, 0.9, 6), Pay: &Pay{Min: f(20), Currency: "GBP", Period: "hour"}},
+		{EventID: "yearly", Title: "Graduate Engineer", Vector: testutil.Toward(q, 0.85, 7), Pay: &Pay{Min: f(30000), Max: f(35000), Currency: "GBP", Period: "year"}},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	res, err := s.Search(ctx, "alice", Query{Text: "engineer", All: true, Sort: SortPay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, r := range res.Results {
+		order = append(order, r.EventID)
+	}
+	// 20/hour is 39,000 a year, above 35,000.
+	if len(order) != 3 || order[0] != "hourly" || order[1] != "yearly" || order[2] != "best" || res.Results[2].Verdict.PayStated {
+		t.Fatalf("order %v", order)
+	}
+	if _, err := s.Search(ctx, "alice", Query{Text: "engineer", Sort: "salary"}); err == nil {
+		t.Fatal("unknown sort accepted")
+	}
+}

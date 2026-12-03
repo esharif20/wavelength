@@ -176,6 +176,10 @@ type Delivery struct {
 	BelowBar  bool       `firestore:"below_bar,omitempty" json:"below_bar,omitempty"`
 	Sandbox   bool       `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
 	ExpiresAt *time.Time `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+	// Verdict is what the one verdict (JR-59) said when it was delivered.
+	// A delivery with Show false is kept for the inbox's counted folds and
+	// "show anyway", never pushed or listed.
+	Verdict *Verdict `firestore:"verdict,omitempty" json:"verdict,omitempty"`
 }
 
 // DeliverySignal is one company signal behind a hiring_soon Delivery.

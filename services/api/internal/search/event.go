@@ -30,7 +30,13 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 		RoleType  string           `json:"role_type"`
 		Skills    []string         `json:"skills"`
 		Stated    []verdict.Stated `json:"stated"`
-		FullText  string           `json:"full_text"`
+		Salary    *struct {
+			Min      *float64 `json:"min"`
+			Max      *float64 `json:"max"`
+			Currency *string  `json:"currency"`
+			Period   *string  `json:"period"`
+		} `json:"salary"`
+		FullText string `json:"full_text"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return Job{}, false, err
@@ -41,6 +47,15 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 	j = Job{EventID: e.EventID, Title: e.Title, URL: e.URL, PublishedAt: e.PublishedAt,
 		Lifecycle: e.Lifecycle, Skills: e.Skills, Attrs: map[string]string{},
 		Stated: e.Stated, FullText: e.FullText}
+	if sa := e.Salary; sa != nil && (sa.Min != nil || sa.Max != nil) {
+		j.Pay = &Pay{Min: sa.Min, Max: sa.Max}
+		if sa.Currency != nil {
+			j.Pay.Currency = *sa.Currency
+		}
+		if sa.Period != nil {
+			j.Pay.Period = *sa.Period
+		}
+	}
 	if e.Lifecycle != "closed" {
 		j.Vector = e.Vector
 	}

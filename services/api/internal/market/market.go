@@ -13,6 +13,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // Scopes.
@@ -64,6 +65,8 @@ type Service struct {
 	Archive  *search.Archive
 	Store    store.Store
 	Embed    Embedder
+	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
+	Hide verdict.HideKinds
 
 	Now func() time.Time
 
