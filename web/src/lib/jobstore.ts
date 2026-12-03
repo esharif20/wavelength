@@ -411,5 +411,18 @@ export function createSampleStore(): JobsApi {
       }).sort((a, b) => b.companies - a.companies || b.jobs - a.jobs || a.skill.localeCompare(b.skill));
       return delay({ scope, jobs: pool.length, skills });
     },
+    async marketNext() {
+      need();
+      // Fictional numbers in the shape of GET /market/next, from the sample jobs' own skills.
+      const pool = jobs.filter((j) => !j.application || j.application.state !== "skipped");
+      const bar = 0.62;
+      const by = new Map<string, InboxItem[]>();
+      for (const j of pool) for (const sk of j.event.skills ?? []) if (!covered(sk).covered) by.set(sk, [...(by.get(sk) ?? []), j]);
+      const skills = [...by].map(([skill, js], i) => {
+        const gained = js.slice(0, 6).map((j, k) => ({ event_id: j.event_id, title: j.event.title, company: j.event.company?.name ?? "", before: +(bar - 0.01 - 0.01 * k).toFixed(4), after: +(bar + 0.02 + 0.01 * ((k + i) % 3)).toFixed(4) }));
+        return { skill, asked: js.length, lifted: gained.length, dropped: 0, best_score: covered(skill).score ?? 0.3, examples: gained.slice(0, 3), gained };
+      }).sort((a, b) => b.lifted - a.lifted || b.asked - a.asked || a.skill.localeCompare(b.skill)).slice(0, 10);
+      return delay({ threshold: bar, jobs: pool.length, above: Math.min(8, pool.length), near_miss: new Set(skills.flatMap((s) => s.gained.map((g) => g.event_id))).size, margin: 0.08, skills });
+    },
   };
 }

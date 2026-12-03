@@ -3,7 +3,7 @@ import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
 import type { Baselines } from "../components/baselines/types";
-import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
 /** JR-45: a link, pasted ad text, or both. A Greenhouse, Lever, Ashby or Workable link is read through that ATS's API. */
@@ -64,6 +64,8 @@ export interface JobsApi {
   cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
+  /** JR-54: skills you lack, ranked by the near-miss jobs one bullet naming them would lift. */
+  marketNext(): Promise<MarketNext>;
   /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
   baselines(days: number): Promise<Baselines>;
 }
@@ -121,6 +123,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     // radar "job": a Job Radar search, so it receives jobs (the matcher keeps radars apart).
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
+    marketNext: () => call("GET", "/market/next"),
     baselines: (days) => call("GET", `/baselines?days=${days}`),
   };
 }

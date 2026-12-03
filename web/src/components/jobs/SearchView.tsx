@@ -10,6 +10,7 @@ import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel"
 import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
+import { NextSkills } from "../whatif/NextSkills";
 import { RoleChips } from "./RoleChips";
 import type { RoleType } from "../../lib/roletype";
 
@@ -150,8 +151,9 @@ export function SearchView() {
           </div>
           {opened.has("more") && (
             <div {...tabPanelProps("search", "more")} hidden={tab !== "more"} tabIndex={0} className="scroll relative z-[1] flex min-h-0 flex-1 flex-col gap-6 px-4 pb-4">
+              <section aria-label="What to learn next" className="mx-auto w-full max-w-[820px]"><NextSkills load={api.marketNext} /></section>
               <section aria-labelledby="whatif-h" className="mx-auto w-full max-w-[820px]">
-                <h2 id="whatif-h" className="t-label m-0 mb-2">What if your CV named a skill</h2>
+                <h2 id="whatif-h" className="t-label m-0 mb-2">Try a skill of your own</h2>
                 <WhatIfPanel load={(skills) => api.whatIf(skills)} />
               </section>
               <section aria-label="Versus LinkedIn and Trackr" className="mx-auto w-full max-w-[820px]">
