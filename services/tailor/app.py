@@ -107,12 +107,14 @@ class RenderIn(BaseModel):
     uid: str
     event_id: str
     choices: dict[str, int] = {}
+    # Which of the chosen rung's alternatives, per bullet; absent means the rung's first.
+    alts: dict[str, int] = {}
 
 
 @app.post("/render")
 def render(body: RenderIn, d: tailoring.Deps = Depends(get_deps)):
     try:
-        pdf, pages, overflow = tailoring.render(d, body.uid, body.event_id, body.choices)
+        pdf, pages, overflow = tailoring.render(d, body.uid, body.event_id, body.choices, body.alts)
     except LookupError:
         return error(404, "not_found", "no ready tailoring for this job")
     except ValueError as e:

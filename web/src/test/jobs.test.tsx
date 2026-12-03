@@ -300,6 +300,35 @@ describe("Tailor editor", () => {
   const bi = t.bullets.findIndex((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok));
   const bad = t.bullets[bi].ladder.findIndex((l) => !l.guard.ok || !l.guard.claim_ok);
 
+  it("cycles a step's checked alternatives with the arrow keys, locally, and renders the one shown (JR-68c)", async () => {
+    const b0 = t.bullets[0];
+    const k = b0.ladder.findIndex((l, i) => i > 0 && l.guard.ok && l.guard.claim_ok);
+    const alt = (text: string, fit: number) => ({ ...b0.ladder[k], text, fit });
+    const alts = [alt(b0.ladder[k].text, 0.9), alt("Fictional second wording", 0.8), alt("Fictional third wording", 0.7)];
+    await at(`#/tailor/${id}`, async (s) => {
+      const get = s.tailoring.bind(s);
+      s.tailoring = async (x) => {
+        const r = await get(x);
+        return x !== id ? r : { ...r, bullets: r.bullets.map((b, i) => (i ? b : { ...b, ladder: b.ladder.map((l, j) => (j === k ? { ...l, alternatives: alts } : l)) })) };
+      };
+    });
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
+    const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
+    dial.focus();
+    for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
+    const before = log.length;
+    const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
+    versions.focus();
+    await u.keyboard("{ArrowDown}");
+    expect(within(stage).getByText("version 2 of 3, fit 0.80")).toBeInTheDocument();
+    expect(log.length).toBe(before);
+    await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
+    await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: k }, alts: { [b0.bullet_id]: 1 } }));
+  });
+
   it("walks a bullet along the ladder with no network, blocks guard failures, and renders the accepted steps", async () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();

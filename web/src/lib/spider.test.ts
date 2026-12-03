@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TailoredBullet } from "./jobtypes";
-import { pickSteps } from "./spider";
+import { altsFor, cycleAlt, pickSteps, rungAt } from "./spider";
 
 const step = (text: string, addresses: number[], ok = true) => ({ text, why: "", adds_facts: false, addresses, guard: { ok, new_tokens: [], claim_ok: true }, fit: 0.5 });
 const bullet = (id: string, steps: ReturnType<typeof step>[], budget = 2): TailoredBullet => ({ bullet_id: id, original: steps[0].text, ladder: steps, lines_budget: budget });
@@ -16,5 +16,25 @@ describe("pickSteps", () => {
   it("ignores negative weights and spokes past the drawn ones", () => {
     expect(pickSteps([b], { r0: -0.5 })).toEqual({ b1: null });
     expect(pickSteps([b], { r9: 1 }, 8)).toEqual({ b1: null });
+  });
+});
+
+describe("alternatives (JR-68c)", () => {
+  const alt = (text: string, fit: number) => ({ ...step(text, [0]), fit });
+  const rung = { ...alt("best", 0.8), alternatives: [alt("best", 0.8), alt("second", 0.7), alt("third", 0.6)] };
+  const b = bullet("b1", [step("orig", []), rung, { ...step("solo", [0]), alternatives: [step("solo", [0])] }]);
+  it("shows the rung's best by default and the picked alternative after cycling", () => {
+    expect(rungAt(b, 1, {}).text).toBe("best");
+    expect(rungAt(b, 1, cycleAlt(b, 1, {}, 1)).text).toBe("second");
+    expect(rungAt(b, 1, cycleAlt(b, 1, {}, -1)).text).toBe("third");
+  });
+  it("does nothing on a rung with one candidate or none", () => {
+    const a = {};
+    expect(cycleAlt(b, 2, a, 1)).toBe(a);
+    expect(cycleAlt(b, 0, a, 1)).toBe(a);
+  });
+  it("sends only non-first alternatives of chosen steps", () => {
+    expect(altsFor({ b1: 1 }, { "b1:1": 2, "b1:2": 1 })).toEqual({ b1: 2 });
+    expect(altsFor({ b1: 2 }, { "b1:1": 2 })).toEqual({});
   });
 });
