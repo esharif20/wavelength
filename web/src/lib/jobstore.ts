@@ -116,7 +116,7 @@ export function createSampleStore(): JobsApi {
   // JR-70: two sample Gmail accounts, one with a dry-run count, so the panel can be seen without a backend.
   let tries = 0;
   let accounts: EmailAccount[] = [
-    { id: "acc-main", label: "Personal Gmail", address: "alex.example@gmail.com", created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), last_written_at: new Date(Date.now() - 5 * 3600e3).toISOString(), calendar: true,
+    { id: "acc-main", label: "Personal Gmail", address: "alex.example@gmail.com", paired_at: new Date(Date.now() - 8 * 86400e3).toISOString(), created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), last_written_at: new Date(Date.now() - 5 * 3600e3).toISOString(), calendar: true,
       dry_run: { received: 14, by_rules: 11, needs_model: 3, by_label: { applied: 6, assessment: 2, interview: 1, rejected: 2 }, since: new Date(Date.now() - 5 * 86400e3).toISOString(), latest_at: new Date(Date.now() - 3 * 3600e3).toISOString() } },
     { id: "acc-uni", label: "University", address: "alex.uni@gmail.com", pairing: { expires_at: new Date(Date.now() + 11 * 60000).toISOString() }, created_at: new Date(Date.now() - 4 * 86400e3).toISOString(), last_received_at: null, calendar: false, dry_run: null },
   ];
