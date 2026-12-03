@@ -5,6 +5,7 @@ import { SoundToggle } from "../stream";
 import { TOUR, useTour } from "../../lib/tour";
 import { Segment } from "../bits";
 import { AccountBar } from "../Account";
+import { replayTour } from "../jobs/JobsTour";
 import { BriefIcon, InboxIcon, InspectIcon, LabIcon, Moon, ProfileIcon, QueueIcon, SearchIcon, SteerIcon, Sun, TailorIcon } from "./Icons";
 
 /** 28px mark: a two-cycle sine (the wavelength) inside PE-style crop marks. */
@@ -52,6 +53,9 @@ export function TopBar({ view }: { view: View }) {
       </nav>
       <div className="ml-auto flex items-center gap-3">
         {radarOf(view) === "research" && <TourCard />}
+        {radarOf(view) === "job" && (
+          <button type="button" className="btn ghost t-tab hide-phone" onClick={() => { if (view !== "jobs") navigate("jobs"); replayTour(); }}>Take the tour</button>
+        )}
         <span className="hide-phone"><AccountBar /></span>
         <SoundToggle />
         <ThemeSwitch />

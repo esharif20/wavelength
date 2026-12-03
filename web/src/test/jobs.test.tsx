@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { server } from "./server";
 import { http, HttpResponse } from "msw";
@@ -16,6 +16,8 @@ import { parseBullets, substitute } from "../lib/tex";
 import { SAMPLE_TAILORINGS, SAMPLE_TEX } from "../lib/jobsample";
 import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
+import { clearCached } from "../lib/searchcache";
+import { replayTour } from "../components/jobs/JobsTour";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let store: JobsApi;
@@ -317,11 +319,32 @@ describe("Tailor editor", () => {
 });
 
 describe("Search, sweep and market", () => {
+  it("repeats a search from the cache with no loader, then slides in the jobs that arrived (JR-66)", async () => {
+    const hit = (id: string, score: number) => ({ event_id: id, title: `Role ${id}`, company: { id: "c", name: "Acme" }, url: "https://x", published_at: new Date().toISOString(), score, bar: 0.5, gap: score - 0.5, outcome: "above_bar", posted: "recent" });
+    let calls = 0;
+    await at("#/search");
+    await screen.findByRole("table", { name: /Search results/ });
+    server.use(http.post(`${API}/search`, async () => {
+      calls++;
+      return HttpResponse.json({ results: calls === 1 ? [hit("a", 0.8)] : [hit("b", 0.9), hit("a", 0.8)], older: [], days: 30, bar: 0.5, hidden: 0 });
+    }));
+    clearCached();
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(screen.getAllByText("Role a").length).toBeGreaterThan(0));
+    await u.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.queryByRole("status", { name: "Search progress" })).toBeNull();
+    expect(screen.getAllByText("Role a").length).toBeGreaterThan(0);
+    expect(await screen.findByTestId("new-since")).toHaveTextContent(/1 new since \d\d:\d\d/);
+    expect(screen.getAllByText("Role b").length).toBeGreaterThan(0);
+  });
+
   it("shows progress while a search is out, then a plain error with Retry (JR-56)", async () => {
     let release: () => void = () => {};
     let fail = true;
     await at("#/search");
     await screen.findByRole("table", { name: /Search results/ });
+    clearCached(); // a true cold search: a repeat of the same question is served from the cache (JR-66)
     server.use(http.post(`${API}/search`, async () => {
       await new Promise<void>((r) => { release = r; });
       return fail ? HttpResponse.json({ error: "boom" }, { status: 500 }) : HttpResponse.json({ results: [], older: [], days: 30, bar: 0.5, hidden: 0 });
@@ -745,5 +768,33 @@ describe("JR-49 own spokes", () => {
     await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
     await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
     expect(sent("PATCH", "/profile")).toHaveLength(1);
+  });
+});
+
+describe("Jobs tour (JR-63)", () => {
+  it("walks five steps with Next and Back, closes on Escape, and is remembered", async () => {
+    localStorage.removeItem("wl.jobs.tour");
+    await at("#/jobs");
+    await screen.findByRole("list", { name: "Picked for you" });
+    expect(screen.queryByRole("dialog")).toBeNull(); // nothing starts by itself under test
+    // jsdom has no layout: give every region a size so the tour treats it as on screen.
+    const rect = () => ({ x: 10, y: 10, left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100, toJSON() {} }) as DOMRect;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(rect);
+    try {
+      act(() => replayTour());
+      const u = userEvent.setup();
+      const dlg = await screen.findByRole("dialog");
+      expect(dlg).toHaveTextContent("Step 1 of 5");
+      await u.click(within(dlg).getByRole("button", { name: "Next" }));
+      expect(dlg).toHaveTextContent("Step 2 of 5");
+      await u.click(within(dlg).getByRole("button", { name: "Back" }));
+      expect(dlg).toHaveTextContent("Step 1 of 5");
+      for (let i = 0; i < 4; i++) await u.click(within(dlg).getByRole("button", { name: "Next" }));
+      expect(dlg).toHaveTextContent("Step 5 of 5");
+      expect(within(dlg).getByRole("button", { name: "Done" })).toBeInTheDocument();
+      await u.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(localStorage.getItem("wl.jobs.tour")).toBe("done");
+    } finally { spy.mockRestore(); }
   });
 });

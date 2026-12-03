@@ -185,6 +185,8 @@ select.field { height: var(--control-h); padding: 0 8px; }
 .pill.match { background: var(--match-tint); color: var(--match-text); }
 .pill.below { background: var(--select); color: var(--ink-soft); }
 .pill.warn { background: var(--route-tint); color: var(--route-text); }
+.dtable tr[data-new] { animation: flash-up 2.4s var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .dtable tr[data-new] { animation: none; background: var(--match-tint); } }
 .company-mark { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-struct); font-weight: 700; letter-spacing: 0; line-height: 1; }
 .source-mark { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
 .pill.fault { background: var(--fault-tint); color: var(--fault-text); }
@@ -560,3 +562,9 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @keyframes search-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes skel-pulse { 50% { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .search-bar { animation: none; transform: none; width: 100%; opacity: .4; } .skel { animation: none; } }
+
+/* Jobs tour (JR-63): a spotlight whose shadow dims the rest of the page, and a short card. */
+.tour-root { position: fixed; inset: 0; z-index: 80; }
+.tour-hole { position: fixed; border-radius: var(--r-struct); box-shadow: 0 0 0 2px var(--active), 0 0 0 100vmax color-mix(in oklab, var(--ink-strong) 40%, transparent); transition: left var(--d-swap) var(--ease-out), top var(--d-swap) var(--ease-out), width var(--d-swap) var(--ease-out), height var(--d-swap) var(--ease-out); }
+.tour-card { position: fixed; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); animation: enter var(--d-swap) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } .tour-card { animation: fade-in 120ms linear both; } }
