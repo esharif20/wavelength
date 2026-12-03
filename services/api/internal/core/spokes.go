@@ -40,7 +40,16 @@ func SpokeLabel(label string) (string, error) {
 // ConceptsFor is the curated Concepts plus sub's own spokes: every steer,
 // explanation and index row of sub uses it, so an own spoke scores in the
 // push path exactly as a curated one does.
-func (s *Service) ConceptsFor(sub store.Subscription) *steer.Set { return ConceptSet(s.Concepts, sub) }
+// ConceptsFor is the set sub steers with: the Job radar dials
+// (radars/tech.json) for profile and watched-search subscriptions, the
+// curated Research concepts otherwise, plus sub's own spokes. The two sets
+// share ids ("security"), so they are never merged.
+func (s *Service) ConceptsFor(sub store.Subscription) *steer.Set {
+	if sub.JobRadar() && s.JobConcepts != nil {
+		return ConceptSet(s.JobConcepts, sub)
+	}
+	return ConceptSet(s.Concepts, sub)
+}
 
 // ConceptSet is curated plus sub's own spokes, for packages holding only
 // the curated Set.

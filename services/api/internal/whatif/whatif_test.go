@@ -44,8 +44,8 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	a := &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}
-	ps := &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}
-	svc := &whatif.Service{Profiles: ps, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts(), Store: e.Store, Blob: e.Blob}
+	ps := &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.JobConcepts()}
+	svc := &whatif.Service{Profiles: ps, Archive: a, Embed: e.Embed, Concepts: testutil.JobConcepts(), Store: e.Store, Blob: e.Blob}
 	q0, _ := vec.Normalize(add(b1, b2))
 	return &env{e: e, svc: svc, a: a, q0: q0}
 }
@@ -147,8 +147,8 @@ func decide(t *testing.T, v *env, id, state string, vector []float64) {
 
 func TestTasteProposesTheDialKeepsAlignWithAndPreviewsChanges(t *testing.T) {
 	v := setup(t)
-	practical := testutil.Concepts().List()[0]
-	if practical.ID != "practical" {
+	practical := testutil.JobConcepts().List()[0]
+	if practical.ID != "startup" {
 		t.Fatal("setup: concept order")
 	}
 	for i := 0; i < 4; i++ {
@@ -158,7 +158,7 @@ func TestTasteProposesTheDialKeepsAlignWithAndPreviewsChanges(t *testing.T) {
 	}
 	decide(t, v, "new", "new", testutil.Toward(practical.Dir, -0.9, 400)) // neither kept nor skipped
 	// Current jobs: one the +0.15 move lifts over the bar, one it drops.
-	q15, _ := testutil.Concepts().Steer(v.q0, map[string]float64{"practical": 0.15})
+	q15, _ := testutil.JobConcepts().Steer(v.q0, map[string]float64{"startup": 0.15})
 	v.put(t, "lifted", between(t, v.q0, q15), nil)
 	v.put(t, "dropped", between(t, q15, v.q0), nil)
 
@@ -171,7 +171,7 @@ func TestTasteProposesTheDialKeepsAlignWithAndPreviewsChanges(t *testing.T) {
 	}
 	var p *whatif.Proposal
 	for i := range res.Proposals {
-		if res.Proposals[i].Concept == "practical" {
+		if res.Proposals[i].Concept == "startup" {
 			p = &res.Proposals[i]
 		}
 	}
@@ -189,7 +189,7 @@ func TestTasteProposesTheDialKeepsAlignWithAndPreviewsChanges(t *testing.T) {
 
 func TestTasteNeedsEnoughDecisions(t *testing.T) {
 	v := setup(t)
-	practical := testutil.Concepts().List()[0]
+	practical := testutil.JobConcepts().List()[0]
 	for i := 0; i < 2; i++ {
 		decide(t, v, fmt.Sprintf("k%d", i), "shortlist", testutil.Toward(practical.Dir, 0.5, uint64(200+i)))
 		decide(t, v, fmt.Sprintf("s%d", i), "skipped", testutil.Toward(practical.Dir, -0.3, uint64(300+i)))
@@ -202,8 +202,8 @@ func TestTasteNeedsEnoughDecisions(t *testing.T) {
 
 func TestTasteStopsAtTheDialLimit(t *testing.T) {
 	v := setup(t)
-	practical := testutil.Concepts().List()[0]
-	if _, _, err := v.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{"practical": 0.6}}); err != nil {
+	practical := testutil.JobConcepts().List()[0]
+	if _, _, err := v.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{"startup": 0.6}}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
@@ -215,7 +215,7 @@ func TestTasteStopsAtTheDialLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range res.Proposals {
-		if p.Concept == "practical" {
+		if p.Concept == "startup" {
 			t.Fatalf("proposed past the maximum: %+v", p)
 		}
 	}

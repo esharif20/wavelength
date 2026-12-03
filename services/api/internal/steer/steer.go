@@ -60,6 +60,33 @@ func Load(dir string) (*Set, error) {
 	return NewSet(cs), nil
 }
 
+// LoadRadar reads a radar spec (radars/tech.json: {"concepts": [...]})
+// and each concept's direction from vecDir/<id>.embed.f32.
+func LoadRadar(spec, vecDir string) (*Set, error) {
+	b, err := os.ReadFile(spec)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Concepts []Concept `json:"concepts"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, fmt.Errorf("%s: %w", spec, err)
+	}
+	for i := range r.Concepts {
+		raw, err := os.ReadFile(filepath.Join(vecDir, r.Concepts[i].ID+".embed.f32"))
+		if err != nil {
+			return nil, err
+		}
+		rows, err := vec.DecodeF32(raw, vec.Dim)
+		if err != nil || len(rows) != 1 {
+			return nil, fmt.Errorf("concept %s vector: %v", r.Concepts[i].ID, err)
+		}
+		r.Concepts[i].Dir = rows[0]
+	}
+	return NewSet(r.Concepts), nil
+}
+
 func (s *Set) List() []Concept { return s.list }
 
 // Validate checks every weight names a known Concept and is within ±max_weight.
