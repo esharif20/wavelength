@@ -41,6 +41,8 @@ type Routes struct {
 	Topic Publisher
 	// Consumer settles mail.events pushes and confirmed proposals.
 	Consumer *Consumer
+	// Calendar serves the writer account's calendar events; nil: none.
+	Calendar Calendar
 	Now      func() time.Time
 }
 
@@ -146,6 +148,9 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		w.WriteHeader(204)
 	})
 	m.HandleFunc("POST /mail/events", rt.events)
+	if rt.Calendar != nil {
+		(&CalendarRoutes{Accounts: rt.Accounts, Apps: rt.Calendar, Now: rt.now}).Register(m)
+	}
 	if rt.Consumer == nil {
 		return
 	}

@@ -399,7 +399,7 @@ func main() {
 				Model: env("GEMINI_MODEL", "gemini-3.1-flash-lite"), MaxOutput: mc.MaxOutput}
 		}
 		svc.MailDelete = mc.Records.DeleteAll
-		srv.Extra = append(srv.Extra, (&mail.Routes{Accounts: svc, Topic: psPublisher{ps.Publisher(env("MAIL_TOPIC", "mail.events"))}, Consumer: mc, Now: time.Now}).Register)
+		srv.Extra = append(srv.Extra, (&mail.Routes{Accounts: svc, Topic: psPublisher{ps.Publisher(env("MAIL_TOPIC", "mail.events"))}, Consumer: mc, Calendar: svc, Now: time.Now}).Register)
 	}
 	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
 	// JR-55 the three process-power loops (lane alerts).

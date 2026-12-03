@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -145,6 +146,10 @@ var nonWord = regexp.MustCompile(`[^a-z0-9]+`)
 // an email ("Acme Ltd" vs "Acme").
 var companySuffix = regexp.MustCompile(`\b(ltd|limited|plc|inc|llc|llp|gmbh|corp|corporation|group|uk|the|co)\b`)
 
+func companyWords(c string) []string {
+	return strings.Fields(nonWord.ReplaceAllString(companySuffix.ReplaceAllString(strings.ToLower(c), " "), " "))
+}
+
 func normCompany(c string) string {
 	c = strings.ToLower(c)
 	c = companySuffix.ReplaceAllString(c, " ")
@@ -162,6 +167,17 @@ func matchCompany(apps []store.Application, company, role string) []store.Applic
 	for _, a := range apps {
 		if normCompany(a.Event.Company) == key {
 			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		// A name read from a subject can carry trailing words ("Globex
+		// reminder"): accept an application whose company is the leading
+		// words of it.
+		mw := companyWords(company)
+		for _, a := range apps {
+			if aw := companyWords(a.Event.Company); len(aw) > 0 && len(aw) < len(mw) && slices.Equal(aw, mw[:len(aw)]) && len(strings.Join(aw, "")) >= 3 {
+				out = append(out, a)
+			}
 		}
 	}
 	if len(out) <= 1 || strings.TrimSpace(role) == "" {
@@ -189,3 +205,40 @@ func mailEventID(company, role string) string {
 
 // MailError is a core error with code, for the mail package.
 func MailError(code, msg string) error { return errf(code, "%s", msg) }
+
+// MailApplications lists the owner's applications (the calendar reads the
+// mail notes on them).
+func (s *Service) MailApplications(ctx context.Context, uid string) ([]store.Application, error) {
+	return s.Store.ListApplications(ctx, uid)
+}
+
+// AckCalendar records that accountID's script wrote (or deleted) the
+// event kind for an application, and when that account last wrote.
+func (s *Service) AckCalendar(ctx context.Context, uid, accountID, appID, kind string, e store.CalendarEntry) error {
+	err := func() error {
+		defer s.lockUser(uid)()
+		a, err := s.Store.GetApplication(ctx, appID)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && a.UID != uid) {
+			return errf("not_found", "no such application")
+		}
+		if err != nil {
+			return err
+		}
+		if a.Calendar == nil {
+			a.Calendar = map[string]store.CalendarEntry{}
+		}
+		e.WrittenBy, e.WrittenAt = accountID, s.now().UTC()
+		a.Calendar[kind] = e
+		return s.Store.PutApplication(ctx, a)
+	}()
+	if err != nil {
+		return err
+	}
+	now := s.now().UTC()
+	return s.editEmailAccounts(ctx, uid, func(p *store.Profile) error {
+		if a := findAccount(p, accountID); a != nil {
+			a.LastWrittenAt = &now
+		}
+		return nil
+	})
+}

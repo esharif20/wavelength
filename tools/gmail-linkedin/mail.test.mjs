@@ -10,8 +10,27 @@ const source = readFileSync(new URL("./Code.gs", import.meta.url), "utf8");
 const TOKEN = "t".repeat(43);
 const b64 = (s) => Buffer.from(s).toString("base64url");
 
-function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source } = {}) {
-  const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [] };
+function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [] } = {}) {
+  const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [], acks: [], calendars: [], deleted: [] };
+  const mkEvent = (title, start, end, o) => {
+    const ev = { id: "cal" + (events.length + 1), title, start, end, description: o?.description, tags: {}, reminders: [] };
+    ev.getId = () => ev.id;
+    ev.getTag = (k) => ev.tags[k] ?? null;
+    ev.setTag = (k, v) => { ev.tags[k] = v; };
+    ev.setTitle = (t) => { ev.title = t; };
+    ev.setTime = (a, b) => { ev.start = a; ev.end = b; };
+    ev.setDescription = (d) => { ev.description = d; };
+    ev.removeAllReminders = () => { ev.reminders = []; };
+    ev.addPopupReminder = (m) => ev.reminders.push(m);
+    ev.deleteEvent = () => { calls.deleted.push(ev.id); events.splice(events.indexOf(ev), 1); };
+    events.push(ev);
+    return ev;
+  };
+  const cal = {
+    createEvent: mkEvent,
+    getEventById: (id) => events.find((e) => e.id === id) ?? null,
+    getEvents: () => events.slice(),
+  };
   const store = { ...props };
   const ctx = {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] ?? null, setProperty: (k, v) => { store[k] = v; } }) },
@@ -37,7 +56,16 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
       },
     },
     UrlFetchApp: {
-      fetch: (url, o) => { calls.fetch.push({ url, o, body: JSON.parse(o.payload) }); return { getResponseCode: () => status, getContentText: () => answer }; },
+      fetch: (url, o) => {
+        if (url.endsWith("/mail/calendar")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify(calendar) };
+        if (url.endsWith("/mail/calendar/ack")) { calls.acks.push(JSON.parse(o.payload)); return { getResponseCode: () => 204, getContentText: () => "" }; }
+        calls.fetch.push({ url, o, body: JSON.parse(o.payload) });
+        return { getResponseCode: () => status, getContentText: () => answer };
+      },
+    },
+    CalendarApp: {
+      getCalendarsByName: (n) => calls.calendars.filter((c) => c === n).map(() => cal),
+      createCalendar: (n) => { calls.calendars.push(n); return cal; },
     },
     Utilities: {
       base64DecodeWebSafe: (s) => Buffer.from(s, "base64url"),
@@ -131,4 +159,40 @@ test("setup stores the pasted token, sets dry mode, makes one trigger and runs",
   assert.equal(calls.fetch.length >= 1, true);
   assert.ok(!calls.logs.join("\n").includes(TOKEN));
   assert.throws(() => load({}).ctx.setup(), /SETUP_TOKEN/);
+});
+
+const upsert = (over = {}) => ({ key: "alice__ev-globex:assessment", application_id: "alice__ev-globex", kind: "assessment", action: "upsert",
+  title: "Assessment due: Globex (HackerRank)", start: "2026-12-10T23:29:00Z", end: "2026-12-10T23:59:00Z", description: "d", version: "v1", ...over });
+
+test("the writer account makes one Wavelength calendar, tags events, sets reminders and acks; retries update", () => {
+  const events = [];
+  const { ctx, calls } = load({ props, calendar: { writer: true, events: [upsert()] }, events });
+  const s = ctx.run().calendar;
+  assert.equal(s.written, 1);
+  assert.deepEqual(calls.calendars, ["Wavelength"]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].getTag("wavelength_key"), "alice__ev-globex:assessment");
+  assert.deepEqual(events[0].reminders, [1440, 120]);
+  assert.deepEqual(calls.acks, [{ key: "alice__ev-globex:assessment", calendar_event_id: "cal1", version: "v1", deleted: false }]);
+  // The ack was lost: the next run finds the event by its tag and updates it.
+  const again = load({ props, calendar: { writer: true, events: [upsert({ version: "v2", title: "New title" })] }, events });
+  again.calls.calendars.push("Wavelength");
+  again.ctx.run();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].title, "New title");
+  assert.equal(again.calls.calendars.length, 1, "no second calendar");
+  // Delete by stored id.
+  const del = load({ props, calendar: { writer: true, events: [{ key: "alice__ev-globex:assessment", action: "delete", calendar_event_id: "cal1" }] }, events });
+  del.calls.calendars.push("Wavelength");
+  assert.equal(del.ctx.run().calendar.deleted, 1);
+  assert.equal(events.length, 0);
+  assert.equal(del.calls.acks[0].deleted, true);
+});
+
+test("a non-writer account writes nothing to any calendar", () => {
+  const events = [];
+  const { ctx, calls } = load({ props, calendar: { writer: false, events: [] }, events });
+  assert.equal(ctx.run().calendar.writer, false);
+  assert.equal(calls.calendars.length, 0);
+  assert.equal(events.length, 0);
 });
