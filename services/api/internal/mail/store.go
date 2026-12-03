@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -26,10 +27,17 @@ type Record struct {
 	Verdict       Verdict        `firestore:"verdict" json:"verdict"`
 	Note          store.MailNote `firestore:"note" json:"note"`
 	ApplicationID string         `firestore:"application_id,omitempty" json:"application_id"`
-	// Status: applied (changed an application), noted (older news, kept
-	// on the application only), proposal, confirmed, dismissed, ignored,
-	// unsettled (the model budget was spent or the model failed).
-	Status     string    `firestore:"status" json:"status"`
+	// Candidates are the applications an ambiguous mail could be about;
+	// confirming names one of them.
+	Candidates []string `firestore:"candidates,omitempty" json:"-"`
+	// Status: applied (changed an application), noted (a note at the
+	// state it has), proposal, confirmed, dismissed, ignored, read (the
+	// model answered; not yet applied), unsettled (the model budget was
+	// spent or the model failed; the script sends it again).
+	Status string `firestore:"status" json:"status"`
+	// Attempts counts unsettled tries (a failing model call stops being
+	// resent after maxModelAttempts).
+	Attempts   int       `firestore:"attempts,omitempty" json:"-"`
 	Reason     string    `firestore:"reason,omitempty" json:"reason,omitempty"`
 	ReceivedAt time.Time `firestore:"received_at" json:"received_at"`
 	CreatedAt  time.Time `firestore:"created_at" json:"created_at"`
@@ -118,7 +126,9 @@ func (f FirestoreRecords) ListByStatus(ctx context.Context, uid, st string) ([]R
 }
 
 func (f FirestoreRecords) DeleteAll(ctx context.Context, uid string) error {
-	for {
+	// Bounded: a delete that keeps failing returns an error instead of
+	// looping (the profile cascade then fails and is retried).
+	for range 100 {
 		docs, err := f.col().Where("uid", "==", uid).Limit(400).Documents(ctx).GetAll()
 		if err != nil {
 			return err
@@ -127,13 +137,23 @@ func (f FirestoreRecords) DeleteAll(ctx context.Context, uid string) error {
 			return nil
 		}
 		bw := f.C.BulkWriter(ctx)
+		jobs := make([]*firestore.BulkWriterJob, 0, len(docs))
 		for _, d := range docs {
-			if _, err := bw.Delete(d.Ref); err != nil {
+			j, err := bw.Delete(d.Ref)
+			if err != nil {
+				bw.End()
+				return err
+			}
+			jobs = append(jobs, j)
+		}
+		bw.End()
+		for _, j := range jobs {
+			if _, err := j.Results(); err != nil {
 				return err
 			}
 		}
-		bw.End()
 	}
+	return errors.New("mail_events: records left after 100 delete rounds")
 }
 
 type FirestoreBudget struct{ C *firestore.Client }

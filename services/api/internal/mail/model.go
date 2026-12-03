@@ -36,24 +36,27 @@ type Answer struct {
 	Deadline         string `json:"deadline"`
 	DeadlineSentence string `json:"deadline_sentence"`
 	EventStart       string `json:"event_start"`
-	Link             string `json:"link"`
-	Confidence       string `json:"confidence"`
+	// EventStartSentence quotes where the mail states the interview time.
+	EventStartSentence string `json:"event_start_sentence"`
+	Link               string `json:"link"`
+	Confidence         string `json:"confidence"`
 }
 
 // schema is Vertex's responseSchema (OpenAPI subset) for Answer.
 var schema = map[string]any{
 	"type": "OBJECT",
 	"properties": map[string]any{
-		"label":             map[string]any{"type": "STRING", "enum": Labels},
-		"company":           map[string]any{"type": "STRING"},
-		"role":              map[string]any{"type": "STRING"},
-		"platform":          map[string]any{"type": "STRING"},
-		"sentence":          map[string]any{"type": "STRING"},
-		"deadline":          map[string]any{"type": "STRING"},
-		"deadline_sentence": map[string]any{"type": "STRING"},
-		"event_start":       map[string]any{"type": "STRING"},
-		"link":              map[string]any{"type": "STRING"},
-		"confidence":        map[string]any{"type": "STRING", "enum": []string{"high", "low"}},
+		"label":                map[string]any{"type": "STRING", "enum": Labels},
+		"company":              map[string]any{"type": "STRING"},
+		"role":                 map[string]any{"type": "STRING"},
+		"platform":             map[string]any{"type": "STRING"},
+		"sentence":             map[string]any{"type": "STRING"},
+		"deadline":             map[string]any{"type": "STRING"},
+		"deadline_sentence":    map[string]any{"type": "STRING"},
+		"event_start":          map[string]any{"type": "STRING"},
+		"event_start_sentence": map[string]any{"type": "STRING"},
+		"link":                 map[string]any{"type": "STRING"},
+		"confidence":           map[string]any{"type": "STRING", "enum": []string{"high", "low"}},
 	},
 	"required": []string{"label", "company", "sentence", "confidence"},
 }
@@ -74,7 +77,8 @@ platform: the assessment platform if any (HackerRank, Codility, CodeSignal, Hire
 sentence: copy, word for word, the one sentence from the email that shows the label.
 deadline: when the assessment or reply is due, as an ISO 8601 date-time, resolved against the email date; empty if the email states none. Never guess.
 deadline_sentence: copy, word for word, the sentence that states the deadline; empty if none.
-event_start: an interview's start, ISO 8601, only if the email states a fixed time; else empty.
+event_start: an interview's start, ISO 8601 London time, only if the email states a fixed date and time; else empty.
+event_start_sentence: copy, word for word, the sentence that states that date and time; empty if none.
 link: the URL to take the assessment or book the interview, copied exactly from the email; else empty.
 confidence: high only if the email states the label plainly; else low.`
 
@@ -103,7 +107,14 @@ func Prompt(m Mail) string {
 	return "From: " + m.From + "\nSubject: " + m.Subject + "\nDate: " + m.Date.UTC().Format(time.RFC3339) + "\n\n" + m.Text
 }
 
+// Location is the only Vertex location mail may go to: the EU
+// multi-region.
+const Location = "eu"
+
 func (v *Vertex) Read(ctx context.Context, m Mail) (Answer, Usage, error) {
+	if v.Location != Location {
+		return Answer{}, Usage{}, fmt.Errorf("vertex: location %q refused; mail goes only to %q", v.Location, Location)
+	}
 	body, _ := json.Marshal(map[string]any{
 		"contents":          []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": Prompt(m)}}}},
 		"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": system}}},
@@ -202,13 +213,17 @@ func Validate(a Answer, m Mail) (v Verdict, deadline, eventStart *time.Time, dea
 		// let the owner confirm.
 		v.Sentence, v.Confidence = clip(strings.Join(strings.Fields(m.Subject), " ")), "low"
 	}
+	// A deadline is read again from the sentence the model quoted, by the
+	// same rules that read the mail: the model's own date is never used.
 	if a.Deadline != "" && quoted(a.DeadlineSentence) {
-		if t, err := parseWhen(a.Deadline); err == nil {
-			deadline, deadlineSentence = &t, clip(strings.Join(strings.Fields(a.DeadlineSentence), " "))
+		if t, sent, ok := Deadline(a.DeadlineSentence, m.Date); ok {
+			deadline, deadlineSentence = &t, sent
 		}
 	}
-	if a.EventStart != "" {
-		if t, err := parseWhen(a.EventStart); err == nil {
+	// An interview time needs a quoted sentence stating that date and
+	// time; otherwise the proposal has no time.
+	if a.EventStart != "" && quoted(a.EventStartSentence) {
+		if t, err := parseWhen(a.EventStart); err == nil && StatesTime(a.EventStartSentence, m.Date, t) {
 			eventStart = &t
 		}
 	}

@@ -18,8 +18,12 @@ type MailUpdate struct {
 	Label   string
 	Company string
 	Role    string
-	// High is false when the rules or the model were unsure.
-	High bool
+	// Auto is true only for a rules verdict from a known ATS or assessment
+	// platform sender: the one case that may change an application without
+	// the owner. Anything the model read is never Auto.
+	Auto bool
+	// Why is the proposal reason when Auto is false ("model", "sender").
+	Why  string
 	Note store.MailNote
 	// ApplicationID, when set, is the application the owner confirmed.
 	ApplicationID string
@@ -29,9 +33,11 @@ type MailUpdate struct {
 // owner confirms or dismisses it in the Queue.
 type MailResult struct {
 	ApplicationID string
-	Proposal      bool
-	// Reason says why a mail became a proposal (low_confidence, outcome,
-	// ambiguous, no_company) or why it changed nothing (older_state).
+	// Candidates are the applications an ambiguous mail matched.
+	Candidates []string
+	Proposal   bool
+	// Reason says why a mail became a proposal (model, sender, outcome,
+	// ambiguous, no_match, state) or why it changed nothing (same_state).
 	Reason string
 	Moved  bool
 }
@@ -40,11 +46,32 @@ type MailResult struct {
 // email never moves one backwards.
 var mailRank = map[string]int{"new": 0, "shortlist": 1, "tailoring": 2, "ready": 3, "applied": 4, "assessment": 5, "interview": 6}
 
-// ApplyMail applies a recruiting email to the owner's applications. It
-// matches by company (and role when several match). Low confidence, an
-// ambiguous match, and every offer or rejection become proposals: an email
-// never rejects anything on its own. confirm applies a proposal the owner
-// accepted. With no matching application, one is created "from email".
+// MailOwnerActive is nil when uid's profile exists, is not being deleted,
+// and still has accountID connected. The mail consumer checks it before
+// any model call or write, so mail queued before "Delete my data" or an
+// account's removal is dropped.
+func (s *Service) MailOwnerActive(ctx context.Context, uid, accountID string) error {
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
+		return s.profileNotFound(uid)
+	}
+	if err != nil {
+		return err
+	}
+	foldLegacyToken(&p, s.now())
+	if findAccount(&p, accountID) == nil {
+		return errf("not_found", "that Gmail account is no longer connected")
+	}
+	return nil
+}
+
+// ApplyMail applies a recruiting email to the owner's applications,
+// matched by company (role narrows). Without confirm it changes an
+// application only for an Auto update that moves an existing "applied"
+// application to assessment or interview, or adds a note at the state it
+// already has; everything else, every offer and rejection included,
+// becomes a proposal. confirm applies a proposal the owner accepted; with
+// no matching application it creates one "from email".
 func (s *Service) ApplyMail(ctx context.Context, uid string, u MailUpdate, confirm bool) (MailResult, error) {
 	if _, ok := mailRank[u.Label]; !ok && u.Label != "offer" && u.Label != "rejected" {
 		return MailResult{}, errf("invalid", "label %q cannot change an application", u.Label)
@@ -77,10 +104,14 @@ func (s *Service) ApplyMail(ctx context.Context, uid string, u MailUpdate, confi
 		switch {
 		case len(matches) == 1:
 			a, found = matches[0], true
-		case len(matches) > 1 && !confirm:
-			return MailResult{Proposal: true, Reason: "ambiguous"}, nil
+		case len(matches) > 1 && confirm:
+			return MailResult{}, errf("invalid", "choose which application this email is about")
 		case len(matches) > 1:
-			a, found = matches[0], true
+			ids := make([]string, len(matches))
+			for i, m := range matches {
+				ids[i] = m.ID
+			}
+			return MailResult{Proposal: true, Reason: "ambiguous", Candidates: ids}, nil
 		}
 	}
 	res := MailResult{ApplicationID: a.ID}
@@ -88,10 +119,15 @@ func (s *Service) ApplyMail(ctx context.Context, uid string, u MailUpdate, confi
 		switch {
 		case u.Label == "offer" || u.Label == "rejected":
 			res.Proposal, res.Reason = true, "outcome"
-		case !u.High:
-			res.Proposal, res.Reason = true, "low_confidence"
-		case !found && strings.TrimSpace(u.Company) == "":
-			res.Proposal, res.Reason = true, "no_company"
+		case !u.Auto:
+			res.Proposal, res.Reason = true, u.Why
+		case !found:
+			res.Proposal, res.Reason = true, "no_match"
+		case u.Label == a.State:
+			res.Reason = "same_state"
+		case a.State == "applied" && (u.Label == "assessment" || u.Label == "interview"):
+		default:
+			res.Proposal, res.Reason = true, "state"
 		}
 		if res.Proposal {
 			return res, nil
@@ -124,8 +160,6 @@ func (s *Service) ApplyMail(ctx context.Context, uid string, u MailUpdate, confi
 		if a.State == "" || a.State == "skipped" || mailRank[u.Label] > mailRank[a.State] {
 			a.State = u.Label
 			res.Moved = true
-		} else if mailRank[u.Label] < mailRank[a.State] {
-			res.Reason = "older_state"
 		}
 	}
 	if a.State == "" {

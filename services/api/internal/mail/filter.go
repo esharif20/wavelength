@@ -6,6 +6,7 @@ package mail
 
 import (
 	"net/mail"
+	"regexp"
 	"strings"
 )
 
@@ -44,11 +45,15 @@ var SubjectTerms = []string{
 	"assessment",
 	"online test",
 	"coding challenge",
-	"invitation to",
+	"invitation to interview",
+	"invitation to complete",
 	"recruiting screen",
 	"recruitment screen",
-	"round",
-	"scheduling",
+	"first round",
+	"second round",
+	"final round",
+	"schedule an interview",
+	"schedule your interview",
 	"offer of employment",
 	"job offer",
 	"offer letter",
@@ -78,7 +83,8 @@ var SenderTerms = []string{
 	"codesignal.com",
 	"codility.com",
 	"hirevue.com",
-	"pymetrics",
+	"pymetrics.ai",
+	"pymetrics.com",
 	"harver.com",
 	"testgorilla.com",
 	"mettl.com",
@@ -128,49 +134,93 @@ var ExcludeSenders = []string{
 
 // Prefilter says whether a mail looks like recruiting mail at all. The
 // script applies the same test before posting, so most mail never leaves
-// Gmail; the api applies it again so nothing else is ever read.
+// Gmail; the api applies it again so nothing else is ever read. Subject
+// terms match whole words; sender terms match the address only (never the
+// display name, which the sender chooses):
+//   - "careers@"         the address starts with it
+//   - "@lever.co"        the domain is it or a subdomain of it
+//   - "greenhouse.io"    the same
+//   - "a@b.com"          the whole address
 func Prefilter(from, subject string) bool {
-	f, s := strings.ToLower(from), strings.ToLower(subject)
-	for _, t := range ExcludeSubjects {
-		if strings.Contains(s, t) {
+	addr := address(from)
+	s := strings.ToLower(subject)
+	for _, re := range excludeSubjectRes {
+		if re.MatchString(s) {
 			return false
 		}
 	}
 	for _, t := range ExcludeSenders {
-		if strings.Contains(f, t) {
+		if senderMatch(addr, t) {
 			return false
 		}
 	}
 	for _, t := range SenderTerms {
-		if strings.Contains(f, t) {
+		if senderMatch(addr, t) {
 			return true
 		}
 	}
-	for _, t := range SubjectTerms {
-		if wildcard(s, t) {
+	for _, re := range subjectRes {
+		if re.MatchString(s) {
 			return true
 		}
 	}
 	return false
 }
 
-// wildcard reports whether s contains pattern, where "*" in pattern
-// matches any run of characters.
-func wildcard(s, pattern string) bool {
-	parts := strings.Split(pattern, "*")
-	i := strings.Index(s, parts[0])
-	if i < 0 {
+var subjectRes, excludeSubjectRes = termRes(SubjectTerms), termRes(ExcludeSubjects)
+
+// termRes compiles each term to a whole-word pattern: "*" matches any run
+// of characters, and \b is added only at an edge that is a word character
+// ("% off" has none on the left).
+func termRes(terms []string) []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(terms))
+	for i, t := range terms {
+		parts := strings.Split(t, "*")
+		for j, p := range parts {
+			parts[j] = regexp.QuoteMeta(p)
+		}
+		re := strings.Join(parts, ".*?")
+		if isWord(t[0]) {
+			re = `\b` + re
+		}
+		if isWord(t[len(t)-1]) {
+			re += `\b`
+		}
+		out[i] = regexp.MustCompile(re)
+	}
+	return out
+}
+
+func isWord(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+// address is the lower-case address in a From line.
+func address(from string) string {
+	if a, err := mail.ParseAddress(from); err == nil {
+		return strings.ToLower(a.Address)
+	}
+	if i, j := strings.LastIndex(from, "<"), strings.LastIndex(from, ">"); i >= 0 && j > i {
+		return strings.ToLower(strings.TrimSpace(from[i+1 : j]))
+	}
+	return strings.ToLower(strings.TrimSpace(from))
+}
+
+func senderMatch(addr, t string) bool {
+	at := strings.LastIndex(addr, "@")
+	if at < 0 {
 		return false
 	}
-	s = s[i+len(parts[0]):]
-	for _, p := range parts[1:] {
-		j := strings.Index(s, p)
-		if j < 0 {
-			return false
-		}
-		s = s[j+len(p):]
+	domain := addr[at+1:]
+	switch {
+	case strings.HasSuffix(t, "@"):
+		return strings.HasPrefix(addr, t)
+	case strings.HasPrefix(t, "@"):
+		t = t[1:]
+	case strings.Contains(t, "@"):
+		return addr == t
 	}
-	return true
+	return domain == t || strings.HasSuffix(domain, "."+t)
 }
 
 // senderParts splits a From line into its display name and lower-case
