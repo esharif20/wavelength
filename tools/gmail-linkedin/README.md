@@ -40,6 +40,9 @@ Script Property `MAIL_MODE`:
 
 ### Add a Gmail account (up to 3)
 
+The owner creates the shared script once and puts its copy link into the
+web build: see [SETUP.md](SETUP.md).
+
 1. In Job Radar > Connections press "Add a Gmail account" and type that
    account's Gmail address (and a label if you like).
 2. Open the "Make a copy" link while signed in to that Gmail account.
