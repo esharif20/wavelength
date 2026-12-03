@@ -168,6 +168,15 @@ export interface Tailoring {
   created_at: string;
   /** Why a failed tailoring failed: budget, job_missing, cv_missing, bad_input, latex_*, error. */
   reason?: string;
+  /** The last cover note the api saved when its stream finished (e2e-live #10: shown again, not rewritten). */
+  cover?: SavedCover | null;
+}
+
+export interface SavedCover {
+  text: string;
+  dials: { warmth: number; technical: number; length: number };
+  checks: { text: string; supported: boolean; unsupported: string[] }[];
+  created_at: string;
 }
 
 export interface RenderResult { pdf_url: string | null; pages: number; overflow_lines: number }

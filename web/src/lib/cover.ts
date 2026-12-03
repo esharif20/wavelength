@@ -15,6 +15,15 @@ export type CoverEvent =
   | { type: "draws"; sentence: number; bullet: string | null; score: number }
   | { type: "done" };
 
+/** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
+export function savedEvents(saved: { text: string; checks: { supported: boolean; unsupported: string[] }[] }): CoverEvent[] {
+  const n = sentences(saved.text).length;
+  const out: CoverEvent[] = [{ type: "token", text: saved.text }];
+  saved.checks.slice(0, n).forEach((c, i) => out.push(c.supported ? { type: "claim", sentence: i, ok: true } : { type: "claim", sentence: i, ok: false, reason: c.unsupported.join(", ") || "Not in your CV or the job ad" }));
+  out.push({ type: "done" });
+  return out;
+}
+
 export interface CoverState {
   text: string;
   /** sentence index -> why it is unsupported. Absent means supported or not yet checked. */

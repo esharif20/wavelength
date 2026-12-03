@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /calendar/token", s.dropCalendarToken)
 	m.HandleFunc("GET /calendar/{file}", s.calendarFeed)
 	m.HandleFunc("GET /cover/{event_id}/stream", s.coverStream)
+	m.HandleFunc("POST /cover/{event_id}/stream", s.coverStream)
 	m.HandleFunc("POST /cover/{event_id}/check", s.coverCheck)
 	m.HandleFunc("GET /profile/cover", s.getCoverKit)
 	m.HandleFunc("PUT /profile/cover", s.putCoverKit)
@@ -127,7 +128,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 					h.Set("Access-Control-Allow-Origin", o)
 					h.Set("Vary", "Origin")
 					h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Dev-User, X-Sandbox-Token")
-					h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+					h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 					h.Set("Access-Control-Max-Age", "3600")
 					break
 				}

@@ -171,3 +171,23 @@ func addWorkingDays(t time.Time, n int) time.Time {
 	}
 	return t
 }
+
+// StatesTime reports whether sentence states the date and the clock time
+// of t (London), read against the email's date: a date with no time, or a
+// time on another day, does not count.
+func StatesTime(sentence string, sent, t time.Time) bool {
+	m := firstMatch(sentence)
+	if m.kind == "" {
+		return false
+	}
+	day, ok := resolve(m.g[0], sent.In(london))
+	if !ok {
+		return false
+	}
+	h, mi, ok := clock(sentence)
+	if !ok {
+		return false
+	}
+	want := t.In(london)
+	return day.Year() == want.Year() && day.YearDay() == want.YearDay() && h == want.Hour() && mi == want.Minute()
+}

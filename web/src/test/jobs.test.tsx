@@ -545,6 +545,25 @@ describe("Search, sweep and market", () => {
 });
 
 describe("Mounted panels (JR-25, JR-28)", () => {
+  it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    const written = within(stage).getByTestId("cover-text").textContent;
+    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream")).length;
+    expect(streams()).toBe(1);
+    await u.click(within(stage).getByRole("tab", { name: "Why it fits" }));
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    const back = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
+    expect(back.textContent).toBe(written);
+    expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
+    expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
+    expect(streams()).toBe(1);
+  });
+
   it("writes the cover note over the JR-24 stream and reopens from the shown text when a dial moves", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
@@ -557,7 +576,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const job = (await jobInbox()).top[0];
     expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
     const first = log.find((c) => c.path.startsWith("/cover/"))!;
-    expect(first.path).toMatch(/warmth=0\.50&technical=0\.50&length=0\.50$/);
+    expect(first).toMatchObject({ m: "POST", path: expect.stringMatching(/\/stream$/), body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     // A dial change reopens with from = the sentences already shown.
     const length = within(stage).getByRole("slider", { name: /Length/ });
     // jsdom's range input ignores arrow keys, so set the value as the browser would, then release the key.
@@ -565,7 +584,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     fireEvent.change(length, { target: { value: "0.55" } });
     fireEvent.keyUp(length, { key: "ArrowRight" });
     await waitFor(() => expect(log.filter((c) => c.path.startsWith("/cover/")).length).toBe(2));
-    expect(log.filter((c) => c.path.startsWith("/cover/"))[1].path).toMatch(/length=0\.55&from=I\+am\+applying/);
+    expect(log.filter((c) => c.path.startsWith("/cover/"))[1].body).toMatchObject({ length: 0.55, from: expect.stringMatching(/^I am applying/) });
     // Releasing a dial on the value already streamed changes nothing, so it costs no model call.
     fireEvent.keyUp(length, { key: "ArrowRight" });
     fireEvent.pointerUp(within(stage).getByRole("slider", { name: /Warmth/ }));
@@ -588,7 +607,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(streams()).toHaveLength(1);  // dragging asks for nothing
     fireEvent.pointerUp(handle);
     await waitFor(() => expect(streams()).toHaveLength(2));
-    expect(new URL(streams()[1].path, "http://x").searchParams.get("from")).toBe(first);
+    expect((streams()[1].body as { from?: string }).from).toBe(first);
+    expect(streams().every((c) => !c.path.includes("?"))).toBe(true);
     await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
     fireEvent.pointerUp(handle);
     await new Promise((r) => setTimeout(r, 300));
@@ -623,7 +643,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     within(stage).getByRole("slider", { name: "Warm" }).focus();
     await u.keyboard("{End}");
     await waitFor(() => expect(streams()).toHaveLength(2));
-    expect(streams()[1].path).toMatch(/warmth=1\.00&technical=0\.50&length=0\.50/);
+    expect(streams()[1].body).toMatchObject({ warmth: 1, technical: 0.5, length: 0.5 });
     await u.keyboard("{End}"); // already at the end: same dials, no new stream
     await new Promise((r) => setTimeout(r, 300));
     expect(streams()).toHaveLength(2);

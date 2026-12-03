@@ -398,7 +398,12 @@ func main() {
 				fatal("vertex credentials", err)
 			}
 			hc.Timeout = 60 * time.Second
-			mc.Model = &mail.Vertex{HTTP: hc, Project: project, Location: env("VERTEX_LOCATION", "eu"),
+			// Mail goes to the EU multi-region only; any other setting is a
+			// deploy mistake, so the api refuses to start.
+			if loc := env("VERTEX_LOCATION", mail.Location); loc != mail.Location {
+				fatal("VERTEX_LOCATION must be "+mail.Location+" for mail", nil)
+			}
+			mc.Model = &mail.Vertex{HTTP: hc, Project: project, Location: mail.Location,
 				Model: env("GEMINI_MODEL", "gemini-3.1-flash-lite"), MaxOutput: mc.MaxOutput}
 		}
 		svc.MailDelete = mc.Records.DeleteAll

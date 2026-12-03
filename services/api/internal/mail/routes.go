@@ -155,6 +155,28 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		return
 	}
 	m.HandleFunc("POST /push/mail", rt.push(s))
+	// The account's script asks which mails to send again: those the model
+	// could not read yet (budget spent or a failed call). Nothing of the
+	// mail was kept, so only the script, reading Gmail, can resend it.
+	m.HandleFunc("GET /mail/retry", func(w http.ResponseWriter, r *http.Request) {
+		uid, acct, err := rt.Accounts.EmailIngestAccount(r.Context(), r.Header.Get(TokenHeader))
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		un, err := rt.Consumer.Records.ListByStatus(r.Context(), uid, "unsettled")
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		ids := []string{}
+		for _, rec := range un {
+			if rec.AccountID == acct && Resend(rec) && len(ids) < maxResend {
+				ids = append(ids, rec.MessageID)
+			}
+		}
+		writeJSON(w, 200, map[string][]string{"message_ids": ids})
+	})
 	m.HandleFunc("GET /mail/proposals", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := owner(identify, w, r)
 		if !ok {
@@ -170,9 +192,29 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 			writeErr(w, r, err)
 			return
 		}
+		apps := map[string]store.Application{}
+		for _, p := range ps {
+			if len(p.Candidates) > 0 {
+				as, err := rt.Consumer.Apps.MailApplications(r.Context(), uid)
+				if err != nil {
+					writeErr(w, r, err)
+					return
+				}
+				for _, a := range as {
+					apps[a.ID] = a
+				}
+				break
+			}
+		}
 		out := ProposalsView{Proposals: []Proposal{}, Unsettled: []Proposal{}}
 		for _, p := range ps {
-			out.Proposals = append(out.Proposals, proposalOf(p))
+			v := proposalOf(p)
+			for _, id := range p.Candidates {
+				if a, ok := apps[id]; ok {
+					v.Candidates = append(v.Candidates, Candidate{ID: a.ID, Company: a.Event.Company, Title: a.Event.Title, State: a.State})
+				}
+			}
+			out.Proposals = append(out.Proposals, v)
 		}
 		for _, p := range un {
 			out.Unsettled = append(out.Unsettled, proposalOf(p))
@@ -184,12 +226,37 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if err := rt.Consumer.Decide(r.Context(), uid, r.PathValue("id"), r.PathValue("action")); err != nil {
+		var in struct {
+			ApplicationID string `json:"application_id"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			fail(w, 400, "invalid", "body is not the expected JSON")
+			return
+		}
+		if err := rt.Consumer.Decide(r.Context(), uid, r.PathValue("id"), r.PathValue("action"), in.ApplicationID); err != nil {
 			writeErr(w, r, err)
 			return
 		}
 		w.WriteHeader(204)
 	})
+}
+
+// maxResend bounds one run's resends.
+const maxResend = 20
+
+// maxModelAttempts stops resending a mail the model keeps failing on.
+const maxModelAttempts = 5
+
+// Resend says whether the script should send an unsettled mail again: a
+// spent budget always (it resets), a failed model call a few times.
+func Resend(r Record) bool {
+	switch r.Reason {
+	case "daily_budget", "monthly_budget":
+		return true
+	case "model_failed":
+		return r.Attempts < maxModelAttempts
+	}
+	return false
 }
 
 // ProposalsView is GET /mail/proposals. Unsettled are mails the rules
@@ -201,25 +268,34 @@ type ProposalsView struct {
 
 // Proposal is one email-derived change waiting for the owner.
 type Proposal struct {
-	ID               string     `json:"id"`
-	Label            string     `json:"label"`
-	Company          string     `json:"company"`
-	Role             string     `json:"role"`
-	Platform         string     `json:"platform"`
-	Sentence         string     `json:"sentence"`
-	Deadline         *time.Time `json:"deadline"`
-	DeadlineFound    bool       `json:"deadline_found"`
-	DeadlineSentence string     `json:"deadline_sentence"`
-	EventStart       *time.Time `json:"event_start"`
-	Link             string     `json:"link"`
-	LinkHost         string     `json:"link_host"`
-	SenderDomain     string     `json:"sender_domain"`
-	ReceivedAt       time.Time  `json:"received_at"`
-	ApplicationID    *string    `json:"application_id"`
-	By               string     `json:"by"`
-	Confidence       string     `json:"confidence"`
-	Reason           string     `json:"reason"`
-	AccountID        string     `json:"account_id"`
+	ID               string      `json:"id"`
+	Label            string      `json:"label"`
+	Company          string      `json:"company"`
+	Role             string      `json:"role"`
+	Platform         string      `json:"platform"`
+	Sentence         string      `json:"sentence"`
+	Deadline         *time.Time  `json:"deadline"`
+	DeadlineFound    bool        `json:"deadline_found"`
+	DeadlineSentence string      `json:"deadline_sentence"`
+	EventStart       *time.Time  `json:"event_start"`
+	Link             string      `json:"link"`
+	LinkHost         string      `json:"link_host"`
+	SenderDomain     string      `json:"sender_domain"`
+	ReceivedAt       time.Time   `json:"received_at"`
+	ApplicationID    *string     `json:"application_id"`
+	By               string      `json:"by"`
+	Confidence       string      `json:"confidence"`
+	Reason           string      `json:"reason"`
+	AccountID        string      `json:"account_id"`
+	Candidates       []Candidate `json:"candidates"`
+}
+
+// Candidate is an application an ambiguous proposal could be about.
+type Candidate struct {
+	ID      string `json:"id"`
+	Company string `json:"company"`
+	Title   string `json:"title"`
+	State   string `json:"state"`
 }
 
 func proposalOf(r Record) Proposal {
