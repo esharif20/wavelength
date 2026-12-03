@@ -245,3 +245,4 @@ JR-34 (lane gmail) LinkedIn alert emails into Job Radar.
 Lane gmail owns: services/api/internal/emailingest/**, its route lines in services/api/main.go, tools/gmail-linkedin/**, web/src/components/linkedin/** and one mount line in the Profile view.
 lane gmail: JR-34
 skills gmail: none
+- JR-34 review #2 decision (Lead): alert-derived job Events stay shared like /jobs/paste (public postings; only the allowlisted owner can mint a token). Revisit if the Radar ever has multiple users.
