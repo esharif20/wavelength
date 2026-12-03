@@ -428,7 +428,22 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
-	for _, r := range dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now) {
+	ranked := dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now)
+	// The bar is the query's own: its k-th best of the month, the bar
+	// "Watch this" would push at (core.calibrate). Raw cosines differ per
+	// query, so the profile's bar meant nothing here (2026-12-03: best
+	// .682 against .69, never "above").
+	if bar, n := kthBest(ranked, jobs, core.DefaultSearchPickK, now); n > 0 {
+		res.Bar = bar
+	}
+	for _, r := range ranked {
+		r.Bar, r.Gap = res.Bar, round(r.Score-res.Bar)
+		if r.Outcome == OutcomeAbove || r.Outcome == OutcomeBelow {
+			r.Outcome = OutcomeBelow
+			if r.Score >= res.Bar {
+				r.Outcome = OutcomeAbove
+			}
+		}
 		if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
 			if res.HiddenBy == nil {
 				res.HiddenBy = map[string]int{}

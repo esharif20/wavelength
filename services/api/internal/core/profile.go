@@ -180,6 +180,7 @@ func (s *Service) embedOne(ctx context.Context, text string) ([]float64, error) 
 func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, base []float64, create bool) (store.Subscription, error) {
 	defer s.lockSub(sub.ID)()
 	s.ownDirs(ctx, &sub, base)
+	s.calibrate(ctx, &sub, base)
 	if err := s.Blob.Put(ctx, baseKey(sub.ID), vec.EncodeF32(base)); err != nil {
 		return sub, err
 	}
@@ -328,9 +329,12 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 		}
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
-	if _, err := s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), createSub); err != nil {
+	sub.PickK = p.PickK
+	sub, err = s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), createSub)
+	if err != nil {
 		return p, err
 	}
+	p.Threshold = sub.Threshold // calibrated, unless manual
 	p.Status = "ready"
 	if err := s.Store.PutProfile(ctx, p); err != nil {
 		return p, err
@@ -388,8 +392,11 @@ type ProfileInput struct {
 	Stretch    *float64           `json:"stretch"`
 	Weights    map[string]float64 `json:"weights"`
 	Threshold  *float64           `json:"threshold"`
-	DailyCap   *int               `json:"daily_cap"`
-	Rules      *store.Rules       `json:"rules"`
+	// PickK is "how picky" as a rank: the bar is the k-th best score of
+	// the profile's month. Threshold instead sets a manual bar.
+	PickK    *int         `json:"pick_k"`
+	DailyCap *int         `json:"daily_cap"`
+	Rules    *store.Rules `json:"rules"`
 }
 
 func validRules(r *store.Rules) error {
@@ -429,7 +436,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	}
 	// Weights are checked once the subscription is loaded: own spokes are
 	// valid weight keys for this profile only.
-	if err := s.validate(Input{Threshold: in.Threshold}); err != nil {
+	if err := s.validate(Input{Threshold: in.Threshold, PickK: in.PickK}); err != nil {
 		return store.Profile{}, 0, err
 	}
 	if err := validRules(in.Rules); err != nil {
@@ -492,7 +499,10 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 		p.Stretch = *in.Stretch
 	}
 	if in.Threshold != nil {
-		p.Threshold = *in.Threshold
+		p.Threshold, p.PickK = *in.Threshold, ManualBar
+	}
+	if in.PickK != nil {
+		p.PickK = *in.PickK
 	}
 	if in.DailyCap != nil {
 		p.DailyCap = *in.DailyCap
@@ -512,10 +522,12 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	}
 	p.LastActiveAt = s.now().UTC()
 	sub.Text, sub.Weights, sub.Threshold, sub.Stretch = subText(p), p.Weights, p.Threshold, p.Stretch
+	sub.PickK = p.PickK
 	sub, err = s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), false)
 	if err != nil {
 		return p, 0, err
 	}
+	p.Threshold = sub.Threshold // calibrated, unless manual
 	if err := s.Store.PutProfile(ctx, p); err != nil {
 		return p, 0, err
 	}

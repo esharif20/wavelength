@@ -28,11 +28,15 @@ type Profile struct {
 	Stretch         float64            `firestore:"stretch" json:"stretch"`
 	Weights         map[string]float64 `firestore:"weights" json:"weights"`
 	Threshold       float64            `firestore:"threshold" json:"threshold"`
-	DailyCap        int                `firestore:"daily_cap" json:"daily_cap"`
-	SubID           string             `firestore:"sub_id" json:"sub_id"`
-	Bullets         []Bullet           `firestore:"bullets" json:"bullets"`
-	CVURI           string             `firestore:"cv_uri" json:"-"`
-	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
+	// PickK is "how picky": the profile's bar is the score of its k-th best
+	// job of the last 30 days (0: core.DefaultProfilePickK). core.ManualBar
+	// means Threshold was set by hand and is kept.
+	PickK        int       `firestore:"pick_k,omitempty" json:"pick_k"`
+	DailyCap     int       `firestore:"daily_cap" json:"daily_cap"`
+	SubID        string    `firestore:"sub_id" json:"sub_id"`
+	Bullets      []Bullet  `firestore:"bullets" json:"bullets"`
+	CVURI        string    `firestore:"cv_uri" json:"-"`
+	LastActiveAt time.Time `firestore:"last_active_at" json:"last_active_at"`
 	// Status is "pending" from the first write of an upload until it
 	// finishes, so expiry and DELETE can always find a half-done upload, and
 	// "deleting" once a DELETE has started.
