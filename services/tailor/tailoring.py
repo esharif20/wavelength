@@ -48,7 +48,10 @@ LADDER_SYSTEM = (
     "cut, change emphasis and use the job ad's words for things the bullet already says; it "
     "must not add a number, tool, library, employer, product, team size, result, "
     "responsibility or claim the original does not state, and must keep every number and name "
-    "the original has. Give 4 steps per bullet: step 1 stays closest to the owner's wording, "
+    "the original has. The job's language means its words for what the bullet already did, never "
+    "the traits or outcomes the ad asks for: no quality (attention to detail, ownership, "
+    "accountability, best practices), outcome (performance, reliability, scalability) or role "
+    "label (full stack, lead) the bullet does not state. Give 4 steps per bullet: step 1 stays closest to the owner's wording, "
     "step 4 uses the most of the job's language. Each step has 3 candidates that differ from "
     "each other in wording or emphasis, not in facts. Each candidate is one plain-text sentence "
     "(no LaTeX), no longer than the original. why: one short clause on what changed. adds_facts: "
@@ -170,6 +173,8 @@ class Version:
     new_tokens: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     claim_ok: bool = False
+    # What the claim check found new (its own words), kept so a refusal can say what was added.
+    unsupported: list[str] = field(default_factory=list)
     fit: float = 0.0
 
     @property
@@ -285,14 +290,14 @@ def _candidates(step) -> list[dict]:
     return [step] if "text" in step else []
 
 
-def _claims(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]:
+def _claims(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, tuple[bool, list[str]]]:
     out = {}
     for part in _chunks(list(pairs), PAIR_CHUNK):
         out.update(_claims_call(llm, {k: pairs[k] for k in part}))
     return out
 
 
-def _claims_call(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]:
+def _claims_call(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, tuple[bool, list[str]]]:
     if not pairs:
         return {}
     data = [{"key": k, "original": o, "rewrite": r} for k, (o, r) in pairs.items()]
@@ -302,8 +307,10 @@ def _claims_call(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]
         if isinstance(c, dict) and c.get("key") in pairs:
             # Any unsupported claim fails the pair even if the model also said supported, and a
             # second verdict for the same pair can only refuse, never overturn a refusal.
-            ok = c.get("supported") is True and not c.get("unsupported")
-            out[c["key"]] = out.get(c["key"], True) and ok
+            said = [_one_line(x)[:80] for x in c.get("unsupported") or [] if isinstance(x, str) and x.strip()]
+            ok = c.get("supported") is True and not said
+            was_ok, was_said = out.get(c["key"], (True, []))
+            out[c["key"]] = (was_ok and ok, list(dict.fromkeys(was_said + said))[:5])
     return out  # a pair the model skipped is absent, so it fails
 
 
@@ -398,7 +405,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
         got = _claims(d.llm, {key: (original[key.rsplit(":", 2)[0]], at(key).text) for key in keys})
         for key in keys:
             v = at(key)
-            v.claim_ok = got.get(key, False)
+            v.claim_ok, v.unsupported = got.get(key, (False, []))
             if not v.claim_ok:
                 v.reasons.append("claim_check")
 
@@ -466,8 +473,11 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                 "score": round(score, 3)}
 
     def guard(v: Version) -> dict:
-        return {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
-                "reasons": list(dict.fromkeys(v.reasons))}
+        g = {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
+             "reasons": list(dict.fromkeys(v.reasons))}
+        if v.unsupported:
+            g["unsupported"] = v.unsupported
+        return g
 
     out = []
     for b, addr in chosen:
@@ -478,7 +488,9 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
         for row in versions[i]:
             # Only candidates that passed every check, best requirement fit first; the rung
             # shows the best one, and a rung with none keeps the original.
-            alts, seen = [], set()
+            alts = []
+            # The original is rung 0 already: a candidate that only repeats it is not a version (#19).
+            seen = {original[i]}
             for v in row:
                 if v.ok and v.text not in seen:
                     seen.add(v.text)
@@ -489,7 +501,11 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
             if alts:
                 ladder.append({**alts[0], "alternatives": alts})
             else:
-                v = row[0]
+                # The refused candidate that got furthest (a claim-check refusal says what it added),
+                # or, when every candidate only repeated the original, a plain kept-original rung.
+                refused = [v for v in row if not v.ok]
+                v = next((x for x in refused if x.unsupported), refused[0] if refused else
+                         Version(text=original[i], why="", adds_facts=False, addresses=addr, claim_ok=True))
                 ladder.append({"text": original[i], "why": "kept your original",
                                "adds_facts": v.adds_facts, "addresses": addr,
                                "fit": fit(original[i], addr), "guard": guard(v), "alternatives": []})

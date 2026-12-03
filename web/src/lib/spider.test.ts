@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TailoredBullet } from "./jobtypes";
-import { altsFor, cycleAlt, pickSteps, rungAt } from "./spider";
+import { altsFor, cycleAlt, pickSteps, refusedWhy, rungAt, shownRung } from "./spider";
 
 const step = (text: string, addresses: number[], ok = true) => ({ text, why: "", adds_facts: false, addresses, guard: { ok, new_tokens: [], claim_ok: true }, fit: 0.5 });
 const bullet = (id: string, steps: ReturnType<typeof step>[], budget = 2): TailoredBullet => ({ bullet_id: id, original: steps[0].text, ladder: steps, lines_budget: budget });
@@ -45,5 +45,27 @@ describe("failed tailoring reasons (F6)", async () => {
     expect(failedWhy("budget")).toBe("Today's AI budget is used up; it resets at midnight UTC.");
     expect(failedWhy("latex_timeout")).toMatch(/didn't compile/);
     expect(failedWhy(undefined)).toBe("Tailoring failed after several tries.");
+  });
+});
+
+describe("refused rungs (e2e-live #8)", () => {
+  const ok = { ok: true, new_tokens: [], claim_ok: true };
+  const r = (text: string, guard: TailoredBullet["ladder"][number]["guard"]) => ({ text, why: "", adds_facts: false, guard, fit: 0.5 });
+  const b: TailoredBullet = { bullet_id: "b", original: "orig", lines_budget: 1, ladder: [
+    r("orig", ok), r("two", ok), r("orig", { ok: false, new_tokens: [], claim_ok: false, reasons: ["claim_check"], unsupported: ["attention to detail", "ownership"] }),
+    r("orig", { ok: false, new_tokens: ["40%"], claim_ok: true, reasons: ["new_number:40%"] }), r("orig", { ok: false, new_tokens: [], claim_ok: false, reasons: ["claim_check"] }),
+  ] };
+  it("shows the nearest lower rung that passed, and says the asked-for rung was refused", () => {
+    expect(shownRung(b, 1)).toEqual({ at: 1, refused: null });
+    expect(shownRung(b, 2)).toEqual({ at: 1, refused: b.ladder[2] });
+    expect(shownRung(b, 4)).toEqual({ at: 1, refused: b.ladder[4] });
+    const none: TailoredBullet = { ...b, ladder: [b.ladder[0], b.ladder[2], b.ladder[2], b.ladder[2], b.ladder[2]] };
+    expect(shownRung(none, 3)).toEqual({ at: 0, refused: none.ladder[3] });
+  });
+  it("names what a refusal added, in the check's own words when it has them", () => {
+    expect(refusedWhy(b.ladder[2].guard)).toBe("it adds “attention to detail”, “ownership”");
+    expect(refusedWhy(b.ladder[3].guard)).toBe("it adds 40%, which isn't in your CV");
+    expect(refusedWhy(b.ladder[4].guard)).toBe("it claims more than your bullet");
+    expect(refusedWhy({ ok: false, new_tokens: [], claim_ok: true, reasons: ["over_budget"] })).toBe("it runs past the bullet's line budget");
   });
 });
