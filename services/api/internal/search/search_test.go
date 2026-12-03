@@ -151,8 +151,9 @@ func TestSearchRanksAndExplains(t *testing.T) {
 		t.Fatalf("order %+v bar %v", res.Results, res.Bar)
 	}
 
-	// Errors: no text, bad days, unknown concept, no profile.
-	for _, q := range []Query{{}, {Text: "x", Days: 31}, {Text: "x", Weights: map[string]float64{"nope": 0.1}}} {
+	// Errors: no text, bad days, a weight out of range, no profile. An
+	// unknown concept is dropped, not an error (spokes test).
+	for _, q := range []Query{{}, {Text: "x", Days: 31}, {Text: "x", Weights: map[string]float64{"practical": 9}}} {
 		var ce *core.Error
 		if _, err := s.Search(ctx, "alice", q); !errors.As(err, &ce) || ce.Code != "invalid" {
 			t.Errorf("%+v: %v", q, err)

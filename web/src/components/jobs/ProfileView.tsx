@@ -3,6 +3,7 @@ import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Arrow, Upload } from "../shell/Icons";
+import { devTools } from "../../lib/devtools";
 import { UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
@@ -115,6 +116,11 @@ function UploadBox({ has }: { has: boolean }) {
     const t = window.setTimeout(() => setStage("done"), fill ? 1800 : 6000);
     return () => window.clearTimeout(t);
   }, [stage, !!fill]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Dev only: walk the stages with made-up counts, no request, and hold on each so it can be looked at.
+  const simulate = () => {
+    setFailed(null); setMsg(null); setGot({ skills: 14, bullets: 22 }); setStage("uploading");
+    (["reading", "skills", "inbox"] as const).forEach((st, i) => window.setTimeout(() => setStage(st), (i + 1) * 4000));
+  };
   const send = async (file: File | undefined) => {
     if (!file) return;
     last.current = file;
@@ -148,6 +154,7 @@ function UploadBox({ has }: { has: boolean }) {
         {sample ? "Read in your browser; nothing is sent. " : "Stored privately; only you and the server read it. "}
         The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.
       </p>
+      {devTools(sample) && <button type="button" className="btn ghost t-tab self-start" onClick={simulate}>Simulate upload</button>}
       {stage && <UploadProgress stage={stage} skills={got?.skills} bullets={got?.bullets} fill={fill} error={failed} onRetry={() => void send(last.current)} />}
       {msg && <p className={`t-meta m-0 ${msg.ok ? "text-match-text" : "text-fault"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
     </div>

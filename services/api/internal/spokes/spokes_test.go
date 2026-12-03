@@ -122,12 +122,13 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 	if err := f.sp.Delete(ctx, "alice", "own:robotics"); codeOf(err) != "not_found" {
 		t.Fatalf("second delete: %v", err)
 	}
-	// An own spoke's weight is bounded by ±1; unknown ids are refused.
+	// An own spoke's weight is bounded by ±1; an unknown id (a spoke since
+	// removed) is dropped, not refused.
 	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{"own:robotics-2": 1.5}}); codeOf(err) != "invalid" {
 		t.Fatalf("weight 1.5: %v", err)
 	}
-	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{"own:nope": 0.2}}); codeOf(err) != "invalid" {
-		t.Fatalf("unknown own id: %v", err)
+	if p, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{"own:nope": 0.2}}); err != nil || len(p.Weights) != 0 {
+		t.Fatalf("unknown own id: %v %v", p.Weights, err)
 	}
 }
 
@@ -268,5 +269,36 @@ func TestReplayDiffJR49(t *testing.T) {
 		if kept == 20 && fmt.Sprint(before) == fmt.Sprint(after) {
 			t.Fatalf("%s: a +0.5 spoke changed nothing", phrase)
 		}
+	}
+}
+
+// A weight id the api does not know (a Job radar dial like "startup", or a
+// stale saved weight) is dropped with a warning: search and PATCH /profile
+// still answer, for a profile with own spokes.
+func TestUnknownWeightIsDroppedNotRejected(t *testing.T) {
+	f := newFixture(t)
+	a, err := f.sp.Add(ctx, "alice", "robotics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.e.Embed.Vectors["graduate engineer"] = testutil.RandUnit(77)
+	w := map[string]float64{"startup": 0.2, a.Spoke.ID: 0.25}
+	res, err := f.srch.Search(ctx, "alice", search.Query{Text: "graduate engineer", Weights: w})
+	if err != nil {
+		t.Fatalf("search with an unknown weight: %v", err)
+	}
+	if len(res.Results) == 0 {
+		t.Fatal("no results")
+	}
+	p, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: w})
+	if err != nil {
+		t.Fatalf("patch with an unknown weight: %v", err)
+	}
+	if _, ok := p.Weights["startup"]; ok || p.Weights[a.Spoke.ID] != 0.25 {
+		t.Fatalf("weights %v", p.Weights)
+	}
+	// A known weight out of range is still an error.
+	if _, err := f.srch.Search(ctx, "alice", search.Query{Text: "graduate engineer", Weights: map[string]float64{a.Spoke.ID: 9}}); codeOf(err) != "invalid" {
+		t.Fatalf("out of range: %v", err)
 	}
 }

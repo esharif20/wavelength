@@ -290,7 +290,7 @@ func (j *JobsRoutes) pushFill(s *Server) http.HandlerFunc {
 			w.WriteHeader(204)
 			return
 		}
-		res, err := j.Fill.Run(r.Context(), req.UID, true)
+		res, skipped, err := j.Fill.RunQueued(r.Context(), req.UID)
 		var ce *core.Error
 		switch {
 		case errors.As(err, &ce) && ce.Code == "not_found":
@@ -298,6 +298,9 @@ func (j *JobsRoutes) pushFill(s *Server) http.HandlerFunc {
 		case err != nil:
 			slog.Warn("fill failed, will retry", "message_id", env.Message.MessageID, "err", err)
 			w.WriteHeader(503)
+		case skipped:
+			slog.Info("fill skipped: this profile state was already filled", "message_id", env.Message.MessageID)
+			w.WriteHeader(204)
 		default:
 			slog.Info("fill done", "open", res.Stats.Open, "passed_rules", res.Stats.PassedRules, "above_bar", res.Stats.AboveBar, "picked", res.Stats.Picked, "delivered", res.Delivered)
 			w.WriteHeader(204)

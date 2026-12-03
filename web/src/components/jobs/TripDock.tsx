@@ -6,6 +6,7 @@ import { RouteDock } from "./RouteDock";
 import { hopCounts, hopOf, HOPS, indexVersion, sweepText, type Hop } from "./idle";
 import type { Load } from "../../lib/jobs";
 import { useReducedMotionPref } from "../../lib/theme";
+import { devTools } from "../../lib/devtools";
 import { Play } from "../shell/Icons";
 import { Segment } from "../bits";
 import { Panel, SampleNote } from "../shell/Panel";
@@ -28,9 +29,12 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
     seen.current = arrivedId;
     if (first || !latestLive || reduceMotion) return;
     setPop(latestLive);
+  }, [arrivedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!pop) return;
     const t = window.setTimeout(() => setPop(null), 2600);
     return () => window.clearTimeout(t);
-  }, [arrivedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pop]);
   const act = activity.state === "ready" ? activity.data : null;
   const h = it?.hops;
   const lastHop = h?.matched && h.delivered ? Date.parse(h.delivered) - Date.parse(h.matched) : undefined;
@@ -41,6 +45,7 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
     {pop && <ArrivalPop it={pop} />}
     <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
       actions={<>
+        {sample && it && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={() => setPop(it)}>Simulate arrival</button>}
         {sample && <SampleNote>Sample timings</SampleNote>}
         {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
       </>}>
