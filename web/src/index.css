@@ -185,6 +185,8 @@ select.field { height: var(--control-h); padding: 0 8px; }
 .pill.match { background: var(--match-tint); color: var(--match-text); }
 .pill.below { background: var(--select); color: var(--ink-soft); }
 .pill.warn { background: var(--route-tint); color: var(--route-text); }
+.dtable tr[data-new] { animation: flash-up 2.4s var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .dtable tr[data-new] { animation: none; background: var(--match-tint); } }
 .company-mark { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-struct); font-weight: 700; letter-spacing: 0; line-height: 1; }
 .source-mark { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
 .pill.fault { background: var(--fault-tint); color: var(--fault-text); }
