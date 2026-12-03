@@ -216,6 +216,34 @@ func TestSearchEvalLive(t *testing.T) {
 	} else {
 		t.Logf("no radar, steered ranker skipped: %v", err)
 	}
+	// The hybrid ranker reads each query against the archive, embeds what
+	// it read (misspellings fixed, places out) and fuses lexical and vector
+	// ranks.
+	lx := NewLexicon(jobs)
+	rankers = append(rankers, struct {
+		name string
+		rank func(jobs []Job, text string, q []float64) []Job
+	}{"hybrid", func(jobs []Job, text string, _ []float64) []Job {
+		p := lx.Read(text)
+		vs, err := ec.Embed(ctx, []string{p.Text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		qv, _ := vec.Normalize(vs[0])
+		ids, _ := lx.Hybrid(p, qv)
+		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Remote {
+			t.Logf("hybrid read %q: terms %v company %q city %q country %q remote %v shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Remote, p.Shown)
+		}
+		byID := make(map[string]Job, len(jobs))
+		for _, j := range jobs {
+			byID[j.EventID] = j
+		}
+		out := make([]Job, len(ids))
+		for n, id := range ids {
+			out[n] = byID[id]
+		}
+		return out
+	}})
 	type agg struct{ p, n, m float64 }
 	for _, r := range rankers {
 		byKind := map[string]*agg{}
