@@ -236,22 +236,25 @@ function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings f
       <tbody>
         {hits.map((h) => (
           <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel} data-new={fresh?.has(h.event_id) || undefined}>
-            <td className="r t-data align-top pt-3">{h.score.toFixed(2)}</td>
+            <td className="r t-data align-top pt-[10px]">{h.score.toFixed(2)}</td>
             <td className="t-body max-w-[560px] whitespace-normal py-2">
               <span className="flex items-start gap-2">
                 <CompanyMark name={h.company.name} logo={h.company.logo} />
-                <span className="min-w-0">
-                  <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
-                    <span className="font-semibold text-ink-strong">{h.title}</span>
-                  </button>
-                  <span className="t-meta block">{h.company.name} · {age(h.published_at)}</span>
-                  <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+                {/* Two lines a row: what and where, then the badges with pay at the end (owner: rows were four lines). */}
+                <span className="result-main">
+                  <span className="result-line">
+                    <button type="button" className="linkbtn min-w-0 truncate text-left" title={h.title} aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
+                      <span className="font-semibold text-ink-strong">{h.title}</span>
+                    </button>
+                    <span className="t-meta flex-none">{h.company.name} · {age(h.published_at)}</span>
+                  </span>
+                  <span className="result-tags">
                     <MatchBadge score={h.score} bar={h.bar} />
                     <RoleBadge title={h.title} />
                     <SourceMark source={h.source} />
                     <BandBadge e={h.eligibility} />
+                    <VerdictNotes verdict={h.verdict} pay={h.pay} />
                   </span>
-                  <VerdictNotes verdict={h.verdict} pay={h.pay} />
                 </span>
               </span>
             </td>
