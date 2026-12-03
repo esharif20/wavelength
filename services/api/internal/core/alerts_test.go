@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -129,5 +130,49 @@ func TestBoardUpgradeRefreshesTheAlertDeliveryAndPushesOnce(t *testing.T) {
 	in, _ := e.Core.Inbox(ctx, "alice", "24h")
 	if len(in.Top) != 1 || in.Top[0].EventID != "li2" || in.FromLinkedIn.Count != 0 {
 		t.Fatalf("inbox %+v", in)
+	}
+}
+
+// TestAlertReplayDiff is JR-37's replay diff: one fictional profile, the same
+// 30 board jobs and 10 alert jobs, with the alert path off (no email-ingest
+// token) and on. The picks must not change; only from_linkedin fills.
+func TestAlertReplayDiff(t *testing.T) {
+	run := func(alerts bool) core.Inbox {
+		e := testutil.New()
+		_, c := profileFor(t, e)
+		if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{DailyCap: ptr(20)}); err != nil {
+			t.Fatal(err)
+		}
+		if alerts {
+			if _, err := e.Core.NewEmailIngestToken(ctx, "alice"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := 0; i < 30; i++ {
+			deliverJob(t, e, fmt.Sprintf("board%02d", i), testutil.Toward(c, 0.4+float64(i)*0.02, uint64(200+i)), job("grad"))
+		}
+		for i := 0; i < 10; i++ {
+			if err := e.Core.HandleMatches(ctx, alertJob(e, fmt.Sprintf("li%02d", i), testutil.Toward(c, 0.3+float64(i)*0.06, uint64(300+i)))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		in, err := e.Core.Inbox(ctx, "alice", "24h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	off, on := run(false), run(true)
+	t.Logf("off: top=%d below=%d from_linkedin=%d; on: top=%d below=%d from_linkedin=%d",
+		len(off.Top), off.Below.Count, off.FromLinkedIn.Count, len(on.Top), on.Below.Count, on.FromLinkedIn.Count)
+	t.Logf("top20 off: %v", ids(off.Top))
+	t.Logf("top20 on:  %v", ids(on.Top))
+	if !eq(ids(off.Top), ids(on.Top)) || off.FromLinkedIn.Count != 0 || on.FromLinkedIn.Count == 0 {
+		t.Fatal("alert path changed the picks or added no LinkedIn group")
+	}
+	for _, it := range on.FromLinkedIn.Items {
+		if it.Score >= it.Threshold || !it.BelowBar {
+			t.Fatalf("above-bar item in from_linkedin: %+v", it)
+		}
 	}
 }
