@@ -276,10 +276,14 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 	// the letter text never rides in a URL, which request logs keep (e2e-live #9).
 	d := store.CoverDials{Warmth: 0.5, Technical: 0.5, Length: 0.5}
 	from := ""
+	var edit core.CoverEdit
 	if r.Method == http.MethodPost {
 		var in struct {
 			Warmth, Technical, Length *float64
 			From                      string `json:"from"`
+			// Spaceship batch 2: rewrite one sentence (from = the text before it), restore a text, or prefetch.
+			Mode  string `json:"mode"`
+			After string `json:"after"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
@@ -294,6 +298,7 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		from = in.From
+		edit.Mode, edit.After = in.Mode, in.After
 	} else {
 		q := r.URL.Query()
 		if q.Has("from") {
@@ -334,7 +339,8 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush()
 	}
-	err := s.Core.StreamCover(r.Context(), uid, r.PathValue("event_id"), d, from, emit)
+	edit.Prefix = from
+	err := s.Core.StreamCoverEdit(r.Context(), uid, r.PathValue("event_id"), d, edit, emit)
 	if err != nil {
 		if !started {
 			writeErr(w, r, err)
