@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useJobs } from "./JobRadar";
-import type { Eligibility, EligibilityBand, EligibilityCheck } from "../../lib/jobtypes";
+import type { Eligibility, EligibilityBand, EligibilityCheck, Pay, Verdict } from "../../lib/jobtypes";
 
 export const BAND_LABEL: Record<EligibilityBand, string> = { eligible: "Eligible", have_a_chance: "Have a chance", blocked: "Blocked", not_checked: "Not checked" };
 const BAND_CLASS: Record<EligibilityBand, string> = { eligible: "match", have_a_chance: "warn", blocked: "fault", not_checked: "below" };
@@ -94,5 +94,29 @@ export function CantApply({ items, onShow }: { items: Blocked[]; onShow(id: stri
         </ul>
       )}
     </>
+  );
+}
+
+const SYM: Record<string, string> = { GBP: "£", USD: "$", EUR: "€" };
+const PERIOD: Record<string, string> = { year: "a year", month: "a month", week: "a week", day: "a day", hour: "an hour" };
+/** "£35k to £60k a year" for the pay an ad states; null when it states none. */
+export function payText(p: Pay | undefined): string | null {
+  if (!p || (p.min == null && p.max == null)) return null;
+  const sym = SYM[p.currency ?? "GBP"] ?? `${p.currency} `;
+  const f = (n: number) => (n >= 10000 ? `${sym}${Math.round(n / 1000)}k` : `${sym}${n}`);
+  const range = p.min != null && p.max != null && p.min !== p.max ? `${f(p.min)} to ${f(p.max)}` : f((p.max ?? p.min)!);
+  return `${range} ${PERIOD[p.period ?? "year"] ?? ""}`.trim();
+}
+
+/** Pay as stated, else "pay not stated" (only when the api says it checked: pay_stated false). Skills you want to learn that the job uses. */
+export function VerdictNotes({ verdict, pay }: { verdict?: Verdict; pay?: Pay }) {
+  const stated = payText(pay);
+  const learn = verdict?.learn ?? [];
+  if (!stated && verdict?.pay_stated !== false && !learn.length) return null;
+  return (
+    <span className="t-meta flex flex-wrap items-center gap-x-3 gap-y-1">
+      {stated ? <span>{stated}</span> : verdict?.pay_stated === false ? <span>pay not stated</span> : null}
+      {learn.length > 0 && <span>uses {learn.join(", ")}, which you want to learn</span>}
+    </span>
   );
 }
