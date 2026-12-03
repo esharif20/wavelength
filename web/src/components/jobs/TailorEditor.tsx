@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PdfSheet } from "./ProfileView";
+import { PdfView } from "../editor/PdfView";
 import { Help } from "../bits/Help";
 import { dragged } from "./FirstRun";
 import { useGhost } from "./IdleStage";
@@ -65,6 +66,16 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const ghost = useGhost("wl.ghost.tailor");
   const [applied, setApplied] = useState<{ busy: boolean; done: boolean; err?: string }>({ busy: false, done: false });
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
+  // The stage's paper: the render's bytes drawn in place (double-buffered), so a new render replaces the page
+  // without the iframe's blank reload. Without the editor api (the sample) the iframe stays.
+  const [paper, setPaper] = useState<ArrayBuffer | null>(null);
+  const editorApi = api.cvEditor;
+  useEffect(() => {
+    if (!render.out?.pdf_url || !editorApi || sample) return;
+    const ac = new AbortController();
+    editorApi.tailoredPdf(eventId, ac.signal).then(setPaper, () => setPaper(null));
+    return () => ac.abort();
+  }, [render.out?.pdf_url, editorApi, sample, eventId]);
 
   const root = useRef<HTMLDivElement>(null);
   const lastWheel = useRef(0);
@@ -308,7 +319,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           </div>
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
-              <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
+              paper
+                ? <div className="h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
+                : <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
             ) : (
               <div className="paper">
                 {[...new Set(bullets.map((b) => b.section))].map((s) => (
