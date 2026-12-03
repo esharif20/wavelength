@@ -33,7 +33,7 @@ const Days = search.MaxDays
 
 const deliveryLookup = 500
 
-var shortlisted = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+var shortlisted = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "assessment": true, "interview": true}
 
 // Embedder embeds skill names to compare with bullet vectors.
 type Embedder interface {

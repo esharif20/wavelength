@@ -258,7 +258,7 @@ type TasteResult struct {
 	Proposals []Proposal `json:"proposals"`
 }
 
-var keptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+var keptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "assessment": true, "interview": true}
 
 func round2(x float64) float64 { return math.Round(x*100) / 100 }
 func round4(x float64) float64 { return math.Round(x*1e4) / 1e4 }

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -382,7 +383,24 @@ func main() {
 		srv.Extra = append(srv.Extra, (&emailingest.Routes{Svc: ei, Tokens: svc}).Register)
 	}
 	// JR-70 recruiting mail from the owner's Gmail accounts (lane mail).
-	srv.Extra = append(srv.Extra, (&mail.Routes{Accounts: svc, Now: time.Now}).Register)
+	{
+		mc := &mail.Consumer{Records: mail.FirestoreRecords{C: fs}, Apps: svc, Budget: mail.FirestoreBudget{C: fs}, Now: time.Now,
+			DailyCalls: envInt("MAIL_DAILY_CALLS", 20), Ceiling: int64(envInt("GEMINI_MONTHLY_MICRO_USD", 5000000)),
+			MaxOutput: envInt("MAIL_MAX_OUTPUT_TOKENS", 1024)}
+		// Gemini on Vertex EU reads only the mail the rules cannot settle;
+		// without it (the local stack) such mail is kept as unsettled.
+		if authMode == "firebase" && os.Getenv("MAIL_MODEL_DISABLED") != "1" {
+			hc, err := google.DefaultClient(ctx, "https://www.googleapis.com/auth/cloud-platform")
+			if err != nil {
+				fatal("vertex credentials", err)
+			}
+			hc.Timeout = 60 * time.Second
+			mc.Model = &mail.Vertex{HTTP: hc, Project: project, Location: env("VERTEX_LOCATION", "eu"),
+				Model: env("GEMINI_MODEL", "gemini-3.1-flash-lite"), MaxOutput: mc.MaxOutput}
+		}
+		svc.MailDelete = mc.Records.DeleteAll
+		srv.Extra = append(srv.Extra, (&mail.Routes{Accounts: svc, Topic: psPublisher{ps.Publisher(env("MAIL_TOPIC", "mail.events"))}, Consumer: mc, Now: time.Now}).Register)
+	}
 	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
 	// JR-55 the three process-power loops (lane alerts).
 	srv.Extra = append(srv.Extra, (&loops.Routes{Svc: &loops.Service{Store: svc.Store, Sightings: loops.FirestoreSightings{C: fs}, Now: time.Now}}).Register)
@@ -412,4 +430,12 @@ func cachedMean(a *search.Archive, ttl time.Duration) func(context.Context) ([]f
 		mean, at = m, time.Now()
 		return mean, nil
 	}
+}
+
+// envInt reads a positive integer from the environment, else def.
+func envInt(k string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+		return n
+	}
+	return def
 }
