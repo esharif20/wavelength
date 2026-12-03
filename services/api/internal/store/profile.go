@@ -142,6 +142,44 @@ type Application struct {
 	// TailorRequested marks that tailor.requests was published, so a second
 	// shortlist does not publish again.
 	TailorRequested bool `firestore:"tailor_requested" json:"-"`
+	// Outcome is "offer" or "rejected", set only when the owner confirms a
+	// proposal from email (JR-70); never automatic.
+	Outcome *string `firestore:"outcome,omitempty" json:"outcome"`
+	// Mail is what the latest recruiting email said about this application.
+	Mail *MailNote `firestore:"mail,omitempty" json:"mail"`
+	// FromEmail marks an application created from an email, not a job card.
+	FromEmail bool `firestore:"from_email,omitempty" json:"from_email,omitempty"`
+	// Calendar holds the events the Gmail script wrote for this
+	// application, keyed by kind (assessment|interview).
+	Calendar map[string]CalendarEntry `firestore:"calendar,omitempty" json:"-"`
+}
+
+// CalendarEntry is one event the calendar-writer account's script made.
+type CalendarEntry struct {
+	EventID   string    `firestore:"event_id" json:"event_id"`
+	Version   string    `firestore:"version" json:"version"`
+	WrittenBy string    `firestore:"written_by" json:"written_by"`
+	WrittenAt time.Time `firestore:"written_at" json:"written_at"`
+	Deleted   bool      `firestore:"deleted,omitempty" json:"deleted,omitempty"`
+}
+
+// MailNote is the part of a recruiting email that is kept: extracted
+// fields and one quoted sentence, never the text.
+type MailNote struct {
+	Label    string `firestore:"label" json:"label"`
+	Sentence string `firestore:"sentence" json:"sentence"`
+	Platform string `firestore:"platform,omitempty" json:"platform,omitempty"`
+	// Deadline is resolved against the email's date; DeadlineFound false
+	// means the mail named none we could read ("deadline not found").
+	Deadline         *time.Time `firestore:"deadline,omitempty" json:"deadline"`
+	DeadlineFound    bool       `firestore:"deadline_found" json:"deadline_found"`
+	DeadlineSentence string     `firestore:"deadline_sentence,omitempty" json:"deadline_sentence,omitempty"`
+	// EventStart is an interview's start time, when the mail gives one.
+	EventStart *time.Time `firestore:"event_start,omitempty" json:"event_start"`
+	// Link is shown with its host and never fetched.
+	Link     string    `firestore:"link,omitempty" json:"link"`
+	LinkHost string    `firestore:"link_host,omitempty" json:"link_host,omitempty"`
+	At       time.Time `firestore:"at" json:"at"`
 }
 
 // UserDocID is {uid}__{event_id}, the id of applications and tailorings.
@@ -256,6 +294,8 @@ type EmailAccount struct {
 	LastReceivedAt *time.Time `firestore:"last_received_at,omitempty" json:"last_received_at"`
 	// Calendar marks the one account whose script creates calendar events.
 	Calendar bool `firestore:"calendar" json:"calendar"`
+	// LastWrittenAt is when that script last wrote a calendar event.
+	LastWrittenAt *time.Time `firestore:"last_written_at,omitempty" json:"last_written_at"`
 	// DryRun counts what the rules made of mail posted with the dry-run
 	// header: nothing else is kept from those posts.
 	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`

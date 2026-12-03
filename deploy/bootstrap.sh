@@ -50,7 +50,7 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 
@@ -89,6 +89,10 @@ project_role "$(sa ingest)" roles/datastore.user
 # events.raw, and POST /check-now runs the ingest-tick Scheduler job.
 topic_pub tailor.requests "$(sa api)"
 topic_pub profile.fill "$(sa api)"
+# JR-70: api publishes recruiting mail to mail.events and reads the mail
+# rules cannot settle with Gemini on Vertex EU (own daily cap).
+topic_pub mail.events "$(sa api)"
+project_role "$(sa api)" roles/aiplatform.user
 topic_pub events.raw "$(sa api)"
 project_role "$(sa api)" roles/cloudscheduler.jobRunner
 # api sends web push notifications through FCM (JR-32a).
@@ -132,6 +136,7 @@ g iam service-accounts add-iam-policy-binding "$PUSH_SA" \
 topic_pub matches.dlq "$PUBSUB_AGENT"
 topic_pub tailor.dlq "$PUBSUB_AGENT"
 topic_pub profile.fill.dlq "$PUBSUB_AGENT"
+topic_pub mail.events.dlq "$PUBSUB_AGENT"
 
 log "sandbox HMAC secret"
 if ! g secrets describe SANDBOX_HMAC_KEY >/dev/null 2>&1; then

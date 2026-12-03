@@ -39,6 +39,9 @@ export interface Profile {
   fill_stats?: FillStats;
   /** JR-49: spokes the owner added by typing a phrase; their weights live in `weights` under the spoke id. */
   own_spokes?: OwnSpoke[];
+  /** JR-59: phrases that hide jobs (like own spokes, but pushing away), and skills you want to learn. */
+  avoid?: OwnSpoke[];
+  learn?: string[];
   /** JR-69: is the calendar feed in use, and when a calendar app last fetched it. */
   calendar_active?: boolean;
   last_fetched_at?: string;
@@ -115,7 +118,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   evidence_score?: number;
   /** JR-60: the ad's stated must-haves held against the owner's facts. Inbox items carry it inside `verdict` once JR-59 lands. */
   eligibility?: Eligibility;
-  verdict?: { show?: boolean; reason?: string; eligibility?: Eligibility };
+  /** JR-59: the one verdict. Lists carry only show=true; `learn` are skills you want to learn that this job uses. */
+  verdict?: Verdict;
   /** Other places this posting was seen (e.g. LinkedIn), with when; absent until the api sends them. */
   sightings?: { linkedin_at?: string; lead_s?: number };
 }
@@ -127,7 +131,7 @@ export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.r
 
 /** `older`: open jobs delivered in the last 30 days but posted before the window ("older, still open"). */
 /** `spoke_ids` is the order of every ed[] and bd[] (curated dials, then own spokes); `dots` are the profile subscription's. */
-export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots }
+export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots }
 
 export interface ApplicationRow extends Application { event_id: string; event: JobEvent }
 
@@ -218,7 +222,7 @@ export interface SourceSweep {
 }
 /** JR-69 GET /activity/summary: today's funnel counted by the api, so a capped event list cannot make it low. */
 export interface ActivitySummary { scanned: number; passed: number; above: number; picked: number; removed_by_reason: Record<string, number> }
-export type LabelVerdict = "show_anyway" | "wrong_level" | "wrong_country" | "not_relevant";
+export type LabelVerdict = "show_anyway" | "wrong_level" | "wrong_country" | "not_relevant" | "wrong_field" | "wrong_industry" | "not_eligible" | "pay_too_low" | "good_fit";
 
 export interface Activity { events: ActivityEvent[]; sources: SourceSweep[]; deliveries?: unknown[] }
 
@@ -240,16 +244,16 @@ export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[
 /** JR-54 GET /market/next: one job in a skill's what-if preview, scored before and after. */
 export interface NextJob { event_id: string; title: string; company: string; before: number; after: number }
 /** One skill to add: near misses asking for it, lifted over the bar, picks dropped under it. */
-export interface NextSkill { skill: string; asked: number; lifted: number; dropped: number; best_score: number; examples: NextJob[]; gained: NextJob[] }
+export interface NextSkill { wanted?: boolean; skill: string; asked: number; lifted: number; dropped: number; best_score: number; examples: NextJob[]; gained: NextJob[] }
 export interface MarketNext { threshold: number; jobs: number; above: number; near_miss: number; margin: number; skills: NextSkill[] }
 
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
 /** `role_types` replaces the profile's list for this query only. */
-export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
-export interface SearchHit extends Judged { eligibility?: Eligibility; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
+export interface SearchRequest { sort?: "" | "pay"; text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
+export interface SearchHit extends Judged { eligibility?: Eligibility; verdict?: Verdict; pay?: Pay; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface Evidence { bullet_id: string; score: number }
-export interface SearchResult { cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number }
+export interface SearchResult { cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number; hidden_by?: Record<string, number> }
 export interface CheckNow { started: boolean }
 
 /** JR-60 eligibility: a band and the ad's own sentence, never a percentage. */
@@ -262,3 +266,12 @@ export interface Facts {
   right_to_work: string[] | null; needs_sponsorship: boolean | null; nationalities: string[] | null; clearances: string[] | null; languages: string[] | null; years_experience: number | null;
 }
 export const NO_FACTS: Facts = { degree_level: "", degree_subject: "", degree_class: "", grad_year: 0, right_to_work: null, needs_sponsorship: null, nationalities: null, clearances: null, languages: null, years_experience: null };
+
+/** JR-70: one Gmail account's script. The token is shown once, when the account is made or its token rotated. */
+export interface MailCounts { received: number; by_rules: number; needs_model: number; by_label: Record<string, number>; since?: string; latest_at?: string }
+export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; calendar: boolean; dry_run?: MailCounts | null }
+export interface EmailAccounts { accounts: EmailAccount[]; max: number }
+
+/** JR-59. `reason` is why a job is hidden (avoid, interest, eligibility, or a rule name); `pay_stated` false reads "pay not stated". */
+export interface Verdict { show?: boolean; reason?: string; avoided?: string; eligibility?: Eligibility; learn?: string[]; pay_stated?: boolean }
+export interface Pay { min?: number; max?: number; currency?: string; period?: "year" | "month" | "week" | "day" | "hour" }

@@ -6,7 +6,7 @@ import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
-import type { OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
@@ -112,6 +112,19 @@ export function createSampleStore(): JobsApi {
   let profile: Profile | null = clone(SAMPLE_PROFILE);
   let tex = SAMPLE_TEX;
   let facts: Facts = { ...NO_FACTS };
+  // JR-59: phrases that fold jobs away, and skills the owner wants to learn.
+  // JR-70: two sample Gmail accounts, one with a dry-run count, so the panel can be seen without a backend.
+  let accounts: EmailAccount[] = [
+    { id: "acc-main", label: "Personal Gmail", created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), calendar: true,
+      dry_run: { received: 14, by_rules: 11, needs_model: 3, by_label: { applied: 6, assessment: 2, interview: 1, rejected: 2 }, since: new Date(Date.now() - 5 * 86400e3).toISOString(), latest_at: new Date(Date.now() - 3 * 3600e3).toISOString() } },
+    { id: "acc-uni", label: "University", created_at: new Date(Date.now() - 4 * 86400e3).toISOString(), last_received_at: null, calendar: false, dry_run: null },
+  ];
+  let avoid: OwnSpoke[] = [];
+  let learn: string[] = [];
+  const avoidOf = (e: JobEvent) => { const hay = `${e.title} ${e.company?.name ?? ""} ${(e.requirements ?? []).join(" ")}`.toLowerCase(); return avoid.find((a) => a.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).every((w) => hay.includes(w.replace(/(ing|ers|er|s)$/, "")))); };
+  // Pay is stated on some postings (the sample: every other one), in GBP a year.
+  const payOf = (id: string): Pay | undefined => (seed(id + "pay") % 2 === 0 ? { min: 30000 + ((seed(id + "lo") >>> 7) % 8) * 2500, max: 45000 + ((seed(id + "hi") >>> 9) % 8) * 5000, currency: "GBP", period: "year" } : undefined);
+  const verdictOf = (j: { event_id: string; event: JobEvent }, el: Eligibility): Verdict => { const av = avoidOf(j.event); const sk = j.event.skills ?? []; return { show: !av, ...(av ? { reason: "avoid", avoided: av.label } : {}), eligibility: el, learn: learn.filter((l) => sk.some((x) => x.toLowerCase() === l.toLowerCase())), pay_stated: !!payOf(j.event_id) }; };
   const elig = (title: string) => assess(statedFor(title), facts);
   // The calibrated bar is 0.69; the sample is scored against it like real data.
   const BAR = 0.69;
@@ -157,7 +170,7 @@ export function createSampleStore(): JobsApi {
   const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
   let calendarOn = false;
   const labels: { eventId: string; verdict: string }[] = [];
-  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), calendar_active: calendarOn, ...(calendarOn ? { last_fetched_at: new Date(Date.now() - 2 * 3600e3).toISOString() } : {}) });
+  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), avoid: clone(avoid), learn: [...learn], calendar_active: calendarOn, ...(calendarOn ? { last_fetched_at: new Date(Date.now() - 2 * 3600e3).toISOString() } : {}) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -201,6 +214,17 @@ export function createSampleStore(): JobsApi {
       const hit = words.length ? jobs.filter((j) => { const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : [];
       return delay({ count: hit.length, titles: hit.slice(0, 3).map((j) => j.event.title) }, 150);
     },
+    async addAvoid(label) {
+      need();
+      const l = label.trim();
+      if (l.length < 2 || l.length > 40) throw new ApiRequestError(400, "bad_label", "A phrase is 2 to 40 characters.");
+      if (avoid.length >= 8) throw new ApiRequestError(409, "too_many_spokes", "You can avoid up to 8 phrases.");
+      const a: OwnSpoke = { id: `avoid:${l.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, label: l, created_at: new Date().toISOString() };
+      avoid = [...avoid.filter((x) => x.id !== a.id), a];
+      return delay(clone(a));
+    },
+    async removeAvoid(id) { need(); avoid = avoid.filter((a) => a.id !== id); return delay(undefined); },
+    async putLearn(skills) { need(); learn = [...new Set(skills.map((x) => x.trim()).filter(Boolean))].slice(0, 20); return delay({ skills: [...learn] }); },
     async removeSpoke(id) {
       need();
       own = own.filter((s) => s.id !== id);
@@ -219,7 +243,10 @@ export function createSampleStore(): JobsApi {
     async inbox() {
       const p = need();
       const allow = p.rules?.role_types ?? [];
-      const live = jobs.filter((j) => j.application?.state !== "skipped" && (!allow.length || (allow as string[]).includes(roleType(j.event.title, j.event.seniority)))).sort((a, b) => b.score - a.score);
+      const inRoles = jobs.filter((j) => j.application?.state !== "skipped" && (!allow.length || (allow as string[]).includes(roleType(j.event.title, j.event.seniority))));
+      // JR-59: jobs your avoid phrases match are not listed; the count says so.
+      const live = inRoles.filter((j) => !avoidOf(j.event)).sort((a, b) => b.score - a.score);
+      const hidden_by: Record<string, number> = inRoles.length - live.length ? { avoid: inRoles.length - live.length } : {};
       const above = live.filter((j) => j.score >= p.threshold);
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
@@ -234,8 +261,8 @@ export function createSampleStore(): JobsApi {
         // The sample ranks by score alone, so it sends the bullets but no evidence_score to order by.
         return { evidence: sc };
       };
-      const dots = (j: InboxItem): InboxItem => ({ ...j, eligibility: elig(j.event.title), dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
-      return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
+      const dots = (j: InboxItem): InboxItem => ({ ...j, eligibility: elig(j.event.title), verdict: verdictOf(j, elig(j.event.title)), dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
+      return delay(clone({ hidden_by, top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {
       // The api keys pasted jobs "paste:<hash>" (core/jobs.go); the views tell them apart by it.
@@ -355,7 +382,7 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
-    async search({ text, weights, days = 30, all = false, role_types }) {
+    async search({ text, weights, days = 30, all = false, role_types, sort }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -371,7 +398,7 @@ export function createSampleStore(): JobsApi {
         event_id, title: e.title, company: e.company ?? { id: "", name: "" }, url: e.url, published_at: e.published_at, source: e.source, skills: e.skills,
         score: r4(score), bar: p.threshold, gap: r4(score - p.threshold),
         // Rules first, as in the matcher: a removed job shows its score but is never above the bar.
-        eligibility: elig(e.title),
+        eligibility: elig(e.title), verdict: verdictOf({ event_id, event: e }, elig(e.title)), ...(payOf(event_id) ? { pay: payOf(event_id) } : {}),
         outcome: e.lifecycle === "closed" ? "closed" : rule ? "removed" : score >= p.threshold ? "above_bar" : "below_bar", ...(rule ? { rule } : {}),
       });
       const scored: SearchHit[] = [];
@@ -384,14 +411,16 @@ export function createSampleStore(): JobsApi {
       for (const r of removed) scored.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
       // As the api: rules apply unless `all`, and the window is the posting's own date.
       const results: SearchHit[] = [], older: SearchHit[] = [];
-      let hidden = 0;
-      for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => b.score - a.score)) {
+      let hidden = 0, avoided = 0;
+      const byPay = (h: SearchHit) => (h.pay?.max ?? -1);
+      for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => (sort === "pay" ? byPay(b) - byPay(a) || b.score - a.score : b.score - a.score))) {
+        if (!all && h.verdict?.reason === "avoid") { avoided++; continue; }
         const allow: string[] = role_types ?? p.rules?.role_types ?? [];
         if (!all && (h.outcome === "removed" || (allow.length && !allow.includes(roleType(h.title))))) { hidden++; continue; }
         const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
         (posted === "old" ? older : results).push({ ...h, posted });
       }
-      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden, spoke_ids: ids(), dots: subDots() }, 200);
+      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden, ...(avoided ? { hidden_by: { avoid: avoided } } : {}), spoke_ids: ids(), dots: subDots() }, 200);
     },
     async checkNow() {
       need();
@@ -414,6 +443,26 @@ export function createSampleStore(): JobsApi {
       return { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length, removed_by_reason: by };
     },
     async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
+    async emailAccounts() { need(); return delay({ max: 3, accounts: clone(accounts) }); },
+    async addEmailAccount(label) {
+      need();
+      const l = label.trim();
+      if (!l) throw new ApiRequestError(400, "invalid", "Give the account a label.");
+      if (accounts.length >= 3) throw new ApiRequestError(409, "too_many_spokes", "Up to 3 Gmail accounts.");
+      const account: EmailAccount = { id: hex(8), label: l, created_at: new Date().toISOString(), last_received_at: null, calendar: accounts.length === 0, dry_run: null };
+      accounts = [...accounts, account];
+      return delay({ account: clone(account), token: hex(24) + hex(24) });
+    },
+    async editEmailAccount(id, b) {
+      need();
+      if (!accounts.some((x) => x.id === id)) throw new ApiRequestError(404, "not_found", "No such account.");
+      // One calendar writer: turning it on for one turns it off for the rest.
+      accounts = accounts.map((x) => (x.id === id ? { ...x, ...(b.label !== undefined ? { label: b.label } : {}), ...(b.calendar !== undefined ? { calendar: b.calendar } : {}) } : b.calendar ? { ...x, calendar: false } : x));
+      return delay(clone(accounts.find((x) => x.id === id)!));
+    },
+    async deleteEmailAccount(id) { need(); accounts = accounts.filter((x) => x.id !== id); return delay(undefined); },
+    async rotateEmailAccountToken(id) { need(); if (!accounts.some((x) => x.id === id)) throw new ApiRequestError(404, "not_found", "No such account."); return delay({ token: hex(24) + hex(24) }); },
+    async resetDryRun(id) { need(); accounts = accounts.map((x) => (x.id === id ? { ...x, dry_run: null } : x)); return delay(undefined); },
     async emailIngestToken() { need(); return delay({ token: hex(24) + hex(24) }); },
     async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
@@ -504,7 +553,7 @@ export function createSampleStore(): JobsApi {
       for (const j of pool) for (const sk of j.event.skills ?? []) if (!covered(sk).covered) by.set(sk, [...(by.get(sk) ?? []), j]);
       const skills = [...by].map(([skill, js], i) => {
         const gained = js.slice(0, 6).map((j, k) => ({ event_id: j.event_id, title: j.event.title, company: j.event.company?.name ?? "", before: +(bar - 0.01 - 0.01 * k).toFixed(4), after: +(bar + 0.02 + 0.01 * ((k + i) % 3)).toFixed(4) }));
-        return { skill, asked: js.length, lifted: gained.length, dropped: 0, best_score: covered(skill).score ?? 0.3, examples: gained.slice(0, 3), gained };
+        return { wanted: learn.some((l) => l.toLowerCase() === skill.toLowerCase()), skill, asked: js.length, lifted: gained.length, dropped: 0, best_score: covered(skill).score ?? 0.3, examples: gained.slice(0, 3), gained };
       }).sort((a, b) => b.lifted - a.lifted || b.asked - a.asked || a.skill.localeCompare(b.skill)).slice(0, 10);
       return delay({ threshold: bar, jobs: pool.length, above: Math.min(8, pool.length), near_miss: new Set(skills.flatMap((s) => s.gained.map((g) => g.event_id))).size, margin: 0.08, skills });
     },

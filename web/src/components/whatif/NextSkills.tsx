@@ -11,7 +11,7 @@ const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
  * would lift over it. Opening a skill shows that what-if inline: every job it lifts, score before and after.
  * `load` is GET /market/next, injected like WhatIfPanel's.
  */
-export function NextSkills({ load, bare }: { load(): Promise<MarketNext>; bare?: boolean }) {
+export function NextSkills({ load, bare, want }: { load(): Promise<MarketNext>; bare?: boolean; /** JR-59 "I want this": add the skill to the ones you want to learn (PUT /profile/learn). */ want?(skill: string): Promise<void> }) {
   const [data, setData] = useState<MarketNext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export function NextSkills({ load, bare }: { load(): Promise<MarketNext>; bare?:
         )}
         {data && data.skills.length > 0 && (
           <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Skills to add, most jobs gained first">
-            {data.skills.map((s) => <Row key={s.skill} s={s} open={open === s.skill} onToggle={() => setOpen(open === s.skill ? null : s.skill)} />)}
+            {data.skills.map((s) => <Row key={s.skill} s={s} open={open === s.skill} onToggle={() => setOpen(open === s.skill ? null : s.skill)} want={want} />)}
           </ol>
         )}
       </div>
@@ -48,7 +48,9 @@ export function NextSkills({ load, bare }: { load(): Promise<MarketNext>; bare?:
   return bare ? <section aria-label="What to learn next">{body}</section> : <Panel title="What to learn or put on your CV next">{body}</Panel>;
 }
 
-function Row({ s, open, onToggle }: { s: NextSkill; open: boolean; onToggle(): void }) {
+function Row({ s, open, onToggle, want }: { s: NextSkill; open: boolean; onToggle(): void; want?(skill: string): Promise<void> }) {
+  const [wanted, setWanted] = useState(!!s.wanted);
+  const [saving, setSaving] = useState(false);
   const id = `next-${s.skill.replace(/[^a-z0-9]+/gi, "-")}`;
   return (
     <li className="border-b pb-2" style={{ borderColor: "var(--line-soft)" }}>
@@ -61,6 +63,12 @@ function Row({ s, open, onToggle }: { s: NextSkill; open: boolean; onToggle(): v
         </span>
         <span className="t-meta mt-1 block clamp-2">{s.examples.map((e) => `${e.title}${e.company ? ` at ${e.company}` : ""}`).join(" · ")}</span>
       </button>
+      {want && (
+        <div className="px-2 pt-1">
+          <button type="button" className="btn ghost t-tab" disabled={wanted || saving} aria-label={wanted ? `${s.skill} is on your learn list` : `I want ${s.skill}`}
+            onClick={() => { setSaving(true); want(s.skill).then(() => setWanted(true), () => {}).finally(() => setSaving(false)); }}>{wanted ? "On your learn list" : "I want this"}</button>
+        </div>
+      )}
       {open && (
         <div id={id} className="px-2 pt-1">
           <table className="w-full">

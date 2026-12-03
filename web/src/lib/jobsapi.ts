@@ -1,4 +1,4 @@
-import { NO_FACTS, type Facts } from "./jobtypes";
+import { NO_FACTS, type EmailAccount, type EmailAccounts, type Facts } from "./jobtypes";
 import type { ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
@@ -69,6 +69,13 @@ export interface JobsApi {
   deleteCalendarToken(): Promise<void>;
   /** JR-34: a new token for the Gmail script that forwards LinkedIn alerts (rotates any old one). */
   emailIngestToken(): Promise<{ token: string }>;
+  /** JR-70: up to `max` labelled Gmail accounts, each with its own token (shown once), one of them the calendar writer. */
+  emailAccounts(): Promise<EmailAccounts>;
+  addEmailAccount(label: string): Promise<{ account: EmailAccount; token: string }>;
+  editEmailAccount(id: string, b: { label?: string; calendar?: boolean }): Promise<EmailAccount>;
+  deleteEmailAccount(id: string): Promise<void>;
+  rotateEmailAccountToken(id: string): Promise<{ token: string }>;
+  resetDryRun(id: string): Promise<void>;
   /** JR-34: turn LinkedIn alert ingest off. */
   deleteEmailIngestToken(): Promise<void>;
   /** The api's base URL, for links a calendar app subscribes to. */
@@ -94,6 +101,10 @@ export interface JobsApi {
   /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
   addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
   removeSpoke(id: string): Promise<void>;
+  /** JR-59: phrases that fold matching jobs away; skills you want to learn (PUT replaces the list). */
+  addAvoid(label: string): Promise<OwnSpoke>;
+  removeAvoid(id: string): Promise<void>;
+  putLearn(skills: string[]): Promise<{ skills: string[] }>;
   /** JR-58: what a phrase would match, before it is added (GET /profile/spokes/preview?label=). */
   previewSpoke(label: string): Promise<SpokePreview>;
 }
@@ -124,7 +135,7 @@ export function normInbox(inb: Inbox): Inbox {
     return x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
   };
   const linkedin = (inb as { from_linkedin?: { items?: InboxItem[] | null } | null }).from_linkedin;
-  return { ...orNone(inb, "spoke_ids"), top: list(inb.top).map(one), below: { count: inb.below?.count ?? 0, items: list(inb.below?.items).map(one) },
+  return { ...orNone(inb, "spoke_ids"), hidden_by: inb.hidden_by ?? {}, top: list(inb.top).map(one), below: { count: inb.below?.count ?? 0, items: list(inb.below?.items).map(one) },
     older: { count: inb.older?.count ?? 0, items: list(inb.older?.items).map(one) },
     ...(linkedin ? { from_linkedin: { ...linkedin, items: list(linkedin.items).map(one) } } : {}) };
 }
@@ -133,7 +144,7 @@ export function normInbox(inb: Inbox): Inbox {
 export const normFacts = (f: Partial<Facts> | null | undefined): Facts => ({ ...NO_FACTS, ...(f ?? {}), right_to_work: f?.right_to_work ?? null, nationalities: f?.nationalities ?? null, clearances: f?.clearances ?? null, languages: f?.languages ?? null, needs_sponsorship: f?.needs_sponsorship ?? null, years_experience: f?.years_experience ?? null });
 
 export const normSearch = (r: SearchResult): SearchResult => {
-  const hit = (h: SearchHit) => withDots({ ...orNone(h, "skills"), ...(h.company !== undefined ? { company: normCompany(h.company) as SearchHit["company"] } : {}) });
+  const hit = (h: SearchHit) => withDots({ ...orNone(h, "skills"), eligibility: h.eligibility ?? h.verdict?.eligibility, ...(h.company !== undefined ? { company: normCompany(h.company) as SearchHit["company"] } : {}) });
   return { ...orNone(r, "spoke_ids"), results: list(r.results).map(hit), ...(r.older !== undefined ? { older: list(r.older).map(hit) } : {}) };
 };
 export const normActivity = (a: Activity): Activity => ({ ...orNone(a, "deliveries"), events: list(a.events).map((e) => (e.company !== undefined ? { ...e, company: normCompany(e.company) as ActivityEvent["company"] } : e)), sources: list(a.sources) });
@@ -156,7 +167,7 @@ export function modernWeights(w: Record<string, number> | null | undefined): Rec
   return out;
 }
 export function normProfile(p: Profile): Profile {
-  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: modernWeights(p.weights), ...(p.own_spokes === null ? { own_spokes: [] } : {}),
+  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: modernWeights(p.weights), ...(p.own_spokes === null ? { own_spokes: [] } : {}), ...(p.avoid === null ? { avoid: [] } : {}), ...(p.learn === null ? { learn: [] } : {}),
     ...(p.rules ? { rules: { ...p.rules, ...(p.rules.role_types === null ? { role_types: [] } : {}), ...(p.rules.fields === null ? { fields: [] } : {}) } } : {}) };
 }
 
@@ -168,6 +179,12 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
     emailIngestToken: () => call("POST", "/email-ingest/token"),
+    emailAccounts: () => call<EmailAccounts>("GET", "/email-ingest/accounts").then((r) => ({ max: r.max ?? 3, accounts: (r.accounts ?? []).map((x) => ({ ...x, last_received_at: x.last_received_at ?? null, dry_run: x.dry_run ? { ...x.dry_run, by_label: x.dry_run.by_label ?? {} } : null })) })),
+    addEmailAccount: (label) => call("POST", "/email-ingest/accounts", { label }),
+    editEmailAccount: (id, b) => call("PATCH", `/email-ingest/accounts/${enc(id)}`, b),
+    deleteEmailAccount: (id) => call("DELETE", `/email-ingest/accounts/${enc(id)}`),
+    rotateEmailAccountToken: (id) => call("POST", `/email-ingest/accounts/${enc(id)}/token`),
+    resetDryRun: (id) => call("DELETE", `/email-ingest/accounts/${enc(id)}/dry-run`),
     deleteEmailIngestToken: () => call("DELETE", "/email-ingest/token"),
     whatIf: (skills) => call<WhatIfResult>("POST", "/whatif", { skills }).then((r) => ({ ...r, skills: list(r.skills) })),
     taste: () => call<TasteResult>("GET", "/taste").then(normTaste),
@@ -210,6 +227,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     addSpoke: (label) => call<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>("POST", "/profile/spokes", { label }).then((r) => orNone(r, "spoke_ids")),
     previewSpoke: (label) => call<SpokePreview>("GET", `/profile/spokes/preview?label=${encodeURIComponent(label)}`).then((r) => ({ count: r.count ?? 0, titles: r.titles ?? [] })),
     removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
+    addAvoid: (label) => call<OwnSpoke>("POST", "/profile/avoid", { label }),
+    removeAvoid: (id) => call("DELETE", `/profile/avoid/${enc(id)}`),
+    putLearn: (skills) => call<{ skills: string[] }>("PUT", "/profile/learn", { skills }).then((r) => ({ skills: r.skills ?? [] })),
   };
 }
 

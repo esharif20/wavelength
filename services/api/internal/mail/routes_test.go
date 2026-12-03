@@ -26,7 +26,9 @@ type env struct {
 
 var alice = map[string]string{"X-Dev-User": "alice"}
 
-func newEnv(t *testing.T, cv bool) env {
+func newEnv(t *testing.T, cv bool) env { return newEnvWith(t, cv, nil) }
+
+func newEnvWith(t *testing.T, cv bool, wire func(*mail.Routes)) env {
 	t.Helper()
 	e := testutil.New()
 	signer := &auth.Signer{Key: []byte("0123456789abcdef0123456789abcdef")}
@@ -34,9 +36,13 @@ func newEnv(t *testing.T, cv bool) env {
 		Auth: &auth.Authenticator{Mode: "dev", Users: e.Store, Sandbox: signer, Now: e.Clock.Now}, Origins: []string{"*"}}
 	_ = e.Store.PutUser(context.Background(), "alice", store.User{Allowlisted: true})
 	_ = e.Store.PutUser(context.Background(), "eve", store.User{Allowlisted: false})
+	rt := &mail.Routes{Accounts: e.Core, Now: e.Clock.Now}
+	if wire != nil {
+		wire(rt)
+	}
 	srv.Extra = append(srv.Extra,
 		(&emailingest.Routes{Svc: &emailingest.Service{Events: e.Events, Now: e.Clock.Now}, Tokens: e.Core}).Register,
-		(&mail.Routes{Accounts: e.Core, Now: e.Clock.Now}).Register)
+		rt.Register)
 	v := env{e, srv.Handler()}
 	if cv {
 		b, _ := json.Marshal(map[string]string{"tex": "\\documentclass{article}"})

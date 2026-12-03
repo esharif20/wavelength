@@ -96,7 +96,7 @@ type Service struct {
 	Now       func() time.Time
 }
 
-var keptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+var keptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "assessment": true, "interview": true}
 
 // wrongLevel are the skip reasons that say the job was the wrong level.
 var wrongLevel = map[string]bool{"too_senior": true, "wrong_level": true}

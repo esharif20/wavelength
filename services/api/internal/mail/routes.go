@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,11 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
+
+// Publisher is a Pub/Sub topic.
+type Publisher interface {
+	Publish(ctx context.Context, data []byte) error
+}
 
 // Accounts is core's email-account list (one token per Gmail account).
 type Accounts interface {
@@ -31,10 +37,13 @@ type Accounts interface {
 // Routes are JR-70's endpoints.
 type Routes struct {
 	Accounts Accounts
-	// Live handles a mail outside a dry run; nil means only dry runs are
-	// accepted yet.
-	Live func(ctx context.Context, uid, accountID string, m Mail) (Verdict, error)
-	Now  func() time.Time
+	// Topic publishes mail.events; nil means only dry runs are accepted.
+	Topic Publisher
+	// Consumer settles mail.events pushes and confirmed proposals.
+	Consumer *Consumer
+	// Calendar serves the writer account's calendar events; nil: none.
+	Calendar Calendar
+	Now      func() time.Time
 }
 
 // TokenHeader carries an account's email-ingest token (as for /jobs/email).
@@ -139,6 +148,131 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		w.WriteHeader(204)
 	})
 	m.HandleFunc("POST /mail/events", rt.events)
+	if rt.Calendar != nil {
+		(&CalendarRoutes{Accounts: rt.Accounts, Apps: rt.Calendar, Now: rt.now}).Register(m)
+	}
+	if rt.Consumer == nil {
+		return
+	}
+	m.HandleFunc("POST /push/mail", rt.push(s))
+	m.HandleFunc("GET /mail/proposals", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := owner(identify, w, r)
+		if !ok {
+			return
+		}
+		ps, err := rt.Consumer.Records.ListByStatus(r.Context(), uid, "proposal")
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		un, err := rt.Consumer.Records.ListByStatus(r.Context(), uid, "unsettled")
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		out := ProposalsView{Proposals: []Proposal{}, Unsettled: []Proposal{}}
+		for _, p := range ps {
+			out.Proposals = append(out.Proposals, proposalOf(p))
+		}
+		for _, p := range un {
+			out.Unsettled = append(out.Unsettled, proposalOf(p))
+		}
+		writeJSON(w, 200, out)
+	})
+	m.HandleFunc("POST /mail/proposals/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := owner(identify, w, r)
+		if !ok {
+			return
+		}
+		if err := rt.Consumer.Decide(r.Context(), uid, r.PathValue("id"), r.PathValue("action")); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+}
+
+// ProposalsView is GET /mail/proposals. Unsettled are mails the rules
+// could not read and the model did not (budget spent or failed).
+type ProposalsView struct {
+	Proposals []Proposal `json:"proposals"`
+	Unsettled []Proposal `json:"unsettled"`
+}
+
+// Proposal is one email-derived change waiting for the owner.
+type Proposal struct {
+	ID               string     `json:"id"`
+	Label            string     `json:"label"`
+	Company          string     `json:"company"`
+	Role             string     `json:"role"`
+	Platform         string     `json:"platform"`
+	Sentence         string     `json:"sentence"`
+	Deadline         *time.Time `json:"deadline"`
+	DeadlineFound    bool       `json:"deadline_found"`
+	DeadlineSentence string     `json:"deadline_sentence"`
+	EventStart       *time.Time `json:"event_start"`
+	Link             string     `json:"link"`
+	LinkHost         string     `json:"link_host"`
+	SenderDomain     string     `json:"sender_domain"`
+	ReceivedAt       time.Time  `json:"received_at"`
+	ApplicationID    *string    `json:"application_id"`
+	By               string     `json:"by"`
+	Confidence       string     `json:"confidence"`
+	Reason           string     `json:"reason"`
+	AccountID        string     `json:"account_id"`
+}
+
+func proposalOf(r Record) Proposal {
+	p := Proposal{ID: r.ID, Label: r.Verdict.Label, Company: r.Verdict.Company, Role: r.Verdict.Role, Platform: r.Verdict.Platform,
+		Sentence: r.Verdict.Sentence, Deadline: r.Note.Deadline, DeadlineFound: r.Note.DeadlineFound, DeadlineSentence: r.Note.DeadlineSentence,
+		EventStart: r.Note.EventStart, Link: r.Note.Link, LinkHost: r.Note.LinkHost, SenderDomain: r.SenderDomain, ReceivedAt: r.ReceivedAt,
+		By: r.Verdict.By, Confidence: r.Verdict.Confidence, Reason: r.Reason, AccountID: r.AccountID}
+	if r.ApplicationID != "" {
+		id := r.ApplicationID
+		p.ApplicationID = &id
+	}
+	return p
+}
+
+// push is the mail.events push endpoint. Malformed and permanent failures
+// are acked (logged without the mail); others are 503 so Pub/Sub retries.
+func (rt *Routes) push(s *httpapi.Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Push.Check(r); err != nil {
+			fail(w, 401, "unauthenticated", "push token rejected")
+			return
+		}
+		var env struct {
+			Message struct {
+				Data      string `json:"data"`
+				MessageID string `json:"messageId"`
+			} `json:"message"`
+		}
+		var msg Message
+		if err := json.NewDecoder(io.LimitReader(r.Body, 2*maxMailBytes)).Decode(&env); err != nil {
+			slog.Error("dropping malformed mail message")
+			w.WriteHeader(204)
+			return
+		}
+		raw, err := base64.StdEncoding.DecodeString(env.Message.Data)
+		if err != nil || json.Unmarshal(raw, &msg) != nil {
+			slog.Error("dropping malformed mail message", "message_id", env.Message.MessageID)
+			w.WriteHeader(204)
+			return
+		}
+		rec, err := rt.Consumer.Handle(r.Context(), msg)
+		switch {
+		case errors.Is(err, ErrPermanent):
+			slog.Error("dropping mail message", "message_id", env.Message.MessageID, "err", err)
+			w.WriteHeader(204)
+		case err != nil:
+			slog.Warn("mail message failed, will retry", "message_id", env.Message.MessageID, "err", err)
+			w.WriteHeader(503)
+		default:
+			slog.Info("mail settled", "status", rec.Status, "label", rec.Verdict.Label, "by", rec.Verdict.By, "reason", rec.Reason)
+			w.WriteHeader(204)
+		}
+	}
 }
 
 // EventResult is POST /mail/events' answer. Settled is "rules", "model" or
@@ -194,21 +328,22 @@ func (rt *Routes) events(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, res)
 		return
 	}
-	if rt.Live == nil {
+	if rt.Topic == nil {
 		fail(w, 409, "dry_run_only", "only dry runs are accepted yet: set the dry-run header")
 		return
 	}
-	v, err := rt.Live(r.Context(), uid, acct, m)
-	if err != nil {
-		writeErr(w, r, err)
+	if !Prefilter(m.From, m.Subject) {
+		// Not recruiting mail: it goes no further than this request.
+		writeJSON(w, 200, EventResult{Label: LabelIgnore, Settled: "rules"})
 		return
 	}
-	settled := v.By
-	if settled == "" {
-		settled = "pending"
+	b, _ := json.Marshal(Message{UID: uid, AccountID: acct, Mail: m})
+	if err := rt.Topic.Publish(r.Context(), b); err != nil {
+		slog.Error("mail publish failed", "account", acct, "err", err)
+		fail(w, 503, "unavailable", "try again later")
+		return
 	}
-	slog.Info("mail event", "account", acct, "settled", settled, "label", v.Label)
-	writeJSON(w, 200, EventResult{Label: v.Label, Settled: settled})
+	writeJSON(w, 202, EventResult{Settled: "pending"})
 }
 
 func (rt *Routes) now() time.Time {
@@ -248,7 +383,7 @@ func owner(identify func(*http.Request) (auth.Identity, error), w http.ResponseW
 	return "", false
 }
 
-var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "limit": 409}
+var statusOf = map[string]int{"conflict": 409, "not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "limit": 409}
 
 func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var ce *core.Error
