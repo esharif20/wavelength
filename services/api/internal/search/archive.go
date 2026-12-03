@@ -335,12 +335,20 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 	}
 	a.mu.Lock()
 	now := a.Now()
-	if r, ok := a.recent[days]; ok && r.day == now.UTC().Format("2006-01-02") && now.Sub(r.at) < RecentTTL {
+	if r, ok := a.recent[days]; ok && r.day == now.UTC().Format("2006-01-02") {
 		if len(r.pending) > 0 {
 			r.jobs, r.pending = mergeJobs(r.jobs, r.pending), nil
 			a.recent[days] = r
 		}
 		out := slices.Clone(r.jobs)
+		// Past RecentTTL the scan is refreshed in the background and this
+		// caller gets the current one: Puts are already merged into it, and
+		// re-listing today (33k objects on 2026-12-03) blocked whichever
+		// request came first for seconds (e2e-live #6).
+		if now.Sub(r.at) >= RecentTTL && a.flights[days] == nil {
+			f := a.newFlight(days)
+			go a.fly(context.WithoutCancel(ctx), days, f, now)
+		}
 		a.mu.Unlock()
 		return out, nil
 	}
@@ -353,14 +361,38 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 			return nil, ctx.Err()
 		}
 	}
+	f := a.newFlight(days)
+	a.mu.Unlock()
+	a.fly(ctx, days, f, now)
+	return slices.Clone(f.jobs), f.err
+}
+
+// waitFlights waits for the scans running now (tests: a refresh past
+// RecentTTL runs in the background).
+func (a *Archive) waitFlights() {
+	a.mu.Lock()
+	fs := make([]*flight, 0, len(a.flights))
+	for _, f := range a.flights {
+		fs = append(fs, f)
+	}
+	a.mu.Unlock()
+	for _, f := range fs {
+		<-f.done
+	}
+}
+
+// newFlight registers a scan of days for waiters to join; a.mu is held.
+func (a *Archive) newFlight(days int) *flight {
 	f := &flight{done: make(chan struct{})}
 	if a.flights == nil {
 		a.flights = map[int]*flight{}
 	}
 	a.flights[days] = f
-	at := now
-	a.mu.Unlock()
+	return f
+}
 
+// fly runs f's scan and stores it as the Recent result for days.
+func (a *Archive) fly(ctx context.Context, days int, f *flight, at time.Time) {
 	// The scan serves every waiter, so one caller giving up must not
 	// cancel it.
 	a.scanMu.Lock()
@@ -380,7 +412,6 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 	}
 	a.mu.Unlock()
 	close(f.done)
-	return slices.Clone(f.jobs), f.err
 }
 
 // scan is one uncached Recent.

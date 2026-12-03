@@ -116,11 +116,59 @@ func TestSealedPackAnswersWithoutListing(t *testing.T) {
 		t.Fatalf("own put: %d lists, err %v", cl.calls, err)
 	}
 	// Once the shared result expires (RecentTTL, longer than TodayTTL)
-	// today is listed again.
+	// today is listed again, in the background.
 	e.Clock.Add(RecentTTL)
-	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 2 {
+	if _, err := cold.Recent(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	cold.waitFlights()
+	if cl.calls != 2 {
 		t.Fatalf("after ttl: %d lists", cl.calls)
 	}
+}
+
+type gateLister struct {
+	MemLister
+	gate chan struct{}
+}
+
+func (g *gateLister) List(ctx context.Context, prefix string) ([]string, error) {
+	if g.gate != nil {
+		<-g.gate
+	}
+	return g.MemLister.List(ctx, prefix)
+}
+
+// e2e-live #6: past RecentTTL a caller gets the current scan (with its
+// Puts) at once while the re-list runs; it never waits on the listing.
+func TestExpiredScanServesWhileRefreshing(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	gl := &gateLister{MemLister: MemLister{e.Blob}}
+	a := &Archive{Blob: e.Blob, Lister: gl, Now: e.Clock.Now}
+	if err := a.Put(ctx, Job{EventID: "one", Vector: testutil.RandUnit(1), ArrivedAt: e.Clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if js, err := a.Recent(ctx, 1); err != nil || !hasJob(js, "one") {
+		t.Fatalf("first scan %v", err)
+	}
+	gl.gate = make(chan struct{})
+	e.Clock.Add(RecentTTL)
+	if err := a.Put(ctx, Job{EventID: "two", Vector: testutil.RandUnit(2), ArrivedAt: e.Clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan []Job, 1)
+	go func() { js, _ := a.Recent(ctx, 1); done <- js }()
+	select {
+	case js := <-done:
+		if !hasJob(js, "one") || !hasJob(js, "two") {
+			t.Fatalf("stale answer lacks jobs: %d", len(js))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Recent waited on the re-list")
+	}
+	close(gl.gate)
+	a.waitFlights()
 }
 
 func hasJob(js []Job, id string) bool {

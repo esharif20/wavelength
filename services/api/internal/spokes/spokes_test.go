@@ -451,3 +451,28 @@ func TestPreview(t *testing.T) {
 		t.Fatalf("empty label: %v", err)
 	}
 }
+
+// e2e-live #6: the verdict cache no longer drops on every archive Put. A
+// job that arrives after the cache was built is judged on the next read,
+// into a new map (callers hold the old one).
+func TestVerdictsJudgeNewArrivals(t *testing.T) {
+	f := newFixture(t)
+	f.sp.Now = f.e.Clock.Now
+	first, err := f.sp.Verdicts(ctx, "alice")
+	if err != nil || len(first) != len(f.jobs) {
+		t.Fatalf("first: %d verdicts, %v", len(first), err)
+	}
+	v, _ := f.ps.Load(ctx, "alice")
+	late := search.Job{EventID: "late", Title: "Graduate Software Engineer", Lifecycle: "opened",
+		PublishedAt: f.e.Clock.Now().Format(time.RFC3339), Vector: testutil.Toward(v.Base, 0.8, 77)}
+	if err := f.a.Put(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.sp.Verdicts(ctx, "alice")
+	if _, ok := second["late"]; err != nil || !ok || len(second) != len(f.jobs)+1 {
+		t.Fatalf("after a put: %d verdicts, late judged %v, %v", len(second), ok, err)
+	}
+	if _, ok := first["late"]; ok {
+		t.Fatal("the map a caller already holds was changed")
+	}
+}
