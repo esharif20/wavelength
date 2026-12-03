@@ -84,13 +84,6 @@ func between(t *testing.T, now, next []float64) []float64 {
 }
 
 func (v *env) put(t *testing.T, id string, vector []float64, attrs map[string]string) {
-	// The default profile lists fields, so a job must name one to pass.
-	if attrs == nil {
-		attrs = map[string]string{}
-	}
-	if _, ok := attrs["field"]; !ok {
-		attrs["field"] = "software"
-	}
 	j := search.Job{EventID: id, Title: "Job " + id, Company: search.Company{Name: "Acme"}, Lifecycle: "opened",
 		ArrivedAt: v.e.Clock.Now(), Attrs: attrs, Vector: vector}
 	if err := v.a.Put(ctx, j); err != nil {

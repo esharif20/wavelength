@@ -45,7 +45,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	for i := range 60 {
-		j := search.Job{EventID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Graduate Software Engineer %d", i), Lifecycle: "opened",
+		j := search.Job{EventID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Graduate Engineer %d", i), Lifecycle: "opened",
 			PublishedAt: e.Clock.Now().Add(-time.Duration(i) * time.Hour).Format(time.RFC3339),
 			Vector:      testutil.Toward(v.Base, 0.5+float64(i%40)/100, uint64(1000+i))}
 		if err := f.a.Put(ctx, j); err != nil {

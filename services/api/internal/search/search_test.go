@@ -29,8 +29,7 @@ func TestRemovedEveryRule(t *testing.T) {
 		{"no sponsorship", r, map[string]string{"sponsor": "false"}, RuleVisa},
 		{"field not allowed", r, map[string]string{"field": "non_tech"}, RuleField},
 		{"tech field not listed", r, map[string]string{"field": "ml"}, RuleField},
-		{"unknowns pass", r, map[string]string{"seniority": "unknown", "country": "unknown", "field": "software"}, ""},
-		{"undecided field removed", r, map[string]string{"field": ""}, RuleField},
+		{"unknowns pass", r, map[string]string{"seniority": "unknown", "country": "unknown", "field": ""}, ""},
 		{"seniority checked first", r, map[string]string{"seniority": "senior", "country": "US"}, RuleSeniority},
 	}
 	for _, c := range cases {
@@ -126,7 +125,7 @@ func TestSearchRanksAndExplains(t *testing.T) {
 	for _, j := range []Job{
 		{EventID: "hit", Title: "Compiler Engineer", Vector: testutil.Toward(q, 0.95, 5), Attrs: map[string]string{"seniority": "junior", "country": "GB"}},
 		{EventID: "senior", Title: "Staff Compiler Engineer", Vector: testutil.Toward(q, 0.9, 6), Attrs: map[string]string{"seniority": "senior"}},
-		{EventID: "miss", Title: "Baker", Vector: testutil.RandUnit(7), Attrs: map[string]string{"field": "software"}},
+		{EventID: "miss", Title: "Baker", Vector: testutil.RandUnit(7)},
 		{EventID: "gone", Title: "Closed", Vector: q, Lifecycle: "closed"},
 	} {
 		if err := a.Put(ctx, j); err != nil {
@@ -228,7 +227,7 @@ func TestSearchPostedWindowAndRules(t *testing.T) {
 	for _, j := range []Job{
 		{EventID: "new", Title: "Compiler Engineer", PublishedAt: ago(1), Vector: testutil.Toward(q, 0.9, 5)},
 		{EventID: "tenday", Title: "Rust Engineer", PublishedAt: ago(10), Vector: testutil.Toward(q, 0.8, 6)},
-		{EventID: "nodate", Title: "Golang Engineer", PublishedAt: "0001-01-01T00:00:00Z", Vector: testutil.Toward(q, 0.7, 7)},
+		{EventID: "nodate", Title: "Go Engineer", PublishedAt: "0001-01-01T00:00:00Z", Vector: testutil.Toward(q, 0.7, 7)},
 		{EventID: "senior", Title: "Staff Engineer", PublishedAt: ago(1), Vector: testutil.Toward(q, 0.95, 8), Attrs: map[string]string{"seniority": "senior"}},
 		{EventID: "junk", Title: "Full-time", PublishedAt: ago(1), Vector: testutil.Toward(q, 0.85, 9)},
 	} {
@@ -331,23 +330,5 @@ func TestJudgeRetagsTitleSeniority(t *testing.T) {
 	j.Title = "Machine Learning Engineer"
 	if r := Judge(j, q, 0.5, rules); r.Outcome != OutcomeAbove {
 		t.Fatalf("junior kept out: %+v", r)
-	}
-}
-
-// A profile that lists fields sees only jobs in one of them: an undecided
-// field ("Client Services Associate") no longer passes. With no fields
-// listed, undecided still passes.
-func TestRemovedDropsUndecidedFieldWhenFieldsListed(t *testing.T) {
-	r := &store.Rules{Fields: []string{"software", "data"}}
-	for _, attrs := range []map[string]string{{}, {"field": "unknown"}, {"field": ""}} {
-		if got := Removed(r, attrs); got != RuleField {
-			t.Errorf("%v: %q", attrs, got)
-		}
-	}
-	if got := Removed(r, map[string]string{"field": "data"}); got != "" {
-		t.Errorf("data: %q", got)
-	}
-	if got := Removed(&store.Rules{}, map[string]string{}); got != "" {
-		t.Errorf("no fields: %q", got)
 	}
 }

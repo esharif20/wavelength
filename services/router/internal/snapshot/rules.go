@@ -64,9 +64,8 @@ type Rules struct {
 var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
 
 // Allows reports whether an event with attrs may be matched against r. It
-// fails open on anything unknown (except the field, below): dropping a real
-// job because the parser could not read its location costs more than
-// showing one extra.
+// fails open on anything unknown: dropping a real job because the parser
+// could not read its location costs more than showing one extra.
 func (r *Rules) Allows(attrs map[string]string) bool {
 	if r == nil {
 		return true
@@ -85,10 +84,7 @@ func (r *Rules) Allows(attrs map[string]string) bool {
 	if r.VisaNeeded && strings.EqualFold(attrs[AttrSponsor], "false") {
 		return false
 	}
-	// A profile that lists fields sees only jobs shown to be in one: here an
-	// undecided field fails closed, unlike the other rules, because it let
-	// client services and consultant roles through (2026-12-03).
-	if f := attrs[AttrField]; len(r.Fields) > 0 {
+	if f := attrs[AttrField]; len(r.Fields) > 0 && f != "" && !strings.EqualFold(f, "unknown") {
 		allowed := false
 		for _, x := range r.Fields {
 			allowed = allowed || strings.EqualFold(x, f)
