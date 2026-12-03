@@ -96,6 +96,7 @@ deploy_service() {
       # PUSH_SA and PUSH_AUDIENCE let the api verify Pub/Sub push tokens
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
       ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|LATEX_URL=$(url latex)|MATCHERS=${m}"
+      ENV_EXTRA+="|EVENTS_TOPIC=events.raw|TAILOR_TOPIC=tailor.requests"
       ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
