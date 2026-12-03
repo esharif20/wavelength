@@ -1026,3 +1026,25 @@ pre.sp-frame { white-space: pre-wrap; }
 .live-list:focus-within { position: absolute; z-index: 4; left: 8px; bottom: 8px; max-height: 60%; overflow: auto; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); list-style: none; }
 .live-tip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1099px) { .live { min-height: 260px; } }
+
+/* Role families (Market tab). Cards in a grid; chips lit where the CV covers the skill. */
+.fams { list-style: none; margin: 0; padding: 12px 16px 16px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.fam { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-mid); border-radius: var(--r-struct); background: var(--panel); }
+.fam-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fam-week { white-space: nowrap; color: var(--ink-soft); }
+.fam-spark { display: block; width: 100%; height: 28px; overflow: visible; }
+.fam-spark-line { fill: none; stroke: var(--primary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.fam-spark-fill { fill: var(--select); stroke: none; }
+.fam-spark-week { fill: var(--primary); opacity: .08; }
+.fam-skills { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.fam-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid var(--line-mid); border-radius: var(--r-struct); background: var(--panel); color: var(--ink-soft); text-decoration: none; font-size: 13px; }
+a.fam-chip { cursor: pointer; }
+@media (hover: hover) { a.fam-chip:hover { border-color: var(--active); color: var(--ink); background: var(--tint); } }
+a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.fam-chip.is-lit { border-color: transparent; background: var(--match-tint); color: var(--match-text); }
+.fam-lift { color: var(--primary); font-weight: 600; }
+.fam-up { color: var(--route-text); font-weight: 700; }
+.skill-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line-mid); border-left: 3px solid var(--primary); border-radius: var(--r-struct); background: var(--panel); }
+/* Market tab panels: stacked and kept laid out, so a switch is one inherited property (visibility). */
+.mk-panel { position: absolute; inset: 0; contain: strict; }
+.mk-panel.is-off { visibility: hidden; }

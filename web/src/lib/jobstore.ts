@@ -788,5 +788,28 @@ export function createSampleStore(): JobsApi {
       }).sort((a, b) => b.lifted - a.lifted || b.asked - a.asked || a.skill.localeCompare(b.skill)).slice(0, 10);
       return delay({ threshold: bar, jobs: pool.length, above: Math.min(8, pool.length), near_miss: new Set(skills.flatMap((s) => s.gained.map((g) => g.event_id))).size, margin: 0.08, skills });
     },
+    async marketFamilies() {
+      need();
+      // Fictional families in the shape of GET /market/families; coverage is the sample CV's own.
+      const fams: [string, number, string[], string[]][] = [
+        ["Backend Engineer", 186, ["Go", "PostgreSQL", "Kubernetes", "gRPC", "Kafka", "Docker", "Terraform", "AWS"], ["Rust"]],
+        ["Machine Learning Engineer", 142, ["Python", "PyTorch", "MLOps", "Kubernetes", "SQL", "Spark", "Airflow"], ["LLM evaluation", "Ray"]],
+        ["Data Engineer", 118, ["SQL", "Python", "dbt", "Airflow", "Snowflake", "Spark", "Kafka"], ["Iceberg"]],
+        ["Platform Engineer", 97, ["Kubernetes", "Terraform", "Go", "AWS", "Prometheus", "Linux", "CI/CD"], ["eBPF"]],
+        ["Security Engineer", 64, ["Python", "AWS", "Threat modelling", "SOC 2", "Go", "Kubernetes"], ["Cryptography"]],
+        ["Frontend Engineer", 58, ["TypeScript", "React", "CSS", "Testing Library", "Accessibility", "Vite"], ["Signals"]],
+      ];
+      let seed = 7;
+      const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+      const families = fams.map(([name, jobs, must, rising], fi) => {
+        const trend = Array.from({ length: 28 }, (_, d) => Math.max(0, Math.round((jobs / 28) * (0.6 + 0.5 * (d / 27) * (fi % 2 ? 0.4 : 1)) + (rnd() - 0.5) * 3)));
+        const skills = [...must, ...rising].map((skill, k) => {
+          const c = covered(skill).covered;
+          return { skill, jobs: k < must.length ? Math.round(jobs * (0.82 - 0.08 * k)) : Math.round(jobs * 0.12), covered: c, best_score: covered(skill).score ?? 0.3, lift: c ? 0 : (fi * 3 + k * 2) % 7, rising: k >= must.length };
+        });
+        return { id: name.toLowerCase().replace(/\W+/g, "-"), name, jobs, week: trend.slice(-7).reduce((a, b) => a + b, 0), trend, above: Math.max(0, 14 - fi * 3), skills };
+      });
+      return delay({ built: new Date().toISOString(), threshold: profile?.threshold ?? BAR, families });
+    },
   };
 }

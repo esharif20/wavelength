@@ -19,6 +19,7 @@ import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 import { clearCached } from "../lib/searchcache";
 import { replayTour } from "../components/jobs/JobsTour";
+import { askHref } from "../components/jobs/RoleFamilies";
 import { resetCoverage } from "../components/jobs/CoverageLine";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
@@ -732,9 +733,38 @@ describe("Search, sweep and market", () => {
     expect(within(sweep).getByRole("button", { name: "Check now" })).toBeDisabled();
   });
 
+  it("shows role families with the skills your CV covers lit, and a missing one opens the editor with it named", async () => {
+    await at("#/search");
+    const fams = await store.marketFamilies();
+    const list = await screen.findByRole("list", { name: "Role families" });
+    const cards = within(list).getAllByRole("listitem").filter((li) => li.classList.contains("fam"));
+    expect(cards).toHaveLength(fams.families.length);
+    const f = fams.families[0];
+    const card = within(list).getByRole("listitem", { name: f.name });
+    expect(card).toHaveTextContent(`${f.week} this week`);
+    expect(within(card).getByRole("img", { name: new RegExp(`^${f.name}: jobs posted per day over 28 days`) })).toBeInTheDocument();
+    // Covered skills are plain lit chips; missing ones are links to the editor.
+    const links = within(card).getAllByRole("link");
+    expect(links).toHaveLength(f.skills.filter((s) => !s.covered).length);
+    const miss = f.skills.find((s) => !s.covered && s.lift > 0)!;
+    const link = within(card).getByRole("link", { name: new RegExp(`^${miss.skill}.*lifts ${miss.lift} jobs? over your bar`) });
+    expect(link).toHaveAttribute("href", askHref(miss.skill, miss.lift, f.name));
+    expect(sent("GET", "/market/families")).toHaveLength(1);
+    // Switching to Skills and back costs no second fetch.
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("tab", { name: "Skills" }));
+    await u.click(screen.getByRole("tab", { name: "Families" }));
+    expect(sent("GET", "/market/families")).toHaveLength(1);
+    await u.click(link);
+    const strip = (await screen.findByText("Name it in a bullet where you used it.")).closest("p")!;
+    expect(strip).toHaveTextContent(new RegExp(`^${miss.skill}\\+${miss.lift} ${f.name} jobs? over your bar`));
+  });
+
   it("ranks skills by companies asking, marks CV coverage, and a skill searches the jobs asking", async () => {
     await at("#/search");
     const u = userEvent.setup();
+    // Families is the Market's first tab; the skill table is the second.
+    await u.click(await screen.findByRole("tab", { name: "Skills" }));
     const market = await screen.findByRole("table", { name: /Skills by companies asking/ });
     const m = await store.market("seen");
     const rows = within(market).getAllByRole("row").slice(1);
