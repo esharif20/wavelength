@@ -13,6 +13,18 @@ export class CompileFailure extends Error {
   }
 }
 
+/**
+ * The browser's own words for a dropped request ("Failed to fetch" in Chrome, "NetworkError..." in Firefox,
+ * "Load failed" in Safari) say nothing a person can act on (final-live P1), so callers check this first.
+ */
+export const isNetworkError = (msg: string) => /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
+
+/** An error's message in plain words: a dropped request becomes "couldn't reach Wavelength", the rest pass through. */
+export const plainError = (e: unknown, fallback = "try again") => {
+  const m = e instanceof Error ? e.message : "";
+  return isNetworkError(m) ? "couldn't reach Wavelength; check your connection" : m || fallback;
+};
+
 export interface Preview { pdf: ArrayBuffer; latexMs: number; ms: number }
 
 /** The live editor's endpoints (api internal/cvedit). Owner only, like the rest of /profile. */
