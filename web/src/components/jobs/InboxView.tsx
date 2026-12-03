@@ -258,7 +258,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
             <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => { chose.current = true; setTab(t); }}
-              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "dials", label: "Dials" }, { id: "tailor", label: "Tailor", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
+              tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
@@ -266,6 +266,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </p>
             )}
           </div>
+          <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
@@ -281,7 +282,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
         onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} />
 
-      <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <TripDock latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
@@ -342,4 +343,22 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
       </button>
     </li>
   );
+}
+
+/** One line under the stage tabs saying what each one is for. */
+const STAGE_HINT: Record<"fit" | "tailor" | "cover" | "dials", string> = {
+  fit: "Which of your bullets and skills match each requirement of this job.",
+  dials: "Drag a spoke: the list re-ranks live, nothing is sent until you let go.",
+  tailor: "Rewrite your CV for this job: drag a requirement, see the spider move, get a PDF.",
+  cover: "Write a cover note for this job, or copy a prompt to have Claude write it.",
+};
+
+/** The most recently delivered job that has a live route (first-fill jobs have none). */
+function newestLive(xs: InboxItem[]): InboxItem | null {
+  let best: InboxItem | null = null;
+  for (const x of xs) {
+    if (x.replayed || !((x as unknown as { route?: { calls?: unknown[] } }).route?.calls?.length)) continue;
+    if (!best || Date.parse(x.hops?.delivered ?? "") > Date.parse(best.hops?.delivered ?? "")) best = x;
+  }
+  return best;
 }

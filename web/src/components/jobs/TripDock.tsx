@@ -13,20 +13,36 @@ import { Panel, SampleNote } from "../shell/Panel";
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
-export function TripDock({ it, activity, sample, ready, profile }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
+export function TripDock({ it, activity, sample, ready, profile, latestLive }: { latestLive?: InboxItem | null; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
-  const [view, setView] = useState<"route" | "boxes">("route");
+  const [view, setView] = useState<"route" | "boxes">("boxes");
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  // JR-57: a live arrival pops its boxes over the stage, then they settle into the dock.
+  const arrivedId = latestLive?.event_id ?? null;
+  const seen = useRef<string | null>(arrivedId);
+  const [pop, setPop] = useState<InboxItem | null>(null);
+  const reduceMotion = useReducedMotionPref();
+  useEffect(() => {
+    if (arrivedId === seen.current) return;
+    const first = seen.current === null;
+    seen.current = arrivedId;
+    if (first || !latestLive || reduceMotion) return;
+    setPop(latestLive);
+    const t = window.setTimeout(() => setPop(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [arrivedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = activity.state === "ready" ? activity.data : null;
   const h = it?.hops;
   const lastHop = h?.matched && h.delivered ? Date.parse(h.delivered) - Date.parse(h.matched) : undefined;
   const total = h?.published && h.delivered ? Date.parse(h.delivered) - Date.parse(h.published) : undefined;
   const idx = indexVersion(it, profile ?? null, act);
   return (
+    <>
+    {pop && <ArrivalPop it={pop} />}
     <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
       actions={<>
         {sample && <SampleNote>Sample timings</SampleNote>}
-        {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "route", label: "Route" }, { value: "boxes", label: "Boxes" }]} />}
+        {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
       </>}>
       <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
         <StatusStrip label="Pipeline readings" readings={[
@@ -38,11 +54,30 @@ export function TripDock({ it, activity, sample, ready, profile }: { it: InboxIt
         ]} />
       </div>
       <div className="tripdock min-h-0 flex-1">
-        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
+        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} latest={latestLive} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>
     </Panel>
+    </>
+  );
+}
+
+/** The reference-site pop-up: the new job's boxes spring up over the stage one after another, then drop away. */
+function ArrivalPop({ it }: { it: InboxItem }) {
+  const steps = tripOf(it);
+  return (
+    <div className="boxpop" role="status" aria-label={`New job arrived: ${it.event.title}`}>
+      <p className="t-label m-0">New match · {it.event.title}</p>
+      <ol className="m-0 flex list-none flex-wrap justify-center gap-2 p-0">
+        {steps.map((s, i) => (
+          <li key={s.key} className="boxpop-box" style={{ animationDelay: `${i * 110}ms` }}>
+            <span className="t-tab">{s.node}</span>
+            <span className="t-data text-soft">{s.ms !== null ? `+${s.ms < 1000 ? `${Math.round(s.ms)} ms` : `${(s.ms / 1000).toFixed(1)} s`}` : s.at ? hhmmss(s.at) : "–"}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
