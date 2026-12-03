@@ -110,6 +110,9 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   matched_interest?: string;
   /** JR-58 (api): the id of the own spoke nearest this job; map it to a label through profile.own_spokes. */
   matched_spoke?: string;
+  /** JR-67: the CV bullets that best back this job, strongest first, and the score they ranked it by. */
+  evidence?: Evidence[];
+  evidence_score?: number;
   /** Other places this posting was seen (e.g. LinkedIn), with when; absent until the api sends them. */
   sightings?: { linkedin_at?: string; lead_s?: number };
 }
@@ -234,7 +237,8 @@ export interface MarketNext { threshold: number; jobs: number; above: number; ne
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
 /** `role_types` replaces the profile's list for this query only. */
 export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
-export interface SearchHit extends Judged { published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
+export interface SearchHit extends Judged { evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
-export interface SearchResult { bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number }
+export interface Evidence { bullet_id: string; score: number }
+export interface SearchResult { cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number }
 export interface CheckNow { started: boolean }

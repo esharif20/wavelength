@@ -221,7 +221,13 @@ export function createSampleStore(): JobsApi {
         const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase();
         return own.find((s) => s.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, "")).every((w) => hay.includes(w)))?.id;
       };
-      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
+      const evidenceOf = (j: InboxItem) => {
+        const hay = new Set(`${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
+        const sc = need().bullets.map((b) => ({ bullet_id: b.id, score: +(b.text.toLowerCase().split(/\W+/).filter((w) => hay.has(w)).length / 10).toFixed(3) })).sort((a, c) => c.score - a.score).slice(0, 3);
+        // The sample ranks by score alone, so it sends the bullets but no evidence_score to order by.
+        return { evidence: sc };
+      };
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
       return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {

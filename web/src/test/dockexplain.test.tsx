@@ -58,3 +58,16 @@ describe("timelineOf (JR-65)", () => {
     expect(span(20000)).toBe("under a minute");
   });
 });
+
+import { screen as scr } from "@testing-library/react";
+describe("sample evidence (JR-67)", () => {
+  it("sends the three strongest CV bullets, ids that exist in the profile", async () => {
+    const s = createSampleStore();
+    const i = await s.inbox();
+    const ids = new Set((await s.getProfile()).bullets.map((b) => b.id));
+    const it = i.top[0];
+    expect(it.evidence).toHaveLength(3);
+    expect(it.evidence!.every((e) => ids.has(e.bullet_id))).toBe(true);
+    expect(scr).toBeTruthy();
+  });
+});

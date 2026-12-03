@@ -160,6 +160,8 @@ describe("Job workbench", () => {
     // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
     expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
     expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
+    // JR-67: the three CV bullets that back the job.
+    expect(within(whyPanel).getByRole("list", { name: "Your strongest evidence" }).children).toHaveLength(3);
     await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
     const sum = await within(whyPanel).findByLabelText(/^Score \d/);
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
@@ -267,6 +269,10 @@ describe("Job workbench", () => {
     expect(chips[0]).toHaveTextContent(/^\d+ \S/);
     await u.click(chips[0]);
     expect(screen.getByRole("list", { name: /^Jobs removed: / }).children.length).toBeGreaterThan(0);
+    // JR-69: "Show anyway" labels the removal as wrong.
+    await u.click(screen.getAllByRole("button", { name: "Show anyway" })[0]);
+    expect(await screen.findByText(/Noted: this kind of job will be shown/)).toBeInTheDocument();
+    await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
     expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
