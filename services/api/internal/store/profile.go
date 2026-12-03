@@ -30,11 +30,14 @@ type Profile struct {
 	CVURI           string             `firestore:"cv_uri" json:"-"`
 	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
 	// Status is "pending" from the first write of an upload until it
-	// finishes, so expiry and DELETE can always find a half-done upload.
+	// finishes, so expiry and DELETE can always find a half-done upload, and
+	// "deleting" once a DELETE has started.
 	Status string `firestore:"status" json:"status"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }
+
+const ProfileDeleting = "deleting"
 
 // Application is applications/{uid}__{event_id}.
 type Application struct {
@@ -63,6 +66,9 @@ type Guard struct {
 	OK        bool     `firestore:"ok" json:"ok"`
 	NewTokens []string `firestore:"new_tokens" json:"new_tokens"`
 	ClaimOK   bool     `firestore:"claim_ok" json:"claim_ok"`
+	// Reasons say why a version was refused (the guard's, claim_check,
+	// adds_facts, over_budget); a refused version's text is the original.
+	Reasons []string `firestore:"reasons" json:"reasons"`
 }
 
 type Rung struct {

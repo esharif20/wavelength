@@ -484,6 +484,15 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 		if p.SubID != "" {
 			subIDs[p.SubID] = true
 		}
+		// Marked first: the tailor service writes a tailoring only in a transaction
+		// that sees a profile not being deleted, so none lands after the cascade
+		// below has removed the tailorings.
+		if p.Status != store.ProfileDeleting {
+			p.Status = store.ProfileDeleting
+			if err := s.Store.PutProfile(ctx, p); err != nil {
+				return err
+			}
+		}
 	case !errors.Is(err, store.ErrNotFound):
 		return err
 	}
