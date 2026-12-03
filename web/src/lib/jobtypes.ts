@@ -39,6 +39,8 @@ export interface Profile {
   fill_stats?: FillStats;
   /** JR-49: spokes the owner added by typing a phrase; their weights live in `weights` under the spoke id. */
   own_spokes?: OwnSpoke[];
+  /** JR-58: up to 8 free phrases (2 to 60 characters) the owner is interested in; jobs must be near one. */
+  interests?: string[];
   bullets: Bullet[];
   cv_uri?: string;
   last_active_at?: string;
@@ -100,6 +102,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   application?: Application | null;
   /** Delivered by the 7-day replay that runs on the first CV upload, not live. */
   replayed?: boolean;
+  /** JR-58: the interest phrase this job is nearest to; it adds to the score like an own spoke. */
+  matched_interest?: string;
 }
 
 export type SignalType = "funding" | "launch" | "first_eng_post" | "github_spike";

@@ -10,6 +10,7 @@ import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { CoverNote } from "./CoverNote";
+import { InterestsEditor } from "./InterestsEditor";
 import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
@@ -79,6 +80,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // JR-58: how many jobs in today's list sit near each interest (counted here from matched_interest).
+  const interestCounts = useMemo(() => { const c: Record<string, number> = {}; for (const x of [...top, ...below]) if (x.matched_interest) c[x.matched_interest] = (c[x.matched_interest] ?? 0) + 1; return c; }, [top, below]);
+  const interestTotal = Object.values(interestCounts).reduce((a, b) => a + b, 0);
   const [hover, setHover] = useState<InboxItem | null>(null);
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
@@ -207,6 +211,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
             onChange={(v) => void patchProfile({ rules: { ...p?.rules, role_types: v } })} />
+          <InterestsEditor value={p?.interests ?? []} disabled={!p} counts={interestCounts} total={interestTotal}
+            onChange={async (v) => { const r = await api.setInterests(v); setProfile(r.profile); reload(); }} />
           {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}
