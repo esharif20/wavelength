@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/coverage"
 	"github.com/esharif20/wavelength/services/api/internal/fill"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
@@ -30,6 +31,11 @@ type JobsRoutes struct {
 	// Spokes are the owner's own steering spokes (JR-49); nil leaves
 	// /profile/spokes out and the inbox without dots.
 	Spokes *spokes.Service
+	// Discover finds a company no source covers (coverage); nil leaves
+	// POST /discover out.
+	Discover interface {
+		Names(ctx context.Context, names []string) ([]coverage.Seek, error)
+	}
 }
 
 // Register is appended to Server.Extra.
@@ -156,6 +162,51 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 				return
 			}
 			writeJSON(w, 200, res)
+		})
+	}
+	// POST /discover {q} after a search that named no covered company, or
+	// {company} from Profile's "Watch a company": ingest probes the public
+	// boards for the names, follows a verified board and polls it once.
+	if j.Discover != nil {
+		m.HandleFunc("POST /discover", func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := s.owner(w, r); !ok {
+				return
+			}
+			var b struct {
+				Q       string `json:"q"`
+				Company string `json:"company"`
+			}
+			if !decode(w, r, &b) {
+				return
+			}
+			names := []string{}
+			switch {
+			case len(b.Company) > 80 || len(b.Q) > 200:
+				writeErr(w, r, &core.Error{Code: "invalid", Message: "q is at most 200 characters, company 80"})
+				return
+			case b.Company != "":
+				names = []string{b.Company}
+			case b.Q != "":
+				c, err := j.Search.Candidates(r.Context(), b.Q)
+				if err != nil {
+					writeErr(w, r, err)
+					return
+				}
+				names = append(names, c...)
+			default:
+				writeErr(w, r, &core.Error{Code: "invalid", Message: "q or company is required"})
+				return
+			}
+			results := []coverage.Seek{}
+			if len(names) > 0 {
+				var err error
+				if results, err = j.Discover.Names(r.Context(), names); err != nil {
+					slog.ErrorContext(r.Context(), "discover", "err", err)
+					writeJSON(w, 503, map[string]string{"code": "unavailable", "message": "could not look for the company; try again"})
+					return
+				}
+			}
+			writeJSON(w, 200, map[string]any{"names": names, "results": results})
 		})
 	}
 	m.HandleFunc("POST /search", func(w http.ResponseWriter, r *http.Request) {

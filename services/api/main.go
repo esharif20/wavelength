@@ -38,6 +38,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/capture"
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/coverage"
 	"github.com/esharif20/wavelength/services/api/internal/cvedit"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
@@ -399,6 +400,11 @@ func main() {
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now, Hide: hide},
 			Spokes:   spokesSvc,
+		}
+		// Coverage: a search for a company no source covers asks ingest to
+		// find its board. Needs ingest's URL (and the api as its invoker).
+		if u := os.Getenv("INGEST_URL"); u != "" {
+			jobs.Discover = &coverage.Client{HTTP: client(ctx, u, 90*time.Second), URL: u}
 		}
 		// The fill runs as its own push request (POST /push/fill), so the
 		// upload replies at once; the inbox polls until the picks land.

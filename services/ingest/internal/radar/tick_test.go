@@ -257,3 +257,34 @@ func TestOverdueFeedGoesFirst(t *testing.T) {
 		t.Fatalf("overdue feed not polled first: %+v", st.states)
 	}
 }
+
+// A board found by discovery is polled at once through the same fetch,
+// pipeline and identity as a tick, and its state stored, so the next tick
+// sees it as just polled rather than publishing it again.
+func TestPollOnePublishesANewBoardLikeATick(t *testing.T) {
+	tk, st, pub, now := setup(t)
+	p, err := tk.PollOne(context.Background(), CompanyRow{ID: "synthesia", Name: "Synthesia", ATSType: "ashby", ATSSlug: "synthesia", Fast: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Roles != 2 || p.Published != 2 || p.Outcome != "published" || len(pub.msgs) != 2 {
+		t.Fatalf("%+v, %d published", p, len(pub.msgs))
+	}
+	if s := st.states["ashby:synthesia"]; !s.PolledAt.Equal(*now) || !s.NextDueAt.Equal(now.Add(FastInterval)) {
+		t.Fatalf("state %+v", s)
+	}
+	// The tick that follows doesn't poll it again: it isn't due yet.
+	pub.msgs = nil
+	if _, err := tk.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range pub.msgs {
+		if e.Company.ID == "synthesia" {
+			t.Fatalf("re-published %s", e.EventID)
+		}
+	}
+	// Workable boards arrive through the feed.
+	if p, err := tk.PollOne(context.Background(), CompanyRow{ID: "northwind", ATSType: "workable", ATSSlug: "northwind"}); err != nil || p.Outcome != "not_polled" {
+		t.Fatalf("workable %+v %v", p, err)
+	}
+}
