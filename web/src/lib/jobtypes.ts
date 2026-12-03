@@ -145,7 +145,8 @@ export interface LadderStep {
   adds_facts: boolean;
   /** Indexes into the job's requirements that this version addresses. */
   addresses?: number[];
-  guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean };
+  /** reasons say why a rung was refused; unsupported is what the claim check found new, in its words (e2e-live #8). */
+  guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean; reasons?: string[]; unsupported?: string[] };
   fit: number;
   /** JR-68b: the CV bullet this version is closest to on our embedder; bullet_id null when none is close enough. */
   draws_on?: { bullet_id: string | null; score: number };
@@ -295,7 +296,10 @@ export interface MailInfo { deadline: string | null; deadline_found: boolean; de
 export interface MailProposal {
   id: string; label: string; company: string; role: string; platform?: string; sentence: string; deadline: string | null; deadline_sentence?: string; deadline_found?: boolean;
   link: string | null; link_host?: string; sender_domain: string; received_at: string; application_id: string | null; account_id?: string; event_start?: string | null;
-  by: "rules" | "model"; confidence: string; reason?: "outcome" | "low_confidence" | "ambiguous" | "no_company";
+  by: "rules" | "model"; confidence: string;
+  /** model: the model read it (always needs you); sender: rules, but not a known job site; no_match: confirming creates an application from the mail; outcome: offer or rejected; ambiguous: pick one of `candidates`; state: a plain state change. */
+  reason?: "model" | "sender" | "no_match" | "outcome" | "ambiguous" | "state";
+  candidates?: { id: string; company: string; title: string; state: string }[] | null;
 }
 /** `unsettled`: mails nothing could read yet; `reason` is daily_budget, monthly_budget, model_failed, model_invalid or no_model. */
 export interface MailProposals { proposals: MailProposal[]; unsettled: (Omit<MailProposal, "label" | "reason"> & { label: ""; reason: string })[] }

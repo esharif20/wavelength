@@ -72,7 +72,8 @@ export interface JobsApi {
   /** JR-70: up to `max` labelled Gmail accounts, each with its own token (shown once), one of them the calendar writer. */
   /** JR-70: what the mail suggests (confirm or dismiss each; nothing changes until confirmed) and how many mails could not be read yet. */
   mailProposals(): Promise<MailProposals>;
-  confirmProposal(id: string): Promise<void>;
+  /** `application_id` is required for an ambiguous suggestion (one of its candidates). */
+  confirmProposal(id: string, application_id?: string): Promise<void>;
   dismissProposal(id: string): Promise<void>;
   emailAccounts(): Promise<EmailAccounts>;
   addEmailAccount(label: string): Promise<{ account: EmailAccount; token: string }>;
@@ -184,8 +185,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
     emailIngestToken: () => call("POST", "/email-ingest/token"),
-    mailProposals: () => call<MailProposals>("GET", "/mail/proposals").then((r) => ({ proposals: r.proposals ?? [], unsettled: r.unsettled ?? [] })),
-    confirmProposal: (id) => call("POST", `/mail/proposals/${enc(id)}/confirm`),
+    mailProposals: () => call<MailProposals>("GET", "/mail/proposals").then((r) => ({ proposals: (r.proposals ?? []).map((p) => ({ ...p, candidates: p.candidates ?? [] })), unsettled: r.unsettled ?? [] })),
+    confirmProposal: (id, application_id) => call("POST", `/mail/proposals/${enc(id)}/confirm`, application_id ? { application_id } : undefined),
     dismissProposal: (id) => call("POST", `/mail/proposals/${enc(id)}/dismiss`),
     emailAccounts: () => call<EmailAccounts>("GET", "/email-ingest/accounts").then((r) => ({ max: r.max ?? 3, accounts: (r.accounts ?? []).map((x) => ({ ...x, last_received_at: x.last_received_at ?? null, dry_run: x.dry_run ? { ...x.dry_run, by_label: x.dry_run.by_label ?? {} } : null })) })),
     addEmailAccount: (label) => call("POST", "/email-ingest/accounts", { label }),

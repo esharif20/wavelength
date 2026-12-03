@@ -168,6 +168,14 @@ function MailNote({ m }: { m: NonNullable<ApplicationRow["mail"]> }) {
   );
 }
 
+const WHY_PROPOSAL: Record<string, string> = {
+  model: "Read by the model: check it.",
+  sender: "Read by rules, but the sender isn't a known job site: check it.",
+  no_match: "Not matched to one of your applications: confirming adds it as a new one.",
+  outcome: "An offer or a rejection: it only counts once you confirm.",
+  ambiguous: "It could be about more than one of your applications.",
+  state: "Read by rules.",
+};
 const PROPOSAL_TEXT: Record<string, string> = { applied: "applied", assessment: "an assessment", interview: "an interview", offer: "an offer", rejected: "a rejection" };
 
 /** What the mail suggests. Each is a change to an application that waits for the owner: Confirm applies it, Dismiss drops it. */
@@ -175,11 +183,12 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
   const { api } = useJobs();
   const [data, , , setData] = useLoadMail();
   const [err, setErr] = useState<string | null>(null);
+  const [pick, setPick] = useState<Record<string, string>>({});
   if (!data || (data.proposals.length === 0 && data.unsettled.length === 0)) return null;
   const act = async (id: string, what: "confirm" | "dismiss", text: string) => {
     setErr(null);
     try {
-      await (what === "confirm" ? api.confirmProposal(id) : api.dismissProposal(id));
+      await (what === "confirm" ? api.confirmProposal(id, pick[id]) : api.dismissProposal(id));
       setData({ ...data, proposals: data.proposals.filter((p) => p.id !== id) });
       onApplied(text);
     } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't do that."); }
@@ -193,10 +202,18 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
           <li key={p.id} className="flex flex-col gap-1">
             <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
             <span className="t-meta">“{p.sentence}”</span>
-            <span className="t-meta">{p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{p.by === "model" ? "Read by the model: check it." : "Read by rules."}{!p.application_id ? " Not matched to one of your applications yet." : ""}</span>
+            <span className="t-meta">{p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}</span>
+            {p.reason === "ambiguous" && (p.candidates?.length ?? 0) > 0 && (
+              <label className="t-meta flex flex-wrap items-center gap-2">Which application?
+                <select className="field w-auto" value={pick[p.id] ?? ""} onChange={(e) => setPick({ ...pick, [p.id]: e.target.value })} aria-label={`Which application is the ${p.company || "mail"} suggestion about`}>
+                  <option value="">Choose one</option>
+                  {p.candidates!.map((c) => <option key={c.id} value={c.id}>{c.company}, {c.title} ({STATE_LABEL[c.state as AppState] ?? c.state})</option>)}
+                </select>
+              </label>
+            )}
             {p.link && <a className="t-meta" href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a>}
             <span className="flex gap-2">
-              <button type="button" className="btn t-tab" onClick={() => void act(p.id, "confirm", `Confirmed: ${p.company || p.role} is ${PROPOSAL_TEXT[p.label] ?? p.label}.`)}>Confirm</button>
+              <button type="button" className="btn t-tab" disabled={p.reason === "ambiguous" && !pick[p.id]} onClick={() => void act(p.id, "confirm", `Confirmed: ${p.company || p.role} is ${PROPOSAL_TEXT[p.label] ?? p.label}.`)}>Confirm</button>
               <button type="button" className="btn ghost t-tab" onClick={() => void act(p.id, "dismiss", "Dismissed.")}>Dismiss</button>
             </span>
           </li>

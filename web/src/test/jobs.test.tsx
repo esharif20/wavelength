@@ -391,9 +391,15 @@ describe("Tailor editor", () => {
     dial.focus();
     for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
     expect(log.length).toBe(before);
-    expect(within(stage).getByText(t.bullets[bi].ladder[bad].why)).toBeInTheDocument();
+    // e2e-live #8: a refused rung is not shown as "your original": the nearest rung that passed is, with why.
+    const lad = t.bullets[bi].ladder;
+    let fb = bad - 1;
+    while (fb > 0 && !(lad[fb].guard.ok && lad[fb].guard.claim_ok)) fb--;
+    expect(within(stage).getByText(new RegExp(`^Step ${bad + 1} refused: it adds`))).toHaveTextContent(fb === 0 ? /Showing your original\.$/ : new RegExp(`Showing step ${fb + 1}, the closest that passed\.$`));
+    expect(within(stage).queryByText("kept your original")).toBeNull();
     expect(within(stage).getByText(/^Addresses \d+ of \d+:$/)).toBeInTheDocument();
-    expect(within(stage).getByRole("button", { name: `Accept step ${bad + 1}` })).toBeDisabled();
+    if (fb > 0) expect(within(stage).getByRole("button", { name: `Accept step ${fb + 1}` })).toBeEnabled();
+    expect(within(stage).queryByRole("button", { name: `Accept step ${bad + 1}` })).toBeNull();
     // Back to a clean step: accept it, and the .tex marks the changed line.
     dial.focus();
     await u.keyboard("{Home}");
@@ -564,7 +570,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
     expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
     expect(streams()).toBe(1);
-  });
+  }, 20000); // the sample writes at the real model's pace, so a loaded run needs more than vitest's 5 s
 
   it("writes the cover note over the JR-24 stream and reopens from the shown text when a dial moves", async () => {
     await at("#/jobs");
@@ -577,6 +583,10 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
     expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
+    // e2e-live #20: what the check couldn't find is said on the page, not only in a hover title.
+    const flagged = within(stage).getByRole("list", { name: "Claims the check couldn't find" });
+    expect(within(flagged).getAllByRole("listitem")).toHaveLength(1);
+    expect(flagged).toHaveTextContent(/^Sentence 4: Not in your CV or the job ad: .*kubernetes/i);
     const first = log.find((c) => c.path.startsWith("/cover/"))!;
     expect(first).toMatchObject({ m: "POST", path: expect.stringMatching(/\/stream$/), body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     // A dial change reopens with from = the sentences already shown.
@@ -1143,11 +1153,20 @@ describe("Queue and mail (JR-70)", () => {
     const u = userEvent.setup();
     const list = within(box).getByRole("list", { name: "Suggestions from your mail" });
     expect(list).toHaveTextContent("Unfortunately we will not be taking your application further.");
-    expect(list).toHaveTextContent("Read by the model: check it.");
+    expect(list).toHaveTextContent("It could be about more than one of your applications.");
+    expect(list).toHaveTextContent("confirming adds it as a new one");
     await u.click(within(list).getAllByRole("button", { name: "Confirm" })[0]);
     await waitFor(() => expect(sent("POST", "/mail/proposals/pr-1/confirm")).toHaveLength(1));
     expect(await screen.findByText("Rejected", { selector: ".pill" })).toBeInTheDocument();
-    await u.click(within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-2/dismiss")).toHaveLength(1));
+    // An ambiguous suggestion cannot be confirmed until the owner says which application it is about; the choice is sent.
+    const l2 = within(box).getByRole("list", { name: "Suggestions from your mail" });
+    const amb = within(l2).getAllByRole("listitem").find((li) => li.textContent?.includes("Northgate"))!;
+    expect(within(amb).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    await u.selectOptions(within(amb).getByRole("combobox"), within(amb).getAllByRole("option")[1]);
+    await u.click(within(amb).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-2/confirm")[0]?.body).toMatchObject({ application_id: expect.any(String) }));
+    const left = within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getAllByRole("listitem");
+    await u.click(within(left.find((li) => li.textContent?.includes("Brightwell"))!).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-3/dismiss")).toHaveLength(1));
   });
 });

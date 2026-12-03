@@ -354,6 +354,7 @@ func main() {
 		spokesSvc := &spokes.Service{Core: svc, Profiles: profiles, Archive: archive, Embed: svc.Embed, Hide: hide}
 		// The inbox re-judges listed deliveries with the one verdict.
 		svc.Verdicts = spokesSvc.Verdicts
+		svc.LiveScore = spokesSvc.Scorer
 		jobs := &httpapi.JobsRoutes{
 			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch, Hide: hide},
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
