@@ -206,3 +206,37 @@ func TestSlug(t *testing.T) {
 		}
 	}
 }
+
+// e2e F9: every live Workable job had a whitespace-padded company name and
+// no posted date; the feed pads its CDATA fields. Fields are trimmed, so
+// the company is clean and the date parses.
+func TestWorkableTrimsPaddedFields(t *testing.T) {
+	feed := `<?xml version="1.0"?><source><job>
+<title><![CDATA[
+    Graduate Software Engineer
+  ]]></title>
+<date><![CDATA[
+    Tue, 01 Dec 2026 09:12:00 UTC
+  ]]></date>
+<referencenumber><![CDATA[ AB12 ]]></referencenumber>
+<url><![CDATA[ https://apply.workable.com/acme/j/AB12/ ]]></url>
+<company><![CDATA[
+    Acme Robotics Ltd
+  ]]></company>
+<city><![CDATA[ London ]]></city>
+<country><![CDATA[ United Kingdom ]]></country>
+<remote><![CDATA[ false ]]></remote>
+<description><![CDATA[<p>Build things.</p>]]></description>
+</job></source>`
+	ps, err := ParseWorkable(strings.NewReader(feed), WorkableFeed())
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("%d %v", len(ps), err)
+	}
+	p := ps[0]
+	if p.Company.Name != "Acme Robotics Ltd" || p.Title != "Graduate Software Engineer" || p.URL != "https://apply.workable.com/acme/j/AB12/" || deref(p.Location.City) != "London" {
+		t.Fatalf("%q %q %q %q", p.Company.Name, p.Title, p.URL, deref(p.Location.City))
+	}
+	if p.PublishedAt.IsZero() || p.PublishedAt.Day() != 1 {
+		t.Fatalf("date %v", p.PublishedAt)
+	}
+}

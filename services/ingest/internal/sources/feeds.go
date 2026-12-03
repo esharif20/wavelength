@@ -56,6 +56,11 @@ func ParseWorkable(r io.Reader, s Source) ([]jobs.Posting, error) {
 		if err := d.DecodeElement(&j, &se); err != nil {
 			return out, err
 		}
+		// The live feed pads its CDATA fields with newlines and spaces: left
+		// as is, every company name carried them and no date parsed (e2e F9).
+		for _, f := range []*string{&j.Title, &j.Date, &j.Ref, &j.URL, &j.Company, &j.City, &j.Country, &j.Remote, &j.Experience, &j.Category} {
+			*f = strings.Join(strings.Fields(*f), " ")
+		}
 		if jobs.Country(j.Country) != "GB" || seen[j.URL] {
 			continue
 		}
