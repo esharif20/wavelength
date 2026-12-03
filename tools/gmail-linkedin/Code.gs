@@ -1,20 +1,38 @@
 /**
- * Wavelength: LinkedIn job alert emails into Job Radar (JR-34).
+ * Wavelength: Gmail into Job Radar (JR-34 LinkedIn alerts, JR-70 recruiting mail).
  *
- * Runs in your own Gmail on a 15-minute time trigger. It reads ONLY mail from
- * LinkedIn's two job alert senders, POSTs each message's HTML to the
- * Wavelength api with your email-ingest token, and labels the message
- * wavelength/sent once the api accepts it. No other mail is read.
+ * Runs in your own Gmail on a 15-minute time trigger, one copy per Gmail
+ * account, each with its own token. Two jobs:
  *
- * Scopes (pinned in appsscript.json): gmail.modify (read the alerts, add the
- * label) and script.external_request (the POST). The token lives in Script
- * Properties, never in this file.
+ * 1. LinkedIn job alerts: mail from LinkedIn's two alert senders is POSTed as
+ *    HTML to /jobs/email and labelled wavelength/sent.
+ * 2. Recruiting mail (confirmations, assessments, interviews, offers,
+ *    rejections): a Gmail search and the same pre-filter the api uses pick
+ *    it out, so other mail never leaves Gmail. Each match is POSTed as
+ *    sender, subject, date and plain text (cut to 8000 characters) to
+ *    /mail/events. The api keeps the fields it extracts, the message id and
+ *    one quoted sentence; never the text.
+ *    MAIL_MODE "dry" (the default) only counts: the api runs its rules and
+ *    tallies per account, keeps nothing else, and the message is labelled
+ *    wavelength/mail-counted so it is counted once. "live" sends for real
+ *    and labels wavelength/mail. "off" skips recruiting mail.
  *
- * Script Properties:
- *   WAVELENGTH_TOKEN  the token from Profile > LinkedIn alerts
- *   WAVELENGTH_API    the api base URL, e.g. https://api.example.run.app
- *   DRY_RUN           "1" to log what would be sent and send nothing
+ * Scopes (pinned in appsscript.json): gmail.modify (read, add labels),
+ * script.external_request (the POSTs), script.scriptapp (setup makes the
+ * trigger). The token lives in Script Properties.
+ *
+ * Setup: paste the token Job Radar shows into SETUP_TOKEN below, select
+ * setup and press Run once. Then delete the token from this line again.
+ *
+ * Script Properties (setup writes the first two):
+ *   WAVELENGTH_TOKEN  this account's token from Connections > Add a Gmail account
+ *   WAVELENGTH_API    the api base URL
+ *   DRY_RUN           "1" to log the alerts that would be sent and send nothing
+ *   MAIL_MODE         dry | live | off (default dry)
  */
+
+var SETUP_TOKEN = '';
+var DEFAULT_API = 'https://api.example.invalid';
 
 var SENDERS = ['jobalerts-noreply@linkedin.com', 'jobs-noreply@linkedin.com'];
 var LABEL = 'wavelength/sent';
@@ -22,33 +40,167 @@ var QUERY = 'from:(jobalerts-noreply@linkedin.com OR jobs-noreply@linkedin.com) 
 var MAX_PER_RUN = 25;
 var MAX_BYTES = 1024 * 1024;
 
-/** The trigger's entry point. */
-function run() {
+var MAIL_LABEL = 'wavelength/mail';
+var MAIL_COUNTED_LABEL = 'wavelength/mail-counted';
+var MAIL_MAX_PER_RUN = 40;
+var MAIL_MAX_TEXT = 8000;
+
+// The pre-filter terms are adapted from JustAJobApp/jobseeker-analytics
+// backend/email_query_filters/applied_email_filter.yaml (MIT licence,
+// Copyright (c) JustAJobApp contributors). They must equal the lists in
+// services/api/internal/mail/filter.go; a Go test checks this file.
+var MAIL_SUBJECT_TERMS = [
+  'application has been submitted',
+  'application received',
+  'application submitted',
+  'application to * successfully submitted',
+  'application was sent',
+  'applied to',
+  'confirmation of your application',
+  'job application confirmation',
+  'received your * application',
+  'successfully submitted',
+  'thank you for applying',
+  'thank you for application to',
+  'thank you for your application',
+  'thank you for your interest',
+  'thanks for applying',
+  'thanks for your application',
+  'thanks for your interest',
+  'your application for',
+  'your application to',
+  'your job application has been received',
+  'your recent job application',
+  'next step',
+  'interview',
+  'assessment',
+  'online test',
+  'coding challenge',
+  'invitation to',
+  'recruiting screen',
+  'recruitment screen',
+  'round',
+  'scheduling',
+  'offer of employment',
+  'job offer',
+  'offer letter',
+  'update on your application',
+  'application update',
+  'application status',
+];
+var MAIL_SENDER_TERMS = [
+  'careers@',
+  'recruiting@',
+  'recruitment@',
+  'talent@',
+  'graduates@',
+  '@ashbyhq.com',
+  'greenhouse.io',
+  'greenhouse-mail.io',
+  'smartrecruiters.com',
+  'myworkday.com',
+  '@hire.lever.co',
+  '@lever.co',
+  'workablemail.com',
+  '@workable.com',
+  '@docusign.net',
+  'hackerrank.com',
+  'codesignal.com',
+  'codility.com',
+  'hirevue.com',
+  'pymetrics',
+  'harver.com',
+  'testgorilla.com',
+  'mettl.com',
+  'oleeo.com',
+  'tal.net',
+];
+var MAIL_EXCLUDE_SUBJECTS = [
+  'blog',
+  'do you want to finish your application',
+  'you have new application updates this week',
+  'verify your candidate account',
+  'account created',
+  'welcome to the',
+  '% off',
+  'sign in link',
+  'matched new opportunities',
+  'newsletter',
+  'found jobs',
+  'jobs for you',
+  'job alert',
+  'mock interview',
+  'mock coding',
+  'webinar',
+];
+var MAIL_EXCLUDE_SENDERS = [
+  '@groups.io',
+  '@mail.beehiiv.com',
+  'info@',
+  'support@',
+  'hi@',
+  'member@',
+  'hello@',
+  'newsletter@',
+  '@substack.com',
+  'notifications@github.com',
+  'messaging-digest-noreply@linkedin.com',
+  'jobalerts-noreply@linkedin.com',
+  'jobs-listings@linkedin.com',
+  '@interviewing.io',
+  'huntr.co',
+  'hello@tryexponent.com',
+];
+
+/** Run once after pasting the token: stores it and makes the 15-minute trigger. */
+function setup() {
+  var token = String(SETUP_TOKEN || '').trim();
   var props = PropertiesService.getScriptProperties();
-  var dry = props.getProperty('DRY_RUN') === '1';
-  return sendAlerts_({
-    token: props.getProperty('WAVELENGTH_TOKEN') || '',
-    api: (props.getProperty('WAVELENGTH_API') || '').replace(/\/+$/, ''),
-    dry: dry,
-  });
+  if (token.length < 40 && (props.getProperty('WAVELENGTH_TOKEN') || '').length < 40) {
+    throw new Error('Paste the token from Job Radar into SETUP_TOKEN at the top of this file, then Run setup again');
+  }
+  if (token.length >= 40) props.setProperty('WAVELENGTH_TOKEN', token);
+  if (!props.getProperty('WAVELENGTH_API')) props.setProperty('WAVELENGTH_API', DEFAULT_API);
+  if (!props.getProperty('MAIL_MODE')) props.setProperty('MAIL_MODE', 'dry');
+  var have = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'run'; });
+  if (!have) ScriptApp.newTrigger('run').timeBased().everyMinutes(15).create();
+  Logger.log('wavelength: set up. Now delete the token from the SETUP_TOKEN line and Save. Mail mode: %s', props.getProperty('MAIL_MODE'));
+  return run();
+}
+
+/** The trigger's entry point: alerts, then recruiting mail. */
+function run() {
+  var cfg = config_();
+  return { alerts: sendAlerts_(cfg), mail: sendMail_(cfg) };
 }
 
 /** Logs what run() would send, whatever DRY_RUN says. Sends nothing, labels nothing. */
 function dryRun() {
+  var cfg = config_();
+  cfg.dry = true;
+  return sendAlerts_(cfg);
+}
+
+function config_() {
   var props = PropertiesService.getScriptProperties();
-  return sendAlerts_({
+  return {
     token: props.getProperty('WAVELENGTH_TOKEN') || '',
     api: (props.getProperty('WAVELENGTH_API') || '').replace(/\/+$/, ''),
-    dry: true,
-  });
+    dry: props.getProperty('DRY_RUN') === '1',
+    mailMode: props.getProperty('MAIL_MODE') || 'dry',
+  };
+}
+
+function checkConfig_(cfg) {
+  if (!/^https:\/\//.test(cfg.api)) throw new Error('Set WAVELENGTH_API (https://...) in Script Properties');
+  if (cfg.token.length < 40) throw new Error('Set WAVELENGTH_TOKEN: paste the token into SETUP_TOKEN and Run setup');
 }
 
 function sendAlerts_(cfg) {
-  if (!/^https:\/\//.test(cfg.api)) throw new Error('Set WAVELENGTH_API (https://...) in Script Properties');
-  if (cfg.token.length < 40) throw new Error('Set WAVELENGTH_TOKEN in Script Properties (Profile > LinkedIn alerts > Make token)');
+  checkConfig_(cfg);
   var list = Gmail.Users.Messages.list('me', { q: QUERY, maxResults: MAX_PER_RUN });
   var ids = (list.messages || []).map(function (m) { return m.id; });
-  var labelId = cfg.dry ? null : labelId_();
+  var labelId = cfg.dry ? null : labelId_(LABEL);
   var summary = { seen: ids.length, sent: 0, rejected: 0, failed: 0, skipped: 0 };
   ids.forEach(function (id) {
     var msg = Gmail.Users.Messages.get('me', id, { format: 'full' });
@@ -126,14 +278,130 @@ function htmlBody_(part) {
   return '';
 }
 
-function labelId_() {
+function labelId_(name) {
   var labels = Gmail.Users.Labels.list('me').labels || [];
   for (var i = 0; i < labels.length; i++) {
-    if (labels[i].name === LABEL) return labels[i].id;
+    if (labels[i].name === name) return labels[i].id;
   }
-  return Gmail.Users.Labels.create({ name: LABEL, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me').id;
+  return Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me').id;
 }
 
 function uniq_(xs) {
   return xs.filter(function (x, i) { return xs.indexOf(x) === i; });
+}
+
+// ---- Recruiting mail (JR-70) ----
+
+/** The Gmail search for recruiting mail; the pre-filter below then decides. */
+function mailQuery_(mode) {
+  var subj = MAIL_SUBJECT_TERMS.filter(function (t) { return t.indexOf('*') < 0; })
+    .map(function (t) { return 'subject:"' + t + '"'; });
+  var from = MAIL_SENDER_TERMS.map(function (t) { return 'from:' + t.replace(/^@/, ''); });
+  // A dry run looks back 30 days so its counts mean something; the
+  // counted label stops a message being counted twice.
+  var since = mode === 'dry' ? 'newer_than:30d' : 'newer_than:2d';
+  var skip = mode === 'dry' ? '-label:' + MAIL_COUNTED_LABEL : '-label:' + MAIL_LABEL;
+  return since + ' ' + skip + ' -from:jobalerts-noreply@linkedin.com {' + subj.concat(from).join(' ') + '}';
+}
+
+/** Same test as mail.Prefilter in the api. */
+function mailPrefilter_(from, subject) {
+  var f = String(from || '').toLowerCase();
+  var s = String(subject || '').toLowerCase();
+  var has = function (x) { return function (t) { return x.indexOf(t) >= 0; }; };
+  if (MAIL_EXCLUDE_SUBJECTS.some(has(s))) return false;
+  if (MAIL_EXCLUDE_SENDERS.some(has(f))) return false;
+  if (MAIL_SENDER_TERMS.some(has(f))) return true;
+  return MAIL_SUBJECT_TERMS.some(function (t) { return wildcard_(s, t); });
+}
+
+function wildcard_(s, pattern) {
+  var parts = pattern.split('*');
+  var i = s.indexOf(parts[0]);
+  if (i < 0) return false;
+  s = s.slice(i + parts[0].length);
+  for (var k = 1; k < parts.length; k++) {
+    var j = s.indexOf(parts[k]);
+    if (j < 0) return false;
+    s = s.slice(j + parts[k].length);
+  }
+  return true;
+}
+
+function sendMail_(cfg) {
+  var mode = cfg.mailMode;
+  var summary = { mode: mode, seen: 0, sent: 0, skipped: 0, failed: 0, byRules: 0, needsModel: 0 };
+  if (mode === 'off') return summary;
+  if (mode !== 'dry' && mode !== 'live') throw new Error('MAIL_MODE must be dry, live or off');
+  checkConfig_(cfg);
+  var list = Gmail.Users.Messages.list('me', { q: mailQuery_(mode), maxResults: MAIL_MAX_PER_RUN });
+  var ids = (list.messages || []).map(function (m) { return m.id; });
+  summary.seen = ids.length;
+  var labelId = null;
+  ids.forEach(function (id) {
+    var msg = Gmail.Users.Messages.get('me', id, { format: 'full' });
+    var from = header_(msg.payload, 'From');
+    var subject = header_(msg.payload, 'Subject');
+    // The search is broad on purpose; this is the gate for what leaves Gmail.
+    if (!mailPrefilter_(from, subject) || senderOk_(from)) { summary.skipped++; return; }
+    var body = {
+      message_id: id,
+      from: from,
+      subject: subject,
+      date: receivedAt_(msg),
+      text: plainText_(msg.payload).slice(0, MAIL_MAX_TEXT),
+    };
+    var headers = { 'X-Wavelength-Token': cfg.token };
+    if (mode === 'dry') headers['X-Wavelength-Dry-Run'] = '1';
+    var res = UrlFetchApp.fetch(cfg.api + '/mail/events', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(body),
+      headers: headers,
+      muteHttpExceptions: true,
+      followRedirects: false,
+    });
+    var code = res.getResponseCode();
+    if (code >= 200 && code < 300) {
+      if (!labelId) labelId = labelId_(mode === 'dry' ? MAIL_COUNTED_LABEL : MAIL_LABEL);
+      Gmail.Users.Messages.modify({ addLabelIds: [labelId] }, 'me', id);
+      summary.sent++;
+      var out = {};
+      try { out = JSON.parse(res.getContentText()); } catch (e) { out = {}; }
+      if (out.settled === 'rules') summary.byRules++; else summary.needsModel++;
+    } else {
+      // Message id and status only: never the subject or text.
+      Logger.log('mail %s failed with HTTP %s; retried next run', id, code);
+      summary.failed++;
+    }
+  });
+  Logger.log('wavelength mail: %s', JSON.stringify(summary));
+  return summary;
+}
+
+/** The first text/plain part, else the first text/html part with tags removed. */
+function plainText_(payload) {
+  var t = partOf_(payload, 'text/plain');
+  if (t) return t;
+  return partOf_(payload, 'text/html')
+    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
+}
+
+function partOf_(part, mime) {
+  if (!part) return '';
+  if (part.mimeType === mime && part.body && part.body.data) {
+    return Utilities.newBlob(Utilities.base64DecodeWebSafe(part.body.data)).getDataAsString('UTF-8');
+  }
+  var parts = part.parts || [];
+  for (var i = 0; i < parts.length; i++) {
+    var h = partOf_(parts[i], mime);
+    if (h) return h;
+  }
+  return '';
 }
