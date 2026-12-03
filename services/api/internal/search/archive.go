@@ -540,6 +540,12 @@ func mergeJobs(base, more []Job) []Job {
 		if j.Location != nil {
 			prev.Location = j.Location
 		}
+		// The stated requirements too: ingest tags them on every event since
+		// 2026-12-03 ~17Z, and the refresh is how jobs archived before carry
+		// them (seniority reads stated years). Never cleared by an empty one.
+		if len(j.Stated) > 0 {
+			prev.Stated = j.Stated
+		}
 		latest[j.EventID] = prev
 	}
 	out := make([]Job, 0, len(latest))
