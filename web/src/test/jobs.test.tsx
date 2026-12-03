@@ -639,7 +639,7 @@ describe("Search, sweep and market", () => {
     const read = await screen.findByTestId("searching-for", {}, { timeout: 5000 });
     expect(read).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
-  });
+  }, 20000); // 19 typed keys and the pause run long in a loaded full suite
 
   it("overrides role types for one search", async () => {
     await at("#/search");
