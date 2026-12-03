@@ -1,4 +1,5 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CoverageLine } from "./CoverageLine";
 import { aimOf } from "../../lib/aim";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
@@ -220,6 +221,11 @@ export function SearchView() {
               {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} · {res.data.days} d{res.data.all ? " · no rules" : ""}{asking ? ` · ${asking.skill}` : ""} · <span className="t-num text-ink-strong">{hits.length - missed}</span> ≥ {res.data.bar.toFixed(2)}{res.data.hidden ? ` · ${num(res.data.hidden)} filtered` : ""}{res.data.cached ? <span className="t-meta text-soft"> · cached</span> : res.data.took_ms ? <span className="t-meta text-soft"> · {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type, then Search."}
             </p>}
             {tab === "results" && res.data?.read && <ReadLine read={res.data.read} />}
+            {tab === "results" && res.asked && (
+              <CoverageLine q={res.asked} typed={!!res.typed} everything={showAll}
+                onEverything={() => { setShowAll(true); void run(res.asked, days, wRef.current, true); }}
+                onLanded={() => void run(res.asked, days, wRef.current, showAll)} />
+            )}
             {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Best match" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>

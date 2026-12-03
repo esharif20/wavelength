@@ -8,7 +8,7 @@ import type { CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
-import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, DiscoverResult, DiscoverSeek, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
@@ -151,7 +151,7 @@ export function createSampleStore(): JobsApi {
   const watched = new Set<string>(["tidewater-robotics", "lumenlane"]);
   let hiring: InboxItem[] = HIRING_SOON.map((h) => clone(h));
   // Postings the router's hard rules removed: they never reach the inbox, but search and the log show them.
-  const removed = REMOVED.map(([title, co, rule], i) => ({
+  let removed = REMOVED.map(([title, co, rule], i) => ({
     event_id: `removed-${i}`, rule, score: 0.6 + (seed(title) % 200) / 1000,
     event: { title, url: `https://apply.workable.com/sample/${i}`, source: "workable", published_at: new Date(Date.now() - (i * 47 + 12) * 60e3).toISOString(),
       company: { id: co.toLowerCase().replace(/\W+/g, "-"), name: co }, requirements: [] } as JobEvent,
@@ -527,6 +527,24 @@ export function createSampleStore(): JobsApi {
         (posted === "old" ? older : results).push({ ...h, posted });
       }
       return delay<SearchResult>({ read: { text: words.join(" ") }, bar: p.threshold, days, all, results, older, hidden, ...(avoided ? { hidden_by: { avoid: avoided } } : {}), spoke_ids: ids(), dots: subDots() }, 200);
+    },
+    // Coverage in the sample: one fictional company no sample source covers. Found, its board's roles join the
+    // archive at once, all of them removed by a rule, so the line reads "N roles · 0 match your rules".
+    async discover({ q, company }) {
+      need();
+      const asks = company ? [company.trim()] : (q ?? "").toLowerCase().split(/\W+/).filter((w) => w.length > 2 && /^brindle?wood|^quillmere/.test(w));
+      const results: DiscoverSeek[] = asks.map((n) => {
+        if (!/brindlewood/i.test(n)) return { name: n, status: "not_found", roles: 0, published: 0 };
+        if (removed.some((r) => r.event.company?.id === "brindlewood")) return { name: n, status: "known", company_id: "brindlewood", company: "Brindlewood", roles: 3, published: 0 };
+        const roles: [string, string][] = [["Senior AI Engineer", "too senior"], ["Staff Backend Engineer", "too senior"], ["Product Designer", "field"]];
+        removed = [...removed, ...roles.map(([title, rule], i) => ({
+          event_id: `brindlewood-${i}`, rule, score: 0.62 + i * 0.03,
+          event: { title, url: `https://jobs.ashbyhq.com/brindlewood/${i}`, source: "ashby", published_at: new Date(Date.now() - (i + 1) * 3600e3).toISOString(),
+            company: { id: "brindlewood", name: "Brindlewood" }, requirements: [] } as JobEvent,
+        }))];
+        return { name: n, status: "added", company_id: "brindlewood", company: "Brindlewood", board: { type: "ashby", slug: "brindlewood" }, roles: roles.length, published: roles.length };
+      });
+      return delay<DiscoverResult>({ names: asks, results }, 600);
     },
     async checkNow() {
       need();

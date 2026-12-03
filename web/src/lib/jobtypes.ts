@@ -310,6 +310,10 @@ export interface Evidence { bullet_id: string; score: number }
 /** How the api read the query (POST /search read): the corrected words, shown as "Searching for", only when one was
  * corrected; the company and place it named, which filter the results. */
 export interface SearchRead { shown?: string; text: string; company?: string; city?: string; country?: string; remote?: boolean }
+/** Coverage: one name looked for on the public boards. added = followed and polled now; known = already polled. */
+export interface DiscoverSeek { name: string; status: "known" | "missed" | "capped" | "added" | "not_found"; company_id?: string; company?: string;
+  board?: { type: string; slug: string }; roles: number; published: number }
+export interface DiscoverResult { names: string[]; results: DiscoverSeek[] }
 export interface SearchResult { read?: SearchRead; cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number; hidden_by?: Record<string, number> }
 export interface CheckNow { started: boolean }
 

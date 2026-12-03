@@ -55,6 +55,8 @@ type server struct {
 	ticker *radar.Ticker
 	// learner probes ATS boards for companies the baselines showed (JR-39).
 	learner *discover.Learner
+	// seeker finds a company by name for a search or the owner (coverage).
+	seeker *discover.Seeker
 	// signals polls company signal sources after the boards (JR-22).
 	signals *signals.Ticker
 	// ticking drops a tick that overlaps a running one: two polls of one
@@ -154,6 +156,36 @@ func (s *server) discover(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("discover", "targets", rep.Targets, "probed", rep.Probed, "learned", len(rep.Learned))
 	writeJSON(w, 200, rep)
+}
+
+// discoverNames looks for companies by name: {"names":[...]} from the api,
+// for a search that named a company no source covers, or the owner's
+// "Watch a company". At most discover.MaxNames are probed per call and
+// discover.DailyProbes a day; a found board is followed and polled now.
+func (s *server) discoverNames(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Names []string `json:"names"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil || len(in.Names) == 0 {
+		errJSON(w, 400, "invalid", "body must be {\"names\":[...]}")
+		return
+	}
+	for _, n := range in.Names {
+		if len(n) > 80 {
+			errJSON(w, 400, "invalid", "a name is at most 80 characters")
+			return
+		}
+	}
+	out, err := s.seeker.Seek(r.Context(), in.Names)
+	if err != nil {
+		slog.Error("discover names", "err", err, "done", len(out))
+		errJSON(w, 500, "internal", "discover failed")
+		return
+	}
+	for _, o := range out {
+		slog.Info("discover name", "name", o.Name, "status", o.Status, "company", o.ID, "roles", o.Roles, "published", o.Published)
+	}
+	writeJSON(w, 200, map[string]any{"results": out})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -291,6 +323,11 @@ func main() {
 	s.lease = store.TickLease{C: fs}
 	s.signals = &signals.Ticker{Store: companies, Getter: getter, Emit: emit, Now: time.Now}
 	s.learner = &discover.Learner{Store: discover.Firestore{C: fs}, Prober: discover.Prober{Get: getter}, Now: time.Now}
+	s.seeker = &discover.Seeker{Store: discover.Firestore{C: fs}, Prober: discover.Prober{Get: getter}, Now: time.Now,
+		Poll: func(ctx context.Context, id, name string, b discover.Board) (int, int, error) {
+			p, err := s.ticker.PollOne(ctx, radar.CompanyRow{ID: id, Name: name, ATSType: b.Type, ATSSlug: b.Slug, Fast: true})
+			return p.Roles, p.Published, err
+		}}
 	if key := os.Getenv("COMPANIES_HOUSE_API_KEY"); key != "" {
 		s.signals.CH = &signals.CHClient{Key: key}
 	}
@@ -307,6 +344,7 @@ func main() {
 	mux.HandleFunc("POST /push/lab-run", s.labRun)
 	mux.HandleFunc("POST /tick", s.tick)
 	mux.HandleFunc("POST /discover", s.discover)
+	mux.HandleFunc("POST /discover/names", s.discoverNames)
 	addr := ":" + env("PORT", "8003")
 	slog.Info("ingest listening", "addr", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {
