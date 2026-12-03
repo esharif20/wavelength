@@ -962,7 +962,7 @@ describe("Hide jobs I can't apply to (JR-60)", () => {
     await u.click(within(row).getByRole("button", { name: "Show anyway" }));
     await waitFor(() => expect(sent("POST", "/labels")).toHaveLength(1));
     expect(sent("POST", "/labels")[0].body).toMatchObject({ verdict: "show_anyway" });
-    await waitFor(() => expect(within(screen.getByRole("list", { name: "Can't apply" })).queryByText(/Backend Engineer \(Go\)/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Backend Engineer \(Go\)\s*·/)).toBeNull());
     expect(localStorage.getItem("wl.jobs.hideBlocked")).toBe("1");
   });
 });
