@@ -64,6 +64,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.delete(`${base}/companies/:id/watch`, ({ params }) => run("DELETE", `/companies/${params.id}/watch`, undefined, () => store().unwatchCompany(String(params.id)))),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity`, () => run("GET", "/activity", undefined, () => store().activity())),
+    http.get(`${base}/loops`, () => run("GET", "/loops", undefined, () => store().loops())),
     http.get(`${base}/baselines`, ({ request }) => {
       const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
       return run("GET", `/baselines?days=${days}`, undefined, () => store().baselines(days));

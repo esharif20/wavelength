@@ -76,7 +76,7 @@ func nextFixture(t *testing.T) (*Service, float64) {
 	for i := 0; i < 5; i++ {
 		put(search.Job{EventID: fmt.Sprintf("near%d", i), Title: fmt.Sprintf("Graduate Platform Engineer %d", i),
 			Company: search.Company{ID: fmt.Sprintf("co%d", i), Name: fmt.Sprintf("Co %d", i)},
-			Skills: []string{"Kubernetes", "Go"}, Vector: between(q0, k8s, bar-0.01-0.005*float64(i))})
+			Skills:  []string{"Kubernetes", "Go"}, Vector: between(q0, k8s, bar-0.01-0.005*float64(i))})
 	}
 	put(search.Job{EventID: "far", Title: "Mainframe Graduate", Company: search.Company{ID: "bank", Name: "Bank"},
 		Skills: []string{"COBOL"}, Vector: between(q0, testutil.RandUnit(25), bar-0.07)})

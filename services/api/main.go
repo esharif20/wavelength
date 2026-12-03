@@ -42,6 +42,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/index"
 	"github.com/esharif20/wavelength/services/api/internal/lab"
+	"github.com/esharif20/wavelength/services/api/internal/loops"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/spokes"
@@ -359,6 +360,8 @@ func main() {
 		srv.Extra = append(srv.Extra, (&emailingest.Routes{Svc: ei, Tokens: svc}).Register)
 	}
 	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
+	// JR-55 the three process-power loops (lane alerts).
+	srv.Extra = append(srv.Extra, (&loops.Routes{Svc: &loops.Service{Store: svc.Store, Sightings: loops.FirestoreSightings{C: fs}, Now: time.Now}}).Register)
 	srv.Extra = append(srv.Extra, (&baselines.Routes{Svc: &baselines.Service{Source: baselines.FirestoreSource{C: fs}, Now: time.Now}}).Register)
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
