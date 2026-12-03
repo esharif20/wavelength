@@ -213,8 +213,13 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			e.Lifecycle = "opened"
 		case !open(prev):
 			e.Lifecycle = "opened"
-		case prev.ContentHash == e.ContentHash:
+		case prev.ContentHash == e.ContentHash && !cardFixed(prev, e):
 			continue
+		case prev.ContentHash == e.ContentHash:
+			// Same ad, but its card was wrong (e2e F9: Workable jobs with no
+			// date and a padded company). "refreshed" fixes what the owner
+			// already has; the api never treats it as a new job.
+			e.Lifecycle = "refreshed"
 		default:
 			e.Lifecycle = "edited"
 		}
@@ -274,4 +279,12 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 		return fmt.Errorf("publish %s: %w", e.EventID, err)
 	}
 	return nil
+}
+
+// cardFixed reports a job whose ad is unchanged but whose card is better
+// now: it gained a posted date, or its company name changed. A date that
+// merely moved is not enough (some boards bump it on every repost, and
+// each refresh is embedded again).
+func cardFixed(prev Stored, e jobs.Event) bool {
+	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name
 }

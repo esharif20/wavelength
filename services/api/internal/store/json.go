@@ -1,6 +1,9 @@
 package store
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Firestore reads an empty array back as nil, and Go encodes a nil slice or
 // map as null. The web maps over these fields, so a null blanked /jobs for
@@ -16,10 +19,14 @@ func (p Profile) MarshalJSON() ([]byte, error) {
 	if q.Weights == nil {
 		q.Weights = map[string]float64{}
 	}
+	// The calendar's status, never its token (JR-69); the fetch time is
+	// left out until a calendar app first reads the feed (no nulls).
 	return json.Marshal(struct {
 		plain
-		Rules any `json:"rules,omitempty"`
-	}{q, sendRules(p.Rules)})
+		Rules                 any        `json:"rules,omitempty"`
+		CalendarActive        bool       `json:"calendar_active"`
+		CalendarLastFetchedAt *time.Time `json:"calendar_last_fetched_at,omitempty"`
+	}{q, sendRules(p.Rules), p.CalendarTokenHash != "", p.CalendarFetchedAt})
 }
 
 func (r Route) MarshalJSON() ([]byte, error) {

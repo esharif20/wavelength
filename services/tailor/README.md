@@ -63,6 +63,12 @@ A spent cap returns 429 before any event.
 - First token: 1.12 to 1.65 s (median 1.21 s).
 - Whole note with checks: 3.3 to 4.1 s, for 126 to 212 words.
 
+### Draws on (JR-68b)
+
+Each finished cover sentence, and each tailored version, names the CV bullet it is closest to. This uses our embedder (bge-small on `embedder-live`), never Gemini, so it adds no Gemini calls or cost. A cover sentence is embedded on a worker thread and compared with the bullet vectors the api stored at upload (`private/{uid}/bullets.f32`); the stream never waits for it, and the `draws` event goes out at the next chunk. A tailored version reuses the vectors the ladder already computed.
+
+A bullet counts if its cosine is at least 0.67. Measured 2026-12-03 on 18 letter sentences against the fictional `jake.tex` bullets (author's labels): 8 of 10 sentences that restate a bullet light the right one, 0 of 8 generic or invented sentences light any. At 0.62, 9 of 10 light but 1 generic sentence does too. A sentence with no bullet close enough gets a soft warning next to the claim check.
+
 ## Model and cost
 
 Gemini runs on Vertex AI only, with no API keys. CV text never goes to the AI Studio free tier.

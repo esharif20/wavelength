@@ -266,6 +266,23 @@ func (m *Mem) CloseEvent(_ context.Context, eventID string, at time.Time) error 
 	return nil
 }
 
+func (m *Mem) RefreshEvent(_ context.Context, eventID, publishedAt, company string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for id, d := range m.dels {
+		if d.EventID == eventID {
+			d.Event.PublishedAt = publishedAt
+			if company != "" {
+				d.Event.Company = company
+			}
+			m.dels[id] = d
+		}
+	}
+	return nil
+}
+
 func (m *Mem) TouchProfile(_ context.Context, uid string, at time.Time) error {
 	defer m.lock()()
 	if m.Fail != nil {

@@ -17,6 +17,15 @@ type Choice = number | null | undefined;
 const STEP_NAMES = ["Closest to you", "Mostly you", "Halfway", "Mostly the job", "Closest to the job"];
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%.+#-]+/gu) ?? [];
 const linesOf = (s: string) => Math.ceil(s.length / 95);
+/** A failed tailoring's reason (tailor service `fail(...)`) in plain words. */
+export function failedWhy(reason?: string): string {
+  if (reason === "budget") return "Today's AI budget is used up; it resets at midnight UTC.";
+  if (reason === "job_missing") return "The job ad is no longer stored, so there was nothing to tailor to.";
+  if (reason === "cv_missing") return "Your CV file is missing; upload it again on the Profile page.";
+  if (reason === "bad_input") return "The job ad or your CV file couldn't be read.";
+  if (reason?.startsWith("latex")) return "Your CV didn't compile, so no bullets were rewritten.";
+  return "Tailoring failed after several tries.";
+}
 
 /** The tailor editor: a Me ↔ Job dial per bullet (instant, no network), the .tex with changes marked, and a preview. */
 export function TailorEditor({ eventId, title, bullets, requirements = [], onApplied }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[]; onApplied?(): void }) {
@@ -125,7 +134,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       </div>
     );
   }
-  if (t.status === "failed" || tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time. Your CV stays as it is.</p>;
+  if (t.status === "failed") return <p role="alert" className="t-body m-0 p-4">{failedWhy(t.reason)} Your CV stays as it is.</p>;
+  if (tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time: none of your bullets matched this job's requirements. Your CV stays as it is.</p>;
 
   const step = rungAt(cur!, p, alts);
   const nAlts = cur!.ladder[p].alternatives?.length ?? 0;
@@ -133,6 +143,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const cycle = (by: number) => { if (nAlts > 1) { setAlts(cycleAlt(cur!, p, alts, by)); sounds.step(p, 4, xOf(root.current)); } };
   const orig = new Set(words(cur!.original));
   const blocked = !step.guard.ok || !step.guard.claim_ok;
+  // JR-68b: the CV bullet this version is closest to (our embedder, computed with the ladder).
+  const drawsText = step.draws_on?.bullet_id ? bullets.find((b) => b.id === step.draws_on!.bullet_id)?.text ?? tb.find((b) => b.bullet_id === step.draws_on!.bullet_id)?.original : undefined;
   const accept = () => setChoice({ ...choice, [cur!.bullet_id]: p });
   const keep = () => setChoice({ ...choice, [cur!.bullet_id]: null });
   const chosen = Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number"));
@@ -201,12 +213,15 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>
+              {p > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
               {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}
               {!step.guard.claim_ok && <span className="pill fault t-label">Claims more than your bullet</span>}
               {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
-              {linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
+              {p > 0 && linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
             </div>
+            {p > 0 && step.draws_on && (drawsText
+              ? <p className="t-meta stream m-0 mt-1"><span className="land" key={drawsText}>Draws on: <span className="text-ink">{drawsText}</span> <span className="t-data">({step.draws_on.score.toFixed(2)})</span></span></p>
+              : step.draws_on.bullet_id === null && <p className="pill warn t-meta m-0 mt-1">No CV bullet is close to this version ({step.draws_on.score.toFixed(2)}); check it says what you did.</p>)}
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className="btn primary t-tab" onClick={accept} disabled={blocked} aria-describedby={blocked ? "blocked-why" : undefined}>Accept step {p + 1}</button>
               <button type="button" className="btn ghost t-tab" onClick={keep}>Keep my original</button>

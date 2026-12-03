@@ -52,6 +52,7 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 				writeErr(w, r, err)
 				return
 			}
+			s.refill(r, uid) // a new spoke can open the gate to more jobs
 			writeJSON(w, 201, res)
 		})
 		// GET /profile/spokes/preview?label= is the live preview while a
@@ -78,6 +79,7 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 				writeErr(w, r, err)
 				return
 			}
+			s.refill(r, uid)
 			w.WriteHeader(204)
 		})
 	}
@@ -126,6 +128,52 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, res)
+	})
+	// GET /activity/summary: today's uncapped funnel (JR-69).
+	m.HandleFunc("GET /activity/summary", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		res, err := j.Activity.Summary(r.Context(), uid)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	// POST /labels {event_id, verdict}: the owner's verdict on a job, e.g.
+	// "show anyway" on a hidden one (JR-69); GET /labels lists them.
+	m.HandleFunc("POST /labels", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		var b struct {
+			EventID string `json:"event_id"`
+			Verdict string `json:"verdict"`
+		}
+		if !decode(w, r, &b) {
+			return
+		}
+		l, err := s.Core.PutLabel(r.Context(), uid, b.EventID, b.Verdict)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, l)
+	})
+	m.HandleFunc("GET /labels", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		ls, err := s.Core.Store.ListLabels(r.Context(), uid)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"labels": ls})
 	})
 	m.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := s.owner(w, r)

@@ -23,6 +23,19 @@ describe("cover stream (JR-24 SSE to the CoverWriter)", () => {
     expect(ev[ev.length - 1]).toEqual({ type: "done" });
   });
 
+  it("maps draws frames to note-wide sentence numbers (JR-68b)", async () => {
+    const sse = [
+      'event: chunk\ndata: {"text":"Dear team,\\n\\n","para":0}\n\n',
+      'event: chunk\ndata: {"text":"I built a Go service. I ran tests. ","para":1}\n\n',
+      'event: draws\ndata: {"para":1,"start":1,"sentences":[{"text":"I ran tests.","bullet_id":"b2","bullet":"Wrote pytest suites","score":0.81}]}\n\n',
+      'event: draws\ndata: {"para":0,"start":0,"sentences":[{"text":"Dear team,","bullet_id":null,"bullet":null,"score":0.3}]}\n\n',
+      "event: done\ndata: {}\n\n",
+    ].join("");
+    const ev = await all(coverEvents(sseFrames(body(sse))));
+    expect(ev).toContainEqual({ type: "draws", sentence: 2, bullet: "Wrote pytest suites", score: 0.81 });
+    expect(ev).toContainEqual({ type: "draws", sentence: 0, bullet: null, score: 0.3 });
+  });
+
   it("an error frame throws, so the writer shows it", async () => {
     await expect(all(coverEvents(sseFrames(body('event: error\ndata: {"code":"budget_exhausted","message":"Daily cap reached"}\n\n'))))).rejects.toThrow("Daily cap reached");
   });

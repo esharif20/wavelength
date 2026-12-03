@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/calendar"
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -73,5 +75,29 @@ func (s *Service) CalendarFeed(ctx context.Context, token string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
+	s.noteCalendarFetch(ctx, p.UID)
 	return calendar.ICS(apps, s.now()), nil
+}
+
+// CalendarFetchEvery is how often a feed read is recorded: calendar apps
+// poll often, and the owner only needs to see the feed is alive.
+const CalendarFetchEvery = time.Hour
+
+// noteCalendarFetch records when a calendar app last read the feed (GET
+// /profile calendar_last_fetched_at), at most once per CalendarFetchEvery.
+// A failure is logged; the feed is still served.
+func (s *Service) noteCalendarFetch(ctx context.Context, uid string) {
+	defer s.lockUser(uid)()
+	p, err := s.Store.GetProfile(ctx, uid)
+	if err != nil {
+		return
+	}
+	now := s.now().UTC()
+	if p.CalendarFetchedAt != nil && now.Sub(*p.CalendarFetchedAt) < CalendarFetchEvery {
+		return
+	}
+	p.CalendarFetchedAt = &now
+	if err := s.Store.PutProfile(ctx, p); err != nil {
+		slog.WarnContext(ctx, "calendar: note fetch", "err", err)
+	}
 }

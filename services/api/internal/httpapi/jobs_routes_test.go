@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
 	"github.com/esharif20/wavelength/services/api/internal/fill"
@@ -286,5 +287,145 @@ func TestOwnSpokeRoutes(t *testing.T) {
 	}
 	if w := h.do("DELETE", "/profile/spokes/own:fintech", nil, creds{user: "alice"}); w.Code != 404 {
 		t.Fatalf("second delete: %d", w.Code)
+	}
+}
+
+// F2 (e2e): a PATCH that changes what the fill would pick (rules, bar,
+// target, stretch) or an own spoke added or removed queues a refill, so
+// "Graduate only" refills the inbox rather than emptying it. A
+// weight-only PATCH (a dial drag) does not: the inbox re-ranks in place.
+func TestProfileChangesQueueARefill(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	var queued []string
+	h.srv.Refill = func(ctx context.Context, uid string) error {
+		queued = append(queued, uid)
+		return nil
+	}
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"rules": map[string]any{"role_types": []string{"graduate"}}}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"threshold": 0.6}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"weights": map[string]float64{}}, creds{user: "alice"}), 200, nil)
+	if len(queued) != 2 || queued[0] != "alice" {
+		t.Fatalf("after patches: %v", queued)
+	}
+	h.e.Embed.Vectors["robotics"] = testutil.RandUnit(3)
+	var added struct {
+		Spoke struct{ ID string } `json:"spoke"`
+	}
+	h.mustJSON(h.do("POST", "/profile/spokes", map[string]any{"label": "robotics"}, creds{user: "alice"}), 201, &added)
+	if w := h.do("DELETE", "/profile/spokes/"+added.Spoke.ID, nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("delete %d", w.Code)
+	}
+	if len(queued) != 4 {
+		t.Fatalf("after spokes: %v", queued)
+	}
+}
+
+// JR-69: today's uncapped funnel, the calendar feed's status on the
+// profile, LinkedIn sightings on inbox items, and the owner's labels
+// (private, deleted with the profile).
+func TestJR69Bundle(t *testing.T) {
+	h, a, _ := jobsHarness(t)
+	ctx := context.Background()
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	v, err := (&search.Profiles{Store: h.e.Store, Blob: h.e.Blob, Concepts: testutil.Concepts()}).Load(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Summary: one above the bar, one below, one too senior, one junk title,
+	// one that arrived yesterday (not today's).
+	now := h.e.Clock.Now()
+	for _, j := range []search.Job{
+		{EventID: "up", Title: "Software Engineer", Vector: testutil.Toward(v.Vector, 0.95, 1), ArrivedAt: now},
+		{EventID: "down", Title: "Data Engineer", Vector: testutil.RandUnit(2), ArrivedAt: now},
+		{EventID: "senior", Title: "Staff Engineer", Vector: testutil.Toward(v.Vector, 0.95, 3), Attrs: map[string]string{"seniority": "senior"}, ArrivedAt: now},
+		{EventID: "junk", Title: "Full-time", Vector: testutil.RandUnit(4), ArrivedAt: now},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sum struct {
+		Scanned, Passed, Above, Picked int
+		Removed                        map[string]int `json:"removed_by_reason"`
+	}
+	h.mustJSON(h.do("GET", "/activity/summary", nil, creds{user: "alice"}), 200, &sum)
+	if sum.Scanned != 4 || sum.Passed != 2 || sum.Above != 1 || sum.Removed["seniority"] != 1 || sum.Removed["junk_title"] != 1 {
+		t.Fatalf("summary %+v", sum)
+	}
+
+	// Calendar status: off, then on and read once.
+	var prof map[string]any
+	h.mustJSON(h.do("GET", "/profile", nil, creds{user: "alice"}), 200, &prof)
+	if prof["calendar_active"] != false || prof["calendar_last_fetched_at"] != nil {
+		t.Fatalf("calendar off: %v %v", prof["calendar_active"], prof["calendar_last_fetched_at"])
+	}
+	var tok struct{ Path string }
+	h.mustJSON(h.do("POST", "/calendar/token", nil, creds{user: "alice"}), 200, &tok)
+	if w := h.do("GET", tok.Path, nil, creds{}); w.Code != 200 {
+		t.Fatalf("feed %d", w.Code)
+	}
+	h.mustJSON(h.do("GET", "/profile", nil, creds{user: "alice"}), 200, &prof)
+	if prof["calendar_active"] != true || prof["calendar_last_fetched_at"] == nil {
+		t.Fatalf("calendar on: %v %v", prof["calendar_active"], prof["calendar_last_fetched_at"])
+	}
+	if strings.Contains(h.do("GET", "/profile", nil, creds{user: "alice"}).Body.String(), "calendar_token") {
+		t.Fatal("token hash sent")
+	}
+
+	// Sightings: a LinkedIn alert showed "up" 90 s after we had it.
+	d := store.Delivery{ID: store.DeliveryID(v.Profile.SubID, "up"), SubID: v.Profile.SubID, OwnerUID: "alice", EventID: "up", Kind: "job",
+		Score: 0.95, Threshold: 0.5, Hops: store.Hops{Delivered: now.UTC().Format(time.RFC3339Nano)},
+		Event: store.DeliveryEvent{Title: "Software Engineer", PublishedAt: now.Format(time.RFC3339)}}
+	if err := h.e.Store.CreateDelivery(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.Store.CreateSighting(ctx, store.NewSighting("alice", "up", "linkedin_alert", now.Add(90*time.Second), now)); err != nil {
+		t.Fatal(err)
+	}
+	w := h.do("GET", "/inbox", nil, creds{user: "alice"})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"lead_s":90`) || !strings.Contains(w.Body.String(), `"linkedin_at"`) {
+		t.Fatalf("inbox sightings %d %s", w.Code, w.Body)
+	}
+
+	// Labels.
+	if w := h.do("POST", "/labels", map[string]any{"event_id": "senior", "verdict": "maybe"}, creds{user: "alice"}); w.Code != 400 {
+		t.Fatalf("bad verdict %d", w.Code)
+	}
+	h.mustJSON(h.do("POST", "/labels", map[string]any{"event_id": "senior", "verdict": "show_anyway"}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("POST", "/labels", map[string]any{"event_id": "senior", "verdict": "wrong_level"}, creds{user: "alice"}), 200, nil)
+	var ls struct {
+		Labels []store.Label `json:"labels"`
+	}
+	h.mustJSON(h.do("GET", "/labels", nil, creds{user: "alice"}), 200, &ls)
+	if len(ls.Labels) != 1 || ls.Labels[0].Verdict != "wrong_level" {
+		t.Fatalf("labels %+v", ls.Labels)
+	}
+	h.mustJSON(h.do("GET", "/labels", nil, creds{user: "bob"}), 200, &ls)
+	if len(ls.Labels) != 0 {
+		t.Fatal("bob sees alice's labels")
+	}
+	if w := h.do("DELETE", "/profile", nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("delete %d", w.Code)
+	}
+	if got, _ := h.e.Store.ListLabels(ctx, "alice"); len(got) != 0 {
+		t.Fatal("labels outlived the profile")
+	}
+}
+
+// e2e F1: the web reads the Job radar's dial ids from the api instead of
+// hard-coding ones the api drops.
+func TestConceptsByRadar(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	job := h.do("GET", "/concepts?radar=job", nil, creds{user: "alice"})
+	if job.Code != 200 || !strings.Contains(job.Body.String(), `"ml_ai"`) || !strings.Contains(job.Body.String(), `"startup"`) {
+		t.Fatalf("job radar %d %s", job.Code, job.Body)
+	}
+	if res := h.do("GET", "/concepts", nil, creds{user: "alice"}); res.Code != 200 || strings.Contains(res.Body.String(), `"ml_ai"`) {
+		t.Fatalf("default radar %d %s", res.Code, res.Body)
+	}
+	if res := h.do("GET", "/concepts?radar=x", nil, creds{user: "alice"}); res.Code != 400 {
+		t.Fatalf("bad radar %d", res.Code)
 	}
 }

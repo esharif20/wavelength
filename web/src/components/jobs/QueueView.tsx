@@ -67,7 +67,7 @@ export function QueueView() {
           <p className="nudge t-body m-0">
             <span className="pill warn t-label mr-2">Closing soon</span>
             {soon.map((r, i) => (
-              <span key={r.event_id}>{i > 0 && ", "}<a href={`#card-${r.event_id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`card-${r.event_id}`)?.focus(); }}>{r.event.title}</a> ({fmtLeft(daysLeft(closing(r)!))})</span>
+              <span key={r.event_id}>{i > 0 && ", "}<a href={`#card-${r.event_id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`card-${r.event_id}`)?.focus(); }}>{r.event.title}</a>, {fmtLeft(daysLeft(closing(r)!)).replace(/^C/, "c")}</span>
             ))}
           </p>
         )}

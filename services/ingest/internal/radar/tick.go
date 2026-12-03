@@ -125,7 +125,21 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
-	sort.SliceStable(list, func(i, j int) bool { return list[i].state.PolledAt.Before(list[j].state.PolledAt) })
+	// Oldest poll first, but per-company boards before the big feeds: the
+	// Workable feed (about 870 MB) can take the whole request, and on a
+	// cold sweep, when everything is equally old, it went first and the
+	// boards were never polled (e2e F9). A feed still runs every tick it is
+	// due, after the boards; one overdue by twice its interval (the boards
+	// filled the budget) goes back to oldest-first so it cannot starve.
+	last := func(d due) bool {
+		return isFeed(d.src) && (d.state.PolledAt.IsZero() || start.Sub(d.state.PolledAt) < 2*interval(d.src.Kind, false))
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if li, lj := last(list[i]), last(list[j]); li != lj {
+			return lj
+		}
+		return list[i].state.PolledAt.Before(list[j].state.PolledAt)
+	})
 	res := Result{Due: len(list)}
 	for i, d := range list {
 		if t.Budget > 0 && t.Now().Sub(start) >= t.Budget {
@@ -159,7 +173,10 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 			}
 			st.Validators = fr.Validators
 		}
-		if err := t.Store.PutSourceState(ctx, d.src.ID, st); err != nil {
+		// Saved even past the request deadline: a source whose poll ran out
+		// of time must still be marked polled, or it stays oldest and goes
+		// first again every tick.
+		if err := t.Store.PutSourceState(context.WithoutCancel(ctx), d.src.ID, st); err != nil {
 			slog.Error("put source state", "source", d.src.ID, "err", err)
 		}
 		if ctx.Err() != nil {
@@ -193,4 +210,10 @@ func (t *Ticker) sources(ctx context.Context) ([]sources.Source, map[string]*boo
 		out = append(out, s)
 	}
 	return out, sponsors, fast, nil
+}
+
+// isFeed reports a source that is one large shared listing (the Workable
+// feed, the HN thread) rather than one company's board.
+func isFeed(s sources.Source) bool {
+	return s.ID == sources.WorkableFeed().ID || s.ID == sources.HNThread().ID
 }

@@ -124,7 +124,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               <span className="t-label">Dials</span>
               {(profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
             </div>
-            <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={() => onWeights(wRef.current)} />
+            <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch}
               left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
           </div>

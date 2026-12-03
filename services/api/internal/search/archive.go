@@ -52,6 +52,20 @@ type Company struct {
 	Name string `json:"name"`
 }
 
+// UnmarshalJSON collapses the name's whitespace: every Workable feed job
+// archived before ingest trimmed its fields (e2e F9) carries a name padded
+// with newlines, and archived jobs are only rewritten when republished.
+func (c *Company) UnmarshalJSON(b []byte) error {
+	type plain Company // no methods: avoids recursion
+	var q plain
+	if err := json.Unmarshal(b, &q); err != nil {
+		return err
+	}
+	q.Name = strings.Join(strings.Fields(q.Name), " ")
+	*c = Company(q)
+	return nil
+}
+
 // Lister lists object names under a prefix. blob.Store has no listing, and
 // only the archive needs it.
 type Lister interface {
@@ -94,6 +108,9 @@ const archivePrefix = "jobs/vectors/"
 // reader needs no arrival day.
 func fullTextName(eventID string) string { return "jobs/text/" + eventID + ".txt.gz" }
 
+// lifecycleRefreshed is core.LifecycleRefreshed (search cannot import core).
+const lifecycleRefreshed = "refreshed"
+
 // Single objects are fetched 16 at a time; a day with many uncached
 // objects is read from its pack instead (pack.go).
 const fetchParallel = 16
@@ -128,7 +145,9 @@ type Archive struct {
 	// scans OOM-killed the api (2026-12-03 13:34:51). Callers asking for the
 	// same window wait for one scan (flights), scans run one at a time
 	// (scanMu) so only one is ever building, and a result younger than
-	// RecentTTL is reused until a Put changes the archive (gen).
+	// RecentTTL is reused. A Put no longer throws it away: the job is queued
+	// on the result (pending) and merged in on the next read, so a sweep
+	// arriving job by job does not force a rescan per search (JR-66).
 	scanMu  sync.Mutex
 	flights map[int]*flight
 	recent  map[int]recentResult
@@ -141,19 +160,27 @@ type meanResult struct {
 	mean []float64
 }
 
-// RecentTTL is how long a Recent result is reused.
-const RecentTTL = 15 * time.Second
+// RecentTTL is how long a Recent result is reused. Puts are merged into
+// it, so the TTL is only a backstop for objects another writer (an old
+// revision during a deploy) archived; a new UTC day always rescans.
+const RecentTTL = 10 * time.Minute
+
+// maxPending bounds the jobs queued on a result between reads; a bigger
+// burst (a backfill) drops the result and the next read rescans.
+const maxPending = 5000
 
 type flight struct {
-	done chan struct{}
-	jobs []Job
-	err  error
+	done    chan struct{}
+	jobs    []Job
+	err     error
+	pending []Job // Puts that landed while the scan ran
 }
 
 type recentResult struct {
-	at   time.Time
-	gen  uint64
-	jobs []Job
+	at      time.Time
+	day     string // UTC day of the scan: the window moves at midnight
+	jobs    []Job
+	pending []Job
 }
 
 // TodayTTL is how long a listing of today's objects is reused. Only this
@@ -166,8 +193,13 @@ const TodayTTL = time.Minute
 // must not overwrite the open job's object.
 func objectName(j Job) string {
 	name := j.EventID
-	if j.Lifecycle == "closed" {
+	switch j.Lifecycle {
+	case "closed":
 		name += ".closed"
+	case lifecycleRefreshed:
+		// Its own name too, so a refresh never overwrites the opened
+		// object of a job that arrived the same day.
+		name += ".refreshed"
 	}
 	return archivePrefix + j.ArrivedAt.UTC().Format("2006-01-02") + "/" + name + ".json.gz"
 }
@@ -198,7 +230,24 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	if a.todayDay == j.ArrivedAt.UTC().Format("2006-01-02") && !slices.Contains(a.todayList, name) {
 		a.todayList = append(a.todayList, name)
 	}
-	a.gen++ // a reused Recent result no longer holds every job
+	a.gen++ // cached answers built on the archive (search results, Mean) move on
+	day := a.Now().UTC().Format("2006-01-02")
+	for days, r := range a.recent {
+		if !inWindow(j, day, days) {
+			continue
+		}
+		if len(r.pending) >= maxPending {
+			delete(a.recent, days)
+			continue
+		}
+		r.pending = append(r.pending, j)
+		a.recent[days] = r
+	}
+	for days, f := range a.flights {
+		if inWindow(j, day, days) {
+			f.pending = append(f.pending, j)
+		}
+	}
 	a.mu.Unlock()
 	return nil
 }
@@ -227,6 +276,13 @@ func (a *Archive) FullText(ctx context.Context, eventID string) (string, error) 
 	}
 	raw, err := io.ReadAll(zr)
 	return string(raw), err
+}
+
+// inWindow reports whether j arrived within the days-day window ending on
+// day, as scan lists it.
+func inWindow(j Job, day string, days int) bool {
+	t, _ := time.Parse("2006-01-02", day)
+	return j.ArrivedAt.UTC().Format("2006-01-02") >= t.AddDate(0, 0, -(max(days, 1)-1)).Format("2006-01-02")
 }
 
 // listToday returns today's object names, reusing a listing younger than
@@ -260,9 +316,15 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 		days = 1
 	}
 	a.mu.Lock()
-	if r, ok := a.recent[days]; ok && r.gen == a.gen && a.Now().Sub(r.at) < RecentTTL {
+	now := a.Now()
+	if r, ok := a.recent[days]; ok && r.day == now.UTC().Format("2006-01-02") && now.Sub(r.at) < RecentTTL {
+		if len(r.pending) > 0 {
+			r.jobs, r.pending = mergeJobs(r.jobs, r.pending), nil
+			a.recent[days] = r
+		}
+		out := slices.Clone(r.jobs)
 		a.mu.Unlock()
-		return slices.Clone(r.jobs), nil
+		return out, nil
 	}
 	if f, ok := a.flights[days]; ok {
 		a.mu.Unlock()
@@ -278,7 +340,7 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 		a.flights = map[int]*flight{}
 	}
 	a.flights[days] = f
-	gen, at := a.gen, a.Now()
+	at := now
 	a.mu.Unlock()
 
 	// The scan serves every waiter, so one caller giving up must not
@@ -293,7 +355,10 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 		if a.recent == nil {
 			a.recent = map[int]recentResult{}
 		}
-		a.recent[days] = recentResult{at: at, gen: gen, jobs: f.jobs}
+		// Jobs Put while the scan ran may or may not be in it; merging is
+		// by event id, so applying them again is harmless.
+		f.jobs = mergeJobs(f.jobs, f.pending)
+		a.recent[days] = recentResult{at: at, day: at.UTC().Format("2006-01-02"), jobs: f.jobs}
 	}
 	a.mu.Unlock()
 	close(f.done)
@@ -324,8 +389,23 @@ func (a *Archive) scan(ctx context.Context, days int) ([]Job, error) {
 			jobs = append(jobs, j)
 		}
 	}
-	latest := map[string]Job{}
-	for _, j := range jobs {
+	return mergeJobs(nil, jobs), nil
+}
+
+// mergeJobs folds more into base (one job per event id, its latest state)
+// and returns them newest arrival first. A scan and a Put merged into a
+// cached scan use the same rule, so both give the same answer.
+func mergeJobs(base, more []Job) []Job {
+	latest := make(map[string]Job, len(base)+len(more))
+	for _, j := range base {
+		latest[j.EventID] = j
+	}
+	var refreshed []Job
+	for _, j := range more {
+		if j.Lifecycle == lifecycleRefreshed {
+			refreshed = append(refreshed, j)
+			continue
+		}
 		prev, ok := latest[j.EventID]
 		// On a tie the closing is the later state: a job closes after it opens.
 		newer := !ok || j.ArrivedAt.After(prev.ArrivedAt) ||
@@ -342,6 +422,19 @@ func (a *Archive) scan(ctx context.Context, days int) ([]Job, error) {
 			latest[j.EventID] = prev
 		}
 	}
+	// A refresh (same ad, fixed card: e2e F9) is not a new arrival: it
+	// fixes the job's posted date and company and keeps everything else,
+	// so it never looks new; with no open original in the window it is
+	// left out. Applied after every other state, whatever order the scan
+	// read the days in.
+	for _, j := range refreshed {
+		prev, ok := latest[j.EventID]
+		if !ok || prev.Lifecycle == "closed" {
+			continue
+		}
+		prev.PublishedAt, prev.Company = j.PublishedAt, j.Company
+		latest[j.EventID] = prev
+	}
 	out := make([]Job, 0, len(latest))
 	for _, j := range latest {
 		out = append(out, j)
@@ -352,7 +445,7 @@ func (a *Archive) scan(ctx context.Context, days int) ([]Job, error) {
 		}
 		return out[i].EventID < out[k].EventID
 	})
-	return out, nil
+	return out
 }
 
 // dayNames returns the object names of one arrival day. A sealed pack

@@ -11,15 +11,19 @@ export type CoverEvent =
   | { type: "cancel"; from: number }
   /** Claim check result for one finished sentence. */
   | { type: "claim"; sentence: number; ok: boolean; reason?: string }
+  /** JR-68b: the CV bullet a finished sentence is closest to on our embedder, or null if none is close enough. */
+  | { type: "draws"; sentence: number; bullet: string | null; score: number }
   | { type: "done" };
 
 export interface CoverState {
   text: string;
   /** sentence index -> why it is unsupported. Absent means supported or not yet checked. */
   unsupported: Record<number, string>;
+  /** sentence index -> the CV bullet it draws on (null: none close enough). Absent means not looked up yet. */
+  draws?: Record<number, { bullet: string | null; score: number }>;
   done: boolean;
 }
-export const initialCover: CoverState = { text: "", unsupported: {}, done: false };
+export const initialCover: CoverState = { text: "", unsupported: {}, draws: {}, done: false };
 
 /** Split into sentences, keeping the trailing space so joining restores the text. */
 export function sentences(text: string): string[] {
@@ -39,8 +43,11 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       const keep = sentences(state.text).slice(0, e.from);
       const unsupported: Record<number, string> = {};
       for (const [k, v] of Object.entries(state.unsupported)) if (Number(k) < e.from) unsupported[Number(k)] = v;
-      return { text: keep.join(""), unsupported, done: false };
+      const draws: NonNullable<CoverState["draws"]> = {};
+      for (const [k, v] of Object.entries(state.draws ?? {})) if (Number(k) < e.from) draws[Number(k)] = v;
+      return { text: keep.join(""), unsupported, draws, done: false };
     }
+    case "draws": return { ...state, draws: { ...state.draws, [e.sentence]: { bullet: e.bullet, score: e.score } } };
     case "claim": {
       const unsupported = { ...state.unsupported };
       if (e.ok) delete unsupported[e.sentence]; else unsupported[e.sentence] = e.reason ?? "Not supported by your CV or the job ad";
@@ -78,6 +85,8 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
       yield { type: "token", text: w };
     }
     const idx = fromSentence + i;
+    // Only sentence 2 restates a (fictional) CV bullet; the rest draw on none.
+    yield { type: "draws", sentence: idx, bullet: idx === 1 ? "Built a Go service handling 2k requests per second" : null, score: idx === 1 ? 0.84 : 0.52 };
     yield idx === 3
       ? { type: "claim", sentence: idx, ok: false, reason: "No CV bullet mentions Kubernetes" }
       : { type: "claim", sentence: idx, ok: true };

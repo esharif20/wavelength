@@ -16,7 +16,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const notFound = (what: string) => new ApiRequestError(404, "not_found", `${what} not found.`);
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 
-const DIALS = ["startup", "research", "infra", "ml", "security", "frontend", "data"];
+const DIALS = ["startup", "research", "platform", "ml_ai", "security", "frontend", "data"];
 const seed = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
 
 /**
@@ -95,7 +95,7 @@ function sampleNote(j: InboxItem | undefined, p: Profile): { text: string; unsup
   const fit = [...(j?.requirement_fit ?? [])].sort((a, b) => b.score - a.score);
   const bullet = (k: number) => p.bullets.find((b) => b.id === fit[k]?.bullet_id)?.text ?? p.bullets[k]?.text ?? "";
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, "");
-  const gap = fit.length ? fit[fit.length - 1].requirement : "the stack you use";
+  const gap = (fit.length ? fit[fit.length - 1].requirement : "the stack you use").replace(/\s+in production$/i, "");
   return [
     { text: `I am applying for the ${title} role at ${co}. ` },
     { text: `In my last role I ${lower(bullet(0))}. ` },
@@ -237,7 +237,7 @@ export function createSampleStore(): JobsApi {
       const p = need();
       const item: InboxItem = {
         ...withTrip({ ...clone(jobs[0]), event: { ...jobs[0].event, published_at: new Date(Date.now() - 4000).toISOString() } }), id: `${p.sub_id}__${event_id}`, event_id, score: 0.664, threshold: p.threshold,
-        contributions: { cv: 0.47, target: 0.15, ml: 0.024, infra: 0.02, frontend: 0 },
+        contributions: { cv: 0.47, target: 0.15, ml_ai: 0.024, platform: 0.02, frontend: 0 },
         event: {
           title: b.title, url: b.url ?? "", apply_url: b.url ?? "", source: "paste", published_at: hoursAgo(0), kind: "job",
           company: { id: b.company.toLowerCase().replace(/\W+/g, "-"), name: b.company }, location: { raw: "Not stated" },
@@ -437,6 +437,9 @@ export function createSampleStore(): JobsApi {
       for (let i = from; i < Math.min(n, all.length); i++) {
         for (const w of all[i].text.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
         yield all[i].unsupported ? { type: "claim" as const, sentence: i, ok: false, reason: all[i].unsupported } : { type: "claim" as const, sentence: i, ok: true };
+        // JR-68b: which CV bullet the sentence draws on (the two it was written from); the others draw on none.
+        const src = i === 1 ? p.bullets[0] : i === 2 ? p.bullets[1] : undefined;
+        yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0 };
       }
       yield { type: "done" as const };
     },

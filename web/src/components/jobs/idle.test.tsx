@@ -34,21 +34,40 @@ describe("hop counters", () => {
 
 describe("callout cards", () => {
   it("uses the job's dial contributions when hovered, else the weights", () => {
-    const it = { contributions: { cv: 0.4, ml: 0.05, infra: -0.08, data: 0.01, security: 0 } } as never;
-    expect(cardsFor(it, {}).map((c) => c.id)).toEqual(["infra", "ml", "data"]);
-    expect(cardsFor(null, { ml: 0.3, infra: -0.1, data: 0 }).map((c) => c.body)).toEqual(["Dial +0.30", "Dial −0.10"]);
+    const it = { contributions: { cv: 0.4, ml_ai: 0.05, platform: -0.08, data: 0.01, security: 0 } } as never;
+    expect(cardsFor(it, {}).map((c) => c.id)).toEqual(["platform", "ml_ai", "data"]);
+    expect(cardsFor(null, { ml_ai: 0.3, platform: -0.1, data: 0 }).map((c) => c.body)).toEqual(["Dial +0.30", "Dial −0.10"]);
   });
 });
 
 describe("components", () => {
   it("draws the radar with real weights and says what to do", () => {
-    render(<IdleStage weights={{ ml: 0.3 }} hovered={null} onChange={() => {}} onCommit={() => {}} />);
+    render(<IdleStage weights={{ ml_ai: 0.3 }} hovered={null} onChange={() => {}} onCommit={() => {}} />);
     expect(screen.getByLabelText("Your dials")).toBeTruthy();
-    expect(screen.getByText(/Hover a job/)).toBeTruthy();
+    expect(screen.getByText(/Select a job/)).toBeTruthy();
   });
   it("shows the fill counts", () => {
     render(<FillCounts fill={{ open: 120, passed_rules: 40, above_bar: 12, picked: 8 }} />);
     expect(screen.getByLabelText(/Filling your inbox/).textContent).toContain("120");
     expect(screen.getByText("Picked")).toBeTruthy();
+  });
+});
+
+describe("F4: the fill counts do not cover the radar on a phone", () => {
+  it("is one line above the radar (compact) when the stage is narrow, and a card when wide", () => {
+    const orig = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const set = (w: number) => Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => w });
+    const fill = { open: 120, passed_rules: 40, above_bar: 12, picked: 8 };
+    set(390);
+    const { container, unmount } = render(<IdleStage weights={{}} hovered={null} fill={fill} onChange={() => {}} onCommit={() => {}} />);
+    const strip = screen.getByRole("group", { name: /Filling your inbox/ });
+    expect(strip.tagName).toBe("P");
+    expect(strip.closest(".absolute")?.className).toContain("top-2");
+    expect(container.querySelector(".top-14")).toBeNull();
+    unmount();
+    set(1000);
+    const wide = render(<IdleStage weights={{}} hovered={null} fill={fill} onChange={() => {}} onCommit={() => {}} />);
+    expect(wide.container.querySelector(".top-14")).not.toBeNull();
+    if (orig) Object.defineProperty(HTMLElement.prototype, "clientWidth", orig); else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
   });
 });

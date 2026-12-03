@@ -40,6 +40,9 @@ type Profile struct {
 	// CalendarTokenHash is sha256(hex) of the secret in the owner's calendar
 	// URL; the secret itself is never stored, so a leaked doc gives no feed.
 	CalendarTokenHash string `firestore:"calendar_token_hash,omitempty" json:"-"`
+	// CalendarFetchedAt is when a calendar app last read the feed (to the
+	// hour); GET /profile shows it as calendar_last_fetched_at.
+	CalendarFetchedAt *time.Time `firestore:"calendar_fetched_at,omitempty" json:"-"`
 	// EmailIngestTokenHash is sha256(hex) of the secret the owner's Gmail
 	// script sends to POST /jobs/email (JR-34); stored like the calendar's.
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
@@ -144,6 +147,14 @@ type Rung struct {
 	// Alternatives are this rung's candidates that passed every check, best fit
 	// first; the rung's own text is the first. Empty on rung 0 and refused rungs.
 	Alternatives []Rung `firestore:"alternatives,omitempty" json:"alternatives,omitempty"`
+	// DrawsOn is the CV bullet this version is closest to (JR-68b); BulletID
+	// is null when none is close enough.
+	DrawsOn *DrawsOn `firestore:"draws_on,omitempty" json:"draws_on,omitempty"`
+}
+
+type DrawsOn struct {
+	BulletID *string `firestore:"bullet_id" json:"bullet_id"`
+	Score    float64 `firestore:"score" json:"score"`
 }
 
 type TailoredBullet struct {

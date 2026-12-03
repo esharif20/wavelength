@@ -10,6 +10,7 @@ import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { CoverNote } from "./CoverNote";
+import { Dial } from "./Dial";
 import { SpokeChips } from "./SpokeChips";
 import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
@@ -73,15 +74,22 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // weights are saved when the drag is released.
   const [live, setLive] = useState<Weights | null>(null);
   const basis = useMemo(() => basisOf(data?.spoke_ids, data?.dots, [...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x))), [data]);
-  const rank = (xs: InboxItem[]) => (live && basis ? rerankInbox(xs, basis, live) : xs);
-  const top = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, basis]); // eslint-disable-line react-hooks/exhaustive-deps
-  const below = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  // F5: the inbox always follows the weights in the browser (the drag's, else the saved ones). The api's inbox can lag a save; the
+  // re-rank equals its scores once it has caught up (the 1e-6 rescore contract), so nothing is shown twice.
+  const saved = profile.state === "ready" ? profile.data.weights : undefined;
+  const rank = (xs: InboxItem[]) => { const w = live ?? saved; return w && basis ? rerankInbox(xs, basis, w) : xs; };
+  const top = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const below = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const older = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // JR-62: "How picky" moves the bar from the scores already in the browser; the count follows the drag (no request), the save waits for release.
+  const [picky, setPicky] = useState<number | null>(null);
+  const bar = picky ?? (profile.state === "ready" ? profile.data.threshold : 0);
+  const pickyCount = [...top, ...below, ...older].filter((x) => x.score >= bar).length;
   const [hover, setHover] = useState<InboxItem | null>(null);
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
@@ -99,6 +107,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
   // moment: that is not a new job, so the tab the owner chose stays.
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
   const lastJob = useRef<string | null>(null);
   const chose = useRef(false);
   useEffect(() => {
@@ -108,6 +118,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     lastJob.current = id;
     // The first job opens by itself: do not override a tab the owner already picked while it loaded.
     if (first && chose.current) return;
+    // Steering re-ranks the list, which changes the top job under you: stay on Steer, do not jump to another tab.
+    if (tabNow.current === "dials") return;
     chose.current = false;
     setTab(tabArg ?? (canTailor ? "tailor" : "fit"));
   }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -225,6 +237,14 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
             onChange={(v) => void patchProfile({ rules: { ...p?.rules, role_types: v } })} />
           <SpokeChips own={p?.own_spokes ?? []} disabled={!p} onAdd={addSpoke} onRemove={removeSpoke} preview={(l) => api.previewSpoke(l)} />
+          {p && (
+            <div className="flex flex-col gap-1">
+              <Dial id="how-picky" label="How picky" min={0.3} max={0.95} step={0.01} value={picky ?? p.threshold} disabled={!data}
+                onChange={setPicky} onCommit={(v) => { void patchProfile({ threshold: v }).finally(() => setPicky(null)); }}
+                left="Broad" right="Picky" valueText={`${pickyCount} ${pickyCount === 1 ? "job" : "jobs"} would show`} />
+              <p className="t-meta m-0" aria-live="polite">{picky !== null && Math.abs(picky - p.threshold) >= 0.005 ? "Let go to save." : "Drag to see how many jobs would show. Nothing is sent until you let go."}</p>
+            </div>
+          )}
           {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}

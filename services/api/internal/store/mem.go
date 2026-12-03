@@ -30,6 +30,7 @@ type Mem struct {
 	markers map[string]bool
 	tails   map[string]Tailoring
 	sights  map[string]Sighting
+	labels  map[string]Label
 	seen    map[string]EventSeen
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error

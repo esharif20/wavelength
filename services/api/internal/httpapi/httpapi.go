@@ -44,6 +44,11 @@ type Server struct {
 	// fill (JR-41). Its stats go on the reply; an error is logged and the
 	// upload still succeeds (the owner can POST /profile/fill again).
 	AfterCV func(ctx context.Context, uid string) (*store.FillStats, error)
+	// Refill queues the inbox fill again after a change to what it would
+	// pick (rules, bar, target, stretch, own spokes); nil does nothing. The
+	// queued fills run one at a time and skip a state already filled, so a
+	// burst of changes costs one pass.
+	Refill func(ctx context.Context, uid string) error
 	// Extra registers routes that live outside this file's list (lane jobs'
 	// jobs_routes.go). Each runs once, after the core routes, on the same
 	// mux, so it gets CORS and the body limit; a pattern that clashes with a
@@ -271,8 +276,22 @@ func (s *Server) wake(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s *Server) concepts(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Core.Concepts.List())
+// concepts lists the research radar's concepts, or with ?radar=job the Job
+// radar's dials (radars/tech.json), whose ids the web must send in profile
+// weights: unknown ids are dropped (e2e F1).
+func (s *Server) concepts(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Query().Get("radar") {
+	case "", "research":
+		writeJSON(w, 200, s.Core.Concepts.List())
+	case "job":
+		if s.Core.JobConcepts == nil {
+			writeErr(w, r, &core.Error{Code: "not_found", Message: "no job radar loaded"})
+			return
+		}
+		writeJSON(w, 200, s.Core.JobConcepts.List())
+	default:
+		writeErr(w, r, &core.Error{Code: "invalid", Message: "radar must be research or job"})
+	}
 }
 
 func (s *Server) listSubs(w http.ResponseWriter, r *http.Request) {
