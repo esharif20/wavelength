@@ -25,6 +25,18 @@ type Summary struct {
 	Above           int            `json:"above"`
 	Picked          int            `json:"picked"`
 	RemovedByReason map[string]int `json:"removed_by_reason"`
+	// Yesterday is the same funnel for the day before, from the same scan
+	// and judged by the profile as it is now, so the dock can show a
+	// day-on-day change. Nil when there is no profile.
+	Yesterday *Funnel `json:"yesterday,omitempty"`
+}
+
+// Funnel is one day's four counts.
+type Funnel struct {
+	Scanned int `json:"scanned"`
+	Passed  int `json:"passed"`
+	Above   int `json:"above"`
+	Picked  int `json:"picked"`
 }
 
 // RuleJunkTitle is the summary's reason for a title that names no role.
@@ -48,14 +60,25 @@ func (s *Service) Summary(ctx context.Context, uid string) (Summary, error) {
 	if err != nil {
 		return out, err
 	}
-	ds, err := s.Store.ListDeliveriesSince(ctx, v.Sub.ID, day.Format(time.RFC3339Nano))
+	yday := day.AddDate(0, 0, -1)
+	ds, err := s.Store.ListDeliveriesSince(ctx, v.Sub.ID, yday.Format(time.RFC3339Nano))
 	if err != nil {
 		return out, err
 	}
-	delivered := map[string]bool{}
+	// Which day each shown job was delivered on: 0 today, 1 yesterday.
+	delivered := [2]map[string]bool{{}, {}}
 	for _, d := range ds {
-		if d.Kind == "job" && !d.BelowBar && d.ClosedAt == nil {
-			delivered[d.EventID] = true
+		if d.Kind != "job" || d.BelowBar || d.ClosedAt != nil {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, d.Hops.Delivered)
+		if err != nil {
+			continue
+		}
+		if !t.Before(day) {
+			delivered[0][d.EventID] = true
+		} else {
+			delivered[1][d.EventID] = true
 		}
 	}
 	mean, err := s.Archive.Mean(ctx, search.RecentDays)
@@ -63,31 +86,50 @@ func (s *Service) Summary(ctx context.Context, uid string) (Summary, error) {
 		return out, err
 	}
 	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
-	var today []search.Job
+	// A day holds the open jobs that arrived on it, plus any delivered on it
+	// that arrived earlier (an inbox fill). A job delivered today counts
+	// today only.
+	var days [2][]search.Job
+	removed := [2]map[string]int{out.RemovedByReason, {}}
+	var f [2]Funnel
 	for _, j := range jobs {
-		if j.Lifecycle == "closed" || j.ArrivedAt.Before(day) && !delivered[j.EventID] {
+		if j.Lifecycle == "closed" {
 			continue
 		}
-		out.Scanned++
+		i := -1
+		switch {
+		case !j.ArrivedAt.Before(day) || delivered[0][j.EventID]:
+			i = 0
+		case !j.ArrivedAt.Before(yday) || delivered[1][j.EventID]:
+			i = 1
+		}
+		if i < 0 {
+			continue
+		}
+		f[i].Scanned++
 		if search.JunkTitle(j.Title) {
-			out.RemovedByReason[RuleJunkTitle]++
+			removed[i][RuleJunkTitle]++
 			continue
 		}
-		today = append(today, j)
+		days[i] = append(days[i], j)
 	}
-	for _, r := range search.RankGated(today, v.Vector, v.Sub.Threshold, v.Sub.Rules, gate) {
-		switch r.Outcome {
-		case search.OutcomeRemoved:
-			out.RemovedByReason[r.Rule]++
-		case search.OutcomeAbove:
-			out.Passed++
-			out.Above++
-			if delivered[r.EventID] {
-				out.Picked++
+	for i := range days {
+		for _, r := range search.RankGated(days[i], v.Vector, v.Sub.Threshold, v.Sub.Rules, gate) {
+			switch r.Outcome {
+			case search.OutcomeRemoved:
+				removed[i][r.Rule]++
+			case search.OutcomeAbove:
+				f[i].Passed++
+				f[i].Above++
+				if delivered[i][r.EventID] {
+					f[i].Picked++
+				}
+			default:
+				f[i].Passed++
 			}
-		default:
-			out.Passed++
 		}
 	}
+	out.Scanned, out.Passed, out.Above, out.Picked = f[0].Scanned, f[0].Passed, f[0].Above, f[0].Picked
+	out.Yesterday = &f[1]
 	return out, nil
 }

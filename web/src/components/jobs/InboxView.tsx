@@ -25,7 +25,7 @@ import { basisOf, rerankPool } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import type { ExtraSkip } from "./WhyJob";
-import { SHOW_ANYWAY } from "./TodayRadar";
+import { SHOW_ANYWAY } from "../../lib/liveradar";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { RoleChips } from "./RoleChips";

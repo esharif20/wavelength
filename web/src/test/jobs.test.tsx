@@ -354,65 +354,21 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("GET", "/activity")).toHaveLength(2));
   });
 
-  it("logs every job event with its outcome: delivered, below the bar by a gap, or removed by a rule", async () => {
-    await at("#/jobs");
-    // JR-65: the dock opens on today's radar; the raw log and the trip views are behind "Engineering view".
-    await userEvent.setup().click(await screen.findByRole("radio", { name: "Engineering view" }));
-    const logEl = await screen.findByRole("log", { name: "Event log" });
-    await waitFor(() => expect(within(logEl).getAllByText(/removed: too senior/).length).toBeGreaterThan(0));
-    expect(within(logEl).getAllByText(/below bar by 0\.\d\d/).length).toBeGreaterThan(0);
-    expect(within(logEl).getAllByText(/delivered:/).length).toBeGreaterThan(0);
-    expect(sent("GET", "/activity")).toHaveLength(1);
-    // JR-57: the dock opens on the boxes; the animated route (JR-48) is one click away.
-    expect(screen.queryByRole("img", { name: /^Route of / })).toBeNull();
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Route" }));
-    expect(screen.getByRole("img", { name: /^Route of / })).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
-    expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
-  });
-
-  it("Engineering view opens on the pipeline: push vs fill per hour, held sources first, subscriptions with their last match", async () => {
+  it("the Live dock: a radar of today's jobs with three figures, each job a link, and the same jobs down the pipeline", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
-    await u.click(await screen.findByRole("radio", { name: "Engineering view" }));
-    expect(screen.getByRole("radio", { name: "Pipeline" })).toBeChecked();
-    const pipe = await screen.findByRole("region", { name: "Pipeline today" });
-    expect(within(pipe).getByRole("img", { name: /^Deliveries per hour in the last 24 hours: \d+ pushed, \d+ filled$/ })).toBeInTheDocument();
-    const sources = within(pipe).getByRole("table", { name: /^Sources/ });
-    await waitFor(() => expect(within(sources).getAllByRole("row").length).toBeGreaterThan(3));
-    const first = within(sources).getAllByRole("row")[1];
-    expect(first).toHaveTextContent("ashby:meridian");
-    expect(first).toHaveTextContent("held");
-    expect(pipe).toHaveTextContent(/1 held by the close breaker/);
-    expect(within(within(pipe).getByRole("table", { name: "Subscriptions" })).getByText("Your profile")).toBeInTheDocument();
+    const dock = await screen.findByRole("region", { name: "Live" });
+    // jsdom has no canvas: the dock is its label, its figures and its list of links.
+    const radar = await within(dock).findByRole("img", { name: /^Radar: \d+ jobs today, \d+ above your bar, \d+ removed$/ });
+    const stats = within(dock).getByLabelText("Today");
+    for (const w of ["Today", "Above bar", "Removed"]) expect(within(stats).getByText(w)).toBeInTheDocument();
+    const n = Number(/(\d+) jobs today/.exec(radar.getAttribute("aria-label")!)![1]);
+    expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
+    await u.click(within(dock).getByRole("radio", { name: "Pipeline" }));
+    expect(within(dock).getByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ })).toBeInTheDocument();
+    expect(within(dock).queryByLabelText("Today")).toBeNull();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);
-  });
-
-  it("today's radar leads with one sentence: what Wavelength did for you today", async () => {
-    await at("#/jobs");
-    const line = await screen.findByTestId("today-headline");
-    await waitFor(() => expect(line).toHaveTextContent(/^(\d+ new jobs? for you today|No new jobs for you yet today)from [\d,]+ postings? checked across \d+ sources?/));
-  });
-
-  it("JR-65: today's radar says what happened in plain words, lists the jobs behind a removal reason, and tells the job's story", async () => {
-    await at("#/jobs");
-    const u = userEvent.setup();
-    const funnel = await screen.findByRole("list", { name: "Funnel" });
-    await waitFor(() => expect(within(funnel).getByText("Scanned").previousSibling).not.toHaveTextContent(/^0$/));
-    for (const w of ["Scanned", "Passed your rules", "Above your bar", "Picked"]) expect(within(funnel).getByText(w)).toBeInTheDocument();
-    const chips = within(screen.getByRole("group", { name: "Removed because" })).getAllByRole("button");
-    expect(chips[0]).toHaveTextContent(/^\d+ \S/);
-    await u.click(chips[0]);
-    expect(screen.getByRole("list", { name: /^Jobs removed: / }).children.length).toBeGreaterThan(0);
-    // JR-69: "Show anyway" labels the removal as wrong.
-    await u.click(screen.getAllByRole("button", { name: "Show anyway" })[0]);
-    expect(await screen.findByText(/Added to your list/)).toBeInTheDocument();
-    // e2e-live #12: the job joins today's list at once, marked as shown at the owner's request.
-    expect(await screen.findAllByText("Shown anyway")).not.toHaveLength(0);
-    await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
-    expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
   it("How picky is a rank: the dial says about N a day and saves pick_k only, never a threshold", async () => {
