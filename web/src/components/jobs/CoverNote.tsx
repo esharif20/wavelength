@@ -66,7 +66,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   }, [api, eventId]);
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
+    <div className="flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Move a dial or drag back to rewrite it.</p>}
       {!source ? (
