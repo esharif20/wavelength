@@ -218,23 +218,9 @@ describe("Job workbench", () => {
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
   });
 
-  it("pastes a job through a dialog that returns focus", async () => {
+  it("links Add a job to the one-box capture page", async () => {
     await at("#/jobs");
-    const u = userEvent.setup();
-    const open = await screen.findByRole("button", { name: "Paste a job" });
-    await u.click(open);
-    const dlg = screen.getByRole("dialog", { name: "Paste a job" });
-    expect(within(dlg).getByLabelText("Job title")).toHaveFocus();
-    await u.click(within(dlg).getByRole("button", { name: "Add job" }));
-    expect(within(dlg).getByRole("alert")).toHaveTextContent("Add a title");
-    await u.type(within(dlg).getByLabelText("Job title"), "Platform Engineer");
-    await u.type(within(dlg).getByLabelText("Company"), "Acme Rail");
-    await u.type(within(dlg).getByLabelText("Posting text"), "- Kubernetes in production\n- Go or Python services\n- On-call experience");
-    await u.click(within(dlg).getByRole("button", { name: "Add job" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent("POST", "/jobs/paste")[0].body).toEqual({ title: "Platform Engineer", company: "Acme Rail", text: "- Kubernetes in production\n- Go or Python services\n- On-call experience" });
-    expect(screen.getByText(/Added Platform Engineer/)).toBeInTheDocument();
-    expect(open).toHaveFocus();
+    expect(await screen.findByRole("link", { name: "Add a job" })).toHaveAttribute("href", "#/capture");
   });
 });
 
