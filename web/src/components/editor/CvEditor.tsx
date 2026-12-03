@@ -1,6 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Profile } from "../../lib/jobtypes";
-import { CompileFailure, type CvEditorApi, type CvVersion, type CvVersions, type Preview } from "./client";
+import { CompileFailure, isNetworkError, plainError, type CvEditorApi, type CvVersion, type CvVersions, type Preview } from "./client";
 import { createCompileLoop, type LoopState } from "./compileLoop";
 import { PdfView, type PageRenderer } from "./PdfView";
 import { TexEditor, type TexEditorHandle } from "./TexEditor";
@@ -62,7 +62,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
         const first = e.errors[0]?.replace(/^!\s*/, "") || (e.code === "timeout" ? "It took over 10 seconds to compile." : e.message);
         setStatus({ k: "error", line: e.line, text: first });
       } else {
-        setStatus({ k: "down", text: "The compiler did not answer." });
+        setStatus({ k: "down", text: isNetworkError(e instanceof Error ? e.message : "") ? "Couldn't reach Wavelength. Check your connection; the preview updates when you type again." : "The compiler did not answer." });
       }
     },
     // Status updates render as a transition, so a keystroke that starts the pause never waits on React.
@@ -82,7 +82,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
       setVersions(vs);
       setInitial(tex);
       compileLoop.now(tex);
-    }, (e: unknown) => live && setLoadErr(e instanceof Error ? e.message : "Could not load your CV source."));
+    }, (e: unknown) => live && setLoadErr(plainError(e, "Could not load your CV source.")));
     return () => { live = false; };
   }, [api, compileLoop]);
 
@@ -122,7 +122,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
       setNote({ ok: true, text: r.created ? "Saved. Jobs are now scored against this version." : "No changes since the last version." });
       void reloadVersions();
     } catch (e) {
-      setNote({ ok: false, text: `Not saved: ${e instanceof Error ? e.message : "try again"}. Your edits are still here.` });
+      setNote({ ok: false, text: `Not saved: ${plainError(e)}. Your edits are still here; press Save version again.` });
     } finally {
       setBusy("");
     }
@@ -138,7 +138,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
       editor.current?.setDoc(full.tex);
       compileLoop.now(full.tex);
     } catch (e) {
-      setNote({ ok: false, text: `Could not open that version: ${e instanceof Error ? e.message : "try again"}.` });
+      setNote({ ok: false, text: `Could not open that version: ${plainError(e)}.` });
     } finally {
       setBusy("");
     }
@@ -166,7 +166,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
       setNote({ ok: true, text: `Restored ${v.name || "the version from " + when(v.created_at)}. Jobs are scored against it again.` });
       void reloadVersions();
     } catch (e) {
-      setNote({ ok: false, text: `Not restored: ${e instanceof Error ? e.message : "try again"}.` });
+      setNote({ ok: false, text: `Not restored: ${plainError(e)}.` });
     } finally {
       setBusy("");
     }
