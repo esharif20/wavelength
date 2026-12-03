@@ -32,7 +32,10 @@ func (m *memStore) SourceStates(_ context.Context, ids []string) (map[string]Sou
 	}
 	return out, nil
 }
-func (m *memStore) PutSourceState(_ context.Context, id string, s SourceState) error {
+func (m *memStore) PutSourceState(ctx context.Context, id string, s SourceState) error {
+	if err := ctx.Err(); err != nil {
+		return err // as Firestore does past the request deadline
+	}
 	m.states[id] = s
 	return nil
 }
@@ -201,5 +204,56 @@ func TestFastBoardsArePolledEveryFiveMinutes(t *testing.T) {
 	}
 	if res.Due != 1 || res.Polled+res.NotModified != 1 {
 		t.Fatalf("after 5 min only the fast board is due: %+v", res)
+	}
+}
+
+// slowFeed is the Workable feed that never finishes inside the request
+// (the real one is about 870 MB): it blocks until the context ends.
+type slowFeed struct{ inner rewrite }
+
+func (s slowFeed) Get(ctx context.Context, u string, v fetch.Validators) (*fetch.Response, error) {
+	if strings.Contains(u, "workable.xml") {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return s.inner.Get(ctx, u, v)
+}
+
+// e2e F9: on a cold sweep every source is equally old and the Workable
+// feed came first, ate the whole request and, past the deadline, its
+// state was never saved, so it came first again every tick and the
+// boards were never polled. Boards now go before the feed, and a source's
+// state is saved even after the deadline.
+func TestFeedCannotStarveTheBoards(t *testing.T) {
+	tk, st, _, _ := setup(t)
+	tk.Getter = slowFeed{tk.Getter.(rewrite)}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	res, _ := tk.Tick(ctx)
+	for _, id := range []string{"greenhouse:gocardless", "lever:palantir", "ashby:synthesia"} {
+		if st.states[id].PolledAt.IsZero() {
+			t.Fatalf("%s not polled: %+v", id, res)
+		}
+	}
+	if ws, ok := st.states[sources.WorkableFeed().ID]; !ok || ws.PolledAt.IsZero() || ws.Outcome != "error" {
+		t.Fatalf("feed state not saved: %+v", ws)
+	}
+}
+
+// A feed overdue by twice its interval goes back to oldest-first, so a
+// tick full of boards cannot starve it either.
+func TestOverdueFeedGoesFirst(t *testing.T) {
+	tk, st, _, now := setup(t)
+	feed := sources.WorkableFeed().ID
+	st.states[feed] = SourceState{PolledAt: now.Add(-49 * time.Hour)}
+	for _, id := range []string{"greenhouse:gocardless", "lever:palantir", "ashby:synthesia", sources.HNThread().ID} {
+		st.states[id] = SourceState{PolledAt: now.Add(-90 * time.Minute)} // due, but newer than the feed
+	}
+	calls := 0
+	tk.Now = func() time.Time { calls++; return now.Add(time.Duration(calls) * time.Minute) }
+	tk.Budget = 2 * time.Minute // room to start one source
+	tk.Tick(context.Background())
+	if !st.states[feed].PolledAt.After(*now) {
+		t.Fatalf("overdue feed not polled first: %+v", st.states)
 	}
 }

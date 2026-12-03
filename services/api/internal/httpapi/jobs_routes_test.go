@@ -288,3 +288,34 @@ func TestOwnSpokeRoutes(t *testing.T) {
 		t.Fatalf("second delete: %d", w.Code)
 	}
 }
+
+// F2 (e2e): a PATCH that changes what the fill would pick (rules, bar,
+// target, stretch) or an own spoke added or removed queues a refill, so
+// "Graduate only" refills the inbox rather than emptying it. A
+// weight-only PATCH (a dial drag) does not: the inbox re-ranks in place.
+func TestProfileChangesQueueARefill(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	var queued []string
+	h.srv.Refill = func(ctx context.Context, uid string) error {
+		queued = append(queued, uid)
+		return nil
+	}
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"rules": map[string]any{"role_types": []string{"graduate"}}}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"threshold": 0.6}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"weights": map[string]float64{}}, creds{user: "alice"}), 200, nil)
+	if len(queued) != 2 || queued[0] != "alice" {
+		t.Fatalf("after patches: %v", queued)
+	}
+	h.e.Embed.Vectors["robotics"] = testutil.RandUnit(3)
+	var added struct {
+		Spoke struct{ ID string } `json:"spoke"`
+	}
+	h.mustJSON(h.do("POST", "/profile/spokes", map[string]any{"label": "robotics"}, creds{user: "alice"}), 201, &added)
+	if w := h.do("DELETE", "/profile/spokes/"+added.Spoke.ID, nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("delete %d", w.Code)
+	}
+	if len(queued) != 4 {
+		t.Fatalf("after spokes: %v", queued)
+	}
+}

@@ -52,6 +52,7 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 				writeErr(w, r, err)
 				return
 			}
+			s.refill(r, uid) // a new spoke can open the gate to more jobs
 			writeJSON(w, 201, res)
 		})
 		// GET /profile/spokes/preview?label= is the live preview while a
@@ -78,6 +79,7 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 				writeErr(w, r, err)
 				return
 			}
+			s.refill(r, uid)
 			w.WriteHeader(204)
 		})
 	}

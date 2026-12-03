@@ -346,6 +346,9 @@ func main() {
 		srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
 			return nil, httpapi.QueueFill(ctx, psPublisher{fillTopic}, uid)
 		}
+		srv.Refill = func(ctx context.Context, uid string) error {
+			return httpapi.QueueFill(ctx, psPublisher{fillTopic}, uid)
+		}
 		srv.Extra = append(srv.Extra, jobs.Register)
 	}
 	// end JR-20

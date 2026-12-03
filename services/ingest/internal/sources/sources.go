@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
@@ -105,6 +106,7 @@ func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time
 }
 
 func parseTime(layouts []string, s string) time.Time {
+	s = strings.TrimSpace(s)
 	for _, l := range layouts {
 		if t, err := time.Parse(l, s); err == nil {
 			return t.UTC()
