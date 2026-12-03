@@ -48,11 +48,12 @@ export function SearchView() {
       if (n === seq.current) setRes({ state: "error", message: e instanceof Error ? e.message : "Search failed." });
     }
   };
-  // Start from the target role, so the page has something to show.
+  // Start from the target role, so the page has something to show. With no role set there is nothing to ask yet:
+  // the api refuses an empty query, and an error before the first keystroke reads as a fault.
   useEffect(() => {
     if (!p || res.state !== "idle") return;
     setText(p.target_role); setW(p.weights); wRef.current = p.weights;
-    void run(p.target_role, days, p.weights);
+    if (p.target_role.trim()) void run(p.target_role, days, p.weights);
   }, [p]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (profile.state === "error") return <ProfileError load={profile} />;
