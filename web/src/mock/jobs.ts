@@ -76,6 +76,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             } else if (e.type === "requirements") reqs = e.list;
             // As the tailor service sends them: positions within the paragraph, the requirements alongside.
             else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) }] }));
+            else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
             else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter }));
           }
           c.close();

@@ -1,4 +1,4 @@
-import type { CoverLetterFrame } from "./jobtypes";
+import type { CompanyFact, CoverLetterFrame } from "./jobtypes";
 // Cover note writer state. The server (JR-24, lane profile) streams SSE frames; the api proxy is not
 // merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
 // text not yet shown and the writer continues from the last shown sentence.
@@ -39,7 +39,9 @@ export type CoverEvent =
   /** Swaps one sentence's text (a rewrite landing, or its Undo), dropping its old marks. */
   | { type: "replace"; sentence: number; text: string }
   /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
-  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame };
+  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame }
+  /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */
+  | { type: "facts"; facts: CompanyFact[]; unverified: string[]; error?: string };
 
 /** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
 export function savedEvents(saved: { text: string; checks: { supported: boolean; unsupported: string[] }[] }): CoverEvent[] {
@@ -96,6 +98,7 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       return { ...state, unsupported, checked: { ...state.checked, [e.sentence]: true } };
     }
     case "done": return { ...state, done: true, ...(e.cap ? { cap: e.cap } : {}) };
+    case "facts": return state; // the old writer has no use for them
     case "replace": {
       const list = sentences(state.text);
       if (e.sentence < 0 || e.sentence >= list.length) return state;
@@ -119,7 +122,8 @@ export const texEscape = (s: string) => s.replace(/[\\&%$#_{}~^]/g, (c) => TEX_E
 export function withFrame(text: string, f?: CoverLetterFrame | null): string[] {
   if (!f) return [text.trim()];
   const body = text.trim();
-  return [f.header.join("\n"), f.salutation, body, f.sign_off.join("\n"), `Body: ${body.split(/\s+/).filter(Boolean).length} words`];
+  const facts = f.facts?.length ? ["Company facts and sources:\n" + f.facts.map((x) => `- ${x.text} (${x.sources.map((s) => s.url).join(", ")})`).join("\n")] : [];
+  return [f.header.join("\n"), f.salutation, body, f.sign_off.join("\n"), ...facts, `Body: ${body.split(/\s+/).filter(Boolean).length} words`];
 }
 export function toTex(text: string, f?: CoverLetterFrame | null): string {
   return withFrame(text, f).map((b) => b.split(/\n{2,}/).map((p) => p.split("\n").map(texEscape).join(" \\\\\n")).join("\n\n")).join("\n\n") + "\n";

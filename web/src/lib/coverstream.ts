@@ -4,7 +4,7 @@
 // A dial change aborts the fetch and reopens with from = the text already shown, sent in a POST body.
 import { ApiRequestError, type OpenStream } from "./api";
 import { sentences, type CoverEvent, type Dials } from "./cover";
-import type { CoverLetterFrame } from "./jobtypes";
+import type { CompanyFact, CoverLetterFrame } from "./jobtypes";
 
 export interface CoverFrame { event: string; data: unknown }
 
@@ -80,6 +80,9 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
           ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
+    } else if (kind === "facts") {
+      yield { type: "facts", facts: factsOf(d.facts), unverified: Array.isArray(d.unverified) ? d.unverified.map(String).slice(0, 8) : [],
+        ...(typeof d.error === "string" ? { error: d.error } : {}) };
     } else if (kind === "done") {
       const cap = d.cap as { left?: unknown; limit?: unknown } | null | undefined;
       yield { type: "done", ...(typeof d.text === "string" ? { text: d.text } : {}),
@@ -128,5 +131,20 @@ export function letterOf(v: unknown): CoverLetterFrame | null {
   if (!l || !Array.isArray(l.header) || typeof l.salutation !== "string" || !Array.isArray(l.sign_off)) return null;
   const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
   return { header: strs(l.header), salutation: l.salutation, sign_off: strs(l.sign_off), words: Number(l.words ?? 0), lint: strs(l.lint),
+    ...(Array.isArray(l.facts) ? { facts: factsOf(l.facts) } : {}),
     ...(Array.isArray(l.lengths) ? { lengths: l.lengths.map((x) => ({ para: Number(x.para), name: String(x.name), words: Number(x.words), min: Number(x.min), max: Number(x.max), ok: !!x.ok })) } : {}) };
+}
+
+/** Model output, checked: text plus https sources only (a source link is shown to the owner, never fetched here). */
+export function factsOf(v: unknown): CompanyFact[] {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 8).flatMap((f) => {
+    const x = f as { text?: unknown; sources?: unknown };
+    const sources = (Array.isArray(x.sources) ? x.sources : []).flatMap((s) => {
+      const y = s as { title?: unknown; url?: unknown };
+      const url = String(y.url ?? "");
+      return /^https:\/\/[^\s"<>]+$/.test(url) ? [{ title: String(y.title ?? "").slice(0, 200) || new URL(url).hostname, url }] : [];
+    });
+    return typeof x.text === "string" && x.text.trim() && sources.length ? [{ text: x.text.slice(0, 400), sources }] : [];
+  });
 }

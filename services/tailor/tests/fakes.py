@@ -57,6 +57,12 @@ class MemStore:
     def calls_today(self, day_key):
         return self.calls.get(day_key, 0)
 
+    def get_research(self, key):
+        return self.docs.get("company_research/" + key)
+
+    def put_research(self, key, data):
+        self.docs["company_research/" + key] = dict(data)
+
     def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
         m = self.months.get(month_key, {"micro_usd": 0, "pending": {}})
         if self.calls.get(day_key, 0) >= cap:

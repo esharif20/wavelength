@@ -113,7 +113,16 @@ deploy_service() {
       # multi-region keeps CV text processed in the EU. Never "global".
       ENV_EXTRA="${GEMINI_ENV}|GEMINI_DAILY_CALLS=40|COVER_DAILY_CALLS=40"
       ENV_EXTRA+="|EMBEDDER_URL=$(live_embedder)|LATEX_URL=$(url latex)"
-      deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300
+      # Cover v2 live rewrites go to Cerebras only once its key is a secret
+      # (owner-approved; redacted CV text). The model is config, so a swap
+      # is a redeploy; the caps keep it inside the free credit.
+      fast=()
+      if g secrets describe CEREBRAS_API_KEY >/dev/null 2>&1; then
+        ENV_EXTRA+="|CEREBRAS_MODEL=qwen-3.8-27b|CEREBRAS_RPM=5|FAST_DAILY_CALLS=200|FAST_MONTHLY_MICRO_USD=1000000"
+        fast=(--set-secrets CEREBRAS_API_KEY=CEREBRAS_API_KEY:latest)
+      fi
+      deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300 \
+        ${fast[@]+"${fast[@]}"}
       invoker tailor "$(sa api)"
       invoker embedder "$(sa tailor)"
       ;;
