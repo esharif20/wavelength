@@ -484,9 +484,23 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .fit-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .fit-col { display: flex; flex-direction: column; gap: 10px; }
 .fit-req, .fit-bullet { position: relative; z-index: 1; background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; transition: box-shadow var(--d-instant) linear; }
-.fit-req { border-left: 3px solid var(--line-mid); }
-.fit-req.is-met { border-left-color: var(--match); }
+/* Met reads from the order and the check; unmet rows are dashed like their lines. */
+.fit-req { cursor: default; }
+.fit-req.is-unmet { border-style: dashed; }
+.fit-req:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.fit-req-row { display: flex; align-items: flex-start; gap: 6px; }
+.fit-req-mark { flex: none; margin-top: 3px; color: var(--match-text); }
+.fit-req .linkbtn { margin-top: 2px; }
 .fit-req.is-on, .fit-bullet.is-on { box-shadow: var(--ring-selected); }
+.fit-bullet { transition: box-shadow var(--d-instant) linear, opacity 160ms var(--ease-out); }
+.fit-bullet.is-off { opacity: .45; }
+.fit-req-via { display: none; }
+/* A narrow stage has no room for three columns and lines: one column, each requirement with its bullet. */
+@container stage (max-width: 560px) {
+  .fitmap { display: block; }
+  .fitmap > .fit-lines, .fitmap > .fit-col:last-child { display: none; }
+  .fit-req-via { display: block; margin-top: 4px; padding-left: 20px; }
+}
 .tripdock { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 .trip { min-width: 0; }
 .tripline { display: flex; align-items: stretch; }

@@ -77,7 +77,7 @@ The Vite dev build is about 3 times slower (React dev mode), so don't judge lag 
   - Options: return the re-ranked inbox in the `PATCH /profile` reply; or cache the inbox per profile version so the reload is cheap; or find what in `core.Inbox` costs 3 s (`lazyFits` on the cap? the vector loads?).
   - With fix 1, the drag's order now survives the reply. But "Re-ranking…" still shows for those 4 s.
 - **R2 (api): let the browser preview Stretch.** Send each item's CV and target parts as dot products (e·cv, e·target, plus the subscription's cv/target dots), so `rescore` can blend by Stretch. Then Stretch could re-rank live like the spokes instead of showing a pending ring.
-- **R3 (api or web, small): skip `reloadActivity` after a weights or Stretch save** if the activity summary does not depend on weights. It is a 3 to 4.6 s request on every release. I left it in place, because I can't tell from the client whether the summary reads current scores.
+- **R3: dropped.** Lane jobs confirmed that `/activity/summary` depends on the weights and the threshold (summary.go:65 and :78, and the threshold is recalibrated on each save), so the web keeps reloading it. Lane jobs is making that reload cheap on the api side instead (R1, warm under 500 ms).
 
 ### Not yet measured
 

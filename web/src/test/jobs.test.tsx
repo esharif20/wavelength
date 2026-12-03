@@ -161,7 +161,14 @@ describe("Job workbench", () => {
     expect(within(screen.getByRole("list", { name: "Below the line" })).getAllByRole("button")).toHaveLength(inbox.below.items.length);
     // The kept first pick opens on Tailor; the Fit tab maps each requirement to the bullet that meets it.
     await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Why it fits" }));
-    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(inbox.top[0].requirement_fit!.length);
+    // Met first; the unmet fold behind "N not met" (FitMap tests cover the order and the fold).
+    const fit = inbox.top[0].requirement_fit!;
+    const metN = fit.filter((f) => f.score >= 0.6).length;
+    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(metN || fit.length);
+    if (metN && metN < fit.length) {
+      await userEvent.setup().click(within(stage()).getByRole("button", { name: `${fit.length - metN} not met` }));
+      expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(fit.length);
+    }
     expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
   });
 
