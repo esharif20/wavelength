@@ -237,6 +237,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			return n, err
 		}
 		n++
+		res.Report.Count(e.Lifecycle)
 		if !engChecked && !ok && engFields[e.Field] {
 			engChecked = true
 			if err := pl.FirstEng(ctx, e); err != nil {
@@ -263,6 +264,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			return n, err
 		}
 		n++
+		res.Report.Count(e.Lifecycle)
 		s.Lifecycle = "closed"
 		s.IngestAt = pl.Now().UTC()
 		if err := pl.Store.Put(ctx, s); err != nil {
@@ -345,6 +347,9 @@ func breaker(res sources.Result, inScope []Stored, batch []built) error {
 		*res.Report = PollReport{Open: nOpen, Closes: closes}
 	}
 	if res.CloseLimit > 0 && closes >= MinHeldCloses && float64(closes) > res.CloseLimit*float64(nOpen) {
+		if res.Report != nil {
+			res.Report.Held = closes
+		}
 		return &HeldError{Closes: closes, Open: nOpen, Limit: res.CloseLimit}
 	}
 	return nil

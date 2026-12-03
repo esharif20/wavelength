@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { pinOpen, type Pin } from "../../lib/pin";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type ActivityEvent, type Inbox, type Market, type InboxItem, type Profile, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { href, navigate } from "../../lib/route";
@@ -108,7 +109,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
   // JR-49: while a dial is dragged (`live`), the list re-ranks here from the api's dot products, no request; the
   // weights are saved when the drag is released.
-  const [live, setLive] = useState<Weights | null>(null);
+  const [live, setLiveNow] = useState<Weights | null>(null);
+  // A drag's moves land at most once per frame: at 6x a pointer sends several moves per frame, and each one re-rendered
+  // the stage, Why and the list (lag trace 2026-12-03). Clearing (null, on save) cancels any move still waiting.
+  const pendingLive = useRef<Weights | null>(null);
+  const liveFrame = useRef(0);
+  const setLive = useCallback((w: Weights | null) => {
+    pendingLive.current = w;
+    if (w === null) { cancelAnimationFrame(liveFrame.current); liveFrame.current = 0; setLiveNow(null); return; }
+    if (!liveFrame.current) liveFrame.current = requestAnimationFrame(() => { liveFrame.current = 0; setLiveNow(pendingLive.current); });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
   // A Stretch being dragged: the list re-ranks at it from the dots (exact, rescore.ts rebase) until the api's list lands.
   const [liveStretch, setLiveStretch] = useState<number | null>(null);
   // From a dial's release until the api's list lands (3 to 4 s on live, lag trace): the list says so and Stretch,
@@ -135,12 +146,22 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     window.addEventListener(SHOW_ANYWAY, on);
     return () => window.removeEventListener(SHOW_ANYWAY, on);
   }, []);
-  const { top: top0, below: below0 } = useMemo(() => {
+  // The window and the dates are read once per inbox, not on every move of a drag (lag trace: postedKnown per item
+  // per move); the re-rank looks them up by id because it returns new item objects.
+  const pool = useMemo(() => {
     const t = data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [];
     const b = data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [];
-    const w = live ?? saved;
-    return w && basis ? rerankPool(t, b, basis, w, dated, liveStretch ?? undefined) : { top: t, below: b };
-  }, [data, within, live, saved, basis, liveStretch]); // eslint-disable-line react-hooks/exhaustive-deps
+    const isDated = new Set([...t, ...b].filter(dated).map((x) => x.event_id));
+    return { t, b, dated: (it: InboxItem) => isDated.has(it.event_id) };
+  }, [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The dragged handle follows `live` at once; the list and Why follow a deferred copy, which React renders in
+  // interruptible slices, so a re-rank never holds a frame (lag trace 2026-12-03: one 20-30 ms render per reorder at 6x).
+  const liveList = useDeferredValue(live);
+  const liveStretchList = useDeferredValue(liveStretch);
+  const { top: top0, below: below0 } = useMemo(() => {
+    const w = liveList ?? saved;
+    return w && basis ? rerankPool(pool.t, pool.b, basis, w, pool.dated, liveStretchList ?? undefined) : { top: pool.t, below: pool.b };
+  }, [pool, liveList, saved, basis, liveStretchList]);
   const older0 = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   // The owner's choice (off by default): jobs the ad says they can't apply to fold away, counted, with the sentence.
   const real = new Set([...top0, ...below0, ...older0].map((x) => x.event_id));
@@ -151,12 +172,21 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
-  const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  const natural = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // A drag keeps the open job; a click still opens another (lib/pin.ts).
+  const pinned = useRef<Pin>({ id: null });
+  const steering = !!live || liveStretch !== null;
+  pinned.current = pinOpen(pinned.current, steering, selected, natural?.event_id ?? null);
+  const current = (steering && pinned.current.id ? all.find((x) => x.event_id === pinned.current.id) : null) ?? natural;
   // "How picky" is a rank, not a score (lane jobs' calibrated bars): k = how many of the month's jobs clear the
   // bar. The dial shows the daily rate while dragged and sends only pick_k on release; never a threshold, which
   // would make the bar manual. The bar itself is the api's, shown read-only.
   const [picky, setPicky] = useState<number | null>(null);
-  const [hover, setHover] = useState<InboxItem | null>(null);
+  // Kept by id: a row skips renders whose score did not change at 2 dp, so the item it hands over can be a move old;
+  // the stage's cards read the re-ranked one.
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const setHover = useCallback((it: InboxItem | null) => setHoverId(it?.event_id ?? null), []);
+  const hover = hoverId ? all.find((x) => x.event_id === hoverId) ?? null : null;
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -183,7 +213,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
   // The dock folds to its header on laptop screens so the stage keeps the height; the owner's choice is remembered.
   const [dockOpen, setDockOpen] = useState(dockStartsOpen);
-  const foldDock = () => setDockOpen((o) => { try { localStorage.setItem(DOCK_KEY, o ? "folded" : "open"); } catch { /* private mode: it resets next visit */ } return !o; });
+  const foldDock = useCallback(() => setDockOpen((o) => { try { localStorage.setItem(DOCK_KEY, o ? "folded" : "open"); } catch { /* private mode: it resets next visit */ } return !o; }), []);
+  // The dock shows the pipeline and this job's trip, never a score: it gets the api's own items (looked up by id), so
+  // a dial drag, which rescores every item on each move, does not re-render it (lag trace 2026-12-03: the dock's
+  // Today's radar was the largest cost per move).
+  const byId = useMemo(() => new Map([...(data?.top ?? []), ...(data?.below.items ?? []), ...(data?.older?.items ?? []), ...fromLinkedIn(data), ...forced]
+    .map((x) => [x.event_id, x] as const)), [data, forced]);
+  // Keyed on which jobs are listed, not their order: a drag reorders the list on every move.
+  const dockKey = all.map((x) => x.event_id).sort().join(",");
+  const dockItems = useMemo(() => { const ids = new Set(dockKey.split(",")); return [...byId.values()].filter((x) => ids.has(x.event_id)); }, [dockKey, byId]);
+  const dockIt = current ? byId.get(current.event_id) ?? current : null;
+  const dockLatest = useMemo(() => newestLive(dockItems), [dockItems]);
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   useScrollCue(stageRef, `${tab}:${current?.event_id}`);
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
@@ -225,11 +265,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     const t = window.setTimeout(() => { polls.current += 1; reload(); reloadProfile(); }, 6000);
     return () => window.clearTimeout(t);
   }, [empty, wantMore, data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const select = (id: string) => {
+  // Stable, so a memoised row skips a render when only the dials moved.
+  const select = useCallback((id: string) => {
     navigate("jobs", id);
     // On a phone the details (Keep, Skip, Mark applied) sit below the list: bring them up.
     if (innerWidth < 900) window.setTimeout(() => document.querySelector(".a-details")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
-  };
+  }, []);
   // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -355,7 +396,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
           {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing fits your rules from the last {WITHIN_LABEL[within]}. Pick a longer window above, loosen the role types, or <a href={href("capture")}>add a job you found</a>.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
-            {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
+            {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={select} onHover={setHover} />)}
           </ol>
           {soon.length > 0 && (
             <ul className="m-0 list-none p-0" aria-label="Likely hiring soon">
@@ -369,7 +410,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </button>
               {fold && (
                 <ol id="below-line" className="m-0 list-none p-0" aria-label="Below the line">
-                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
+                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={select} onHover={setHover} below />)}
                 </ol>
               )}
             </>
@@ -381,7 +422,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </button>
               {oldFold && (
                 <ol id="older-open" className="m-0 list-none p-0" aria-label="Older, still open">
-                  {older.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
+                  {older.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={select} onHover={setHover} below />)}
                 </ol>
               )}
             </>
@@ -431,13 +472,15 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <JobsTour ready={!!data && !!p} />
 
-      <TripDock open={dockOpen} onFold={foldDock} items={all} latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <StillDock open={dockOpen} onFold={foldDock} items={dockItems} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
 }
 
 const DOCK_KEY = "wl.jobs.dock";
+/** TripDock re-rendered only when what it shows changes (its props are kept stable across a drag above). */
+const StillDock = memo(TripDock);
 /** Open by default only where the stage has room to spare (a large external screen); a saved choice wins. */
 function dockStartsOpen(): boolean {
   try { const saved = localStorage.getItem(DOCK_KEY); if (saved) return saved === "open"; } catch { /* fall through */ }
@@ -477,7 +520,17 @@ function SoonRow({ it, onUnwatch, busy }: { it: InboxItem; onUnwatch(): void; bu
   );
 }
 
-function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boolean; onSelect(): void; onHover?(it: InboxItem | null): void; below?: boolean }) {
+// A row draws its score to 2 dp and never its contributions: a drag, which rescores every job (new objects) each frame,
+// re-renders only the rows whose shown score moved (lag trace 2026-12-03: the list render was the long task left).
+type RowProps = { it: InboxItem; on: boolean; onSelect(id: string): void; onHover?(it: InboxItem | null): void; below?: boolean };
+export function sameRow(a: RowProps, b: RowProps): boolean {
+  if (a.on !== b.on || a.below !== b.below || a.onSelect !== b.onSelect || a.onHover !== b.onHover) return false;
+  if (a.it === b.it) return true;
+  if (a.it.score.toFixed(2) !== b.it.score.toFixed(2)) return false;
+  const ka = Object.keys(a.it) as (keyof InboxItem)[];
+  return ka.length === Object.keys(b.it).length && ka.every((k) => k === "score" || k === "contributions" || a.it[k] === b.it[k]);
+}
+const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boolean; onSelect(id: string): void; onHover?(it: InboxItem | null): void; below?: boolean }) {
   const fits = it.requirement_fit ?? [];
   const st = it.application?.state;
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
@@ -495,7 +548,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   ].filter(Boolean).join(", ");
   return (
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
-      <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
+      <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={() => onSelect(it.event_id)} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="row-fresh t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
@@ -516,7 +569,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
       </button>
     </li>
   );
-}
+}, sameRow);
 
 /** The folded filters' one-line summary: "30 days · all types · 2 interests" (the count is on the line below). */
 export function filterSummary(within: string, roles: string[], interests: number): string {

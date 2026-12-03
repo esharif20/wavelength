@@ -31,10 +31,13 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const before = useRef<Weights | null>(null);
   const [undo, setUndo] = useState<Weights | null>(null);
   useEffect(() => { if (!undo) return; const t = window.setTimeout(() => setUndo(null), 8000); return () => window.clearTimeout(t); }, [undo]);
-  const change = (w: Weights) => { if (!before.current) before.current = latest.current; onChange(w); };
+  // The last weights a move sent: the page applies moves once per frame, so the prop can be a move behind at release.
+  const sent = useRef<Weights | null>(null);
+  const change = (w: Weights) => { if (!before.current) before.current = latest.current; sent.current = w; onChange(w); };
   const commit = (w: Weights) => {
     const prev = before.current;
     before.current = null;
+    sent.current = null;
     onCommit(w);
     dragged();
     if (prev) setUndo(prev);
@@ -90,7 +93,7 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
       {need > box.ch && <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: need }} />}
       {w > 0 && (
         <div className="absolute" style={{ left: ox, top: oy, width: w, height: h }}>
-          <Radar concepts={concepts} weights={weights} onChange={change} onDragEnd={(w) => commit(w ?? latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
+          <Radar concepts={concepts} weights={weights} onChange={change} onDragEnd={(w) => commit(w ?? sent.current ?? latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
         </div>
       )}
       {ghost.on && w > 0 && concepts.length > 0 && (() => {

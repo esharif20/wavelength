@@ -23,6 +23,13 @@ type Source struct {
 	PolledAt  time.Time `firestore:"polled_at" json:"last_check"`
 	Outcome   string    `firestore:"outcome" json:"outcome"` // unchanged | published | error | held (ingest's close breaker)
 	Published int       `firestore:"published" json:"published"`
+	// The last poll's published events by lifecycle and the closes the
+	// breaker held; 0 when the poll changed nothing.
+	Opened    int       `firestore:"opened" json:"opened"`
+	Closed    int       `firestore:"closed" json:"closed"`
+	Edited    int       `firestore:"edited" json:"edited"`
+	Refreshed int       `firestore:"refreshed" json:"refreshed"`
+	Held      int       `firestore:"held" json:"held"`
 	NextDueAt time.Time `firestore:"next_due_at" json:"next_due"`
 	Error     string    `firestore:"error" json:"error,omitempty"`
 }

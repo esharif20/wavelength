@@ -57,6 +57,8 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   })();
   // JR-67: the three CV bullets that back this job (bullet ids mapped to the profile's text), strongest first.
   const evidence = (it?.evidence ?? []).slice(0, 3).map((e) => profile?.bullets.find((b) => b.id === e.bullet_id)?.text).filter((t): t is string => !!t);
+  // Once per render (it ran four times, on every move of a dial drag).
+  const why = it ? reasons(it.contributions, own) : [];
   const state = it?.application?.state;
   const kept = state && state !== "new" && state !== "skipped";
 
@@ -71,7 +73,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               {it.score >= it.threshold && <span className="t-meta">match for you</span>}
             </p>
             <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
-              {reasons(it.contributions, own).slice(0, 2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+              {why.slice(0, 2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
             </ul>
             </div>
             <EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} />
@@ -88,11 +90,11 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             {/* Two reasons up front; the rest, the evidence and the maths wait one click each (spaceship-gap #4),
                 stacked as one ruled list of folds. */}
             <div className="flex flex-col">
-            {(reasons(it.contributions, own).length > 2 || evidence.length > 0) && (
+            {(why.length > 2 || evidence.length > 0) && (
               <Fold label="More reasons and evidence">
-                {reasons(it.contributions, own).length > 2 && (
+                {why.length > 2 && (
                   <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="More reasons">
-                    {reasons(it.contributions, own).slice(2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+                    {why.slice(2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
                   </ul>
                 )}
                 {evidence.length > 0 && (
