@@ -264,3 +264,11 @@ JR-38b (lane baselines) api GET /baselines?days=30 (owner) -> {linkedin:{seen, h
 JR-39 (jobs, after JR-37) Learn coverage from the baselines: for each company in missed_companies (and every captured company), probe for a public ATS board by name-derived slugs on the public APIs only (Greenhouse boards-api, Lever postings API, Ashby posting-api; a slug must return valid JSON whose company/board name matches), then follow it (companies doc + next sweep). Watched or baseline-learned companies are polled every 5 min with conditional GETs (304 costs nothing) so we beat daily alert emails. Verify: go test with fixtures; report how many missed companies gained a board.
 lane baselines: JR-38b
 skills baselines: frontend
+JR-40 (lane baselines, BEFORE JR-38b) The Jobs page must never look empty (owner, 2026-12-03). Reuse existing components only, no new visual language.
+- Auto-select the top pick when the inbox has jobs, so "Pick a job" never shows while jobs exist.
+- Centre stage with nothing selected: the Research radar component with its callout boxes (dashed leader lines), bound to real numbers: the profile's dial weights and, on hover of an inbox row, that job's contributions.
+- Trip boxes always drawn: idle state shows live counters per hop (from /activity) and pulses the hop each event-log line names.
+- First run (empty inbox right after a CV upload): show the fill as it happens: counts open -> passed rules -> above bar -> picked (from the fill's response/doc, see JR-41), and jobs landing with the existing arrival cue.
+- Status strip shows index '-' and 'sweep 0:00' for the owner: fix its wiring (index version from the profile's sub, sweep countdown from the Scheduler).
+Lane baselines owns, for JR-40: web/src/components/jobs/** stage and trip files it edits, plus the status strip; record any other file it needs here first.
+JR-41 (jobs, URGENT) New-profile inbox fill: confirm it exists; if not, build it: on profile create / CV change, replay the last 7 days of open archived job Events through the same rules + scoring as live matching, apply JR-35 title rules at fill time (archived tags predate JR-35), deliver the top picks up to daily_cap (plus below-bar ones nothing), and record counts {open, passed_rules, above_bar, picked} on the profile (fill_stats) for the UI.
