@@ -1,7 +1,8 @@
 import { StatusStrip } from "../stream";
 import { useEffect, useRef, useState } from "react";
 import { logOf, tripOf, type LogLine } from "../../lib/joblog";
-import type { Activity, InboxItem } from "../../lib/jobtypes";
+import type { Activity, InboxItem, Profile } from "../../lib/jobtypes";
+import { hopCounts, hopOf, HOPS, indexVersion, sweepText, type Hop } from "./idle";
 import type { Load } from "../../lib/jobs";
 import { useReducedMotionPref } from "../../lib/theme";
 import { Play } from "../shell/Icons";
@@ -10,28 +11,28 @@ import { Panel, SampleNote } from "../shell/Panel";
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
-export function TripDock({ it, activity, sample, ready }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number }) {
+export function TripDock({ it, activity, sample, ready, profile }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
-  const due = activity.state === "ready" ? Math.min(...activity.data.sources.map((s) => Date.parse(s.next_due)).filter(Number.isFinite)) : NaN;
+  const act = activity.state === "ready" ? activity.data : null;
   const h = it?.hops;
   const lastHop = h?.matched && h.delivered ? Date.parse(h.delivered) - Date.parse(h.matched) : undefined;
   const total = h?.published && h.delivered ? Date.parse(h.delivered) - Date.parse(h.published) : undefined;
-  const secs = Number.isFinite(due) ? Math.max(0, Math.round((due - now) / 1000)) : undefined;
+  const idx = indexVersion(it, profile ?? null, act);
   return (
     <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
       actions={sample ? <SampleNote>Sample timings</SampleNote> : undefined}>
       <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
         <StatusStrip label="Pipeline readings" readings={[
-          { name: "index", label: "index", title: "Index version this match used", value: it ? `v${it.index_version}` : undefined },
+          { name: "index", label: "index", title: "Index version this match used", value: idx ? `v${idx}` : undefined },
           { name: "hop", label: "last hop", title: "Matched to delivered, this job", value: lastHop, suffix: "ms" },
           { name: "trip", label: "trip", title: "Published to delivered, this job", value: total === undefined ? undefined : (total / 1000).toFixed(2), suffix: "s" },
           { name: "ready", label: "ready", title: "Applications with a tailored CV ready", value: ready },
-          { name: "sweep", label: "sweep", title: "Next source check due in", value: secs === undefined ? undefined : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` },
+          { name: "sweep", label: "sweep", title: "Next source check due in", value: sweepText(act, now) },
         ]} />
       </div>
       <div className="tripdock min-h-0 flex-1">
-        {it ? <Trip key={it.event_id} it={it} /> : <p className="t-meta m-0 p-4">Pick a job to see its trip.</p>}
+        {it ? <Trip key={it.event_id} it={it} /> : <IdleTrip activity={act} />}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>
@@ -100,6 +101,47 @@ function EventLog({ lines, focus, note }: { lines: LogLine[]; focus?: string; no
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+const HOP_NODE: Record<Hop, { node: string; via?: { kind: "pubsub" | "grpc" | "http"; name: string } }> = {
+  published: { node: "sources" },
+  ingest: { node: "ingest", via: { kind: "http", name: "poll" } },
+  embedded: { node: "embedder", via: { kind: "pubsub", name: "events.raw" } },
+  routed: { node: "router", via: { kind: "pubsub", name: "events.embedded" } },
+  matched: { node: "matchers", via: { kind: "grpc", name: "Match" } },
+  delivered: { node: "api", via: { kind: "pubsub", name: "matches" } },
+};
+
+/** No job open: the same boxes with how many events reached each hop, and a pulse on the hop the newest log line names. */
+function IdleTrip({ activity }: { activity: Activity | null }) {
+  const counts = hopCounts(activity);
+  const lines = activity ? logOf(activity.events) : [];
+  const last = lines[lines.length - 1];
+  const hop = hopOf(last);
+  const [pulse, setPulse] = useState<Hop | null>(null);
+  const key = last ? `${last.at}|${last.topic}|${last.event_id}` : "";
+  useEffect(() => {
+    if (!hop) return;
+    setPulse(hop);
+    const t = window.setTimeout(() => setPulse(null), 1400);
+    return () => window.clearTimeout(t);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="trip scroll p-3">
+      <p className="t-meta m-0 mb-2">Pick a job to see its own trip. These are the jobs in the log, by hop.</p>
+      <ol className="tripline m-0 list-none p-0" aria-label="Pipeline hops with counts">
+        {HOPS.map((h) => (
+          <li key={h} className="tripstep is-lit" data-pulse={pulse === h ? "on" : undefined}>
+            {HOP_NODE[h].via && <span className={`tripedge ${HOP_NODE[h].via!.kind}`}><span className="t-data topic">{HOP_NODE[h].via!.name}</span></span>}
+            <span className="tripnode" style={pulse === h ? { outline: "2px solid var(--active)", outlineOffset: 1 } : undefined}>
+              <span className="t-tab">{HOP_NODE[h].node}</span>
+              <span className="t-data text-ink-strong">{counts[h].toLocaleString("en-US")}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

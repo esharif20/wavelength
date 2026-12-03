@@ -9,6 +9,9 @@ export interface Bullet { id: string; section: string; text: string }
 
 export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean }
 
+/** JR-41: counts from replaying the last 7 days of open jobs through the rules and the bar. */
+export interface FillStats { open: number; passed_rules: number; above_bar: number; picked: number }
+
 export interface Profile {
   radar_id: string;
   skills: string[];
@@ -24,6 +27,10 @@ export interface Profile {
   threshold: number;
   daily_cap: number;
   sub_id: string;
+  /** Index version the profile's subscription is on (the api may omit it). */
+  index_version?: number;
+  /** JR-41: what the 7-day fill did right after the CV upload. */
+  fill_stats?: FillStats;
   bullets: Bullet[];
   cv_uri?: string;
   last_active_at?: string;
