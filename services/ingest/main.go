@@ -65,7 +65,13 @@ func (s *server) tick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.ticking.Unlock()
-	res, err := s.ticker.Tick(r.Context())
+	// The tick outlives a caller that hangs up (a restarted api locally);
+	// otherwise half-polled sources are never recorded. tickLimit matches
+	// the Scheduler attempt deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), tickLimit)
+	defer cancel()
+	r = r.WithContext(ctx)
+	res, err := s.ticker.Tick(ctx)
 	slog.Info("tick", "result", res, "err", err)
 	if err != nil {
 		errJSON(w, 503, "invalid", err.Error())
@@ -87,6 +93,9 @@ func (s *server) tick(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
+
+// tickLimit bounds a whole tick, boards and signals.
+const tickLimit = 14 * time.Minute
 
 // signalBudget bounds the signal sources' share of a tick.
 const signalBudget = 2 * time.Minute

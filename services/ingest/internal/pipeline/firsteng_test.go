@@ -52,3 +52,11 @@ func TestFirstEngineeringPost(t *testing.T) {
 		t.Fatalf("HN signalled %v", got)
 	}
 }
+
+func TestTitleWhitespaceCollapsed(t *testing.T) {
+	pl, pub, _ := newPL()
+	process(t, pl, gh, false, ghPosting("5", "\n      Regional Security &amp; Risk Manager\n    ", "Body"))
+	if len(pub.msgs) != 1 || pub.msgs[0].Title != "Regional Security & Risk Manager" {
+		t.Fatalf("%+v", pub.msgs)
+	}
+}

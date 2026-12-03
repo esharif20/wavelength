@@ -25,6 +25,7 @@ type Publisher interface {
 // come from the requirements, or from the whole text when the ad has no
 // requirements section (HN posts).
 func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
+	p.Title = clean.Title(p.Title)
 	key := jobs.CanonicalKey(p)
 	c := clean.Clean(p.Title, p.HTML, p.Sections)
 	e := jobs.Event{
@@ -109,6 +110,8 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 	var batch []built
 	seen := map[string]bool{}
 	for _, p := range res.Postings {
+		// The title feeds the dedupe hash too, so it is tidied first.
+		p.Title = clean.Title(p.Title)
 		e := Build(p, sponsor, pl.Skills)
 		h := jobs.SimHash(p.Company.Name, p.Title, deref(p.Location.City))
 		dup := seen[e.EventID]

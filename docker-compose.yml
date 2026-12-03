@@ -13,7 +13,8 @@ services:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
     command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=wavelength-local
     ports: ["8085:8085"]
-    mem_limit: 512m
+    # 512 MiB wedged under a sweep's burst of publishes; 768 MiB held.
+    mem_limit: 768m
   firestore:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
     command: gcloud emulators firestore start --host-port=0.0.0.0:8080 --project=wavelength-local
@@ -64,13 +65,16 @@ services:
       EVENTS_TOPIC: events.raw, TAILOR_TOPIC: tailor.requests}
     volumes: ["./concepts:/concepts:ro", "./lab/out:/lab-out:ro"]
     ports: ["8000:8000"]
+    networks: [default, texnet]
     mem_limit: 512m
   ingest:
     build: {context: ., dockerfile: services/ingest/Dockerfile}
     environment: *gcp-env
     volumes: ["./snapshot:/snapshot:ro"]
     ports: ["8003:8003"]
-    mem_limit: 256m
+    # A first tick over the seeded boards and the Workable feed ran out of
+    # 256 MiB.
+    mem_limit: 512m
   # The CV services sit behind the cv profile (`docker compose --profile cv
   # up`): the latex image is about 4 GB, and tailor calls Gemini on Vertex
   # AI, which needs real credentials. Without them /profile/cv fails and
@@ -81,10 +85,17 @@ services:
     environment: {<<: *gcp-env, LATEX_URL: "http://latex:8006", EMBEDDER_URL: "http://embedder:8001",
       VERTEX_LOCATION: eu, GEMINI_MODEL: gemini-3.1-flash-lite, GEMINI_DAILY_CALLS: "14", COVER_DAILY_CALLS: "16"}
     ports: ["8005:8005"]
+    networks: [default, texnet]
     mem_limit: 512m
   latex:
     profiles: [cv]
     build: services/latex
-    # Untrusted TeX: no network at all locally.
-    network_mode: none
+    # Untrusted TeX: only on texnet, an internal network with no route
+    # out, so tailor and api can reach it by name and it can reach nothing
+    # beyond them.
+    networks: [texnet]
     mem_limit: 1g
+
+networks:
+  texnet:
+    internal: true
