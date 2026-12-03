@@ -109,7 +109,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
   // JR-49: while a dial is dragged (`live`), the list re-ranks here from the api's dot products, no request; the
   // weights are saved when the drag is released.
-  const [live, setLive] = useState<Weights | null>(null);
+  const [live, setLiveNow] = useState<Weights | null>(null);
+  // A drag's moves land at most once per frame: at 6x a pointer sends several moves per frame, and each one re-rendered
+  // the stage, Why and the list (lag trace 2026-12-03). Clearing (null, on save) cancels any move still waiting.
+  const pendingLive = useRef<Weights | null>(null);
+  const liveFrame = useRef(0);
+  const setLive = useCallback((w: Weights | null) => {
+    pendingLive.current = w;
+    if (w === null) { cancelAnimationFrame(liveFrame.current); liveFrame.current = 0; setLiveNow(null); return; }
+    if (!liveFrame.current) liveFrame.current = requestAnimationFrame(() => { liveFrame.current = 0; setLiveNow(pendingLive.current); });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
   // A Stretch being dragged: the list re-ranks at it from the dots (exact, rescore.ts rebase) until the api's list lands.
   const [liveStretch, setLiveStretch] = useState<number | null>(null);
   // From a dial's release until the api's list lands (3 to 4 s on live, lag trace): the list says so and Stretch,
@@ -172,7 +182,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // bar. The dial shows the daily rate while dragged and sends only pick_k on release; never a threshold, which
   // would make the bar manual. The bar itself is the api's, shown read-only.
   const [picky, setPicky] = useState<number | null>(null);
-  const [hover, setHover] = useState<InboxItem | null>(null);
+  // Kept by id: a row skips renders whose score did not change at 2 dp, so the item it hands over can be a move old;
+  // the stage's cards read the re-ranked one.
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const setHover = useCallback((it: InboxItem | null) => setHoverId(it?.event_id ?? null), []);
+  const hover = hoverId ? all.find((x) => x.event_id === hoverId) ?? null : null;
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -251,11 +265,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     const t = window.setTimeout(() => { polls.current += 1; reload(); reloadProfile(); }, 6000);
     return () => window.clearTimeout(t);
   }, [empty, wantMore, data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const select = (id: string) => {
+  // Stable, so a memoised row skips a render when only the dials moved.
+  const select = useCallback((id: string) => {
     navigate("jobs", id);
     // On a phone the details (Keep, Skip, Mark applied) sit below the list: bring them up.
     if (innerWidth < 900) window.setTimeout(() => document.querySelector(".a-details")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
-  };
+  }, []);
   // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -381,7 +396,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
           {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing fits your rules from the last {WITHIN_LABEL[within]}. Pick a longer window above, loosen the role types, or <a href={href("capture")}>add a job you found</a>.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
-            {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
+            {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={select} onHover={setHover} />)}
           </ol>
           {soon.length > 0 && (
             <ul className="m-0 list-none p-0" aria-label="Likely hiring soon">
@@ -395,7 +410,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </button>
               {fold && (
                 <ol id="below-line" className="m-0 list-none p-0" aria-label="Below the line">
-                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
+                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={select} onHover={setHover} below />)}
                 </ol>
               )}
             </>
@@ -407,7 +422,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </button>
               {oldFold && (
                 <ol id="older-open" className="m-0 list-none p-0" aria-label="Older, still open">
-                  {older.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
+                  {older.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={select} onHover={setHover} below />)}
                 </ol>
               )}
             </>
@@ -505,7 +520,17 @@ function SoonRow({ it, onUnwatch, busy }: { it: InboxItem; onUnwatch(): void; bu
   );
 }
 
-function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boolean; onSelect(): void; onHover?(it: InboxItem | null): void; below?: boolean }) {
+// A row draws its score to 2 dp and never its contributions: a drag, which rescores every job (new objects) each frame,
+// re-renders only the rows whose shown score moved (lag trace 2026-12-03: the list render was the long task left).
+type RowProps = { it: InboxItem; on: boolean; onSelect(id: string): void; onHover?(it: InboxItem | null): void; below?: boolean };
+export function sameRow(a: RowProps, b: RowProps): boolean {
+  if (a.on !== b.on || a.below !== b.below || a.onSelect !== b.onSelect || a.onHover !== b.onHover) return false;
+  if (a.it === b.it) return true;
+  if (a.it.score.toFixed(2) !== b.it.score.toFixed(2)) return false;
+  const ka = Object.keys(a.it) as (keyof InboxItem)[];
+  return ka.length === Object.keys(b.it).length && ka.every((k) => k === "score" || k === "contributions" || a.it[k] === b.it[k]);
+}
+const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boolean; onSelect(id: string): void; onHover?(it: InboxItem | null): void; below?: boolean }) {
   const fits = it.requirement_fit ?? [];
   const st = it.application?.state;
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
@@ -523,7 +548,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   ].filter(Boolean).join(", ");
   return (
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
-      <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
+      <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={() => onSelect(it.event_id)} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="row-fresh t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
@@ -544,7 +569,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
       </button>
     </li>
   );
-}
+}, sameRow);
 
 /** The folded filters' one-line summary: "30 days · all types · 2 interests" (the count is on the line below). */
 export function filterSummary(within: string, roles: string[], interests: number): string {
