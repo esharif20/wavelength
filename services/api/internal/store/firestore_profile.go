@@ -193,6 +193,23 @@ func (f Firestore) CloseEvent(ctx context.Context, eventID string, at time.Time)
 	return nil
 }
 
+func (f Firestore) RefreshEvent(ctx context.Context, eventID, publishedAt, company string) error {
+	snaps, err := f.C.Collection("deliveries").Where("event_id", "==", eventID).Documents(ctx).GetAll()
+	if err != nil {
+		return err
+	}
+	for _, s := range snaps {
+		ups := []firestore.Update{{Path: "event.published_at", Value: publishedAt}}
+		if company != "" {
+			ups = append(ups, firestore.Update{Path: "event.company", Value: company})
+		}
+		if _, err := s.Ref.Update(ctx, ups); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
 // TouchProfile is an Update, not a Set: it fails on a missing document, so
 // a GET racing a DELETE cannot bring the profile (and its CV bullets) back.
 func (f Firestore) TouchProfile(ctx context.Context, uid string, at time.Time) error {

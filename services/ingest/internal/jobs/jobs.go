@@ -100,10 +100,30 @@ type Event struct {
 	Requirements     []string `json:"requirements"`
 	Responsibilities []string `json:"responsibilities"`
 	Skills           []string `json:"skills"`
+	// Stated are the must-haves the ad states (JR-60), each with its
+	// sentence; reqs.Tag fills them.
+	Stated []Stated `json:"stated,omitempty"`
+	// FullText is every visible line of the ad, uncut: Text stops at
+	// MaxText and loses pay and must-haves at the end. The api keeps it in
+	// the per-job archive object, never in the day packs.
+	FullText string `json:"full_text,omitempty"`
 	// GuardFlags lists what the posting guard stripped; not in the schema's
 	// required set, kept so the UI and tailor can warn about the ad.
 	GuardFlags []string `json:"guard_flags,omitempty"`
 }
+
+// Stated is one requirement an ad states (services/ingest/internal/reqs).
+type Stated struct {
+	Kind      string `json:"kind"`
+	Value     string `json:"value"`
+	Subject   string `json:"subject,omitempty"`
+	Essential bool   `json:"essential"`
+	Quote     string `json:"quote"`
+}
+
+// MaxFullText bounds FullText so one runaway page cannot bloat a Pub/Sub
+// message; measured ads run to about 12k runes.
+const MaxFullText = 40000
 
 type Trace struct {
 	PublishedAt string `json:"published_at,omitempty"`

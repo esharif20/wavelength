@@ -23,6 +23,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // Job is one archived job Event: what search, activity and market need.
@@ -37,6 +38,13 @@ type Job struct {
 	Attrs       map[string]string `json:"attrs,omitempty"`
 	Skills      []string          `json:"skills,omitempty"`
 	Vector      []float64         `json:"vector,omitempty"`
+	// Stated are the ad's stated requirements (JR-60), small enough for
+	// the day packs.
+	Stated []verdict.Stated `json:"stated,omitempty"`
+	// FullText is the uncut ad. Put writes it to its own object
+	// (fullTextName) and never into the job object or a pack, so the
+	// in-memory archive stays the size it was.
+	FullText string `json:"-"`
 }
 
 type Company struct {
@@ -95,6 +103,13 @@ func (m MemLister) List(_ context.Context, prefix string) ([]string, error) {
 }
 
 const archivePrefix = "jobs/vectors/"
+
+// fullTextName is where Put keeps a job's uncut ad text, by event id so a
+// reader needs no arrival day.
+func fullTextName(eventID string) string { return "jobs/text/" + eventID + ".txt.gz" }
+
+// lifecycleRefreshed is core.LifecycleRefreshed (search cannot import core).
+const lifecycleRefreshed = "refreshed"
 
 // Single objects are fetched 16 at a time; a day with many uncached
 // objects is read from its pack instead (pack.go).
@@ -178,8 +193,13 @@ const TodayTTL = time.Minute
 // must not overwrite the open job's object.
 func objectName(j Job) string {
 	name := j.EventID
-	if j.Lifecycle == "closed" {
+	switch j.Lifecycle {
+	case "closed":
 		name += ".closed"
+	case lifecycleRefreshed:
+		// Its own name too, so a refresh never overwrites the opened
+		// object of a job that arrived the same day.
+		name += ".refreshed"
 	}
 	return archivePrefix + j.ArrivedAt.UTC().Format("2006-01-02") + "/" + name + ".json.gz"
 }
@@ -196,6 +216,11 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	}
 	if err := zw.Close(); err != nil {
 		return err
+	}
+	if j.FullText != "" {
+		if err := a.Blob.Put(ctx, fullTextName(j.EventID), gz([]byte(j.FullText))); err != nil {
+			return err
+		}
 	}
 	name := objectName(j)
 	if err := a.Blob.Put(ctx, name, buf.Bytes()); err != nil {
@@ -225,6 +250,32 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	}
 	a.mu.Unlock()
 	return nil
+}
+
+func gz(b []byte) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write(b)
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+// FullText returns a job's uncut ad text, "" when ingest sent none (jobs
+// archived before JR-60).
+func (a *Archive) FullText(ctx context.Context, eventID string) (string, error) {
+	b, _, err := a.Blob.Get(ctx, fullTextName(eventID))
+	if errors.Is(err, blob.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return "", err
+	}
+	raw, err := io.ReadAll(zr)
+	return string(raw), err
 }
 
 // inWindow reports whether j arrived within the days-day window ending on
@@ -349,7 +400,12 @@ func mergeJobs(base, more []Job) []Job {
 	for _, j := range base {
 		latest[j.EventID] = j
 	}
+	var refreshed []Job
 	for _, j := range more {
+		if j.Lifecycle == lifecycleRefreshed {
+			refreshed = append(refreshed, j)
+			continue
+		}
 		prev, ok := latest[j.EventID]
 		// On a tie the closing is the later state: a job closes after it opens.
 		newer := !ok || j.ArrivedAt.After(prev.ArrivedAt) ||
@@ -365,6 +421,19 @@ func mergeJobs(base, more []Job) []Job {
 			prev.Vector = j.Vector
 			latest[j.EventID] = prev
 		}
+	}
+	// A refresh (same ad, fixed card: e2e F9) is not a new arrival: it
+	// fixes the job's posted date and company and keeps everything else,
+	// so it never looks new; with no open original in the window it is
+	// left out. Applied after every other state, whatever order the scan
+	// read the days in.
+	for _, j := range refreshed {
+		prev, ok := latest[j.EventID]
+		if !ok || prev.Lifecycle == "closed" {
+			continue
+		}
+		prev.PublishedAt, prev.Company = j.PublishedAt, j.Company
+		latest[j.EventID] = prev
 	}
 	out := make([]Job, 0, len(latest))
 	for _, j := range latest {

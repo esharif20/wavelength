@@ -3,6 +3,8 @@ package search
 import (
 	"encoding/json"
 	"strconv"
+
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // JobFromEvent reads an events.embedded payload (schemas/event.json). ok is
@@ -21,12 +23,14 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 		Location    *struct {
 			Country *string `json:"country"`
 		} `json:"location"`
-		Seniority string   `json:"seniority"`
-		Remote    string   `json:"remote"`
-		Sponsor   *bool    `json:"sponsor"`
-		Field     string   `json:"field"`
-		RoleType  string   `json:"role_type"`
-		Skills    []string `json:"skills"`
+		Seniority string           `json:"seniority"`
+		Remote    string           `json:"remote"`
+		Sponsor   *bool            `json:"sponsor"`
+		Field     string           `json:"field"`
+		RoleType  string           `json:"role_type"`
+		Skills    []string         `json:"skills"`
+		Stated    []verdict.Stated `json:"stated"`
+		FullText  string           `json:"full_text"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return Job{}, false, err
@@ -35,7 +39,8 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 		return Job{}, false, nil
 	}
 	j = Job{EventID: e.EventID, Title: e.Title, URL: e.URL, PublishedAt: e.PublishedAt,
-		Lifecycle: e.Lifecycle, Skills: e.Skills, Attrs: map[string]string{}}
+		Lifecycle: e.Lifecycle, Skills: e.Skills, Attrs: map[string]string{},
+		Stated: e.Stated, FullText: e.FullText}
 	if e.Lifecycle != "closed" {
 		j.Vector = e.Vector
 	}

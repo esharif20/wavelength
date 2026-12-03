@@ -12,6 +12,7 @@ import (
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/clean"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/reqs"
 	"github.com/esharif20/wavelength/services/ingest/internal/sources"
 )
 
@@ -44,6 +45,8 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 		GuardFlags: c.Flags,
 	}
 	e.RoleType = jobs.RoleType(e.Title, e.Seniority)
+	e.Stated = reqs.Tag(e.Title, c.Lines)
+	e.FullText = clip(c.Visible, jobs.MaxFullText)
 	if p.ClosesAt != nil {
 		e.ClosesAt = jobs.Str(p.ClosesAt.UTC().Format(time.RFC3339))
 	}
@@ -66,6 +69,13 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	e.Skills = tx.Extract(src)
 	e.ContentHash = jobs.ContentHash(e.Title, e.Text)
 	return e
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 func orUnknown(s string) string {
@@ -203,8 +213,13 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			e.Lifecycle = "opened"
 		case !open(prev):
 			e.Lifecycle = "opened"
-		case prev.ContentHash == e.ContentHash:
+		case prev.ContentHash == e.ContentHash && !cardFixed(prev, e):
 			continue
+		case prev.ContentHash == e.ContentHash:
+			// Same ad, but its card was wrong (e2e F9: Workable jobs with no
+			// date and a padded company). "refreshed" fixes what the owner
+			// already has; the api never treats it as a new job.
+			e.Lifecycle = "refreshed"
 		default:
 			e.Lifecycle = "edited"
 		}
@@ -264,4 +279,12 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 		return fmt.Errorf("publish %s: %w", e.EventID, err)
 	}
 	return nil
+}
+
+// cardFixed reports a job whose ad is unchanged but whose card is better
+// now: it gained a posted date, or its company name changed. A date that
+// merely moved is not enough (some boards bump it on every repost, and
+// each refresh is embedded again).
+func cardFixed(prev Stored, e jobs.Event) bool {
+	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name
 }
