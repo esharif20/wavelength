@@ -1,4 +1,7 @@
-import type { Call } from "./api";
+import type { Call, OpenStream } from "./api";
+import type { CoverEvent, Dials } from "./cover";
+import { coverSource } from "./coverstream";
+import type { TasteResult, WhatIfResult } from "./whatif";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
@@ -25,16 +28,41 @@ export interface JobsApi {
   checkNow(): Promise<CheckNow>;
   /** JR-29: add a company to the ones ingest polls for me. */
   watchCompany(companyId: string): Promise<void>;
+  /** JR-29: stop watching it. */
+  unwatchCompany(companyId: string): Promise<void>;
+  /** Asked of the Lead: the ids of companies whose watched_by contains me (companies isn't client-readable). */
+  watchedCompanies(): Promise<string[]>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
   watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
+  /** JR-27: a new secret calendar feed of my deadlines (rotates any old one). */
+  calendarToken(): Promise<{ token: string; path: string }>;
+  /** JR-27: turn the feed off. */
+  deleteCalendarToken(): Promise<void>;
+  /** The api's base URL, for links a calendar app subscribes to. */
+  base?: string;
+  /** JR-26: jobs that would cross the bar with one more bullet naming each skill. */
+  whatIf(skills: string[]): Promise<WhatIfResult>;
+  /** JR-26: kept vs skipped per dial, with proposed weight changes. */
+  taste(): Promise<TasteResult>;
+  /** JR-24: the cover note for a job, streamed from `fromSentence` (the shown text is kept). */
+  cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
 }
 
 const enc = encodeURIComponent;
 
-export function createJobsApi(call: Call): JobsApi {
+export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {
   return {
+    base,
+    calendarToken: () => call("POST", "/calendar/token"),
+    deleteCalendarToken: () => call("DELETE", "/calendar/token"),
+    whatIf: (skills) => call("POST", "/whatif", { skills }),
+    taste: () => call("GET", "/taste"),
+    cover: (id, dials, shown, from, signal) => {
+      if (!open) throw new Error("No stream opener for the cover note.");
+      return coverSource(open, id, dials, shown, from, signal);
+    },
     uploadCv: (tex) => call("POST", "/profile/cv", { tex }),
     getProfile: () => call("GET", "/profile"),
     patchProfile: (b) => call("PATCH", "/profile", b),
@@ -50,6 +78,8 @@ export function createJobsApi(call: Call): JobsApi {
     search: (b) => call("POST", "/search", b),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
+    unwatchCompany: (id) => call("DELETE", `/companies/${enc(id)}/watch`),
+    watchedCompanies: () => call<{ ids: string[] }>("GET", "/companies/watched").then((r) => r.ids, () => []),
     watchSearch: (b) => call("POST", "/subscriptions", b),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
   };

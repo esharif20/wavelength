@@ -76,6 +76,7 @@ type DeliveryEvent struct {
 	PublishedAt string `firestore:"published_at" json:"published_at"`
 	// Job Events only: what an inbox card and the rules re-check need.
 	Company   string `firestore:"company,omitempty" json:"company,omitempty"`
+	CompanyID string `firestore:"company_id,omitempty" json:"company_id,omitempty"`
 	Location  string `firestore:"location,omitempty" json:"location,omitempty"`
 	Country   string `firestore:"country,omitempty" json:"country,omitempty"`
 	Remote    string `firestore:"remote,omitempty" json:"remote,omitempty"`
@@ -233,6 +234,11 @@ type Store interface {
 	GetProfile(ctx context.Context, uid string) (Profile, error)
 	// ProfileByCalendarToken finds the profile whose calendar_token_hash is hash.
 	ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error)
+	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by;
+	// ErrNotFound if the company is unknown.
+	WatchCompany(ctx context.Context, companyID, uid string, on bool) error
+	// UnwatchAll removes uid from every company it watches.
+	UnwatchAll(ctx context.Context, uid string) error
 	PutProfile(ctx context.Context, p Profile) error
 	DeleteProfile(ctx context.Context, uid string) error
 	// TouchProfile sets last_active_at only, and returns ErrNotFound (never

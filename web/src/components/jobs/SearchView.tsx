@@ -7,6 +7,7 @@ import { FitRadar } from "../FitRadar";
 import { External, Eye, SearchIcon } from "../shell/Icons";
 import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
+import { WhatIfPanel } from "../whatif/WhatIfPanel";
 
 const DAYS = ["3", "7", "14"] as const;
 type StageTab = "results" | "dials";
@@ -151,11 +152,14 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
   const { api, sample } = useJobs();
   const [watch, setWatch] = useState<{ id?: string; state: "idle" | "busy" | "done" | "error"; msg?: string }>({ state: "idle" });
   useEffect(() => setWatch({ state: "idle" }), [hit?.event_id]);
+  // Companies whose watched_by holds me, read once; a successful Watch adds to it.
+  const [watched, setWatched] = useState<Set<string>>(new Set());
+  useEffect(() => { let off = false; api.watchedCompanies().then((ids) => { if (!off) setWatched(new Set(ids)); }, () => {}); return () => { off = true; }; }, [api]);
   const co = hit?.company;
   const doWatch = async () => {
     if (!co) return;
     setWatch({ state: "busy" });
-    try { await api.watchCompany(co.id); setWatch({ id: co.id, state: "done" }); }
+    try { await api.watchCompany(co.id); setWatch({ id: co.id, state: "done" }); setWatched((w) => new Set(w).add(co.id)); }
     catch (e) { setWatch({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
   };
   return (
@@ -187,7 +191,7 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {co?.id && (watch.state === "done" && watch.id === co.id
+              {co?.id && (watched.has(co.id)
                 ? <span className="pill match t-label"><Eye size={12} />Watching {co.name}</span>
                 : <button type="button" className="btn primary t-tab" onClick={() => void doWatch()} disabled={watch.state === "busy"}><Eye />Watch {co.name}</button>)}
               <a className="btn ghost t-tab no-underline" href={hit.url} target="_blank" rel="noreferrer">Posting <External /></a>
@@ -273,7 +277,8 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
         <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>
-      <div className="scroll flex-1" tabIndex={0} aria-label="Skills table">
+      <div className="market-split min-h-0 flex-1">
+      <div className="scroll min-h-0" tabIndex={0} aria-label="Skills table">
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
         {skills.length > 0 && (
@@ -297,6 +302,10 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
             </tbody>
           </table>
         )}
+      </div>
+        <div className="scroll min-h-0 border-l" style={{ borderColor: "var(--line-soft)" }}>
+          <WhatIfPanel load={(skills) => api.whatIf(skills)} />
+        </div>
       </div>
     </Panel>
   );

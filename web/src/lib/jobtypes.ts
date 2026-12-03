@@ -69,13 +69,24 @@ export interface Application {
 
 /** Delivery + {application state}. Contributions gain "cv" and "target" (the base split by Stretch). */
 export interface InboxItem extends Omit<Delivery, "event"> {
-  kind?: "job";
+  /** "hiring_soon" (JR-22): no score; a watched company whose signals line up. */
+  kind?: "job" | "hiring_soon";
+  /** "hiring_soon" on those deliveries. */
+  reason?: string;
+  /** hiring_soon only: the company and the signals that lined up. */
+  company?: { id: string; name: string };
+  signals?: CompanySignal[];
   event: JobEvent;
   requirement_fit?: RequirementFit[];
   application?: Application | null;
   /** Delivered by the 7-day replay that runs on the first CV upload, not live. */
   replayed?: boolean;
 }
+
+export type SignalType = "funding" | "launch" | "first_eng_post" | "github_spike";
+export interface CompanySignal { type: SignalType | string; source: string; evidence_url: string; at: string }
+export const SIGNAL_LABEL: Record<string, string> = { funding: "Funding", launch: "Launch", first_eng_post: "First engineering post", github_spike: "GitHub activity" };
+export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.reason === "hiring_soon";
 
 export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] } }
 

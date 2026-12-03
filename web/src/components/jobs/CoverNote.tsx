@@ -1,0 +1,57 @@
+import { useEffect, useRef, useState } from "react";
+import { DEFAULT_DIALS, type CoverEvent, type Dials } from "../../lib/cover";
+import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
+import { StreamText } from "../stream";
+import { SampleNote } from "../shell/Panel";
+import { useJobs } from "./JobRadar";
+
+/**
+ * The cover note for a kept job: ui2's CoverWriter, fed by GET /cover/{id}/stream (JR-24). A dial change
+ * aborts the open stream and reopens from the sentences already shown; words land as they stream.
+ */
+export function CoverNote({ eventId, title }: { eventId: string; title: string }) {
+  const { api, sample } = useJobs();
+  const [dials, setDials] = useState<Dials>(DEFAULT_DIALS);
+  const [source, setSource] = useState<AsyncIterable<CoverEvent> | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const shown = useRef("");
+  // Sentences on screen when a pass opens keep still; only ones written after it land.
+  const settled = useRef(0);
+
+  const open = (from: number, d: Dials) => {
+    abort.current?.abort();
+    const c = new AbortController();
+    abort.current = c;
+    settled.current = from;
+    setSource(api.cover(eventId, d, shown.current, from, c.signal));
+  };
+  useEffect(() => () => abort.current?.abort(), []);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {sample && <SampleNote>Sample note, no model</SampleNote>}
+      {!source ? (
+        <div className="tailor-bar flex flex-wrap items-center gap-3">
+          <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>
+          <button type="button" className="btn primary t-tab" onClick={() => open(0, dials)}>Write a cover note</button>
+        </div>
+      ) : (
+        <CoverWriter source={source} dials={dials} onDials={setDials} filename={`cover-${eventId}`}
+          onRestart={(n, d) => open(n, d)}
+          renderText={(parts: SentenceProps[], state) => {
+            shown.current = state.text;
+            return (
+              <p className="t-body m-0" data-testid="cover-text">
+                {parts.map((p) => {
+                  const body = <StreamText text={p.text} landOnMount={p.index >= settled.current} className="whitespace-pre-wrap" />;
+                  return p.reason
+                    ? <u key={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{body}</u>
+                    : <span key={p.index}>{body}</span>;
+                })}
+              </p>
+            );
+          }} />
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, useLoad } from "../../lib/jobs";
-import { partName, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
+import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
 import { navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Segment } from "../bits";
@@ -9,6 +9,7 @@ import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
+import { CoverNote } from "./CoverNote";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
@@ -52,13 +53,15 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const cut = Date.now() - WITHIN[within] * 3600e3;
   const inWindow = (it: InboxItem) => Date.parse(it.event.published_at) >= cut;
   const data = inbox.state === "ready" ? inbox.data : null;
-  const top = useMemo(() => data?.top.filter(inWindow) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
-  const below = useMemo(() => data?.below.items.filter(inWindow) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Hiring-soon cards (JR-22) come through the same inbox but are not jobs: own rows, no score, not counted.
+  const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
+  const top = useMemo(() => data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  const below = useMemo(() => data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = [...top, ...below];
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? null;
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
-  const [tab, setTab] = useState<"fit" | "tailor">(tabArg ?? "fit");
+  const [tab, setTab] = useState<"fit" | "tailor" | "cover">(tabArg ?? "fit");
   useEffect(() => { setTab(tabArg ?? (canTailor ? "tailor" : "fit")); }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const select = (id: string) => navigate("jobs", id);
   // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
@@ -66,7 +69,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   useEffect(() => {
     if (!data) return;
     const ids = new Set(data.top.map((x) => x.event_id));
-    if (known.current) for (const x of data.top) if (!known.current.has(x.event_id)) { sounds.jobArrived(x.score, innerWidth / 4); break; }
+    if (known.current) for (const x of data.top) if (!isHiringSoon(x) && !known.current.has(x.event_id)) { sounds.jobArrived(x.score, innerWidth / 4); break; }
     known.current = ids;
   }, [data]);
 
@@ -91,6 +94,18 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     } catch (e) {
       setErr(e instanceof Error ? e.message : "That didn't save.");
     } finally { setBusy(null); }
+  };
+  const unwatch = async (it: InboxItem) => {
+    const co = it.company ?? it.event.company;
+    if (!co || !data) return;
+    setBusy(it.event_id); setErr(null);
+    try {
+      await api.unwatchCompany(co.id);
+      const keep = (xs: InboxItem[]) => xs.filter((x) => !(isHiringSoon(x) && (x.company ?? x.event.company)?.id === co.id));
+      setInbox({ top: keep(data.top), below: { count: data.below.count, items: keep(data.below.items) } });
+      setSaid({ text: `Stopped watching ${co.name}.` });
+    } catch (e) { setErr(e instanceof Error ? e.message : "That didn't save."); }
+    finally { setBusy(null); }
   };
   const patchProfile = async (b: { weights?: Weights; stretch?: number }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
@@ -120,6 +135,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
             {top.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} />)}
           </ol>
+          {soon.length > 0 && (
+            <ul className="m-0 list-none p-0" aria-label="Likely hiring soon">
+              {soon.map((it) => <SoonRow key={it.event_id} it={it} onUnwatch={() => void unwatch(it)} busy={busy === it.event_id} />)}
+            </ul>
+          )}
           {below.length > 0 && (
             <>
               <button type="button" className="group-row-btn t-tab" aria-expanded={fold} aria-controls="below-line" onClick={() => setFold(!fold)}>
@@ -139,8 +159,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
-              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "tailor", label: "Tailor", disabled: !canTailor }]} />
+            <Tabs<"fit" | "tailor" | "cover"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
+              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "tailor", label: "Tailor", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
@@ -150,6 +170,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           </div>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {!current ? <p className="t-meta">{inbox.state === "loading" ? "Loading." : "Pick a job."}</p>
+              : tab === "cover" && canTailor ? <CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} />
               : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
@@ -175,6 +196,30 @@ export function freshness(it: InboxItem, now = Date.now()): string | null {
   const took = got ? Date.parse(got) - Date.parse(seen) : null;
   const span = (ms: number) => (ms < 60e3 ? `${(ms / 1000).toFixed(1)} s` : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${Math.round(ms / 3600e3)} h`);
   return `first seen ${age(seen, now)}${took !== null && !it.replayed ? `, reached you in ${span(took)}` : ""}`;
+}
+
+/** A watched company whose signals line up: not a job, so no score; the evidence is one click away. */
+function SoonRow({ it, onUnwatch, busy }: { it: InboxItem; onUnwatch(): void; busy: boolean }) {
+  const co = it.company ?? it.event.company;
+  const signals = it.signals ?? [];
+  const types = [...new Set(signals.map((x) => x.type))];
+  return (
+    <li className="border-b px-4 py-3" style={{ borderColor: "var(--line-soft)", background: "var(--tint)" }}>
+      <span className="t-label block">Likely hiring soon</span>
+      <span className="t-body mt-1 block font-semibold text-ink-strong">{co?.name}</span>
+      <ul className="m-0 mt-1 flex list-none flex-wrap gap-1 p-0" aria-label={`Signals for ${co?.name}`}>
+        {types.map((t) => <li key={t} className="pill below t-label">{SIGNAL_LABEL[t] ?? t}</li>)}
+      </ul>
+      <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0" aria-label={`Evidence for ${co?.name}`}>
+        {signals.map((x, i) => (
+          <li key={i} className="t-meta">
+            <a href={x.evidence_url} target="_blank" rel="noreferrer">{SIGNAL_LABEL[x.type] ?? x.type}: {x.source}</a> · {age(x.at)}
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn ghost t-tab mt-2" onClick={onUnwatch} disabled={busy}>Unwatch {co?.name}</button>
+    </li>
+  );
 }
 
 function JobRow({ it, on, onSelect, below }: { it: InboxItem; on: boolean; onSelect(): void; below?: boolean }) {

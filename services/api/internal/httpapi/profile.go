@@ -323,3 +323,19 @@ func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 	w.Write(b)
 }
+
+// --- company watch (JR-29a)
+
+func (s *Server) watchCompany(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		if err := s.Core.WatchCompany(r.Context(), uid, r.PathValue("id"), on); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		w.WriteHeader(204)
+	}
+}

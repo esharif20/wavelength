@@ -15,7 +15,7 @@ const pieces = (text: string) => text.split(/(\s+)/).filter((p) => p !== "");
  * Streamed text. Words that arrive after the first render land: an accent fading to ink, and a soft tick
  * each when sound is on. Text already there on mount (a cached briefing) does not land or tick.
  */
-export function StreamText({ text, className, silent }: { text: string; className?: string; silent?: boolean }) {
+export function StreamText({ text, className, silent, landOnMount }: { text: string; className?: string; silent?: boolean; /** A piece that first appears mid-stream (a new sentence) lands from its first word. */ landOnMount?: boolean }) {
   const reduce = useReducedMotionPref();
   const ref = useRef<HTMLSpanElement>(null);
   const parts = pieces(text);
@@ -25,7 +25,7 @@ export function StreamText({ text, className, silent }: { text: string; classNam
   // the next token's render does not cut the animation short.
   const landed = useRef<number[]>([]);
   const now = performance.now();
-  if (seen.current === null) seen.current = words;
+  if (seen.current === null) seen.current = landOnMount ? 0 : words;
   for (let i = landed.current.length; i < words; i++) landed.current[i] = i < seen.current ? -Infinity : now;
   if (words < landed.current.length) landed.current.length = words;
 

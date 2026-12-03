@@ -516,6 +516,9 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 	if err := s.Store.DeleteApplications(ctx, uid); err != nil {
 		return err
 	}
+	if err := s.Store.UnwatchAll(ctx, uid); err != nil {
+		return err
+	}
 	if err := s.Store.DeleteTailorings(ctx, uid); err != nil {
 		return err
 	}

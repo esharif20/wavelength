@@ -3,6 +3,7 @@
 import { http, HttpResponse } from "msw";
 import { ApiRequestError } from "../lib/api";
 import type { JobsApi } from "../lib/jobsapi";
+import { sentences } from "../lib/cover";
 
 export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string, path: string, body?: unknown) => void) {
   const run = async (method: string, path: string, body: unknown, f: () => Promise<unknown>) => {
@@ -17,12 +18,45 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
   };
   const json = async (r: Request) => { try { return await r.json(); } catch { return undefined; } };
   return [
+    http.post(`${base}/calendar/token`, () => run("POST", "/calendar/token", undefined, () => store().calendarToken())),
+    http.delete(`${base}/calendar/token`, () => run("DELETE", "/calendar/token", undefined, () => store().deleteCalendarToken())),
+    http.post(`${base}/whatif`, async ({ request }) => { const b = await json(request); return run("POST", "/whatif", b, () => store().whatIf(b.skills ?? [])); }),
+    http.get(`${base}/taste`, () => run("GET", "/taste", undefined, () => store().taste())),
+    // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
+    http.get(`${base}/cover/:id/stream`, ({ request, params }) => {
+      const q = new URL(request.url).searchParams;
+      log?.("GET", `/cover/${params.id}/stream?${q}`);
+      const dials = { warmth: Number(q.get("warmth") ?? 0.5), technical: Number(q.get("technical") ?? 0.5), length: Number(q.get("length") ?? 0.5) };
+      const from = sentences(q.get("from") ?? "").length;
+      const enc = new TextEncoder();
+      const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      const body = new ReadableStream<Uint8Array>({
+        async start(c) {
+          let current = q.get("from") ?? "";
+          // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
+          const bad = new Map<number, string[]>();
+          for await (const e of store().cover(String(params.id), dials, q.get("from") ?? "", from, request.signal)) {
+            if (request.signal.aborted) break;
+            if (e.type === "token") { current += e.text; c.enqueue(frame("chunk", { text: e.text, para: 0 })); }
+            else if (e.type === "claim") {
+              const all = sentences(current);
+              if (!e.ok) bad.set(e.sentence, [(e.reason ?? "").replace(/^No CV bullet shows /, "")]);
+              c.enqueue(frame("check", { para: 0, sentences: all.map((t, i) => ({ text: t, supported: !bad.has(i), unsupported: bad.get(i) ?? [] })) }));
+            } else if (e.type === "done") c.enqueue(frame("done", {}));
+          }
+          c.close();
+        },
+      });
+      return new HttpResponse(body, { headers: { "Content-Type": "text/event-stream" } });
+    }),
     http.post(`${base}/profile/cv`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/cv", b, () => store().uploadCv(b.tex)); }),
     http.get(`${base}/profile`, () => run("GET", "/profile", undefined, () => store().getProfile())),
     http.get(`${base}/profile/cv`, () => run("GET", "/profile/cv", undefined, async () => ({ tex: await store().cvSource() }))),
     http.post(`${base}/search`, async ({ request }) => { const b = await json(request); return run("POST", "/search", b, () => store().search(b)); }),
     http.post(`${base}/subscriptions`, async ({ request }) => { const b = await json(request); return run("POST", "/subscriptions", b, () => store().watchSearch(b)); }),
     http.post(`${base}/check-now`, () => run("POST", "/check-now", undefined, () => store().checkNow())),
+    http.get(`${base}/companies/watched`, () => run("GET", "/companies/watched", undefined, async () => ({ ids: await store().watchedCompanies() }))),
+    http.delete(`${base}/companies/:id/watch`, ({ params }) => run("DELETE", `/companies/${params.id}/watch`, undefined, () => store().unwatchCompany(String(params.id)))),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity`, () => run("GET", "/activity", undefined, () => store().activity())),
     http.get(`${base}/market`, ({ request }) => {

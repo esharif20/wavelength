@@ -12,7 +12,7 @@ const sizes = (process.env.SIZES ?? "1440x900,1100x800,768x1024,390x844").split(
 const views = [
   ["steer", "owner", ""], ["inspect", "owner", "#/inspect"], ["lab", "owner", "#/lab"], ["briefing", "owner", "#/briefing"],
   ["public-demo", "public", ""], ["public-sandbox", "public", "sandbox"], ["public-lab", "public", "#/lab"],
-  ["jobs-tailor", "owner", "#/jobs"], ["jobs-fit", "owner", "fit"], ["search", "owner", "#/search"], ["queue", "owner", "#/queue"], ["profile", "owner", "#/profile"], ["public-jobs", "public", "#/jobs"],
+  ["jobs-tailor", "owner", "#/jobs"], ["jobs-fit", "owner", "fit"], ["jobs-cover", "owner", "cover"], ["search", "owner", "#/search"], ["queue", "owner", "#/queue"], ["profile", "owner", "#/profile"], ["public-jobs", "public", "#/jobs"],
 ].filter(([n]) => !process.env.ONLY || process.env.ONLY.split(",").includes(n));
 const themes = (process.env.THEMES ?? "light,dark").split(",");
 
@@ -27,6 +27,7 @@ for (const theme of themes) for (const [w, h] of sizes) for (const [name, as, ta
   await page.addInitScript(() => sessionStorage.setItem("wl-seen", "1"));
   await page.goto(`${base}?as=${as}&theme=${theme}${tab && tab.startsWith("#") ? tab : ""}`);
   await page.waitForSelector("header");
+  if (tab === "cover") { await page.evaluate(() => { location.hash = "#/jobs"; }); await page.waitForTimeout(900); await page.getByRole("tab", { name: "Cover note" }).click(); await page.getByRole("button", { name: "Write a cover note" }).click(); await page.waitForTimeout(2600); }
   if (tab === "fit") { await page.evaluate(() => { location.hash = "#/jobs"; }); await page.waitForTimeout(900); await page.getByRole("tab", { name: "Fit to your CV" }).click(); }
   if (tab === "sandbox") { await page.getByRole("button", { name: "Start a sandbox" }).first().click(); }
   if (name === "briefing") { await page.getByRole("button", { name: "Write a briefing" }).click(); await page.waitForTimeout(1200); }
