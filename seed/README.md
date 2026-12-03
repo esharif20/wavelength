@@ -15,6 +15,18 @@ XML for `.xml` files):
 - Riley-Dorrington/job-board-aggregator (MIT, Copyright Riley Dorrington),
   `data/*_companies.json`. Its Workable XML stream approach inspired `ParseWorkable`.
 
+`graduate-employers.json` (same shape, tag `graduate`) adds 27 UK employers
+with graduate, intern or junior tech roles on a public board: the boards in
+`tech-companies.json` post almost no graduate roles (live, 2026-12-03: 907 of
+913 graduate jobs in 30 days came from the Workable feed). Each slug was
+checked on 2026-12-03 and returned jobs. Many are quant and trading firms,
+whose graduate intake runs on these boards; DeepMind, G-Research, Citadel,
+Revolut, Checkout.com, Starling, Arm, Kainos, BJSS and Softwire have no
+public Greenhouse, Lever or Ashby board. Quantinuum is left out: its board
+is only on Lever's EU host, which ingest does not read.
+
+    go run ./seed -slugs ../../seed/tech-companies.json,../../seed/graduate-employers.json -dry-run
+
 ## Sponsor register
 
 Home Office "Register of licensed sponsors: workers", Open Government Licence v3.0.

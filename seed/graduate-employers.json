@@ -1,0 +1,356 @@
+{
+ "source": "slugs verified 2026-12-03 against the public board APIs; UK employers with graduate, intern or junior tech roles; see seed/README.md",
+ "companies": [
+  {
+   "name": "Squarepoint Capital",
+   "domain": "squarepoint-capital.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "squarepointcapital"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Qube Research & Technologies",
+   "domain": "qube-rt.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "quberesearchandtechnologies"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Lendable",
+   "domain": "lendable.co.uk",
+   "ats": {
+    "type": "ashby",
+    "slug": "lendable"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Hudson River Trading",
+   "domain": "hudsonrivertrading.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "wehrtyou"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Keyrock",
+   "domain": "keyrock.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "keyrock"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Jump Trading",
+   "domain": "jumptrading.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "jumptrading"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Faculty",
+   "domain": "faculty.ai",
+   "ats": {
+    "type": "ashby",
+    "slug": "faculty"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Tower Research Capital",
+   "domain": "tower-research.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "towerresearchcapital"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "DRW",
+   "domain": "drw.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "drweng"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Schonfeld",
+   "domain": "schonfeld.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "schonfeld"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Optiver",
+   "domain": "optiver.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "optiverus"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "GSA Capital",
+   "domain": "gsacapital.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "gsacapital"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Graviton Research Capital",
+   "domain": "gravitonresearch.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "gravitonresearchcapital"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Voleon",
+   "domain": "voleon.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "voleon"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Helsing",
+   "domain": "helsing.ai",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "helsing"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Speechmatics",
+   "domain": "speechmatics.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "speechmatics"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "PQShield",
+   "domain": "pqshield.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "pqshield"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Point72",
+   "domain": "point72.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "point72"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "IMC Trading",
+   "domain": "imc.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "imc"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Winton",
+   "domain": "winton.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "winton"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Mako Trading",
+   "domain": "mako.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "mako"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Freetrade",
+   "domain": "freetrade.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "freetrade"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Immersive Labs",
+   "domain": "immersivelabs.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "immersivelabs"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Lumai",
+   "domain": "lumai.co.uk",
+   "ats": {
+    "type": "ashby",
+    "slug": "lumai"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Isomorphic Labs",
+   "domain": "isomorphiclabs.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "isomorphiclabs"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Physics X",
+   "domain": "physicsx.ai",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "physicsx"
+   },
+   "stage": "startup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Thought Machine",
+   "domain": "thoughtmachine.net",
+   "ats": {
+    "type": "ashby",
+    "slug": "thought-machine"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  }
+ ]
+}
