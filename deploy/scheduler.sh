@@ -65,6 +65,13 @@ else
   job profile-expire --schedule "30 3 * * *" --uri "${api}/admin/expire" \
     --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
     --attempt-deadline 300s --max-retry-attempts 3
+  # Recalibrates every job subscription's bar to its k-th best job of the
+  # month (core.Recalibrate). After the 03:30 expiry; retries are safe
+  # (an unchanged bar is not rewritten). The cold scan takes ~2 min.
+  log "scheduler calibrate -> ${api}/admin/calibrate"
+  job calibrate --schedule "45 3 * * *" --uri "${api}/admin/calibrate" \
+    --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
+    --attempt-deadline 600s --max-retry-attempts 2
   # Sends due push notifications (JR-32a). A missed tick is picked up by
   # the next, so no retries.
   log "scheduler push-tick -> ${api}/admin/push-tick"
