@@ -13,7 +13,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
-	"github.com/esharif20/wavelength/services/ingest/internal/skills"
+	"github.com/esharif20/wavelength/libs/go/skills"
 )
 
 type countPub struct{ n atomic.Int64 }

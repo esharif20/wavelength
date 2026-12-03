@@ -26,6 +26,7 @@ redeploy_all=false
 while IFS= read -r f; do
   case "$f" in
     gen/* | go.work | go.work.sum) for s in router matcher api ingest; do add "$s"; done ;;
+    libs/go/*) for s in api ingest; do add "$s"; done ;;
     services/*/*) add "$(cut -d/ -f2 <<<"$f")" ;;
     deploy/services.sh | deploy/config.sh) redeploy_all=true ;;
   esac

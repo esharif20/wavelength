@@ -1,5 +1,5 @@
 """Tool and library names, read with the same taxonomy and the same rules
-as ingest's skills.Extract (services/ingest/internal/skills), so a rewrite
+as ingest's skills.Extract (libs/go/skills), so a rewrite
 and a job ad agree on what counts as naming a tool."""
 
 from __future__ import annotations

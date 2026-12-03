@@ -1,42 +1,11 @@
 package clean
 
 import (
-	"regexp"
 	"strings"
 
+	"github.com/esharif20/wavelength/libs/go/headings"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 )
-
-// Section classes.
-const (
-	secOther = iota
-	secResp
-	secReq
-	secBoiler
-)
-
-// Heading lexicon from .tsf/research/job-sources.md §3.2. Order matters:
-// boilerplate is checked first so "About the benefits" is dropped.
-var (
-	headBoiler = regexp.MustCompile(`(?i)\b(about (us|the company|the team|[A-Z]\w+$)|who we are|our (mission|story|values|culture)|benefits|perks|what we offer|why join|life at|compensation|salary|equal opportunit|diversity|inclusion|we are an equal|reasonable adjustment|accommodation|privacy|ai disclaimer|good stuff|sustainability|how to apply|interview process|our process|recruitment process|location)\b`)
-	headResp   = regexp.MustCompile(`(?i)(what you['’]?ll (do|be doing|work on)|the role|about the role|role overview|responsibilit|your day|day[- ]to[- ]day|what you will do|in this role|your impact|you will|the job|the opportunity|key duties|duties|what the job involves|the work)`)
-	headReq    = regexp.MustCompile(`(?i)(who you are|what we['’]?re looking for|looking for|requirements|required|qualifications|skills|you have|you['’]ll have|you will have|about you|experience|must[- ]have|nice to have|bonus|preferred|what we value|what we require|you might be|ideal candidate|you bring|what you bring|what excites us|what we (want|need)|you should have|we['’]d love|we['’]re after)`)
-)
-
-// Line-level boilerplate that appears outside any heading.
-var lineBoiler = regexp.MustCompile(`(?i)(equal opportunit|base salary|salary ranges? (is|are)|pay range|equal employment|without regard to (race|age|gender)|reasonable adjustment|privacy (notice|policy)|protected characteristic|we are committed to (diversity|creating an inclusive)|e-verify|applicants? (with disabilities|requiring)|recruitment agenc|do not accept unsolicited)`)
-
-func classify(heading string) int {
-	switch {
-	case headBoiler.MatchString(heading) && !headReq.MatchString(heading) && !headResp.MatchString(heading):
-		return secBoiler
-	case headReq.MatchString(heading):
-		return secReq
-	case headResp.MatchString(heading):
-		return secResp
-	}
-	return secOther
-}
 
 // Result is a cleaned job ad.
 type Result struct {
@@ -82,7 +51,7 @@ func Clean(title, markup string, pre []jobs.Section) Result {
 
 	var visible []string
 	var other []string
-	cls := secOther
+	cls := headings.Other
 	sawHeading := false
 	for _, b := range Blocks(markup) {
 		if b.Hidden {
@@ -100,19 +69,19 @@ func Clean(title, markup string, pre []jobs.Section) Result {
 			continue
 		}
 		if b.Kind == Heading {
-			cls = classify(b.Text)
+			cls = headings.Classify(b.Text)
 			sawHeading = true
 			continue
 		}
-		if lineBoiler.MatchString(b.Text) {
+		if headings.Boilerplate(b.Text) {
 			continue
 		}
 		switch cls {
-		case secResp:
+		case headings.Resp:
 			r.Responsibilities = append(r.Responsibilities, b.Text)
-		case secReq:
+		case headings.Req:
 			r.Requirements = append(r.Requirements, b.Text)
-		case secOther:
+		case headings.Other:
 			other = append(other, b.Text)
 		}
 	}
@@ -124,14 +93,14 @@ func Clean(title, markup string, pre []jobs.Section) Result {
 			var items []string
 			for _, it := range s.Items {
 				it, _, _ = stripInvisible(it)
-				if keep(it) && !lineBoiler.MatchString(it) {
+				if keep(it) && !headings.Boilerplate(it) {
 					items = append(items, it)
 				}
 			}
-			switch classify(s.Heading) {
-			case secReq:
+			switch headings.Classify(s.Heading) {
+			case headings.Req:
 				req = append(req, items...)
-			case secResp, secOther:
+			case headings.Resp, headings.Other:
 				resp = append(resp, items...)
 			}
 		}

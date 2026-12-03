@@ -11,7 +11,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/ingest/internal/clean"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
-	"github.com/esharif20/wavelength/services/ingest/internal/skills"
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/sources"
 )
 

@@ -22,7 +22,7 @@ import (
 	"github.com/esharif20/wavelength/services/ingest/internal/radar"
 	"github.com/esharif20/wavelength/services/ingest/internal/replay"
 	"github.com/esharif20/wavelength/services/ingest/internal/signals"
-	"github.com/esharif20/wavelength/services/ingest/internal/skills"
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/store"
 )
 

@@ -1,4 +1,4 @@
-GO_MODS := $(wildcard gen/go services/router services/matcher services/api services/ingest)
+GO_MODS := $(wildcard gen/go libs/go services/router services/matcher services/api services/ingest)
 PY_PROJS := $(wildcard services/embedder services/briefing lab)
 
 .PHONY: up down proto test test-go test-py test-web test-rules e2e briefing web deploy smoke live-e2e
