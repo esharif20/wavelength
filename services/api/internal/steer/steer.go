@@ -76,6 +76,26 @@ func (s *Set) Validate(w map[string]float64) error {
 	return nil
 }
 
+// Known returns w without the ids the set does not have, and those ids.
+// A weight for an unknown id (a stale saved weight, or a dial the server
+// does not steer) is dropped rather than failing the request.
+func (s *Set) Known(w map[string]float64) (map[string]float64, []string) {
+	if w == nil {
+		return nil, nil
+	}
+	out := make(map[string]float64, len(w))
+	var dropped []string
+	for id, x := range w {
+		if _, ok := s.byID[id]; ok {
+			out[id] = x
+		} else {
+			dropped = append(dropped, id)
+		}
+	}
+	sort.Strings(dropped)
+	return out, dropped
+}
+
 func (s *Set) ids(w map[string]float64) []string {
 	ids := make([]string, 0, len(w))
 	for id, x := range w {
@@ -191,4 +211,26 @@ func Rescore(ids []string, sub SubDots, ev EventDots, w map[string]float64) floa
 		score += w[a] * ev.ED[i] / z
 	}
 	return score
+}
+
+// Dot lists go out as [] (never null): the web reads them by index.
+func (d SubDots) MarshalJSON() ([]byte, error) {
+	type plain SubDots
+	q := plain(d)
+	if q.BD == nil {
+		q.BD = []float64{}
+	}
+	if q.DD == nil {
+		q.DD = [][]float64{}
+	}
+	return json.Marshal(q)
+}
+
+func (d EventDots) MarshalJSON() ([]byte, error) {
+	type plain EventDots
+	q := plain(d)
+	if q.ED == nil {
+		q.ED = []float64{}
+	}
+	return json.Marshal(q)
 }

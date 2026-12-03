@@ -50,7 +50,7 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 
@@ -131,6 +131,7 @@ g iam service-accounts add-iam-policy-binding "$PUSH_SA" \
   --member "serviceAccount:${PUBSUB_AGENT}" --role roles/iam.serviceAccountTokenCreator >/dev/null
 topic_pub matches.dlq "$PUBSUB_AGENT"
 topic_pub tailor.dlq "$PUBSUB_AGENT"
+topic_pub profile.fill.dlq "$PUBSUB_AGENT"
 
 log "sandbox HMAC secret"
 if ! g secrets describe SANDBOX_HMAC_KEY >/dev/null 2>&1; then

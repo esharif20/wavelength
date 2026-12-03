@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"hash/fnv"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -437,8 +438,14 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	if err != nil {
 		return p, 0, err
 	}
-	if err := s.ConceptsFor(sub).Validate(in.Weights); err != nil {
-		return p, 0, errf("invalid", "%v", err)
+	if set := s.ConceptsFor(sub); set != nil {
+		var dropped []string
+		if in.Weights, dropped = set.Known(in.Weights); len(dropped) > 0 {
+			slog.WarnContext(ctx, "profile: dropping unknown weights", "ids", dropped)
+		}
+		if err := set.Validate(in.Weights); err != nil {
+			return p, 0, errf("invalid", "%v", err)
+		}
 	}
 	cv, err := s.getVec(ctx, cvVecKey(uid))
 	if err != nil {

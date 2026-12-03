@@ -172,7 +172,7 @@ func (f Firestore) DeleteTailorings(ctx context.Context, uid string) error {
 func (f Firestore) ListDeliveriesSince(ctx context.Context, subID, since string) ([]Delivery, error) {
 	it := f.C.Collection("deliveries").Where("sub_id", "==", subID).Where("hops.delivered", ">=", since).
 		OrderBy("hops.delivered", firestore.Desc).Documents(ctx)
-	return all(it, func(d *Delivery, id string) { d.ID = id })
+	return all(it, func(d *Delivery, id string) { d.ID = id; d.normalize() })
 }
 
 func (f Firestore) CloseEvent(ctx context.Context, eventID string, at time.Time) error {
