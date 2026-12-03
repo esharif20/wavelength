@@ -106,8 +106,8 @@ function WhyTab({ item, concepts }: { item: FeedItem; concepts: Concept[] }) {
       {d && (
         <dl className="facts mt-3">
           <dt>Index version</dt><dd>v{d.index_version}</dd>
-          <dt>Route mode</dt><dd>{d.route.mode}</dd>
-          <dt>Shards</dt><dd>{d.route.shards.length} on {d.route.calls.length} matchers</dd>
+          <dt>Route mode</dt><dd>{d.route?.mode}</dd>
+          <dt>Shards</dt><dd>{(d.route?.shards ?? []).length} on {(d.route?.calls ?? []).length} matchers</dd>
           <dt>End to end</dt><dd>{total !== null ? `${total} ms` : "not recorded"}{d.sample && <> <SampleNote>Sample</SampleNote></>}</dd>
         </dl>
       )}
@@ -122,13 +122,13 @@ function RouteTab({ d }: { d: Delivery }) {
     <div className="mt-3">
       {d.sample && <p className="m-0 mb-2"><SampleNote /></p>}
       <p className="t-body m-0 mb-2 text-[14px]">
-        Mode <span className="t-data">{d.route.mode}</span>, {d.route.shards.length} shards, {d.route.calls.length} matcher calls
-        {d.route.degraded && <strong className="ml-2 text-warn">degraded: a shard lost both replicas</strong>}
+        Mode <span className="t-data">{d.route?.mode}</span>, {(d.route?.shards ?? []).length} shards, {(d.route?.calls ?? []).length} matcher calls
+        {d.route?.degraded && <strong className="ml-2 text-warn">degraded: a shard lost both replicas</strong>}
       </p>
       <table className="dtable t-data">
         <thead><tr><th>Worker</th><th>Shards</th><th>Status</th><th className="r">ms</th></tr></thead>
         <tbody>
-          {d.route.calls.map((c, i) => (
+          {(d.route?.calls ?? []).map((c, i) => (
             <tr key={i}>
               <td>{c.worker}</td><td>{c.shards.join(",")}</td>
               <td className={c.status === "ok" ? "" : "text-warn"}>{c.status}</td>
