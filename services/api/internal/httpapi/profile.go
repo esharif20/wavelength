@@ -1,9 +1,16 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
 // owner admits a signed-in, allowlisted user and never a sandbox token: the
@@ -170,4 +177,101 @@ func (s *Server) pasteJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, map[string]string{"event_id": id})
+}
+
+func (s *Server) getTailoring(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	t, err := s.Core.GetTailoring(r.Context(), uid, r.PathValue("event_id"))
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, t)
+}
+
+func (s *Server) renderTailoring(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Choices map[string]int `json:"choices"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	res, err := s.Core.RenderTailoring(r.Context(), uid, r.PathValue("event_id"), body.Choices)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+// coverStream relays tailor's cover note events as server-sent events.
+func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	dial := func(name string) (float64, bool) {
+		v := q.Get(name)
+		if v == "" {
+			return 0.5, true
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			fail(w, "invalid", name+" must be a number")
+			return 0, false
+		}
+		return f, true
+	}
+	var d store.CoverDials
+	var ok1, ok2, ok3 bool
+	if d.Warmth, ok1 = dial("warmth"); !ok1 {
+		return
+	}
+	if d.Technical, ok2 = dial("technical"); !ok2 {
+		return
+	}
+	if d.Length, ok3 = dial("length"); !ok3 {
+		return
+	}
+	// A generation outlives any server-wide write deadline; core caps it.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	started := false
+	emit := func(event string, data []byte) error {
+		if !started {
+			started = true
+			h := w.Header()
+			h.Set("Content-Type", "text/event-stream")
+			h.Set("Cache-Control", "no-cache")
+			h.Set("X-Accel-Buffering", "no")
+			w.WriteHeader(200)
+		}
+		// Payloads are single-line JSON, but split defensively so a newline
+		// cannot end the event early.
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, strings.ReplaceAll(string(data), "\n", "\ndata: ")); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+	err := s.Core.StreamCover(r.Context(), uid, r.PathValue("event_id"), d, q.Get("from"), emit)
+	if err != nil {
+		if !started {
+			writeErr(w, r, err)
+			return
+		}
+		// Headers are gone; the best left is a terminal error event.
+		var ce *core.Error
+		if errors.As(err, &ce) {
+			b, _ := json.Marshal(map[string]string{"code": ce.Code, "message": ce.Message})
+			_ = emit("error", b)
+		}
+	}
 }

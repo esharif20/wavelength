@@ -56,6 +56,8 @@ type Service struct {
 	Embed    Embedder
 	Lab      LabSink
 	Tailor   CVParser
+	Render   Renderer
+	Cover    CoverStreamer
 	Now      func() time.Time
 
 	mu    sync.Mutex

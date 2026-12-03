@@ -10,12 +10,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
 // ErrInvalid wraps a 400 from tailor: the .tex could not be parsed.
 var ErrInvalid = errors.New("tailor: invalid cv")
+
+// ErrNotFound is a 404 from /render: tailor has no such tailoring.
+var ErrNotFound = errors.New("tailor: not found")
+
+// ErrBudget is a 429 from /cover/stream: the daily model budget is spent.
+var ErrBudget = errors.New("tailor: budget exhausted")
 
 type Parsed struct {
 	Bullets    []store.Bullet `json:"bullets"`
@@ -28,6 +35,56 @@ type Parsed struct {
 type Client struct {
 	URL  string
 	HTTP *http.Client
+	// Stream carries /cover/stream. It must have no whole-request timeout
+	// (the HTTP client's would cut a long generation); the caller's ctx
+	// bounds it. Nil means HTTP.
+	Stream *http.Client
+}
+
+// CoverRequest asks for a cover note; Prefix is text the note must begin with.
+type CoverRequest struct {
+	UID     string           `json:"uid"`
+	EventID string           `json:"event_id"`
+	Dials   store.CoverDials `json:"dials"`
+	Prefix  string           `json:"prefix"`
+}
+
+// CoverStream starts a cover note generation and returns the SSE body. The
+// caller closes it; closing early cancels generation in tailor.
+func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadCloser, error) {
+	body, _ := json.Marshal(cr)
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/cover/stream", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	hc := c.Stream
+	if hc == nil {
+		hc = c.HTTP
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == 200 {
+		return resp.Body, nil
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 404:
+		return nil, ErrNotFound
+	case 429:
+		return nil, ErrBudget
+	case 400, 422:
+		var e struct {
+			Message string `json:"message"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = json.Unmarshal(b, &e)
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, e.Message)
+	}
+	return nil, fmt.Errorf("tailor /cover/stream: HTTP %d", resp.StatusCode)
 }
 
 func (c *Client) Parse(ctx context.Context, tex string) (Parsed, error) {
@@ -57,4 +114,48 @@ func (c *Client) Parse(ctx context.Context, tex string) (Parsed, error) {
 	}
 	err = json.NewDecoder(resp.Body).Decode(&out)
 	return out, err
+}
+
+// Render compiles the tailoring with one ladder rung chosen per bullet and
+// returns the PDF with its page count and the lines over the one-page budget.
+func (c *Client) Render(ctx context.Context, uid, eventID string, choices map[string]int) ([]byte, int, int, error) {
+	body, _ := json.Marshal(map[string]any{"uid": uid, "event_id": eventID, "choices": choices})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/render", bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 200:
+	case 404:
+		return nil, 0, 0, ErrNotFound
+	case 400, 422:
+		var e struct {
+			Message string `json:"message"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = json.Unmarshal(b, &e)
+		return nil, 0, 0, fmt.Errorf("%w: %s", ErrInvalid, e.Message)
+	default:
+		return nil, 0, 0, fmt.Errorf("tailor /render: HTTP %d", resp.StatusCode)
+	}
+	// A PDF of a one-page CV is tens of KB; the cap stops a runaway body.
+	pdf, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	pages, err := strconv.Atoi(resp.Header.Get("X-Pages"))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("tailor /render: bad X-Pages %q", resp.Header.Get("X-Pages"))
+	}
+	over, err := strconv.Atoi(resp.Header.Get("X-Overflow-Lines"))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("tailor /render: bad X-Overflow-Lines %q", resp.Header.Get("X-Overflow-Lines"))
+	}
+	return pdf, pages, over, nil
 }

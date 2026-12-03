@@ -1,0 +1,155 @@
+package core_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
+)
+
+type coverEv struct{ name, data string }
+
+func streamCover(e *testutil.Env, prefix string) ([]coverEv, error) {
+	var got []coverEv
+	err := e.Core.StreamCover(ctx, "alice", "ev1", store.CoverDials{Warmth: 0.5, Technical: 0.5, Length: 0.5}, prefix,
+		func(n string, d []byte) error { got = append(got, coverEv{n, string(d)}); return nil })
+	return got, err
+}
+
+func coverEnv(t *testing.T) *testutil.Env {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	readyTailoring(t, e, "ready")
+	return e
+}
+
+func TestStreamCoverForwardsInOrderAndStoresNote(t *testing.T) {
+	e := coverEnv(t)
+	got, err := streamCover(e, "Dear team,")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, g := range got {
+		names = append(names, g.name)
+	}
+	if strings.Join(names, ",") != "chunk,check,done" {
+		t.Fatalf("events %v", names)
+	}
+	if e.Cover.Calls[0].Prefix != "Dear team," || e.Cover.Calls[0].UID != "alice" {
+		t.Fatalf("request %+v", e.Cover.Calls[0])
+	}
+	tl, err := e.Core.GetTailoring(ctx, "alice", "ev1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl.Cover == nil || tl.Cover.Text != "Hello." || tl.Cover.Model != "fake" || !tl.Cover.CreatedAt.Equal(e.Clock.Now()) ||
+		len(tl.Cover.Checks) != 1 || !tl.Cover.Checks[0].Supported {
+		t.Fatalf("cover %+v", tl.Cover)
+	}
+	if tl.Status != "ready" || len(tl.Bullets) != 1 {
+		t.Fatalf("ladder lost: %+v", tl)
+	}
+}
+
+func TestStreamCoverDeletingProfileGetsNoWrite(t *testing.T) {
+	e := coverEnv(t)
+	p, _ := e.Store.GetProfile(ctx, "alice")
+	p.Status = store.ProfileDeleting
+	_ = e.Store.PutProfile(ctx, p)
+	if _, err := streamCover(e, ""); code(err) != "not_found" {
+		t.Fatalf("err %v", err)
+	}
+	if len(e.Cover.Calls) != 0 {
+		t.Fatal("tailor was called for a deleting profile")
+	}
+	tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1"))
+	if tl.Cover != nil {
+		t.Fatal("cover written")
+	}
+}
+
+func TestStreamCoverProfileDeletedMidStreamIsNotStored(t *testing.T) {
+	e := coverEnv(t)
+	var got []coverEv
+	err := e.Core.StreamCover(ctx, "alice", "ev1", store.CoverDials{}, "", func(n string, d []byte) error {
+		got = append(got, coverEv{n, string(d)})
+		if n == "check" {
+			p, _ := e.Store.GetProfile(ctx, "alice")
+			p.Status = store.ProfileDeleting
+			_ = e.Store.PutProfile(ctx, p)
+		}
+		return nil
+	})
+	if code(err) != "not_found" {
+		t.Fatalf("err %v", err)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatal("cover written for a deleting profile")
+	}
+	for _, g := range got {
+		if g.name == "done" {
+			t.Fatal("done forwarded though nothing was stored")
+		}
+	}
+}
+
+func TestStreamCoverEmitErrorClosesBody(t *testing.T) {
+	e := coverEnv(t)
+	boom := errors.New("client gone")
+	n := 0
+	err := e.Core.StreamCover(ctx, "alice", "ev1", store.CoverDials{}, "", func(string, []byte) error { n++; return boom })
+	if !errors.Is(err, boom) || n != 1 {
+		t.Fatalf("err %v after %d events", err, n)
+	}
+	if !e.Cover.Last.Closed() {
+		t.Fatal("body not closed")
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatal("cover stored")
+	}
+}
+
+func TestStreamCoverEndingEarlyEmitsError(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = ": keepalive\n\nevent: chunk\ndata: {\"text\":\"a\",\"para\":0}\n\n"
+	got, err := streamCover(e, "")
+	if err != nil || len(got) != 2 || got[1].name != "error" || !strings.Contains(got[1].data, "ended early") {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestStreamCoverTailorErrors(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		code string
+	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"}} {
+		e := coverEnv(t)
+		e.Cover.Err = c.err
+		if _, err := streamCover(e, ""); code(err) != c.code {
+			t.Errorf("%v: %v", c.err, err)
+		}
+	}
+}
+
+func TestStreamCoverValidation(t *testing.T) {
+	e := coverEnv(t)
+	if _, err := streamCover(e, strings.Repeat("x", 4001)); code(err) != "invalid" {
+		t.Fatalf("long prefix: %v", err)
+	}
+	err := e.Core.StreamCover(ctx, "alice", "ev1", store.CoverDials{Warmth: 1.5}, "", nil)
+	if code(err) != "invalid" {
+		t.Fatalf("dial: %v", err)
+	}
+	if _, err := e.Core.UploadCV(ctx, "bob", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Core.StreamCover(ctx, "carol", "ev1", store.CoverDials{}, "", nil); code(err) != "not_found" {
+		t.Fatalf("no profile: %v", err)
+	}
+}

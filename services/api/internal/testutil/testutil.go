@@ -5,8 +5,10 @@ package testutil
 import (
 	"context"
 	"hash/fnv"
+	"io"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,6 +111,8 @@ type Env struct {
 	Pub    *Publisher
 	Faults *Faults
 	Parser *Parser
+	Render *Renderer
+	Cover  *CoverFake
 	// Events and TailorReq capture events.raw and tailor.requests messages.
 	Events, TailorReq *Publisher
 }
@@ -133,6 +137,42 @@ func (p *Parser) Parse(_ context.Context, tex string) (tailor.Parsed, error) {
 	return p.Default, nil
 }
 
+// RenderCall is one recorded Render call.
+type RenderCall struct {
+	UID, EventID string
+	Choices      map[string]int
+}
+
+// Renderer is a fake tailor /render.
+type Renderer struct {
+	mu    sync.Mutex
+	Calls []RenderCall
+	// PDF, Pages and Overflow are returned when Err is nil; PDF defaults to a
+	// stub.
+	PDF             []byte
+	Pages, Overflow int
+	Err             error
+	// During, if set, runs inside each call (tests of races).
+	During func()
+}
+
+func (r *Renderer) Render(_ context.Context, uid, eventID string, choices map[string]int) ([]byte, int, int, error) {
+	r.mu.Lock()
+	r.Calls = append(r.Calls, RenderCall{uid, eventID, choices})
+	err, during := r.Err, r.During
+	r.mu.Unlock()
+	if during != nil {
+		during()
+	}
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if r.PDF != nil {
+		return r.PDF, r.Pages, r.Overflow, nil
+	}
+	return []byte("%PDF-1.5 fake"), 1, 0, nil
+}
+
 // CVBullets are the fake parser's default bullets.
 var CVBullets = []store.Bullet{
 	{ID: "a1b2c3d4e5f6", Section: "Experience", Text: "Built a Go service handling 2k requests per second"},
@@ -155,6 +195,10 @@ func New() *Env {
 	idx := &index.Writer{Blob: e.Blob, Now: e.Clock.Now}
 	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), Embed: e.Embed, Now: e.Clock.Now}
 	e.Core.Tailor = e.Parser
+	e.Render = &Renderer{}
+	e.Core.Render = e.Render
+	e.Cover = &CoverFake{}
+	e.Core.Cover = e.Cover
 	e.Core.Events, e.Core.TailorReq = e.Events, e.TailorReq
 	idx.Drop = e.Core.SandboxExpired
 	e.Lab = &lab.Lab{Store: e.Store, Pub: e.Pub, Faults: e.Faults, Now: e.Clock.Now}
@@ -224,4 +268,49 @@ func Toward(a []float64, c float64, seed uint64) []float64 {
 		out[i] = c*a[i] + math.Sqrt(s)*r[i]
 	}
 	return out
+}
+
+// CoverBody is the fake tailor's default cover note stream: one chunk, one
+// check, done.
+const CoverBody = "event: chunk\ndata: {\"text\":\"Hello.\",\"para\":0}\n\n" +
+	"event: check\ndata: {\"para\":0,\"sentences\":[{\"text\":\"Hello.\",\"supported\":true,\"unsupported\":[]}]}\n\n" +
+	"event: done\ndata: {\"text\":\"Hello.\",\"dials\":{\"warmth\":0.5,\"technical\":0.5,\"length\":0.5},\"checks\":[{\"text\":\"Hello.\",\"supported\":true,\"unsupported\":[]}],\"model\":\"fake\"}\n\n"
+
+// CoverFake is a fake tailor /cover/stream.
+type CoverFake struct {
+	mu    sync.Mutex
+	Calls []tailor.CoverRequest
+	// Body is the SSE text served; empty means CoverBody. Err, if set, is
+	// returned before any stream starts.
+	Body string
+	Err  error
+	// Last is the most recent body handed out, to check it was closed.
+	Last *CoverReader
+}
+
+// CoverReader is a response body that records Close.
+type CoverReader struct {
+	*strings.Reader
+	mu     sync.Mutex
+	closed bool
+}
+
+func (c *CoverReader) Close() error { c.mu.Lock(); c.closed = true; c.mu.Unlock(); return nil }
+
+// Closed reports whether Close was called.
+func (c *CoverReader) Closed() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.closed }
+
+func (f *CoverFake) CoverStream(_ context.Context, req tailor.CoverRequest) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Calls = append(f.Calls, req)
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	b := f.Body
+	if b == "" {
+		b = CoverBody
+	}
+	f.Last = &CoverReader{Reader: strings.NewReader(b)}
+	return f.Last, nil
 }

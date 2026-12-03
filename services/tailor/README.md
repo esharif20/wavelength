@@ -1,0 +1,122 @@
+# tailor (port 8005)
+
+- `POST /parse {tex}`: CV source to bullets and profile fields. TeX is never run.
+- `POST /push/tailor`: the `tailor.requests` consumer. It rewrites the bullets that best match a shortlisted job.
+- `POST /cover/stream {uid, event_id, dials, prefix}`: a cover note as Server-Sent Events. See Cover notes below.
+- `POST /render {uid, event_id, choices}`: the tailored CV as a PDF. The response headers `X-Pages` and `X-Overflow-Lines` give the page count and overflow.
+
+Environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GOOGLE_CLOUD_PROJECT` | (none) | Project for Firestore, GCS and Vertex |
+| `VERTEX_LOCATION` | `eu` | Vertex endpoint (EU multi-region) |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Model used for every Gemini call |
+| `GEMINI_DAILY_CALLS` | `14` | Daily cap on Gemini calls for tailoring and `/parse` |
+| `COVER_DAILY_CALLS` | `16` | Separate daily cap for cover notes |
+| `GEMINI_STREAM_THINKING` | `MINIMAL` | Thinking level for streamed notes |
+| `GEMINI_THINKING` | `LOW` | Thinking level |
+| `GEMINI_MAX_OUTPUT_TOKENS` | `4096` | Output cap per call |
+| `GCS_BUCKET` | (none) | Bucket holding CVs and job text |
+| `EMBEDDER_URL` | `http://embedder:8001` | Embedder service |
+| `LATEX_URL` | `http://latex:8006` | latex service |
+
+## Tailoring a job
+
+1. **Choose bullets.** For each job requirement, take the CV bullet closest to it by embedding. Keep only bullets that are closest for at least one requirement, at most 8 per job. A pasted job has no requirements, so it gets the 8 bullets closest to the job text.
+2. **Write the ladder.** One Gemini call writes 4 versions of each chosen bullet. Step 0 is the owner's original; step 1 stays closest to the owner's wording and step 4 uses the most of the job's language. Each version is `{text, why, adds_facts, addresses}`, where `addresses` lists the indexes of the requirements it speaks to.
+3. **Check every version.** A version that fails any check is stored as the original text, with its reasons:
+   - The truth guard (`tailor/guard`, JR-9a) finds no new numbers, tools or names.
+   - The model did not mark the version `adds_facts`.
+   - A second Gemini call, the claim check, finds no claim the original lacks.
+4. **Keep the length.** latex `/measure` gives the original's line count, which is that bullet's budget. A version over budget is shortened once (one call), then checked again (one call). If it is still over, it is refused.
+5. **Before any prompt,** lines in the job text that address the model are dropped and reported in `job_flags`.
+6. **Skip repeats.** A request is skipped when a ready tailoring already exists for the same CV hash and job content hash.
+7. **Retry or fail.** Errors are retried by Pub/Sub. On the 5th attempt the tailoring is marked `failed`.
+
+## Cover notes
+
+Gemini streams a note in the owner's voice, built from their CV bullets and the job ad (the posting guard runs on the ad first).
+
+**Dials.** `warmth`, `technical` and `length` each take a value from 0 to 1 and set tone, level of detail and length (80 to 300 words).
+
+**Streaming.** Text is sent ahead of display in chunks of 1 or 2 whole sentences.
+
+**Dial changes.** A dial change is a new stream. The client closes the old one, which stops generation, and sends the text it actually showed as `prefix`. The note then continues from there.
+
+**Claim check.** Each finished paragraph is checked against the bullets and the ad.
+- Unsupported sentences are marked with their claims; they are not dropped quietly.
+- Results are cached by sentence on the tailoring doc, so a dial change does not pay for them again.
+- A sentence that could not be checked (cap spent, model down) is marked `not checked`.
+
+**Events:**
+- `chunk {text, para}`
+- `check {para, sentences[]}`
+- then one of `done {text, dials, checks, model}` or `error {code, message}`
+
+A spent cap returns 429 before any event.
+
+**Cap.** Cover notes get £0.05 a day ($0.0635). The worst call is 8k tokens in and 1024 out, which costs $0.0039, so `COVER_DAILY_CALLS` is 16. A note takes 1 stream plus 1 check per paragraph, about 4 calls.
+
+**Latency.** Measured 2026-12-03 on gemini-3.1-flash-lite via `eu`, thinking MINIMAL, fictional CV, 5 runs:
+- First token: 1.12 to 1.65 s (median 1.21 s).
+- Whole note with checks: 3.3 to 4.1 s, for 126 to 212 words.
+
+## Model and cost
+
+Gemini runs on Vertex AI only, with no API keys. CV text never goes to the AI Studio free tier.
+
+The endpoint is the `eu` multi-region (aiplatform.eu.rep.googleapis.com). Google states that this keeps processing of the data inside the EU. Gemini 3.x models are not served from single regions such as europe-west1 (404 there, tested 2026-12-03). The `global` endpoint makes no residency promise, so CV text never goes there.
+
+The model is `gemini-3.1-flash-lite`, released 2026-05-07, with retirement listed as "May 7, 2027 or later". Recheck the [model versions page](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions) before that date. `gemini-2.5-flash`, the earlier choice, retired on 2026-10-20.
+
+Prices below are per 1M tokens, from the [Vertex pricing page](https://cloud.google.com/vertex-ai/generative-ai/pricing), read 2026-12-03. They are non-global rates (europe-west1). Thinking tokens bill as output.
+
+| Model | Input | Output | Typical job | Worst job |
+|---|---|---|---|---|
+| gemini-3.1-flash-lite | $0.275 | $1.65 | $0.0060 | $0.0078 |
+| gemini-3.5-flash-lite | $0.33 | $2.75 | $0.0092 | $0.0120 |
+| gemini-3.8-flash (intro to 2026-12-31, global rate) | $0.75 | $3.75 | $0.0143 | $0.0187 |
+| gemini-3.8-flash (from 2027-01-01, global rate) | $1.50 | $7.50 | $0.0285 | $0.0375 |
+| gemini-3.5-flash | $1.65 | $9.90 | $0.0358 | $0.0469 |
+
+The token counts behind the per-job columns:
+
+- **Typical job:** 2 calls, ladder plus claim check, about 5.5k input and 2.7k output tokens.
+- **Worst job:** 4 calls, adding shorten and re-check, about 8k input and 3.4k output tokens.
+
+These are estimates from measured prompt sizes for 8 bullets and a 6000-character ad, at about 4 characters per token.
+
+**Measured 2026-12-03** (live test, fictional CV, 3 bullets, `eu` endpoint):
+
+- Ladder: 670 tokens in, 1,003 out (thinking included).
+- Claim check: 1,014 in, 551 out.
+- Total: 1,684 in and 1,554 out, which is $0.0030.
+
+Output is what costs, and it grows with the bullet count. Scaled to 8 bullets, a job is about 3.5k in and 4.1k out, so $0.0078, which matches the worst-case row. The largest single call, an 8-bullet ladder, comes to about 2.7k output tokens, under the 4096 cap.
+
+### The daily cap
+
+The rule is that a full day at the cap costs at most £0.10, which is about £3 a month. £0.10 is about $0.127 (at an assumed $1.27 per £).
+
+The worst single call is 8k input tokens plus the 4096-token output cap, which costs $0.0090. So:
+
+- The cap is 14 calls a day ($0.126).
+- That covers 3 to 7 tailored jobs a day, plus CV uploads (one call each).
+- `/parse` counts against the same cap. When the cap is spent, `/parse` falls back to fields from the source alone, and tailorings fail with `reason: budget`.
+
+### Live check
+
+The opt-in live test sends only the fictional fixture to Vertex:
+
+```
+WAVELENGTH_LIVE_GEMINI=1 GOOGLE_CLOUD_PROJECT=... uv run pytest -q -m live -s
+```
+
+It prints the model, the token use per call and how many versions passed the checks.
+
+It also runs the claim check on the steering-spike rows (`tailor/guard/testdata`):
+
+- The 15 claim-only fabrications that the mechanical guard cannot see must all fail. On 2026-12-03 all 15 failed (15/15 caught).
+- All 86 faithful rewrites passed.
+- 11 of 12 ladder versions passed every check.

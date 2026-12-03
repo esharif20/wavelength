@@ -1,6 +1,60 @@
 # Wavelength
 
-Subscribe to meaning, steer it like a model, and see exactly how each item reached you.
+Two Radars on one distributed matching engine. **Job Radar** is the first: it watches tech job boards, matches new postings to your CV, and tailors your CV bullets for the ones you shortlist. **Research Radar** is the second (below).
+
+## Job Radar
+
+- **Finds jobs for you.** A Scheduler tick polls Greenhouse, Lever, Ashby, the Workable UK feed and HN "Who is hiring"; each posting is cleaned, deduplicated and matched against your CV and target role with hard rules (seniority, country, visa, field) applied before scoring.
+- **Shows why.** Each match in the inbox carries its score, the exact contribution of each dial (your CV, your target role, each job Concept), which of the job's requirements your CV bullets cover, and how long the posting took to reach you.
+- **Tailors, safely.** Shortlist a job and Gemini (on Vertex AI) writes a five-step Me ↔ Job ladder for your top bullets in the background. A truth guard rejects new numbers, tools and names, and the PDF is compiled from your own `.tex` by an isolated LaTeX service. Your CV is private and deletable.
+
+Live: the deployed site at https://wavelength-es01.web.app serves Research Radar today; Job Radar is not deployed to it yet (cloud deploy waits on a measured cold search, see [docs/results.md](docs/results.md#not-measured-yet)). Everything below runs locally.
+
+### 30-second demo (mock data, no backend)
+
+The mock build uses made-up companies and a made-up CV, so it shows the whole UI with nothing private.
+
+```sh
+cd web && npm install && npm run dev      # then open the URL it prints, with /mock.html?as=owner#/jobs
+```
+
+1. **Jobs.** The left list is today's top picks (up to 8 a day, filter by 24 h, 3 days, 7 days). Each card says "first seen 3 h ago, reached you in 3.7 s".
+2. **Why.** Select a job: the right panel splits the score into your CV, your target role and each Concept, and shows the margin over your bar.
+3. **Fit to your CV.** Switch tabs to see each requirement joined to the CV bullet that covers it, and the ones nothing covers.
+4. **Tailor.** Drag the Me ↔ Job slider over five steps per bullet (instant, no network); added facts are flagged, then accept a step or keep your original.
+5. **Trip and event log.** Replay the posting's measured route from the board to your inbox, with each hop's time.
+6. **Search and Market.** Search recent postings with your dials, including jobs that never reached you and the rule or bar gap that stopped them; the Market panel ranks skills by how many companies ask for them and whether your CV covers each.
+
+### Screenshots
+
+Mock build, 1440 px wide. Light, then dark.
+
+| Job workbench: tailor | Fit to your CV | Search and market |
+|---|---|---|
+| ![Tailor editor in light theme](docs/img/job-tailor-light.png) | ![Fit to your CV in light theme](docs/img/job-fit-light.png) | ![Search and market in light theme](docs/img/job-search-market-light.png) |
+| ![Tailor editor in dark theme](docs/img/job-tailor-dark.png) | ![Fit to your CV in dark theme](docs/img/job-fit-dark.png) | ![Search and market in dark theme](docs/img/job-search-market-dark.png) |
+
+### How Job Radar is built
+
+![Job Radar architecture: sources to Events, matching on the shared shards, and the tailor path](docs/architecture/07-job-radar.svg)
+
+Each distributed piece, in plain words. "Measured" means a number in [docs/results.md](docs/results.md); otherwise it says not measured.
+
+- **Pub/Sub topics and their consumers.** `events.raw` is consumed by the embedder, which writes vectors and publishes `events.embedded`. That topic has two consumers: the router (matching) and the api (job vector store for search). The router publishes `matches`, consumed by the api's delivery writer. `tailor.requests` is consumed by the tailor. Push delivery is at-least-once with a dead-letter topic (`matches.dlq`, `tailor.dlq`) after 5 attempts. So a slow stage never blocks the one before it.
+- **Semantic matching.** A job and your profile are 384-d bge-small vectors; the score is cosine similarity against your steered vector (CV and target role mixed by the Stretch dial, then moved by job Concepts). Language work (parsing, rewriting) is left to Gemini; vectors only match, rank and explain. Measured: bullet-mean scores on a real CV against 511 live UK jobs (p50 0.674, p90 0.721) set the default bar at 0.69.
+- **Shards, replicas and bounded-load placement.** Profiles are hash-sharded into 12 shards, each held by 2 of 3 matchers. Plain rendezvous hashing gave the matchers 10, 10 and 4 replicas; bounded-load placement caps each at ceil(12 x 2 / 3) = 8, so 8 / 8 / 8 (asserted by a Go test). Adding a 4th matcher moves at most 8 replicas.
+- **Hedging and failover.** The router calls one replica per shard in parallel with a deadline, hedges to the other replica after a delay, and fails over on error. A route is marked degraded only if both replicas of a shard fail. Measured locally: with matcher-1 stopped, no Delivery was lost (`make e2e`). Latency under failure on the cloud: not measured.
+- **Idempotent delivery.** A Delivery is written create-if-absent on `{sub}__{event}`, and an Event's id is a hash of its canonical key, stable across edits, so redelivery and the same job from two sources both collapse to one.
+- **Index versions.** Changing a dial or your target role writes a new index version; the next Event is matched against it, and each Delivery records the version it used. Matchers reload lazily.
+- **Scheduler ticks.** Cloud Scheduler calls `POST /tick` every 15 minutes; ingest polls only sources that are due, one second apart per host, and a 304 writes nothing. Between ticks nothing runs. CPU per tick: not measured (it decides whether the interval stays at 15 minutes or becomes 60, see results).
+- **Windowed signal join.** Planned, not built: funding, launch and first-engineering-post signals per company are joined over a 30-day window, and two different signal types produce a "likely hiring soon" card.
+- **Scale to zero.** Every Cloud Run service has min instances 0, and Firebase Hosting serves the web app, so idle cost is storage only. Cold-start time for the Job Radar path: not measured.
+
+Full diagram set: [docs/architecture/README.md](docs/architecture/README.md).
+
+## Research Radar, the second Radar
+
+Same engine, pointed at papers instead of jobs: subscribe to meaning, steer it like a model, and see exactly how each item reached you.
 
 You write a subscription in plain words ("efficient inference for small language models"). Wavelength embeds it,
 lets you steer it along eight named Concepts (practical, systems, beginner, substance, open code, efficiency,
@@ -10,9 +64,9 @@ contribution of each Concept, the shards and matchers it went through, and the m
 A Briefing writer (Qwen2.5-1.5B) summarises your recent matches, and the same spider steers its activations
 while it writes: drag a spoke and the next tokens change.
 
-Live: https://wavelength-es01.web.app (services scale to zero, so the first visit wakes them; the Briefing GPU takes about 2 minutes cold).
+Live (Research Radar): https://wavelength-es01.web.app (services scale to zero, so the first visit wakes them; the Briefing GPU takes about 2 minutes cold).
 
-## 30-second demo
+### 30-second demo (Research Radar)
 
 1. Open the app. It sends a wake ping, so cold services start while you read (the Network Inspector labels cold starts).
 2. Type a subscription and press Save. The Feed fills from the replayed event stream.
@@ -22,7 +76,7 @@ Live: https://wavelength-es01.web.app (services scale to zero, so the first visi
 6. Start a Briefing, then drag a spoke while it writes. The text is marked at the token where the new weights applied.
 7. In the Experiment Lab, start a run with one matcher set to unavailable. The router fails over to the other replica of each shard, and the run reports its recall against exact matching.
 
-## Architecture
+### Architecture of the engine
 
 ![Wavelength high-level architecture: services, Pub/Sub topics and stores in one GCP project](docs/architecture/01-high-level.svg)
 
@@ -36,7 +90,7 @@ Live: https://wavelength-es01.web.app (services scale to zero, so the first visi
 - The Briefing adds Σ wᵢ·vᵢ to the residual stream at one decoder layer from a tensor owned by that stream, so
   slider changes apply from the next token and concurrent streams never share weights.
 
-Six diagrams (high level, ingestion, routing, steering, failure and recovery, GCP deployment) with a legend: [docs/architecture/README.md](docs/architecture/README.md). Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Terms: [GLOSSARY.md](GLOSSARY.md).
+Seven diagrams (high level, ingestion, routing, steering, failure and recovery, GCP deployment, Job Radar) with a legend: [docs/architecture/README.md](docs/architecture/README.md). Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Terms: [GLOSSARY.md](GLOSSARY.md).
 
 ## Results
 
@@ -53,6 +107,9 @@ Details: [docs/results.md](docs/results.md) and `lab/out/results/`.
 | Experiment Lab runs on the deployed system (latency per hop, msgs/event, worker kill) | pending |
 | Steering vs LLM query rewriting | Not established. The local judge (qwen3.5:4b) failed a blind cross-check: it scored 27 of 30 sampled items fully relevant, and agreed with a stronger second judge (Claude) on only 4 of 30 exact grades and 13 of 30 relevant/not calls. Its table is kept in `lab/` but not claimed. See [docs/results.md](docs/results.md#steering-vs-llm-query-rewriting). |
 | Briefing on a Cloud Run L4 | pending |
+| Job Radar scores, one real CV vs 511 live UK jobs | Bullet-mean cosine median 0.674, 90th percentile 0.721; default bar 0.69; 58% of the top 50 were senior titles. One CV, one day: it shows score scale, not ranking quality. |
+| Job lens (activation steering) for tailoring CV bullets, 1.5B model | No benefit: won 0 of 30 relevance comparisons; stronger settings lowered fidelity. Job Radar uses a cloud model for language instead. See [docs/results.md](docs/results.md#steering-spike-a-job-lens-on-the-15b-model). |
+| Job Radar tick CPU, cold search at backfill scale, Gemini latency | not measured |
 
 ### The negative result: semantic routing doesn't save work here
 
@@ -109,6 +166,8 @@ uv run python try_ws.py --at 60 --weights practical=0.6
 | `services/api`, `services/ingest` | Go: subscriptions, steering maths, index writer, deliveries, Lab runs; replayer |
 | `services/embedder` | Python: bge-small embeddings |
 | `services/briefing` | Python: activation-steered Briefing over WebSocket, GPU spend guard |
-| `web` | React: Steer, Feed, Network Inspector, Experiment Lab, Briefing |
+| `web` | React: Job views (Jobs, Search, Queue, Profile), Research views (Steer, Feed, Network Inspector, Experiment Lab, Briefing) |
+| `services/tailor`, `services/latex` | Python: CV parsing, tailoring ladder and truth guard; isolated pdfLaTeX compile |
+| `radars` | Radar packs: job Concepts, skills taxonomy, vectors |
 | `lab`, `concepts`, `snapshot` | evaluation, curated Concepts, the frozen event snapshot |
 | `proto`, `schemas` | the shared contract |

@@ -222,3 +222,22 @@ func TestExpireContinuesPastFailures(t *testing.T) {
 		t.Fatal("c was active again and must be kept")
 	}
 }
+
+// The tailor service refuses to write a tailoring for a profile marked
+// deleting, so DELETE must mark it before the cascade removes tailorings: a
+// DELETE that fails part-way leaves the mark in place.
+func TestDeleteMarksProfileBeforeCascade(t *testing.T) {
+	e := testutil.New()
+	h := hooked(e)
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	h.failDeleteApps["alice"] = 1
+	if err := e.Core.DeleteProfile(ctx, "alice"); err == nil {
+		t.Fatal("want the injected failure")
+	}
+	p, err := e.Store.GetProfile(ctx, "alice")
+	if err != nil || p.Status != store.ProfileDeleting {
+		t.Fatalf("status = %q err=%v, want deleting", p.Status, err)
+	}
+}

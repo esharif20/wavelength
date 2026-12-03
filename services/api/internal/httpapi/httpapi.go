@@ -76,6 +76,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /applications/{event_id}", s.setApplication)
 	m.HandleFunc("GET /applications", s.listApplications)
 	m.HandleFunc("POST /jobs/paste", s.pasteJob)
+	m.HandleFunc("GET /tailorings/{event_id}", s.getTailoring)
+	m.HandleFunc("POST /tailorings/{event_id}/render", s.renderTailoring)
+	m.HandleFunc("GET /cover/{event_id}/stream", s.coverStream)
 	for _, register := range s.Extra {
 		register(s, m)
 	}
@@ -112,7 +115,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409}
+var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429}
 
 func fail(w http.ResponseWriter, code, msg string) {
 	st, ok := statusOf[code]

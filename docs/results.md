@@ -86,3 +86,56 @@ Exact agreement was 4 of 30 and relevant-vs-not agreement 13 of 30; the local ju
 reward models and neural tangent kernels fully relevant to MoE and KV-cache interests. A judge that says
 "relevant" to nearly everything cannot separate the three rankings, so the table it produced is not claimed.
 Next step: a human-labelled set of about 50 items per subscription, or a larger judge validated the same way.
+
+## Job Radar calibration
+
+Measured 2026-12-03 by the jobs lane: the owner's real CV (private, not in the repo) against 511 live UK tech postings. Aggregates only; no CV text and no job titles are published here.
+
+| Question | Result |
+|---|---|
+| Bullet-mean score, CV against the 511 jobs | median 0.674, 90th percentile 0.721 |
+| Default profile bar | 0.69, set from those two numbers |
+| Seniority of the top 50 | 58% had senior titles, so `seniority_max` from the parsed CV is on by default |
+| Non-engineering titles among the "tech-looking" ones | 14-20% were mechanical, civil, sales or support roles, so the field tag drops `non_tech` and `other_engineering` by default |
+
+One CV and one day of postings: the numbers show the scale of scores, not how well ranking works. Whether the top of the inbox is what the owner would apply to has not been measured.
+
+## Steering spike: a job lens on the 1.5B model
+
+Run 2026-12-02 (`.tsf/research/steering-spike.md`, data in `.tsf/research/steering-spike/`). Question: does activation steering tailor CV bullets to a job better than a plain prompt? Qwen2.5-1.5B-Instruct, a 10-bullet synthetic CV, 3 job ads, 8 conditions, 220 generations, graded blind on relevance, fidelity and fluency (1-5).
+
+Verdict: **no**. The rule set before unblinding was that steering must beat the neutral prompt on relevance without losing fidelity, and steering plus prompt must beat the prompt alone. Neither held.
+
+| Condition | Relevance | Fidelity | Serious fabrications (fidelity ≤ 2) |
+|---|---|---|---|
+| Neutral prompt | 2.90 | 4.70 | 0 of 30 |
+| Tailoring prompt | 2.87 | 3.57 | 9 of 30 |
+| Job lens at 0.35 | 2.87 | 4.67 | 0 of 30 |
+| Job lens at 0.5 | 2.57 | 3.60 | 5 of 30 |
+| Prompt + lens at 0.35 | 2.70 | 3.40 | 7 of 30 |
+
+- The lens at the safe strength changed wording, not relevance: it won 0 of 30 relevance comparisons and added no job-ad words. At 0.5 it lowered all three scores.
+- The tone dials were invisible at 0.2. Measured mechanically (not blind graded) at 0.35-0.5, the "quantified" dial worked by inventing numbers (90% of outputs at 0.5) and the "concise" dial made bullets longer.
+- Telling the model to tailor lowered fidelity: it invented employers, tools and claims.
+- The mechanical truth guard missed 16 of the 41 serious fabrications because they introduced no new name or number, so Job Radar adds a claim check of each rewrite against its source bullet.
+
+Consequence: Job Radar does all language work with a cloud model and uses vectors for matching and measurement only; activation steering stays in the Briefing and the Lab. One model, one small CV, one run, greedy decoding: this says nothing about larger models.
+
+## LLM-judge failure
+
+Two places a small local judge was tried and failed validation:
+
+- The steering-versus-query-rewriting comparison (see [above](#steering-vs-llm-query-rewriting)): the local judge agreed with a second judge on 4 of 30 exact grades, so that table is not claimed.
+- Job-ad cleaning and tailoring prompts are therefore not judged by a local model; the truth guard and claim check run on every rewrite, and the guard's own behaviour is tested against the spike's fabrication examples.
+
+## Tick CPU
+
+Not measured yet. The plan is to measure CPU per tick over the 81 seeded sources; it must average under 20 s, otherwise the Scheduler interval moves from 15 to 60 minutes to stay in Cloud Run's free tier (50 vCPU-hours a month). Until then the 15-minute interval is a plan, not a result.
+
+## Not measured yet
+
+- Tick CPU on the seeded sources (above).
+- Cold `/search` over the 12k backfill objects; if over 2 s, per-day vector packs are added first (JR-20b). This blocks the cloud deploy of Job Radar.
+- Streamed first-token latency and cost of Gemini on Vertex for tailoring and cover notes.
+- End-to-end time from a posting appearing to its delivery on the deployed system (the mock build's "3.7 s" is sample data).
+- Whether the tailored bullets are accepted in practice.

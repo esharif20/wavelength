@@ -30,11 +30,14 @@ type Profile struct {
 	CVURI           string             `firestore:"cv_uri" json:"-"`
 	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
 	// Status is "pending" from the first write of an upload until it
-	// finishes, so expiry and DELETE can always find a half-done upload.
+	// finishes, so expiry and DELETE can always find a half-done upload, and
+	// "deleting" once a DELETE has started.
 	Status string `firestore:"status" json:"status"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }
+
+const ProfileDeleting = "deleting"
 
 // Application is applications/{uid}__{event_id}.
 type Application struct {
@@ -63,6 +66,9 @@ type Guard struct {
 	OK        bool     `firestore:"ok" json:"ok"`
 	NewTokens []string `firestore:"new_tokens" json:"new_tokens"`
 	ClaimOK   bool     `firestore:"claim_ok" json:"claim_ok"`
+	// Reasons say why a version was refused (the guard's, claim_check,
+	// adds_facts, over_budget); a refused version's text is the original.
+	Reasons []string `firestore:"reasons" json:"reasons"`
 }
 
 type Rung struct {
@@ -71,6 +77,8 @@ type Rung struct {
 	AddsFacts bool    `firestore:"adds_facts" json:"adds_facts"`
 	Guard     Guard   `firestore:"guard" json:"guard"`
 	Fit       float64 `firestore:"fit" json:"fit"`
+	// Addresses are indexes into Tailoring.Requirements this version speaks to.
+	Addresses []int `firestore:"addresses" json:"addresses"`
 }
 
 type TailoredBullet struct {
@@ -78,6 +86,29 @@ type TailoredBullet struct {
 	Original    string `firestore:"original" json:"original"`
 	Ladder      []Rung `firestore:"ladder" json:"ladder"`
 	LinesBudget int    `firestore:"lines_budget" json:"lines_budget"`
+}
+
+// CoverDials are the sliders a cover note is generated with, each in [0,1].
+type CoverDials struct {
+	Warmth    float64 `firestore:"warmth" json:"warmth"`
+	Technical float64 `firestore:"technical" json:"technical"`
+	Length    float64 `firestore:"length" json:"length"`
+}
+
+// SentenceCheck is the claim check of one sentence of a cover note.
+type SentenceCheck struct {
+	Text        string   `firestore:"text" json:"text"`
+	Supported   bool     `firestore:"supported" json:"supported"`
+	Unsupported []string `firestore:"unsupported" json:"unsupported"`
+}
+
+// CoverNote is the last cover note generated for a tailoring.
+type CoverNote struct {
+	Text      string          `firestore:"text" json:"text"`
+	Dials     CoverDials      `firestore:"dials" json:"dials"`
+	Checks    []SentenceCheck `firestore:"checks" json:"checks"`
+	Model     string          `firestore:"model" json:"model"`
+	CreatedAt time.Time       `firestore:"created_at" json:"created_at"`
 }
 
 // Tailoring is tailorings/{uid}__{event_id}, written by the tailor service.
@@ -89,4 +120,15 @@ type Tailoring struct {
 	Status    string           `firestore:"status" json:"status"`
 	Bullets   []TailoredBullet `firestore:"bullets" json:"bullets"`
 	CreatedAt time.Time        `firestore:"created_at" json:"created_at"`
+	// Requirements are the job's, in the order Rung.Addresses refers to.
+	Requirements []string `firestore:"requirements" json:"requirements"`
+	// Reason says why status is failed (budget, job_missing, error).
+	Reason string `firestore:"reason,omitempty" json:"reason,omitempty"`
+	// JobFlags are what the posting guard stripped from the job text.
+	JobFlags []string `firestore:"job_flags,omitempty" json:"job_flags,omitempty"`
+	// Cover is written by the api after a cover note stream finishes.
+	Cover *CoverNote `firestore:"cover,omitempty" json:"cover,omitempty"`
+	// CVHash and JobHash identify the inputs, so a repeat request is skipped.
+	CVHash  string `firestore:"cv_hash" json:"-"`
+	JobHash string `firestore:"job_hash" json:"-"`
 }

@@ -122,3 +122,36 @@ func TestFirestoreEmulatorProfileCascadeQueries(t *testing.T) {
 		t.Fatalf("touch changed other fields: %+v", p)
 	}
 }
+
+func TestFirestoreEmulatorSetCoverKeepsTailoring(t *testing.T) {
+	ctx, f := emulator(t)
+	id := UserDocID("alice", "e1")
+	if err := f.CreateTailoring(ctx, Tailoring{ID: id, UID: "alice", EventID: "e1", Status: "ready",
+		Bullets: []TailoredBullet{{BulletID: "b1", Original: "x", Ladder: []Rung{{Text: "y"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	note := CoverNote{Text: "Hi.", Dials: CoverDials{Warmth: 0.5}, Model: "m",
+		Checks:    []SentenceCheck{{Text: "Hi.", Supported: true, Unsupported: []string{}}},
+		CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
+	if err := f.SetCover(ctx, "alice", "e1", note); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.GetTailoring(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "ready" || len(got.Bullets) != 1 || got.Bullets[0].BulletID != "b1" {
+		t.Fatalf("tailoring fields lost: %+v", got)
+	}
+	if got.Cover == nil || got.Cover.Text != "Hi." || !got.Cover.CreatedAt.Equal(note.CreatedAt) {
+		t.Fatalf("cover %+v", got.Cover)
+	}
+	// A second note replaces the first.
+	note.Text = "Hello."
+	if err := f.SetCover(ctx, "alice", "e1", note); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = f.GetTailoring(ctx, id); got.Cover.Text != "Hello." || got.Status != "ready" {
+		t.Fatalf("second cover %+v", got)
+	}
+}
