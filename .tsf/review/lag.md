@@ -82,3 +82,15 @@ The Vite dev build is about 3 times slower (React dev mode), so don't judge lag 
 ### Not yet measured
 
 Real hardware with a 120 Hz mouse, and a real 300-job account. The `INBOX_N` padding repeats the same 5 jobs, which exercises sorting and rendering but not varied text.
+
+## Stretch re-ranks live (2026-12-03, after R2 landed)
+
+Stretch now re-ranks the list during the drag from the dots (rescore.ts rebase, exact). Production mock build, `SAMPLE=1 HEAVY=1 CPU_THROTTLE=4`:
+
+| Drag | Frames over 16.7 ms during | Max | Worst pointermove | Rows the api's reply moved |
+|---|---|---|---|---|
+| Stretch | 0/134 | 16.8 ms | 1.1 ms | 0 of 7 (7/7 where the drag left them) |
+| Steer spoke | 0/133 | 16.8 ms | 1.5 ms | 0 of 6 |
+| Why spider | 1/143 | 33.3 ms | 1.3 ms | 0 of 6 |
+
+The harness now skips the tour and opens Why it fits first (the page can open on Tailor, where the dials step aside), and finds the Stretch track with `:has()` since the label gained a help wrapper.

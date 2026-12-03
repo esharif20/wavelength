@@ -71,13 +71,16 @@ await page.route(/\/inbox(\?|$)/, async (route) => {
 });
 // HEAVY=1 (sample only): the dense fictional profile (26 bullets, three own spokes, long titles).
 await page.goto(sample ? `${site}/mock.html?as=owner&theme=light${process.env.HEAVY === "1" ? "&heavy=1" : ""}#/jobs` : site + "/#/jobs");
-await page.waitForSelector('[aria-label="Concept weights"] [role="slider"]', { timeout: 30000 });
+// The page may open on Tailor (a kept job), where the dials step aside: wait for the stage, skip the tour, open Why it fits.
+await page.getByRole("tab", { name: "Why it fits" }).waitFor({ timeout: 60000 });
 await page.waitForTimeout(2500);
 // The first-visit tour covers the page: skip it if it shows.
 for (let i = 0; i < 3 && await page.locator(".tour-root").count(); i++) {
   await page.locator(".tour-root").getByRole("button", { name: "Skip" }).click().catch(() => page.keyboard.press("Escape"));
   await page.waitForTimeout(400);
 }
+await page.getByRole("tab", { name: "Why it fits" }).click();
+await page.waitForSelector('[aria-label="Concept weights"] [role="slider"]', { timeout: 30000 });
 const cdp = await ctx.newCDPSession(page);
 if (throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
 
@@ -200,8 +203,8 @@ await page.waitForTimeout(2000);
 const whySel = '.a-details [aria-label="Concept weights"] [role="slider"]';
 res.why = (await page.locator(whySel).count()) ? await drag("why-spider", whySel, "inward") : { skipped: "no Why spider (fewer than 3 own spokes, or no job)" };
 // 3. Stretch: across the dial's track.
-res.stretch = (await page.locator("#job-stretch-label ~ .dial-track").count())
-  ? await drag("stretch", "#job-stretch-label ~ .dial-track", (f) => [-60 + f * 160, 0], '[role="slider"][aria-labelledby="job-stretch-label"]')
+res.stretch = (await page.locator(".dial-track:has([aria-labelledby=\"job-stretch-label\"])").count())
+  ? await drag("stretch", ".dial-track:has([aria-labelledby=\"job-stretch-label\"])", (f) => [-60 + f * 160, 0], '[role="slider"][aria-labelledby="job-stretch-label"]')
   : { skipped: "no Stretch dial" };
 writeFileSync(`${out}/summary.json`, JSON.stringify(res, null, 2));
 console.log(JSON.stringify(res, null, 2));
