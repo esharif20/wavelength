@@ -86,6 +86,7 @@ func TestMeasure(t *testing.T) {
 		Reqs                []Requirement
 	}
 	var mu sync.Mutex
+	var tagged []labelled
 	var rows []row
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
@@ -114,6 +115,13 @@ func TestMeasure(t *testing.T) {
 				title := clean.Title(p.Title)
 				c := clean.Clean(title, p.HTML, p.Sections)
 				rs := Tag(title, c.Lines)
+				for _, l := range c.Lines {
+					if lt := Tag("", []clean.Line{l}); len(lt) > 0 {
+						mu.Lock()
+						tagged = append(tagged, labelled{Title: title, Heading: l.Heading, Text: l.Text, Got: lt})
+						mu.Unlock()
+					}
+				}
 				beyond := 0
 				for _, q := range rs {
 					if !strings.Contains(c.Text, strings.TrimSuffix(q.Quote, "…")) {
@@ -136,7 +144,7 @@ func TestMeasure(t *testing.T) {
 	years := map[string]int{}
 	chance := map[string]int{} // role type -> asks <= 1 year (essential)
 	samples := map[string][]string{}
-	tagged, read := map[string]int{}, map[string]int{}
+	taggedBy, read := map[string]int{}, map[string]int{}
 	beyondTags, beyondJobs := 0, 0
 	for _, r := range rows {
 		if len(r.Reqs) > 0 {
@@ -146,7 +154,7 @@ func TestMeasure(t *testing.T) {
 			over2k++
 		}
 		if len(r.Reqs) > 0 {
-			tagged[r.RoleType]++
+			taggedBy[r.RoleType]++
 		}
 		read[r.RoleType]++
 		beyondTags += r.Beyond
@@ -181,12 +189,14 @@ func TestMeasure(t *testing.T) {
 	}
 	rep := map[string]any{"jobs_read": len(rows), "with_any_tag": anyTag, "text_over_2000": over2k,
 		"by_kind_essential_nice": byKind, "min_essential_years": years, "asks_le_1_year_by_role_type": chance,
-		"samples": samples, "read_by_role_type": read, "tags_beyond_2000_cut": beyondTags, "jobs_with_tag_beyond_cut": beyondJobs, "tagged_by_role_type": tagged, "target_by_role_type": total, "boards": len(boards)}
+		"samples": samples, "read_by_role_type": read, "tags_beyond_2000_cut": beyondTags, "jobs_with_tag_beyond_cut": beyondJobs, "tagged_by_role_type": taggedBy, "target_by_role_type": total, "boards": len(boards)}
 	out, _ := json.MarshalIndent(rep, "", " ")
 	t.Logf("%s", out)
 	if p := os.Getenv("REQS_OUT"); p != "" {
 		all, _ := json.MarshalIndent(rows, "", " ")
 		_ = os.WriteFile(p, all, 0o644)
 		_ = os.WriteFile(p+".summary.json", out, 0o644)
+		lines, _ := json.Marshal(tagged)
+		_ = os.WriteFile(p+".lines.json", lines, 0o644)
 	}
 }

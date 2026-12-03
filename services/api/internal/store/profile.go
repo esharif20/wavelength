@@ -53,6 +53,28 @@ type Profile struct {
 	// Cover is the owner's cover letter routine (JR-52): private like the
 	// CV, read only through GET /profile/cover, never logged.
 	Cover *CoverKit `firestore:"cover,omitempty" json:"-"`
+	// Facts are what the owner told us about their eligibility (JR-60):
+	// asked, never inferred, private like the CV (GET/PUT
+	// /profile/facts only), never logged, deleted with the profile.
+	Facts *Facts `firestore:"facts,omitempty" json:"-"`
+}
+
+// Facts are the owner's answers that a job's stated must-haves are checked
+// against. A nil slice or pointer is unanswered, and an unanswered fact
+// never blocks a job.
+type Facts struct {
+	DegreeLevel   string `firestore:"degree_level,omitempty" json:"degree_level,omitempty"` // bachelor|master|phd
+	DegreeSubject string `firestore:"degree_subject,omitempty" json:"degree_subject,omitempty"`
+	DegreeClass   string `firestore:"degree_class,omitempty" json:"degree_class,omitempty"` // first|2:1|2:2
+	GradYear      int    `firestore:"grad_year,omitempty" json:"grad_year,omitempty"`
+	// RightToWork lists country codes ("gb") the owner may work in
+	// without sponsorship.
+	RightToWork      []string `firestore:"right_to_work" json:"right_to_work"`
+	NeedsSponsorship *bool    `firestore:"needs_sponsorship,omitempty" json:"needs_sponsorship"`
+	Nationalities    []string `firestore:"nationalities" json:"nationalities"` // british|eu|us
+	Clearances       []string `firestore:"clearances" json:"clearances"`       // sc|dv|bpss|ctc|ts
+	Languages        []string `firestore:"languages" json:"languages"`         // lower case
+	YearsExperience  *int     `firestore:"years_experience,omitempty" json:"years_experience"`
 }
 
 // FillStats counts one inbox fill: open archived jobs posted within 30 days

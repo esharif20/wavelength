@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/esharif20/wavelength/libs/go/headings"
 	"github.com/esharif20/wavelength/services/ingest/internal/clean"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 )
@@ -38,7 +37,7 @@ type Requirement = jobs.Stated
 const maxQuote = 300
 
 var (
-	reNiceHead = regexp.MustCompile(`(?i)nice[- ]to[- ]have|bonus|preferred|desirable|a plus|plus points|good to have|ideally|extra credit|not required|we'?d love|would be (great|nice)`)
+	reNiceHead = regexp.MustCompile(`(?i)nice[- ]to[- ]have|bonus|preferred|desirable|a plus|plus points|good to have|ideally|extra credit|not required|would be (great|nice)`)
 	reNiceLine = regexp.MustCompile(`(?i)\b(preferred|preferably|desirable|desired|nice[- ]to[- ]have|is a (big )?(plus|bonus|advantage)|are a (plus|bonus)|ideally|bonus|beneficial|advantageous|would be (great|nice|helpful)|not (essential|required|necessary)|helpful but)\b`)
 	reMust     = regexp.MustCompile(`(?i)\b(must|required|requires|requirement|essential|mandatory|minimum|at least|need to have|you will need|you'll need|only consider|we can only)\b`)
 	reEquiv    = regexp.MustCompile(`(?i)or (an? )?(equivalent|comparable|similar|relevant) (practical |industry |professional |work )?(experience|qualification|background)|or (an? )?equivalent\b|equivalent (practical |industry |professional |work )?experience`)
@@ -50,7 +49,7 @@ var (
 
 	rePhD      = regexp.MustCompile(`(?i)\b(ph\.? ?d|d\.?phil|doctorate|doctoral degree)\b`)
 	reMaster   = regexp.MustCompile(`(?i)\b(master['’]?s\b|masters\b|master (?:degree|of)|ms (?:or|in|degree)|ms/|msc|m\.sc|meng|m\.eng|mres|mphil|postgraduate degree)\b`)
-	reBachelor = regexp.MustCompile(`(?i)\b(bachelor['’]?s?|bsc|b\.sc|beng|b\.eng|ba (?:in|degree|\(?hons)|b\.a\.|undergraduate degree|bs degree|bs in)\b`)
+	reBachelor = regexp.MustCompile(`(?i)\b(bachelor['’]?s?|bs/ba|ba/bs|bs (?:degree|in|required)|bsc|b\.sc|beng|b\.eng|ba (?:in|degree|\(?hons)|b\.a\.|undergraduate degree|bs degree|bs in)\b`)
 	reDegree   = regexp.MustCompile(`(?i)\b(degree|graduate of|university education|qualification in)\b`)
 	// reDegreeNot drops lines where "degree" is not a qualification.
 	reDegreeNot  = regexp.MustCompile(`(?i)(360[- ]degree|\bdegree of\b|some degree|to a degree|degrees? of (freedom|autonomy|ambiguity|ownership|independence)|varying degree|certain degree|great degree|significant degree|large degree|\b[0-9]+ ?degrees? (celsius|fahrenheit|view|feedback|turn))`)
@@ -60,7 +59,7 @@ var (
 	reClass = regexp.MustCompile(`(?i)\b(first[- ]class|1st class|2[:.]1|2[:.]i\b|upper second|2[:.]2|lower second|first or upper)`)
 
 	reGradWin     = regexp.MustCompile(`(?i)(graduating|graduated|graduation|graduate (?:in|between|by|from|before|after)|class of|completing (?:your |a )?(?:degree|studies)|finish\w* (?:your )?(?:degree|studies)|final[- ]year|expected to graduate)[^.;]{0,60}?\b(20[2-3]\d)\b(?:[^.;0-9]{0,15}?\b(20[2-3]\d)\b)?`)
-	reRightWork   = regexp.MustCompile(`(?i)(?:must|need to|should|required to|you will need to|you'll need to|applicants must|candidates must|please note[^.]{0,30}must)?[^.;]{0,40}?(?:have|hold|possess|already have)\s+(?:the\s+|a\s+|full\s+|existing\s+|current\s+|valid\s+|an?\s+existing\s+)*(?:legal\s+|unrestricted\s+|permanent\s+)?right to work(?:\s+(?:in|within)\s+(?:the\s+)?([A-Z][A-Za-z.]+(?: [A-Z][A-Za-z]+)?))?|(?:eligible|authori[sz]ed|permitted|entitled) to work (?:(?:full[- ]time |permanently )?in|within) (?:the\s+)?([A-Z][A-Za-z.]+(?: [A-Z][A-Za-z]+)?)[^.]{0,40}?without (?:the need for |requiring |needing )?(?:visa |future |company |employer |any )*sponsorship`)
+	reRightWork   = regexp.MustCompile(`(?i)(?:must|need to|should|required to|you will need to|you'll need to|applicants must|candidates must|please note[^.]{0,30}must)?[^.;]{0,40}?(?:have|hold|possess|already have)\s+(?:the\s+|a\s+|full\s+|existing\s+|current\s+|valid\s+|an?\s+existing\s+)*(?:legal\s+|unrestricted\s+|permanent\s+)?right to work(?:\s+(?:in|within)\s+(?:the\s+)?([A-Z][A-Za-z.]+(?: [A-Z][A-Za-z]+)?))?|(?:existing|valid|full) right to work in (?:the\s+)?([A-Z][A-Za-z.]+(?: [A-Z][A-Za-z]+)?)|(?:eligible|authori[sz]ed|permitted|entitled) to work (?:(?:full[- ]time |permanently )?in|within) (?:the\s+)?([A-Z][A-Za-z.]+(?: [A-Z][A-Za-z]+)?)[^.]{0,40}?without (?:the need for |requiring |needing )?(?:visa |future |company |employer |any )*sponsorship`)
 	reNoSponsor   = regexp.MustCompile(`(?i)(unable|not able|cannot|can't|can ?not|do not|don't|will not|won't|are not able|not in a position|does not|doesn't)\s+(?:to\s+)?(?:currently\s+)?(?:offer|provide|support|sponsor)\w*\s+(?:any\s+|employment\s+|work\s+|for\s+)?(?:visa|sponsorship|work permits?|immigration)|no (?:visa |work )?sponsorship|sponsorship (?:is )?not (?:available|offered|provided)|without (?:the need for |requiring |needing )?(?:visa |future |company |employer |any )*sponsorship`)
 	reClearance   = regexp.MustCompile(`(?i)\b(sc clearance|security clearance|dv clearance|developed vetting|security check \(sc\)|\bsc[- ]cleared|dv[- ]cleared|bpss|counter terrorist check|\bctc\b|ts/sci|top secret|active clearance|obtain (?:and maintain )?(?:uk )?(?:government )?(?:security )?clearance|eligible for (?:sc|dv|security) clearance)`)
 	reNationality = regexp.MustCompile(`(?i)\b(sole british (?:national|citizen)|british (?:citizens?|nationals?|citizenship|nationality)|uk (?:citizens?|nationals?|citizenship|nationality)|u\.?s\.? (?:citizens?|citizenship|persons?)|eu (?:citizens?|citizenship|nationals?)|citizen of the (?:uk|united kingdom|united states|eu))\b`)
@@ -107,16 +106,6 @@ func Tag(title string, lines []clean.Line) []Requirement {
 	return out
 }
 
-// essential reads whether a sentence under heading states a must-have.
-// The heading decides first (a "Nice to have" list is never essential),
-// then the sentence's own words; a requirements heading makes it essential.
-func essential(heading, s string) bool {
-	if reNiceHead.MatchString(heading) || reNiceLine.MatchString(s) {
-		return false
-	}
-	return reMust.MatchString(s) || headings.Classify(heading) == headings.Req || heading == ""
-}
-
 var reClauseEnd = regexp.MustCompile(`, |; | but | - | – |\(|\)`)
 
 // clause is the part of s around byte offset at, between commas, "but"
@@ -135,31 +124,39 @@ func clause(s string, at int) string {
 	return s[lo:hi]
 }
 
-// essentialAt is essential judged on the clause around the match at loc,
-// with the sentence's must-words still counting.
+// reNiceEnd is a nice-to-have word closing the sentence, which softens all
+// of it: "Bachelor's degree in Marketing, Business, or a related field
+// preferred".
+var reNiceEnd = regexp.MustCompile(`(?i)(preferred|desirable|desired|a plus|a bonus|an advantage|beneficial|advantageous|nice to have|not (essential|required|necessary))\W*$`)
+
+// essentialAt reads whether the requirement matched at loc in sentence s,
+// under heading, is a must-have. A requirement is essential unless a
+// nice-to-have signal reaches it; the clause's own must-word beats any
+// signal ("Bachelor's degree required, ... highly preferred"). Signals, in
+// order: a nice word in its clause, one closing the sentence, one before
+// it in the sentence, a nice-to-have heading. A nice word in a later clause
+// ("5+ years ..., ideally in SaaS") qualifies that clause only.
 func essentialAt(heading, s string, loc []int) bool {
 	if loc == nil {
-		return essential(heading, s)
+		loc = []int{0, len(s)}
 	}
 	c := clause(s, loc[0])
-	if reNiceLine.MatchString(c) {
+	if reMust.MatchString(c) {
+		return true
+	}
+	if reNiceLine.MatchString(c) || reNiceEnd.MatchString(s) {
 		return false
 	}
-	// "Bachelor's degree required" under "Preferred qualifications": the
-	// sentence's own word beats the heading.
-	if reNiceHead.MatchString(heading) && !reMust.MatchString(c) {
+	if l := reNiceLine.FindStringIndex(s); l != nil && l[0] < loc[0] {
 		return false
 	}
-	if reNiceLine.MatchString(s) && !reMust.MatchString(c) {
-		return false
-	}
-	return reMust.MatchString(s) || headings.Classify(heading) == headings.Req || heading == ""
+	return !reNiceHead.MatchString(heading)
 }
 
 func tagSentence(heading, s string) []Requirement {
 	var out []Requirement
-	ess := essential(heading, s)
 	q := quote(s)
+	at := func(re *regexp.Regexp) bool { return essentialAt(heading, s, re.FindStringIndex(s)) }
 	put := func(kind, value, subject string, e bool) {
 		out = append(out, Requirement{Kind: kind, Value: value, Subject: subject, Essential: e, Quote: q})
 	}
@@ -169,7 +166,7 @@ func tagSentence(heading, s string) []Requirement {
 	} else if m := reYears.FindStringSubmatch(s); m != nil {
 		if n := atoi(m[1]); n > 0 && n <= 20 {
 			// "or equivalent experience" softens a degree, not a years ask.
-			put(Years, strconv.Itoa(n), "", ess)
+			put(Years, strconv.Itoa(n), "", at(reYears))
 		}
 	}
 
@@ -199,26 +196,31 @@ func tagSentence(heading, s string) []Requirement {
 	}
 
 	if m := reClass.FindStringSubmatch(s); m != nil && reClassCtx.MatchString(s) {
-		put(DegreeClass, classValue(m[1]), "", ess)
+		put(DegreeClass, classValue(m[1]), "", at(reClass))
 	}
 
 	if m := reGradWin.FindStringSubmatch(s); m != nil {
 		v := m[2]
-		if m[3] != "" && m[3] != m[2] {
+		switch {
+		case m[3] != "" && m[3] != m[2]:
 			v = m[2] + "-" + m[3]
+		case reOrBefore.MatchString(s):
+			v = "0-" + m[2]
+		case reOrAfter.MatchString(s):
+			v = m[2] + "-9999"
 		}
-		put(GradWindow, v, "", ess)
+		put(GradWindow, v, "", at(reGradWin))
 	}
 
 	if m := reRightWork.FindStringSubmatch(s); m != nil {
-		place := strings.ToLower(strings.TrimSpace(m[1] + m[2]))
+		place := strings.ToLower(strings.TrimSpace(m[1] + m[2] + m[3]))
 		put(RightToWork, country(place), "", true)
 	}
 	if reNoSponsor.MatchString(s) && !reExport.MatchString(s) {
 		put(Sponsorship, "none", "", true)
 	}
 	if m := reClearance.FindStringSubmatch(s); m != nil {
-		put(Clearance, clearanceValue(s), "", essentialAt(heading, s, reClearance.FindStringIndex(s)))
+		put(Clearance, clearanceValue(s), "", at(reClearance))
 		_ = m
 	}
 	if m := reNationality.FindStringSubmatch(s); m != nil && !reExport.MatchString(s) && !reNatNot.MatchString(s) {
@@ -226,12 +228,12 @@ func tagSentence(heading, s string) []Requirement {
 	}
 
 	if reLangCue.MatchString(s) && !reLangNot.MatchString(s) {
-		for _, m := range reLangName.FindAllString(s, -1) {
-			l := strings.ToLower(m)
+		for _, loc := range reLangName.FindAllStringIndex(s, -1) {
+			l := strings.ToLower(s[loc[0]:loc[1]])
 			if l == "scandinavian" {
 				l = "nordic"
 			}
-			put(Language, l, "", ess)
+			put(Language, l, "", essentialAt(heading, s, loc))
 		}
 	}
 	return out
@@ -266,6 +268,8 @@ func classValue(s string) string {
 }
 
 var (
+	reOrBefore = regexp.MustCompile(`(?i)\b(or (before|earlier|sooner)|by|no later than|before)\b`)
+	reOrAfter  = regexp.MustCompile(`(?i)\b(or (after|later)|onwards|after)\b`)
 	reClassCtx = regexp.MustCompile(`(?i)\b(degree|honours|hons|graduat\w*|bsc|msc|beng|meng|ba)\b`)
 	// US export-control notices ("without sponsorship for an export
 	// license", "must be US persons") are about licences, not visas.
@@ -307,24 +311,29 @@ func nationalityValue(s string) string {
 	return "us"
 }
 
+var countries = map[string]string{
+	"uk": "gb", "u.k": "gb", "united kingdom": "gb", "britain": "gb", "great britain": "gb", "england": "gb", "london": "gb",
+	"us": "us", "u.s": "us", "usa": "us", "u.s.a": "us", "united states": "us",
+	"eu": "eu", "european union": "eu", "europe": "eu", "eea": "eu",
+}
+
 // country maps the place a right-to-work line names to a short code; ""
-// when it names none (the ad's own country is meant).
+// when it names none (the ad's own country is meant). The (?i) match may
+// run on into the next word ("UK for"), so two words are tried, then one.
 func country(p string) string {
-	p = strings.TrimSuffix(p, ".")
-	switch p {
-	case "":
+	f := strings.Fields(strings.TrimSuffix(p, "."))
+	if len(f) == 0 {
 		return ""
-	case "uk", "u.k", "united kingdom", "britain", "great britain", "england", "london":
-		return "gb"
-	case "us", "u.s", "usa", "united states", "u.s.a":
-		return "us"
-	case "eu", "european union", "europe", "eea":
-		return "eu"
 	}
-	if f := strings.Fields(p); len(f) > 0 {
-		return f[0]
+	if len(f) > 1 {
+		if c, ok := countries[f[0]+" "+f[1]]; ok {
+			return c
+		}
 	}
-	return p
+	if c, ok := countries[strings.TrimSuffix(f[0], ".")]; ok {
+		return c
+	}
+	return f[0]
 }
 
 func atoi(s string) int {
