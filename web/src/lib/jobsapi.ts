@@ -23,7 +23,7 @@ export interface CaptureResult { event_id: string; application_id: string; state
 export interface JobsApi {
   uploadCv(tex: string): Promise<Profile>;
   getProfile(): Promise<Profile>;
-  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
+  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; pick_k?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
   deleteProfile(): Promise<void>;
   /** JR-60: the owner's private eligibility answers. PUT replaces them all. */
   getFacts(): Promise<Facts>;
@@ -59,7 +59,8 @@ export interface JobsApi {
   /** Asked of the Lead: the ids of companies whose watched_by contains me (companies isn't client-readable). */
   watchedCompanies(): Promise<string[]>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
-  watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
+  /** No threshold: the api calibrates a watched search's own bar (its top 20 a month). */
+  watchSearch(b: { text: string; weights?: Record<string, number>; pick_k?: number }): Promise<{ id: string }>;
   /** JR-32a: register this browser's FCM token for push. */
   addPushDevice(token: string): Promise<void>;
   removePushDevice(token: string): Promise<void>;
