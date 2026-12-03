@@ -40,9 +40,9 @@ export function timelineOf(it: InboxItem): string[] {
   const posted = Date.parse(it.event.published_at), reached = Date.parse(it.hops?.delivered ?? "");
   if (Number.isFinite(posted)) out.push(`Posted ${clock(it.event.published_at)} on ${sourceName(String(it.event.source))}`);
   if (Number.isFinite(reached)) out.push(`reached you ${clock(it.hops!.delivered!)}${Number.isFinite(posted) && reached >= posted ? ` (${span(reached - posted)})` : ""}`);
-  for (const s of it.sightings ?? []) {
-    const at = Date.parse(s.at);
-    if (Number.isFinite(at) && Number.isFinite(reached) && at > reached) out.push(`${span(at - reached)} before ${sourceName(s.source)}`);
-  }
+  // JR-69: lead_s is how long before LinkedIn's copy this one reached you (seconds); else work it out from linkedin_at.
+  const sg = it.sightings;
+  const lead = sg?.lead_s ?? (sg?.linkedin_at && Number.isFinite(reached) ? (Date.parse(sg.linkedin_at) - reached) / 1000 : 0);
+  if (lead && lead > 0) out.push(`${span(lead * 1000)} before LinkedIn`);
   return out;
 }

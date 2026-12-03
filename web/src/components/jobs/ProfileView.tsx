@@ -36,7 +36,7 @@ export function ProfileView() {
               <dt>Aim</dt><dd>{p.target_role || "not set"}</dd>
             </dl>
           )}
-          {p && !sample && <Connections calendar={<CalendarFeed />} />}
+          {p && <Connections calendar={<CalendarFeed />} />}
           {p && !sample && <More><NotifyMe /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
         </div>
@@ -223,7 +223,7 @@ function NotifyMe() {
 
 /** JR-27: a secret .ics feed of my closing dates and interviews, for any calendar app. Owner only. */
 function CalendarFeed() {
-  const { api } = useJobs();
+  const { api, reloadProfile } = useJobs();
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -234,9 +234,10 @@ function CalendarFeed() {
   const make = (again: boolean) => run(async () => {
     const r = await api.calendarToken();
     setUrl(new URL(r.path, api.base ?? location.origin).toString());
+    reloadProfile();
     setMsg({ ok: true, text: again ? "New link made. The old one stops working." : "Link made. Add it to your calendar app." });
   });
-  const off = () => run(async () => { await api.deleteCalendarToken(); setUrl(null); setMsg({ ok: true, text: "Calendar feed turned off." }); });
+  const off = () => run(async () => { await api.deleteCalendarToken(); setUrl(null); reloadProfile(); setMsg({ ok: true, text: "Calendar feed turned off." }); });
   const copy = async () => { await navigator.clipboard?.writeText(url!); setMsg({ ok: true, text: "Link copied." }); };
   return (
     <div className="flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>

@@ -151,7 +151,9 @@ export function createSampleStore(): JobsApi {
     });
   };
   const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
-  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own) });
+  let calendarOn = false;
+  const labels: { eventId: string; verdict: string }[] = [];
+  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), calendar_active: calendarOn, ...(calendarOn ? { last_fetched_at: new Date(Date.now() - 2 * 3600e3).toISOString() } : {}) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -387,8 +389,17 @@ export function createSampleStore(): JobsApi {
     },
     async addPushDevice(t) { need(); if (!t) throw new ApiRequestError(400, "invalid", "No token."); return delay(undefined); },
     async removePushDevice() { need(); return delay(undefined); },
-    async calendarToken() { need(); const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
-    async deleteCalendarToken() { need(); return delay(undefined); },
+    async calendarToken() { need(); calendarOn = true; const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
+    async deleteCalendarToken() { need(); calendarOn = false; return delay(undefined); },
+    async activitySummary() {
+      const a = await this.activity();
+      const live = a.events.filter((e) => e.outcome !== "closed");
+      const gone = live.filter((e) => e.outcome === "removed");
+      const by: Record<string, number> = {};
+      for (const e of gone) by[e.rule ?? "a rule"] = (by[e.rule ?? "a rule"] ?? 0) + 1;
+      return { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length, removed_by_reason: by };
+    },
+    async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
     async emailIngestToken() { need(); return delay({ token: hex(24) + hex(24) }); },
     async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },

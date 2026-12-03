@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useJobs } from "./JobRadar";
 import { funnelOf, timelineOf } from "../../lib/funnel";
-import type { Activity, InboxItem } from "../../lib/jobtypes";
+import type { Activity, ActivitySummary, InboxItem } from "../../lib/jobtypes";
 import { Figure } from "../bits";
 import { RouteDock } from "./RouteDock";
 
@@ -10,7 +11,18 @@ import { RouteDock } from "./RouteDock";
  * one click away. The raw log and the boxes live under "Engineering view".
  */
 export function TodayRadar({ activity, it, latestLive, note }: { activity: Activity | null; it: InboxItem | null; latestLive?: InboxItem | null; note?: string }) {
-  const f = funnelOf(activity);
+  const { api } = useJobs();
+  const ev = funnelOf(activity);
+  // JR-69: the api's own counts for today when it has them (the event list can be capped); the lists behind each chip come from the events.
+  const [sum, setSum] = useState<ActivitySummary | null>(null);
+  useEffect(() => { let off = false; api.activitySummary().then((s) => { if (!off) setSum(s); }, () => {}); return () => { off = true; }; }, [api, activity]);
+  const f = sum ? { ...ev, scanned: sum.scanned, passed: sum.passed, above: sum.above, picked: sum.picked,
+    removed: Object.entries(sum.removed_by_reason).map(([rule, count]) => ({ rule, count, events: ev.removed.find((r) => r.rule === rule)?.events ?? [] })).sort((a, b) => b.count - a.count) } : ev;
+  const [shown, setShown] = useState<Record<string, "saving" | "done" | "failed">>({});
+  const showAnyway = (id: string) => {
+    setShown((s) => ({ ...s, [id]: "saving" }));
+    api.label(id, "show_anyway").then(() => setShown((s) => ({ ...s, [id]: "done" })), () => setShown((s) => ({ ...s, [id]: "failed" })));
+  };
   const [reason, setReason] = useState<string | null>(null);
   const [route, setRoute] = useState(false);
   const open = f.removed.find((r) => r.rule === reason);
@@ -42,10 +54,13 @@ export function TodayRadar({ activity, it, latestLive, note }: { activity: Activ
             </div>
             {open && (
               <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Jobs removed: ${open.rule}`}>
+                {open.events.length < open.count && <li className="t-meta">Showing {open.events.length} of {open.count} from today's list.</li>}
                 {open.events.map((e) => (
                   <li key={e.event_id} className="t-body">
                     <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a>
-                    <span className="t-meta"> · {e.company?.name}</span>
+                    <span className="t-meta"> · {e.company?.name} </span>
+                    {shown[e.event_id] === "done" ? <span className="t-meta text-match-text" role="status">Noted: this kind of job will be shown</span>
+                      : <button type="button" className="linkbtn t-meta" disabled={shown[e.event_id] === "saving"} onClick={() => showAnyway(e.event_id)}>{shown[e.event_id] === "failed" ? "Couldn't save, try again" : "Show anyway"}</button>}
                   </li>
                 ))}
               </ul>

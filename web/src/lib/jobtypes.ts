@@ -39,6 +39,9 @@ export interface Profile {
   fill_stats?: FillStats;
   /** JR-49: spokes the owner added by typing a phrase; their weights live in `weights` under the spoke id. */
   own_spokes?: OwnSpoke[];
+  /** JR-69: is the calendar feed in use, and when a calendar app last fetched it. */
+  calendar_active?: boolean;
+  last_fetched_at?: string;
   bullets: Bullet[];
   cv_uri?: string;
   last_active_at?: string;
@@ -108,7 +111,7 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   /** JR-58 (api): the id of the own spoke nearest this job; map it to a label through profile.own_spokes. */
   matched_spoke?: string;
   /** Other places this posting was seen (e.g. LinkedIn), with when; absent until the api sends them. */
-  sightings?: { source: string; at: string }[];
+  sightings?: { linkedin_at?: string; lead_s?: number };
 }
 
 export type SignalType = "funding" | "launch" | "first_eng_post" | "github_spike";
@@ -201,6 +204,10 @@ export interface SourceSweep {
   next_due: string;
   error?: string;
 }
+/** JR-69 GET /activity/summary: today's funnel counted by the api, so a capped event list cannot make it low. */
+export interface ActivitySummary { scanned: number; passed: number; above: number; picked: number; removed_by_reason: Record<string, number> }
+export type LabelVerdict = "show_anyway" | "wrong_level" | "wrong_country" | "not_relevant";
+
 export interface Activity { events: ActivityEvent[]; sources: SourceSweep[]; deliveries?: unknown[] }
 
 export type MarketScope = "seen" | "kept" | "shortlist";

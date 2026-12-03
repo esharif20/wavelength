@@ -52,7 +52,7 @@ import { span, timelineOf } from "../lib/funnel";
 describe("timelineOf (JR-65)", () => {
   it("says posted, reached you, and how long before another place saw it", async () => {
     const [live] = await items();
-    const t = { ...live, event: { ...live.event, source: "ashby", published_at: "2026-12-03T14:31:00Z" }, hops: { ...live.hops, delivered: "2026-12-03T14:36:00Z" }, sightings: [{ source: "linkedin", at: "2026-12-03T17:36:00Z" }] } as unknown as InboxItem;
+    const t = { ...live, event: { ...live.event, source: "ashby", published_at: "2026-12-03T14:31:00Z" }, hops: { ...live.hops, delivered: "2026-12-03T14:36:00Z" }, sightings: { lead_s: 10800 } } as unknown as InboxItem;
     const s = timelineOf(t).join(" → ");
     expect(s).toMatch(/on Ashby → reached you \d\d:\d\d \(5 min\) → 3 h before LinkedIn$/);
     expect(span(20000)).toBe("under a minute");

@@ -7,11 +7,11 @@ type Status = { text: string; on: boolean | null };
 /**
  * JR-62: everything that feeds or reads from Wavelength in one place, each with a live status and one button to set up.
  * No new auth: every row uses a token or link the app already makes. Statuses come from what the api already returns:
- * LinkedIn alerts from the inbox's "from LinkedIn" list, the Docs template from the cover kit. The calendar feed has no
- * status call, so it says so until a link is made here.
+ * LinkedIn alerts from the inbox's "from LinkedIn" list, the Docs template from the cover kit, the calendar feed from
+ * the profile's calendar_active and last_fetched_at (JR-69).
  */
 export function Connections({ calendar }: { calendar: ReactNode }) {
-  const { api } = useJobs();
+  const { api, profile } = useJobs();
   const [open, setOpen] = useState<"linkedin" | "calendar" | "docs" | null>(null);
   const [received, setReceived] = useState<number | null>(null);
   const [doc, setDoc] = useState<string | null>(null);
@@ -21,11 +21,13 @@ export function Connections({ calendar }: { calendar: ReactNode }) {
     api.coverKit().then((k) => { if (!off) setDoc(k.doc_template ?? ""); }, () => { if (!off) setDoc(""); });
     return () => { off = true; };
   }, [api]);
+  const p = profile.state === "ready" ? profile.data : null;
+  const cal = { active: !!p?.calendar_active, last: p?.last_fetched_at ? ago(p.last_fetched_at) : "" };
   const rows: { id: "linkedin" | "calendar" | "docs"; name: string; what: string; status: Status; button: string }[] = [
     { id: "linkedin", name: "LinkedIn alerts", what: "A small Gmail script forwards your LinkedIn job alerts here.",
       status: received === null ? { text: "checking…", on: null } : received > 0 ? { text: `active: ${received} ${received === 1 ? "job" : "jobs"} received`, on: true } : { text: "nothing received yet", on: false }, button: "Set up the Gmail script" },
     { id: "calendar", name: "Calendar feed", what: "Closing dates and interviews in your calendar app.",
-      status: { text: "set up from here; the api does not report whether a link is in use", on: null }, button: "Set up the calendar link" },
+      status: cal.active ? { text: cal.last ? `active: last fetched ${cal.last}` : "active: not fetched yet", on: true } : { text: "off", on: false }, button: "Set up the calendar link" },
     { id: "docs", name: "Docs template", what: "A Google Doc your cover letters are filled into.",
       status: doc === null ? { text: "checking…", on: null } : doc ? { text: "active", on: true } : { text: "not set", on: false }, button: "Set the template" },
   ];
@@ -74,4 +76,9 @@ function DocTemplate({ current, onSaved }: { current: string; onSaved(id: string
       <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
     </form>
   );
+}
+
+function ago(iso: string): string {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 }
