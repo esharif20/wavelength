@@ -465,8 +465,11 @@ func TestConceptsByRadar(t *testing.T) {
 // an id still open in ingest under another id is ignored.
 func TestRekeyedPostingIsARefresh(t *testing.T) {
 	h, a, _ := jobsHarness(t)
-	h.e.Core.LiveByURL = a.LiveByURL
+	h.e.Core.LiveTwin = a.LiveTwin
 	ctx := context.Background()
+	if err := a.WarmURLs(ctx); err != nil {
+		t.Fatal(err)
+	}
 	vecJSON, _ := json.Marshal(testutil.RandUnit(5))
 	push := func(ev string) {
 		t.Helper()

@@ -80,9 +80,13 @@ type Service struct {
 	// JobConcepts are the Job radar dials; nil steers job subscriptions
 	// with Concepts.
 	JobConcepts *steer.Set
-	// LiveByURL finds the open archived job with this apply URL
-	// (search.Archive.LiveByURL); nil skips the re-key check (Rekey).
-	LiveByURL func(ctx context.Context, url string) (eventID string, ok bool, err error)
+	// LiveTwin finds an open archived job with this apply URL other than
+	// exceptID (search.Archive.LiveTwin); nil skips the re-key check (Rekey).
+	LiveTwin func(ctx context.Context, url, exceptID string) (eventID string, ok bool, err error)
+	// OpenByURL reports another open archived job with this apply URL than
+	// exceptID (search.Archive.OpenTwin): Rekey's second check for a
+	// 'closed', normalised on both sides. Nil: ingest's events only.
+	OpenByURL func(ctx context.Context, url, exceptID string) (bool, error)
 	Embed     Embedder
 	Lab       LabSink
 	Tailor    CVParser
