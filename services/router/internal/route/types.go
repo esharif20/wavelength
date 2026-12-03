@@ -79,6 +79,7 @@ type JobFields struct {
 	Sponsor      *bool           `json:"sponsor,omitempty"`
 	Requirements []string        `json:"requirements,omitempty"`
 	Field        string          `json:"field,omitempty"`
+	RoleType     string          `json:"role_type,omitempty"`
 	Skills       []string        `json:"skills,omitempty"`
 }
 
@@ -109,6 +110,7 @@ func (e *Event) Attrs() map[string]string {
 	put("seniority", e.Seniority)
 	put("remote", e.Remote)
 	put("field", e.Field)
+	put("role_type", e.RoleType)
 	if e.Sponsor != nil {
 		put("sponsor", strconv.FormatBool(*e.Sponsor))
 	}

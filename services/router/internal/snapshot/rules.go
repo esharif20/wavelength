@@ -10,6 +10,9 @@ const (
 	AttrRemote    = "remote"
 	AttrSponsor   = "sponsor"
 	AttrField     = "field"
+	// AttrRoleType is ingest's role type (JR-51): internship, placement,
+	// graduate, junior, unstated or experienced.
+	AttrRoleType = "role_type"
 	// AttrKind is the Event's kind; absent means research.
 	AttrKind = "kind"
 )
@@ -51,6 +54,11 @@ type Rules struct {
 	// Fields is an allow-list of job fields (software, data, ml, security,
 	// infra, ...); empty allows every field.
 	Fields []string `json:"fields,omitempty"`
+	// RoleTypes is the profile's allow-list of role types; empty allows
+	// all. "unstated" is a value here, so unlike the other rules a job that
+	// names no level is dropped when the list leaves it out. An Event with
+	// no role_type (sent before ingest tagged one) still passes.
+	RoleTypes []string `json:"role_types,omitempty"`
 }
 
 var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
@@ -80,6 +88,15 @@ func (r *Rules) Allows(attrs map[string]string) bool {
 		allowed := false
 		for _, x := range r.Fields {
 			allowed = allowed || strings.EqualFold(x, f)
+		}
+		if !allowed {
+			return false
+		}
+	}
+	if rt := attrs[AttrRoleType]; len(r.RoleTypes) > 0 && rt != "" {
+		allowed := false
+		for _, x := range r.RoleTypes {
+			allowed = allowed || strings.EqualFold(x, rt)
 		}
 		if !allowed {
 			return false
