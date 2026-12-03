@@ -1021,3 +1021,47 @@ describe("What you want (JR-59)", () => {
     await waitFor(() => expect(sent("POST", "/profile/avoid")).toHaveLength(1));
   });
 });
+
+describe("Gmail accounts (JR-70)", () => {
+  async function open() {
+    await at("#/profile");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "Set up Gmail accounts" }));
+    return { u, box: await screen.findByRole("group", { name: "Gmail accounts" }) };
+  }
+
+  it("lists accounts with last mail and the dry-run counts", async () => {
+    const { box } = await open();
+    expect(await within(box).findByText("Personal Gmail")).toBeInTheDocument();
+    expect(within(box).getByTestId("dry-acc-main")).toHaveTextContent("14 found, 11 read by rules, 3 need the model");
+    expect(within(box).getByTestId("dry-acc-main")).toHaveTextContent("2 assessment");
+  });
+
+  it("adds an account in 3 steps, shows the token once, and stops at three", async () => {
+    const { u, box } = await open();
+    await within(box).findByText("Personal Gmail");
+    await u.click(within(box).getByRole("button", { name: "Add a Gmail account" }));
+    expect(within(box).getByRole("link", { name: "Open setup" })).toHaveAttribute("href");
+    expect(within(box).getByRole("list", { name: "Add a Gmail account" }).querySelectorAll("li")).toHaveLength(3);
+    await u.type(within(box).getByRole("textbox", { name: "Account label" }), "Work");
+    await u.click(within(box).getByRole("button", { name: "Make token" }));
+    await waitFor(() => expect(sent("POST", "/email-ingest/accounts")[0]?.body).toEqual({ label: "Work" }));
+    const tok = (await within(box).findByLabelText("Gmail account token")) as HTMLInputElement;
+    expect(tok.value).toMatch(/^[0-9a-f]{48}$/);
+    await u.click(within(box).getByRole("button", { name: "I've pasted it" }));
+    expect(within(box).queryByLabelText("Gmail account token")).toBeNull();
+    expect(await within(box).findByRole("button", { name: "Three accounts is the most" })).toBeDisabled();
+  });
+
+  it("only one account writes the calendar; removing one calls DELETE", async () => {
+    const { u, box } = await open();
+    await within(box).findByText("University");
+    const boxes = within(box).getAllByRole("checkbox", { name: "Writes the calendar" });
+    expect(boxes[0]).toBeChecked();
+    await u.click(boxes[1]);
+    await waitFor(() => expect(sent("PATCH", "/email-ingest/accounts/acc-uni")[0]?.body).toEqual({ calendar: true }));
+    await waitFor(() => expect(within(box).getAllByRole("checkbox", { name: "Writes the calendar" }).map((c) => (c as HTMLInputElement).checked)).toEqual([false, true]));
+    await u.click(within(box).getByRole("button", { name: "Remove University" }));
+    await waitFor(() => expect(sent("DELETE", "/email-ingest/accounts/acc-uni")).toHaveLength(1));
+  });
+});
