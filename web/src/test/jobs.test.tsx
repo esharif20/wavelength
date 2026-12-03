@@ -412,6 +412,31 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
   }, 15000);
 
+  it("JR-52: a cover spider release reopens the writer only when a tone spoke changed its dials", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
+    expect(streams()).toHaveLength(1);
+    await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));
+    const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? ""))!;
+    req.focus();
+    await u.keyboard("{End}");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(streams()).toHaveLength(1); // requirement spokes only rewrite the hand-off instructions
+    within(stage).getByRole("slider", { name: "Warm" }).focus();
+    await u.keyboard("{End}");
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(streams()[1].path).toMatch(/warmth=1\.00&technical=0\.50&length=0\.50/);
+    await u.keyboard("{End}"); // already at the end: same dials, no new stream
+    await new Promise((r) => setTimeout(r, 300));
+    expect(streams()).toHaveLength(2);
+  }, 20000);
+
   it("wakes the services once, even under StrictMode", async () => {
     let wakes = 0;
     server.use(http.post(`${API}/wake`, () => { wakes++; return new HttpResponse(null, { status: 204 }); }));
