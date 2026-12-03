@@ -187,8 +187,9 @@ func TestRequirementFitPicksBestBulletPerRequirement(t *testing.T) {
 		f[1].BulletID != testutil.CVBullets[0].ID || math.Abs(f[1].Score-0.7) > 1e-6 {
 		t.Fatalf("fit %+v", f)
 	}
-	if r, _ := e.Store.GetDelivery(ctx, store.DeliveryID(research.ID, "j1")); r.RequirementFit != nil || r.Kind != "job" {
-		t.Fatalf("research sub delivery %+v", r)
+	// A research subscription never receives a job (radar check).
+	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(research.ID, "j1")); err == nil {
+		t.Fatal("job delivered to a research subscription")
 	}
 	calls := e.Embed.Calls
 	if err := e.Core.HandleMatches(ctx, m); err != nil {

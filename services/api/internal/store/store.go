@@ -67,6 +67,9 @@ type Event struct {
 	EmbedModel  string    `firestore:"embed_model" json:"embed_model"`
 	VectorURI   string    `firestore:"vector_uri" json:"-"`
 	ExpiresAt   time.Time `firestore:"expires_at" json:"-"`
+	// Kind is "job" for a job Event (ingest writes it on the same doc),
+	// empty for research; replay keeps each subscription to its radar.
+	Kind string `firestore:"kind" json:"kind,omitempty"`
 }
 
 type DeliveryEvent struct {

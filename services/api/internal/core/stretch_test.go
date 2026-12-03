@@ -48,6 +48,7 @@ func deliverGolden(t *testing.T, e *testutil.Env, subID, eventID string) store.D
 	ev := axis(0, 0.6)
 	ev[1], ev[2] = 0.48, 0.64
 	m := e.Matches(eventID, ev, e.Clock.Now(), nil)
+	m.Event.JobInfo = core.JobInfo{Kind: "job", Lifecycle: "opened"} // profile subs see jobs only
 	m.Matches = []core.Match{{SubID: subID, Score: goldenScore, Threshold: 0.69}}
 	if err := e.Core.HandleMatches(ctx, m); err != nil {
 		t.Fatal(err)

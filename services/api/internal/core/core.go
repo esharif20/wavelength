@@ -175,7 +175,11 @@ func (s *Service) embedBase(ctx context.Context, id, text string) ([]float64, st
 
 func (s *Service) entry(sub store.Subscription, base []float64) index.Entry {
 	st, _ := s.Concepts.Steer(base, sub.Weights)
-	return index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
+	e := index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
+	if sub.Kind == "profile" {
+		e.Radar = "job"
+	}
+	return e
 }
 
 func (s *Service) newSub(ctx context.Context, id, owner string, in Input) (store.Subscription, []float64, error) {

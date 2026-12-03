@@ -170,6 +170,9 @@ type Entry struct {
 	Vec       []float64 `json:"-"`
 	// Rules are the matcher's hard filters for job Events; nil never filters.
 	Rules *store.Rules `json:"rules,omitempty"`
+	// Radar is "job" for a profile subscription (job Events only); empty
+	// is research (papers only). The matcher drops cross-radar Events.
+	Radar string `json:"radar,omitempty"`
 }
 
 // Change is a batch of upserts and deletes applied as one version bump.
@@ -372,7 +375,7 @@ func writeShard(ctx context.Context, st blob.Store, file string, rows []Entry) e
 	ids := make([]Entry, len(rows))
 	for i, r := range rows {
 		vs[i] = r.Vec
-		ids[i] = Entry{SubID: r.SubID, Threshold: r.Threshold, Rules: r.Rules}
+		ids[i] = Entry{SubID: r.SubID, Threshold: r.Threshold, Rules: r.Rules, Radar: r.Radar}
 	}
 	idb, err := json.Marshal(ids)
 	if err != nil {

@@ -108,6 +108,12 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 	return nil
 }
 
+// sameRadar reports whether an Event of kind belongs on sub's radar: job
+// Events on profile subscriptions, everything else on research ones.
+func sameRadar(kind string, sub store.Subscription) bool {
+	return (kind == "job") == (sub.Kind == store.KindProfile)
+}
+
 // deliver writes one Delivery under the subscription's lock, so it runs
 // wholly before or after a PATCH or DELETE of that subscription: a DELETE
 // removes it or it is never written, and its contributions use the weights
@@ -117,6 +123,12 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 	c, ok, err := s.lookup(ctx, mt.SubID)
 	if err != nil || !ok {
 		return err
+	}
+	if !sameRadar(m.Event.Kind, c.sub) {
+		// The matcher drops cross-radar matches; this backs it up for a
+		// router or snapshot that predates the check. A job never reaches a
+		// research or sandbox subscription, nor a paper a profile.
+		return nil
 	}
 	// Contributions use the subscription's current weights. If the router
 	// matched this event against an older index_version (it was in flight
@@ -177,7 +189,7 @@ func (s *Service) archive(ctx context.Context, m Matches) error {
 	e := store.Event{ID: m.EventID, Source: m.Event.Source, SourceID: m.Event.SourceID, URL: m.Event.URL,
 		Title: m.Event.Title, Summary: summary, PublishedAt: pub.UTC(), ContentHash: m.Event.ContentHash,
 		EmbedModel: m.Event.EmbedModel, VectorURI: s.Blob.URI(eventKey(m.EventID)),
-		ExpiresAt: s.now().Add(30 * 24 * time.Hour).UTC()}
+		ExpiresAt: s.now().Add(30 * 24 * time.Hour).UTC(), Kind: m.Event.Kind}
 	s.archMu.Lock()
 	_, have := s.arch[m.EventID]
 	s.archMu.Unlock()
@@ -293,7 +305,7 @@ func (s *Service) Replay(ctx context.Context, sub store.Subscription, days int) 
 	since := newest.Add(-time.Duration(days) * 24 * time.Hour)
 	out := []ReplayMatch{}
 	for _, a := range s.arch {
-		if a.ev.PublishedAt.Before(since) {
+		if a.ev.PublishedAt.Before(since) || !sameRadar(a.ev.Kind, c.sub) {
 			continue
 		}
 		if score := vec.Dot(a.vec, steered); score >= c.sub.Threshold {

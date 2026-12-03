@@ -79,7 +79,7 @@ func ScanRows(v []float32, attrs map[string]string, rows []Row, out []Match) []M
 			continue
 		}
 		sub := r.Shard.Subs[r.I]
-		if !sub.Rules.Allows(attrs) {
+		if !sub.Allows(attrs) {
 			continue
 		}
 		score := Dot(v, r.Shard.Vecs[r.I*d:(r.I+1)*d])

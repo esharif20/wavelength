@@ -175,6 +175,9 @@ func (f Firestore) PutEvent(ctx context.Context, e Event) error {
 	if e.ContentHash != "" {
 		doc["content_hash"] = e.ContentHash
 	}
+	if e.Kind != "" {
+		doc["kind"] = e.Kind
+	}
 	_, err := f.C.Collection("events").Doc(e.ID).Set(ctx, doc, firestore.MergeAll)
 	return err
 }
