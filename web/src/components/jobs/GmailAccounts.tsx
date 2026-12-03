@@ -24,12 +24,13 @@ export function GmailAccounts() {
   const [address, setAddress] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pairing, setPairing] = useState<string | null>(null);
   const reload = useCallback(() => api.emailAccounts().then(setList, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't load your accounts." })), [api]);
   useEffect(() => { void reload(); }, [reload]);
   const waiting = !!list?.accounts.some((a) => a.pairing);
   useEffect(() => { if (!waiting) return; const t = window.setInterval(() => void reload(), 10000); return () => window.clearInterval(t); }, [waiting, reload]);
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setMsg(null);
+  const run = async (f: () => Promise<void>, pairId?: string) => {
+    setBusy(true); setMsg(null); setPairing(pairId ?? null);
     try { await f(); await reload(); } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "That didn't work." }); } finally { setBusy(false); }
   };
   const add = () => run(async () => {
@@ -55,7 +56,7 @@ export function GmailAccounts() {
               <span className="t-body font-semibold">{a.label}{a.address && a.address !== a.label && <span className="t-meta font-normal"> · {a.address}</span>}</span>
               <span className="t-meta" role="status">last mail: {ago(a.last_received_at)}{a.calendar ? (a.last_written_at ? `; calendar last written ${ago(a.last_written_at)}` : "; no calendar events written yet") : ""}</span>
             </div>
-            {a.address && a.pairing && <PairBox account={a} busy={busy} onPair={(code) => run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); })} />}
+            {a.address && a.pairing && <PairBox account={a} busy={busy} error={msg && !msg.ok && pairing === a.id ? msg.text : null} onPair={(code) => void run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); }, a.id)} />}
             {a.address && !a.pairing && !a.paired_at && <p className="t-meta m-0">Not connected yet: make a copy of the script, open it, press Run on <code>setup</code>, and Allow. A box for the code appears here.</p>}
             {a.dry_run && a.dry_run.received > 0 ? (
               <p className="t-meta m-0" data-testid={`dry-${a.id}`}>Dry run: {a.dry_run.received} found, {a.dry_run.by_rules} read by rules, {a.dry_run.needs_model} need the model{Object.keys(a.dry_run.by_label).length ? ` (${Object.entries(a.dry_run.by_label).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}. Nothing is kept from a dry run.</p>
@@ -97,13 +98,13 @@ export function GmailAccounts() {
         </div>
       )}
       {waiting && <button type="button" className="linkbtn t-meta self-start" onClick={() => void reload()}>Refresh</button>}
-      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
+      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg && !(pairing && !msg.ok) ? msg.text : null}</p>
     </div>
   );
 }
 
 /** A script for this address is waiting: the owner types the six digits it logged. The api says how many tries are left. */
-function PairBox({ account, busy, onPair }: { account: EmailAccount; busy: boolean; onPair(code: string): void }) {
+function PairBox({ account, busy, error, onPair }: { account: EmailAccount; busy: boolean; error: string | null; onPair(code: string): void }) {
   const [code, setCode] = useState("");
   const ok = /^\d{6}$/.test(code);
   return (
@@ -114,6 +115,7 @@ function PairBox({ account, busy, onPair }: { account: EmailAccount; busy: boole
         <button type="submit" className="btn t-tab" disabled={!ok || busy}>Connect</button>
         <span className="t-meta">{account.paired_at ? "It would replace the connected copy. " : ""}Waits until {new Date(account.pairing!.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.</span>
       </div>
+      {error && <p role="alert" className="t-meta m-0 text-fault">{error}</p>}
     </form>
   );
 }
