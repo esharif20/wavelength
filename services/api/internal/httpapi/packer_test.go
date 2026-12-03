@@ -21,8 +21,13 @@ func TestPackerHandler(t *testing.T) {
 	h := httpapi.PackerHandler(a)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/admin/pack-jobs", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"packed"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"packed"`) || !strings.Contains(w.Body.String(), `"snapshot":1`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	// Each pack also writes the snapshot a cold api answers from (search/snapshot.go).
+	cold := &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}
+	if js, err := cold.Recent(context.Background(), search.RecentDays); err != nil || len(js) != 1 {
+		t.Fatalf("cold read %d %v", len(js), err)
 	}
 	for _, p := range []string{"/inbox", "/profile", "/search"} {
 		w := httptest.NewRecorder()

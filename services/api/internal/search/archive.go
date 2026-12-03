@@ -166,6 +166,12 @@ type Archive struct {
 	gen     uint64
 	means   map[int]meanResult
 
+	// snap is the packer's snapshot (snapshot.go), loaded once per process
+	// and dropped when a real scan of its window lands.
+	snapMu    sync.Mutex
+	snapTried bool
+	snap      *snapshotState
+
 	// urls indexes open jobs by NormURL (LiveByURL); nil until first used.
 	urls         map[string]*urlEntry
 	urlsBuilding bool
@@ -197,6 +203,9 @@ type recentResult struct {
 	day     string // UTC day of the scan: the window moves at midnight
 	jobs    []Job
 	pending []Job
+	// fresh is a real scan; false is the snapshot's answer, served until
+	// the background scan replaces it.
+	fresh bool
 }
 
 // TodayTTL is how long a listing of today's objects is reused. Only this
@@ -331,12 +340,29 @@ func (a *Archive) listToday(ctx context.Context, day string) ([]string, error) {
 // days days (today counts as one), newest arrival first. A job archived
 // again later (edited or closed) is returned once, as its latest object.
 func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
+	return a.recentJobs(ctx, days, false)
+}
+
+// recentJobs is Recent; fresh refuses the snapshot's answer and waits for
+// a real scan (the URL index and the packer).
+func (a *Archive) recentJobs(ctx context.Context, days int, fresh bool) ([]Job, error) {
 	if days < 1 {
 		days = 1
 	}
+	if !fresh {
+		a.loadSnapshot(ctx)
+	}
 	a.mu.Lock()
 	now := a.Now()
-	if r, ok := a.recent[days]; ok && r.day == now.UTC().Format("2006-01-02") {
+	if _, ok := a.recent[days]; !ok && !fresh && a.flights[days] == nil {
+		if r, ok := a.fromSnapshot(days, now); ok {
+			if a.recent == nil {
+				a.recent = map[int]recentResult{}
+			}
+			a.recent[days] = r
+		}
+	}
+	if r, ok := a.recent[days]; ok && r.day == now.UTC().Format("2006-01-02") && (r.fresh || !fresh) {
 		if len(r.pending) > 0 {
 			r.jobs, r.pending = mergeJobs(r.jobs, r.pending), nil
 			a.recent[days] = r
@@ -346,7 +372,9 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 		// caller gets the current one: Puts are already merged into it, and
 		// re-listing today (33k objects on 2026-12-03) blocked whichever
 		// request came first for seconds (e2e-live #6).
-		if now.Sub(r.at) >= RecentTTL && a.flights[days] == nil {
+		// The snapshot's answer is refreshed at once: jobs archived since
+		// it was written are only in a scan.
+		if (!r.fresh || now.Sub(r.at) >= RecentTTL) && a.flights[days] == nil {
 			f := a.newFlight(days)
 			go a.fly(context.WithoutCancel(ctx), days, f, now)
 		}
@@ -423,7 +451,10 @@ func (a *Archive) fly(ctx context.Context, days int, f *flight, at time.Time) {
 		// Jobs Put while the scan ran may or may not be in it; merging is
 		// by event id, so applying them again is harmless.
 		f.jobs = mergeJobs(f.jobs, f.pending)
-		a.recent[days] = recentResult{at: at, day: at.UTC().Format("2006-01-02"), jobs: f.jobs}
+		a.recent[days] = recentResult{at: at, day: at.UTC().Format("2006-01-02"), jobs: f.jobs, fresh: true}
+		if a.snap != nil && days >= a.snap.days {
+			a.snap = nil // a real scan of its window: the snapshot's memory goes
+		}
 	}
 	a.mu.Unlock()
 	close(f.done)
