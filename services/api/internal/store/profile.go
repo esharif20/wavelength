@@ -29,6 +29,9 @@ type Profile struct {
 	Bullets         []Bullet           `firestore:"bullets" json:"bullets"`
 	CVURI           string             `firestore:"cv_uri" json:"-"`
 	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
+	// Status is "pending" from the first write of an upload until it
+	// finishes, so expiry and DELETE can always find a half-done upload.
+	Status string `firestore:"status" json:"status"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }
@@ -44,6 +47,10 @@ type Application struct {
 	AppliedAt     *time.Time `firestore:"applied_at" json:"applied_at"`
 	ClosesAt      *time.Time `firestore:"closes_at" json:"closes_at"`
 	UpdatedAt     time.Time  `firestore:"updated_at" json:"updated_at"`
+	// Event is the job as the owner saw it, copied in when the application
+	// is created, so the apply queue needs no second read.
+	Event    DeliveryEvent `firestore:"event" json:"event"`
+	ClosedAt *time.Time    `firestore:"closed_at,omitempty" json:"closed_at,omitempty"`
 	// TailorRequested marks that tailor.requests was published, so a second
 	// shortlist does not publish again.
 	TailorRequested bool `firestore:"tailor_requested" json:"-"`

@@ -169,6 +169,10 @@ func main() {
 	}
 	labTopic := ps.Publisher(env("LAB_TOPIC", "lab.runs"))
 	defer labTopic.Stop()
+	eventsTopic := ps.Publisher(env("EVENTS_TOPIC", "events.raw"))
+	defer eventsTopic.Stop()
+	tailorTopic := ps.Publisher(env("TAILOR_TOPIC", "tailor.requests"))
+	defer tailorTopic.Stop()
 
 	concepts, err := steer.Load(env("CONCEPTS_DIR", "/concepts"))
 	if err != nil {
@@ -190,6 +194,7 @@ func main() {
 	// tailor calls Gemini to read the CV, which can take tens of seconds.
 	tailorURL := env("TAILOR_URL", "http://tailor:8005")
 	svc.Tailor = &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
+	svc.Events, svc.TailorReq = psPublisher{eventsTopic}, psPublisher{tailorTopic}
 
 	// The GCS emulator may still be starting under compose.
 	for i := 0; ; i++ {

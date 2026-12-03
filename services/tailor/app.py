@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import cvparse
 import cvprofile
 from llm import LLM, Gemini
 
@@ -45,7 +46,10 @@ def parse(body: ParseIn, llm: LLM = Depends(get_llm)):
         return error(400, "invalid", "tex is empty")
     if len(body.tex.encode()) > MAX_TEX_BYTES:
         return error(400, "invalid", "tex is larger than 200 KB")
-    return cvprofile.parse(body.tex, llm)
+    try:
+        return cvprofile.parse(body.tex, llm)
+    except cvparse.ParseError as e:
+        return error(400, "invalid", str(e))
 
 
 if __name__ == "__main__":
