@@ -129,3 +129,30 @@ func orth(v, u []float64) []float64 {
 	n, _ := vec.Normalize(out)
 	return n
 }
+
+// A base blended toward a target role before 2026-12-03 is rewritten to
+// the CV at start (MigrateSpokes), once; a CV base is left alone.
+func TestStartupRewritesABlendedBase(t *testing.T) {
+	e := testutil.New()
+	c := cvVector(e)
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.Core.MigrateSpokes(ctx); err != nil || n != 0 {
+		t.Fatalf("CV base rewritten: %d %v", n, err)
+	}
+	old := orth(testutil.Toward(c, 0.5, 31), testutil.RandUnit(5))
+	if err := e.Blob.Put(ctx, "subs/"+p.SubID+"/base.f32", vec.EncodeF32(old)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.Core.MigrateSpokes(ctx); err != nil || n != 1 {
+		t.Fatalf("blended base: %d %v", n, err)
+	}
+	if base := storedBase(t, e, p.SubID); !near(vec.Dot(base, c), 1) {
+		t.Fatalf("base·cv = %v", vec.Dot(base, c))
+	}
+	if n, _ := e.Core.MigrateSpokes(ctx); n != 0 {
+		t.Fatalf("rewrote again: %d", n)
+	}
+}
