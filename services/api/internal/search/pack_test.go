@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sync/atomic"
@@ -183,5 +184,17 @@ func TestBadPackIsIgnored(t *testing.T) {
 	got, err := newArchive(e).Recent(ctx, 2)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("%d jobs %v", len(got), err)
+	}
+}
+
+// Archived Workable jobs carry padded company names (e2e F9); reads
+// collapse them.
+func TestCompanyNameTrimmedOnRead(t *testing.T) {
+	var j Job
+	if err := json.Unmarshal([]byte(`{"event_id":"w","company":{"id":"acme","name":"\n    Acme  Robotics\n  "}}`), &j); err != nil {
+		t.Fatal(err)
+	}
+	if j.Company.Name != "Acme Robotics" || j.Company.ID != "acme" {
+		t.Fatalf("%+v", j.Company)
 	}
 }

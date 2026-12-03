@@ -413,3 +413,19 @@ func TestJR69Bundle(t *testing.T) {
 		t.Fatal("labels outlived the profile")
 	}
 }
+
+// e2e F1: the web reads the Job radar's dial ids from the api instead of
+// hard-coding ones the api drops.
+func TestConceptsByRadar(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	job := h.do("GET", "/concepts?radar=job", nil, creds{user: "alice"})
+	if job.Code != 200 || !strings.Contains(job.Body.String(), `"ml_ai"`) || !strings.Contains(job.Body.String(), `"startup"`) {
+		t.Fatalf("job radar %d %s", job.Code, job.Body)
+	}
+	if res := h.do("GET", "/concepts", nil, creds{user: "alice"}); res.Code != 200 || strings.Contains(res.Body.String(), `"ml_ai"`) {
+		t.Fatalf("default radar %d %s", res.Code, res.Body)
+	}
+	if res := h.do("GET", "/concepts?radar=x", nil, creds{user: "alice"}); res.Code != 400 {
+		t.Fatalf("bad radar %d", res.Code)
+	}
+}

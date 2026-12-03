@@ -44,6 +44,20 @@ type Company struct {
 	Name string `json:"name"`
 }
 
+// UnmarshalJSON collapses the name's whitespace: every Workable feed job
+// archived before ingest trimmed its fields (e2e F9) carries a name padded
+// with newlines, and archived jobs are only rewritten when republished.
+func (c *Company) UnmarshalJSON(b []byte) error {
+	type plain Company // no methods: avoids recursion
+	var q plain
+	if err := json.Unmarshal(b, &q); err != nil {
+		return err
+	}
+	q.Name = strings.Join(strings.Fields(q.Name), " ")
+	*c = Company(q)
+	return nil
+}
+
 // Lister lists object names under a prefix. blob.Store has no listing, and
 // only the archive needs it.
 type Lister interface {
