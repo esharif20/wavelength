@@ -404,14 +404,26 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 
 /* Job Radar. */
 .dial { display: flex; flex-direction: column; gap: 6px; }
-.dial-track { position: relative; height: 28px; cursor: pointer; touch-action: none; }
+.dial-track { position: relative; height: 28px; cursor: pointer; touch-action: none; container-type: inline-size; }
 .dial-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; background: var(--line-mid); }
 .dial-track.is-off { cursor: not-allowed; opacity: .55; }
-.dial-fill { position: absolute; left: 0; top: 13px; height: 2px; background: var(--active); }
+/* Spaceship S3: fill and thumb follow --p (0..1) by scale and translate in the track's own width (cqw), so a drag
+   changes one custom property and never forces layout. The ghost nudge and the pending ring animate transform,
+   which composes with translate. */
+.dial-fill { position: absolute; left: 0; top: 13px; height: 2px; width: 100%; background: var(--active); transform-origin: left center; scale: var(--p, 0) 1; }
+.dial-grad { position: absolute; left: 0; top: 17px; width: 100%; height: 10px; overflow: visible; pointer-events: none; }
+.dial-grad line { stroke: var(--line-mid); stroke-width: 1px; }
+.dial-grad line.is-major { stroke: var(--ink-soft); }
+.dial-numerals { position: relative; height: 14px; font-size: 11px; line-height: 14px; color: var(--ink-soft); }
+.dial-numerals > span { position: absolute; top: 0; translate: -50% 0; }
+.dial-numerals > span:first-child { translate: 0 0; }
+.dial-numerals > span:last-child { translate: -100% 0; }
+.dial-readout { color: var(--ink); transition: color var(--settle, 300ms) linear; }
+.dial-readout[data-live] { color: var(--route-text); transition: none; }
 .dial-tick { position: absolute; top: 8px; width: 2px; height: 12px; margin-left: -1px; background: var(--line-mid); }
 .dial-tick.is-fault { background: var(--fault); height: 16px; }
 .dial-tick.is-warn { background: var(--route); height: 16px; }
-.dial-thumb { position: absolute; top: 4px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--primary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--primary); transition: left var(--d-instant) linear; }
+.dial-thumb { position: absolute; top: 4px; left: 0; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--primary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--primary); translate: calc(var(--p, 0) * 100cqw) 0; transition: translate var(--d-instant) linear; }
 .dial-thumb:focus-visible { outline: 2px solid var(--active); outline-offset: 3px; }
 .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 104px; padding: 16px; border: 1px dashed var(--line); background: var(--tint); color: var(--ink); cursor: pointer; text-align: center; transition: background-color var(--d-instant) linear, border-color var(--d-instant) linear; }
 .dropzone.is-over, .dropzone:hover { border-color: var(--active); background: var(--select); }
