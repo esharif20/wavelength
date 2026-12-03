@@ -105,6 +105,7 @@ function sampleNote(j: InboxItem | undefined, p: Profile): { text: string; unsup
 }
 
 export function createSampleStore(): JobsApi {
+  let kit = { prompt: "", example: "", doc_template: "" };
   let profile: Profile | null = clone(SAMPLE_PROFILE);
   let tex = SAMPLE_TEX;
   // The calibrated bar is 0.69; the sample is scored against it like real data.
@@ -355,6 +356,23 @@ export function createSampleStore(): JobsApi {
     async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
     async taste() { need(); return delay(await mockTaste(), 200); },
+    async coverKit() { need(); return delay({ ...kit }); },
+    async setCoverKit(k) {
+      need();
+      const m = k.doc_template.match(/docs\.google\.com\/document\/d\/([\w-]{20,100})/);
+      if (k.doc_template && !m && !/^[\w-]{20,100}$/.test(k.doc_template)) throw new ApiRequestError(400, "invalid", "doc_template is a Google Docs link (https://docs.google.com/document/d/...)");
+      kit = { prompt: k.prompt.trim(), example: k.example.trim(), doc_template: m ? m[1] : k.doc_template };
+      return delay({ ...kit });
+    },
+    async checkCover(_id, text) {
+      need();
+      if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");
+      // The sample has no model: a sentence naming a company the sample CV never mentions is the one it flags.
+      const checks = text.split(/(?<=[.!?])\s+/).filter(Boolean).map((t) => /Google|Meta|Amazon/.test(t)
+        ? { text: t, supported: false, unsupported: [t.match(/Google|Meta|Amazon/)![0]] }
+        : { text: t, supported: true, unsupported: [] });
+      return delay({ checks }, 300);
+    },
     async *cover(id, dials, _shown, from) {
       const p = need();
       if (from > 0) yield { type: "cancel" as const, from };
