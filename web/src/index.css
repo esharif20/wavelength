@@ -581,3 +581,6 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   .bench.search > .a-dock { order: 4; max-height: none; }
   .bench.search .a-stage .scroll { overflow: visible; max-height: none; flex: none; }
 }
+
+/* Copy (#34): no one-word last lines in body copy. */
+.t-meta, .t-body { text-wrap: pretty; }

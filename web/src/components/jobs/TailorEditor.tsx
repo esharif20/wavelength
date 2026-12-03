@@ -213,11 +213,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>
+              {p > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
               {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}
               {!step.guard.claim_ok && <span className="pill fault t-label">Claims more than your bullet</span>}
               {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
-              {linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
+              {p > 0 && linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
             </div>
             {p > 0 && step.draws_on && (drawsText
               ? <p className="t-meta stream m-0 mt-1"><span className="land" key={drawsText}>Draws on: <span className="text-ink">{drawsText}</span> <span className="t-data">({step.draws_on.score.toFixed(2)})</span></span></p>

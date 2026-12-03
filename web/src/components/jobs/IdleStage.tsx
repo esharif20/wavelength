@@ -77,7 +77,7 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
         ))}
       </div>
       <p className="t-meta pointer-events-none absolute bottom-3 left-1/2 m-0 -translate-x-1/2 text-center" aria-live="polite">
-        {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Hover a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
+        {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Select a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
       </p>
       {fill && (narrow
         ? <div className="absolute left-2 right-2 top-2 z-[4]"><FillCounts fill={fill} compact /></div>

@@ -444,7 +444,7 @@ describe("Search, sweep and market", () => {
     expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
     expect(await screen.findByText(/removed by your rules/)).toBeInTheDocument();
     expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Show all" }));
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Everything" }));
     await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
     expect(within(table).getAllByText(/^Below bar by 0\.\d\d$/).length).toBeGreaterThan(0);
     const q = screen.getByLabelText("What are you looking for?");

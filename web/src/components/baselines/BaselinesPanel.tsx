@@ -65,7 +65,7 @@ function Headline({ name, stats }: { name: string; stats: BaselineStats }) {
   return (
     <section aria-label={`Against ${name}`} className="flex flex-col gap-2 border p-3 bg-panel" style={{ borderColor: "var(--line-soft)" }}>
       <span className="t-label">{name}</span>
-      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
         <Stat label="Had first" value={stats.had_first} suffix={` of ${stats.seen}`} />
         <Stat label="Missed" value={stats.missed} />
       </div>
