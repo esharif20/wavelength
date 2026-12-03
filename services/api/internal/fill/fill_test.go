@@ -84,6 +84,10 @@ func TestFillRulesBarCapAndStats(t *testing.T) {
 	if got := ids(dry.Picks); got != "best,ml,third,fourth,undated" {
 		t.Fatalf("dry picks %s", got)
 	}
+	// JR-51 count first: every open job by role type, before rules.
+	if b := st.ByRoleType; b["junior"] != 8 || b["experienced"] != 1 || len(b) != 2 {
+		t.Fatalf("by_role_type %v", b)
+	}
 	if ds, _ := e.Store.ListDeliveries(ctx, sub.ID, 50); len(ds) != 0 {
 		t.Fatalf("dry run delivered %d", len(ds))
 	}
@@ -125,6 +129,9 @@ func TestRetag(t *testing.T) {
 	got := Retag("Senior Data Engineer", map[string]string{"seniority": "junior", "field": "software", "country": "GB"})
 	if got["seniority"] != "senior" || got["field"] != "data" || got["country"] != "GB" {
 		t.Fatalf("%v", got)
+	}
+	if r := Retag("Graduate Engineer", nil)["role_type"]; r != "graduate" {
+		t.Fatalf("role_type %q", r)
 	}
 	keep := Retag("Wizard", map[string]string{"seniority": "junior", "field": "software"})
 	if keep["seniority"] != "junior" || keep["field"] != "software" {

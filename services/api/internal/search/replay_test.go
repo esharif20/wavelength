@@ -106,3 +106,59 @@ func TestReplayDiffJR44(t *testing.T) {
 		}
 	}
 }
+
+// TestReplayDiffJR51 prints the top 20 with no role types and with the
+// owner's choice (graduate only), plus counts per role type.
+func TestReplayDiffJR51(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	q := testutil.RandUnit(42)
+	e.Embed.Vectors["graduate software engineer"] = q
+	a := newArchive(e)
+	jobs := replayJobs(q, e.Clock.Now().Add(20*24*time.Hour))
+	for d := 19; d >= 0; d-- {
+		for _, x := range jobs {
+			if x.arrive == d {
+				if err := a.Put(ctx, x.j); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		e.Clock.Add(24 * time.Hour)
+	}
+	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	none, grad := []string{}, []string{"graduate"}
+	before, err := s.Search(ctx, "alice", Query{Text: "graduate software engineer", RoleTypes: &none})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.Search(ctx, "alice", Query{Text: "graduate software engineer", RoleTypes: &grad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, r := range before.Results {
+		counts[WithRole(r.Title, map[string]string{"seniority": "junior"})["role_type"]]++
+	}
+	line := func(rs []Result) string {
+		var b []string
+		for i, r := range rs {
+			if i == 20 {
+				break
+			}
+			b = append(b, fmt.Sprintf("%s(%.2f)", r.EventID, r.Score))
+		}
+		return strings.Join(b, " ")
+	}
+	t.Logf("no role types top20: %s", line(before.Results))
+	t.Logf("graduate     top20: %s", line(after.Results))
+	t.Logf("counts: shown %d -> %d, hidden %d -> %d; by role type (30d, before) %v", len(before.Results), len(after.Results), before.Hidden, after.Hidden, counts)
+	for _, r := range after.Results {
+		if !strings.Contains(r.Title, "Graduate") {
+			t.Fatalf("graduate list shows %q", r.Title)
+		}
+	}
+}
