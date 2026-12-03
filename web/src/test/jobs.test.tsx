@@ -1108,12 +1108,22 @@ describe("Gmail accounts (JR-70)", () => {
     await u.click(within(box).getByRole("button", { name: "Add a Gmail account" }));
     expect(within(box).getByRole("link", { name: "Open setup" })).toHaveAttribute("href");
     expect(within(box).getByRole("list", { name: "Add a Gmail account" }).querySelectorAll("li")).toHaveLength(3);
-    await u.type(within(box).getByRole("textbox", { name: "Account label" }), "Work");
-    await u.click(within(box).getByRole("button", { name: "Make token" }));
-    await waitFor(() => expect(sent("POST", "/email-ingest/accounts")[0]?.body).toEqual({ label: "Work" }));
-    const tok = (await within(box).findByLabelText("Gmail account token")) as HTMLInputElement;
-    expect(tok.value).toMatch(/^[0-9a-f]{48}$/);
-    await u.click(within(box).getByRole("button", { name: "I've pasted it" }));
+    // A wrong address is stopped before it is sent; the existing one is refused by the api (409).
+    await u.type(within(box).getByRole("textbox", { name: "Gmail address" }), "not-an-address");
+    await u.click(within(box).getByRole("button", { name: "Add account" }));
+    expect(await within(box).findByText(/exactly as Google shows it/)).toBeInTheDocument();
+    expect(sent("POST", "/email-ingest/accounts")).toHaveLength(0);
+    await u.clear(within(box).getByRole("textbox", { name: "Gmail address" }));
+    await u.type(within(box).getByRole("textbox", { name: "Gmail address" }), "alex.example@gmail.com");
+    await u.click(within(box).getByRole("button", { name: "Add account" }));
+    expect(await within(box).findByText(/already connected/)).toBeInTheDocument();
+    await u.clear(within(box).getByRole("textbox", { name: "Gmail address" }));
+    await u.type(within(box).getByRole("textbox", { name: "Gmail address" }), "work.example@gmail.com");
+    await u.type(within(box).getByRole("textbox", { name: "Account label (optional)" }), "Work");
+    await u.click(within(box).getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(sent("POST", "/email-ingest/accounts").at(-1)?.body).toEqual({ label: "Work", address: "work.example@gmail.com" }));
+    // Keyless: no token panel, the address shows on the row, and there is nothing to rotate for it.
+    expect(await within(box).findByText(/work\.example@gmail\.com/)).toBeInTheDocument();
     expect(within(box).queryByLabelText("Gmail account token")).toBeNull();
     expect(await within(box).findByRole("button", { name: "Three accounts is the most" })).toBeDisabled();
   });
