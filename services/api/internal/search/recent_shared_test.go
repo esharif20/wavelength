@@ -61,3 +61,64 @@ func TestRecentSharesOneScan(t *testing.T) {
 		t.Fatalf("put not seen: %d", len(js))
 	}
 }
+
+// JR-66: a sweep lands jobs one Put at a time, and each Put used to throw
+// the shared scan away, so a new search rescanned. Puts now merge into the
+// cached result: no new listing, the same answer a rescan gives (latest
+// state per event, closings keep the open vector, newest first), jobs
+// outside the window stay out, and a new UTC day rescans.
+func TestPutsMergeIntoTheSharedScan(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	l := &slowLister{MemLister: MemLister{e.Blob}}
+	a := &Archive{Blob: e.Blob, Lister: l, Now: e.Clock.Now}
+	now := e.Clock.Now()
+	for i, id := range []string{"a", "b"} {
+		if err := a.Put(ctx, Job{EventID: id, Lifecycle: "opened", Vector: testutil.RandUnit(uint64(i + 1)), ArrivedAt: now.Add(-time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.Recent(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	lists := l.calls.Load()
+	e.Clock.Add(time.Minute)
+	puts := []Job{
+		{EventID: "c", Lifecycle: "opened", Vector: testutil.RandUnit(3), ArrivedAt: e.Clock.Now()},
+		{EventID: "a", Lifecycle: "closed", ArrivedAt: e.Clock.Now()},
+		{EventID: "old", Lifecycle: "opened", Vector: testutil.RandUnit(4), ArrivedAt: now.AddDate(0, 0, -20)},
+	}
+	for _, j := range puts {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := a.Recent(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.calls.Load() != lists {
+		t.Fatalf("rescanned: %d -> %d lists", lists, l.calls.Load())
+	}
+	fresh := &Archive{Blob: e.Blob, Lister: MemLister{e.Blob}, Now: e.Clock.Now}
+	want, err := fresh.Recent(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || len(want) != 3 {
+		t.Fatalf("got %d want %d", len(got), len(want))
+	}
+	for i := range got {
+		if got[i].EventID != want[i].EventID || got[i].Lifecycle != want[i].Lifecycle || len(got[i].Vector) != len(want[i].Vector) {
+			t.Fatalf("%d: merged %+v rescan %+v", i, got[i].EventID+"/"+got[i].Lifecycle, want[i].EventID+"/"+want[i].Lifecycle)
+		}
+	}
+	if got[0].EventID != "a" || got[0].Lifecycle != "closed" || len(got[0].Vector) == 0 {
+		t.Fatalf("closing first, keeping the vector: %+v", got[0].EventID)
+	}
+	// Midnight moves the window: rescan.
+	e.Clock.Add(24 * time.Hour)
+	if _, err := a.Recent(ctx, 7); err != nil || l.calls.Load() == lists {
+		t.Fatal("no rescan on a new day")
+	}
+}

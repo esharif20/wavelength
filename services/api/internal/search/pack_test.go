@@ -115,8 +115,9 @@ func TestSealedPackAnswersWithoutListing(t *testing.T) {
 	if js, err := cold.Recent(ctx, 2); err != nil || cl.calls != 1 || !hasJob(js, "fresh") {
 		t.Fatalf("own put: %d lists, err %v", cl.calls, err)
 	}
-	// After TodayTTL today is listed again.
-	e.Clock.Add(TodayTTL)
+	// Once the shared result expires (RecentTTL, longer than TodayTTL)
+	// today is listed again.
+	e.Clock.Add(RecentTTL)
 	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 2 {
 		t.Fatalf("after ttl: %d lists", cl.calls)
 	}
