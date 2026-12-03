@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials } from "../../lib/cover";
+import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter } from "../../lib/spaceship/writer";
@@ -38,8 +38,10 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, variants, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
+  /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
+  variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** The saved letter's header, greeting, sign-off and length checks. */
   initialLetter?: CoverLetterFrame | null;
   /** The saved letter's claim check, sentence by sentence. */
@@ -96,7 +98,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
     const w = createWriter({
       root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
-      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"),
+      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"),
     }, {
       dimensions: DIMENSIONS,
       initial,
@@ -104,6 +106,17 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
       unsupported: () => {
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
+      },
+      variants: variants && ((before, ending, signal) => variants(dialsOf(baseRef.current, []), before, ending, signal)),
+      onVariant: (at, v) => {
+        // The taken ending's own claim check marks its sentence (no new call).
+        const spans = sentenceSpans(writer.current?.text() ?? "");
+        const i = spans.findIndex((sp) => at < sp.end);
+        if (i < 0) return;
+        if (v.supported) { claims.current.delete(i); backed.current.add(i); }
+        else { claims.current.set(i, `No CV bullet or line in the ad shows ${v.unsupported.join(", ") || "this claim"}.`); backed.current.delete(i); }
+        flag();
+        setChecked(claims.current.size);
       },
       backed: () => {
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
@@ -201,8 +214,9 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
             <path className="sp-future-links" />
             <path className="sp-tuned-link" />
           </svg>
+          <div className="sp-scrub" hidden aria-live="polite" />
           <button type="button" className="knob sp-main"
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs." />
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs. Hold still, or press V, for other endings of this sentence." />
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>

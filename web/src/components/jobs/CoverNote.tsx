@@ -45,7 +45,13 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         </div>
       ) : (
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
-          write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)} />
+          write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)}
+          variants={async (d, before, ending, signal) => {
+            for await (const e of api.coverEdit(eventId, d, { mode: "variants", from: before, after: ending }, signal)) {
+              if (e.type === "variants") return { variants: e.variants, ...(e.reason ? { reason: e.reason } : {}) };
+            }
+            return { variants: [] };
+          }} />
       )}
       {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
         // Only the tone spokes move the writer's base dials; the writer rewrites past its knob when they change.

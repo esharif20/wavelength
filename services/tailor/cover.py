@@ -48,7 +48,9 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # note: write or continue the note. prefetch: the same, but the api does not store it (a dwell pre-write).
 # sentence: rewrite one sentence between `prefix` and `after`. restore: store `prefix` as the note, no model call
 # (Undo of a rewrite, or a swap to a pre-written band); its sentences' checks come from the stored ones.
-MODES = ("note", "prefetch", "sentence", "restore")
+MODES = ("note", "prefetch", "sentence", "restore", "variants")
+VARIANTS = 4
+VARIANT_TOKENS = 4 * SENTENCE_TOKENS
 
 SYSTEM = (
     "You write the body of a cover letter for one job in the applicant's own voice, from their CV "
@@ -235,7 +237,7 @@ class Note:
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
-        if self.mode == "sentence":
+        if self.mode in ("sentence", "variants"):
             p += "\n\n" + _tone(self.dials)
         elif self.owner_prompt.strip():
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
@@ -252,6 +254,12 @@ class Note:
                   "exactly one sentence of about 30 words to go between them, in the style above, that reads on "
                   "from before and into after without repeating them. Output only that sentence:\n"
                   + json.dumps({"before": self.before, "after": self.after}, ensure_ascii=False))
+        elif self.mode == "variants":
+            p += (f"\n\nThe note up to the reader's knob, and how its sentence ends now (JSON). Write {VARIANTS} "
+                  "different endings for that sentence, each continuing from exactly where before stops and ending "
+                  "the sentence, in the style above. Vary the wording, the emphasis or which CV fact it uses; do "
+                  "not repeat the current ending. One ending per line, nothing else:\n"
+                  + json.dumps({"before": self.before, "ending": self.after}, ensure_ascii=False))
         elif self.prefix.strip():
             p += ("\n\nThe note so far (JSON string). Continue it from exactly where it stops, in "
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
@@ -407,6 +415,51 @@ def _one_sentence(note: Note) -> Iterator[str]:
     yield _done(note, (note.before + gap(note.before, s) + s + gap(s, note.after) + note.after).strip())
 
 
+def _variants(note: Note) -> Iterator[str]:
+    """The scrubber: up to four endings for the sentence at the knob, in one call, each claim-checked as the whole
+    sentence it makes. The fast model writes them only with two of its minute's calls to spare (live rewrites come
+    first); without the fast model, Gemini does (one cover call). Nothing is stored."""
+    gate = getattr(note.d, "fast", None)
+    provider, reason = None, None
+    raw = ""
+    if gate is not None:
+        if gate.spare() < 2:
+            reason = "rate_limited"
+        else:
+            c = letter.contact(note._cv_tex)
+            try:
+                raw = "".join(gate.stream(fastmod.redact(note.prompt(), c), fastmod.redact(SYSTEM, c), VARIANT_TOKENS))
+                provider = "cerebras"
+            except fastmod.Fallback as e:
+                reason = e.reason
+            except LLMError as e:
+                log.warning("cover variants: %s", e)
+                reason = "error"
+    else:
+        raw = "".join(note.d.cover_llm.stream(note.prompt(), SYSTEM, VARIANT_TOKENS))
+        provider = "gemini"
+    current = re.sub(r"\s+", " ", note.after).strip().lower()
+    out: list[str] = []
+    for line in raw.splitlines():
+        t = letter.clean(re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", line)).strip().strip('"')
+        if not t or len(t) > 400 or t.lower() == current or t in out:
+            continue
+        out.append(t)
+        if len(out) == VARIANTS:
+            break
+    # The words of the sentence before the knob, so each ending is checked as the sentence it makes.
+    ends = list(re.finditer(r"[.!?][\"')\]]*\s+", note.before))
+    head = note.before[ends[-1].end():] if ends else note.before
+    head = head.lstrip()
+    if head and not head[-1].isspace():
+        head += " "
+    checks = note.check([head + t for t in out]) if out else []
+    yield _sse("variants", {"variants": [{"text": t, "supported": c["supported"], "unsupported": c["unsupported"]}
+                                         for t, c in zip(out, checks)],
+                            **({"reason": reason} if reason else {}), "provider": provider})
+    yield _sse("done", {"cap": _cap(note)})
+
+
 def stream(note: Note) -> Iterator[str]:
     """SSE text. The first Gemini call is taken (and the cap counted) on the first next(), so the
     caller can turn a spent cap or a dead model into an HTTP error before any output."""
@@ -415,6 +468,9 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "sentence":
         yield from _one_sentence(note)
+        return
+    if note.mode == "variants":
+        yield from _variants(note)
         return
     paras = sentences(note.prefix) if note.prefix.strip() else []
     continuing = bool(paras) and not note.prefix.endswith("\n\n")

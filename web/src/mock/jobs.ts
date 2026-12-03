@@ -61,7 +61,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
           let reqs: string[] = [];
-          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" ? b.mode : null;
+          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" ? b.mode : null;
           // A sentence rewrite is numbered from its own sentence 0, like the tailor service sends it.
           if (mode === "sentence") current = "";
           const events = mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
@@ -76,6 +76,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             } else if (e.type === "requirements") reqs = e.list;
             // As the tailor service sends them: positions within the paragraph, the requirements alongside.
             else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) }] }));
+            else if (e.type === "variants") c.enqueue(frame("variants", { variants: e.variants, provider: e.provider ?? null, ...(e.reason ? { reason: e.reason } : {}) }));
             else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
             else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter }));
           }
@@ -105,6 +106,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       return run("GET", `/baselines?days=${days}`, undefined, () => store().baselines(days));
     }),
     http.get(`${base}/market/next`, () => run("GET", "/market/next", undefined, () => store().marketNext())),
+    http.get(`${base}/market/families`, () => run("GET", "/market/families", undefined, () => store().marketFamilies())),
     http.get(`${base}/market`, ({ request }) => {
       const scope = (new URL(request.url).searchParams.get("scope") ?? "seen") as "seen";
       return run("GET", `/market?scope=${scope}`, undefined, () => store().market(scope));

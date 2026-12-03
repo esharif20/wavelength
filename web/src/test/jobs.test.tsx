@@ -19,6 +19,7 @@ import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 import { clearCached } from "../lib/searchcache";
 import { replayTour } from "../components/jobs/JobsTour";
+import { askHref } from "../components/jobs/RoleFamilies";
 import { resetCoverage } from "../components/jobs/CoverageLine";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
@@ -735,9 +736,38 @@ describe("Search, sweep and market", () => {
     expect(within(sweep).getByRole("button", { name: "Check now" })).toBeDisabled();
   });
 
+  it("shows role families with the skills your CV covers lit, and a missing one opens the editor with it named", async () => {
+    await at("#/search");
+    const fams = await store.marketFamilies();
+    const list = await screen.findByRole("list", { name: "Role families" });
+    const cards = within(list).getAllByRole("listitem").filter((li) => li.classList.contains("fam"));
+    expect(cards).toHaveLength(fams.families.length);
+    const f = fams.families[0];
+    const card = within(list).getByRole("listitem", { name: f.name });
+    expect(card).toHaveTextContent(`${f.week} this week`);
+    expect(within(card).getByRole("img", { name: new RegExp(`^${f.name}: jobs posted per day over 28 days`) })).toBeInTheDocument();
+    // Covered skills are plain lit chips; missing ones are links to the editor.
+    const links = within(card).getAllByRole("link");
+    expect(links).toHaveLength(f.skills.filter((s) => !s.covered).length);
+    const miss = f.skills.find((s) => !s.covered && s.lift > 0)!;
+    const link = within(card).getByRole("link", { name: new RegExp(`^${miss.skill}.*lifts ${miss.lift} jobs? over your bar`) });
+    expect(link).toHaveAttribute("href", askHref(miss.skill, miss.lift, f.name));
+    expect(sent("GET", "/market/families")).toHaveLength(1);
+    // Switching to Skills and back costs no second fetch.
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("tab", { name: "Skills" }));
+    await u.click(screen.getByRole("tab", { name: "Families" }));
+    expect(sent("GET", "/market/families")).toHaveLength(1);
+    await u.click(link);
+    const strip = (await screen.findByText("Name it in a bullet where you used it.")).closest("p")!;
+    expect(strip).toHaveTextContent(new RegExp(`^${miss.skill}\\+${miss.lift} ${f.name} jobs? over your bar`));
+  });
+
   it("ranks skills by companies asking, marks CV coverage, and a skill searches the jobs asking", async () => {
     await at("#/search");
     const u = userEvent.setup();
+    // Families is the Market's first tab; the skill table is the second.
+    await u.click(await screen.findByRole("tab", { name: "Skills" }));
     const market = await screen.findByRole("table", { name: /Skills by companies asking/ });
     const m = await store.market("seen");
     const rows = within(market).getAllByRole("row").slice(1);
@@ -894,6 +924,37 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.keyboard("{End}"); // already at the end: same dials, no new stream
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(2);
+  }, 20000);
+
+  it("Cover v2 scrubber: V on the knob offers checked endings for its sentence, diffed; Enter takes one in place", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
+    knobOf(stage).focus();
+    await u.keyboard("v");
+    const panel = stage.querySelector(".sp-scrub") as HTMLElement;
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    const req = log.find((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants")!;
+    expect(req.body).toMatchObject({ mode: "variants", from: "", after: expect.stringMatching(/^I am applying for the .+\.$/) });
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    // The fourth names a company the CV never mentions: its slot and line say so, and the diff marks the swap.
+    expect(panel.querySelector("[aria-current]")).toHaveTextContent("4");
+    expect(panel).toHaveTextContent("not in your CV or the ad: Google");
+    expect([...panel.querySelectorAll("ins")].map((n) => n.textContent).join(" ")).toMatch(/Google/);
+    expect(panel.querySelectorAll("del").length).toBeGreaterThan(0);
+    await u.keyboard("{ArrowLeft}{Enter}");
+    expect(panel).not.toBeVisible();
+    await u.keyboard("{End}");
+    expect(all()).toMatch(/^ran in production for two years with no data loss\. In my last role/);
+    // Escape keeps the text as it is.
+    await u.keyboard("{Home}v");
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    await u.keyboard("{ArrowRight}{Escape}{End}");
+    expect(all()).toMatch(/^ran in production for two years/);
   }, 20000);
 
   it("Cover v2: Focus fills the screen and Esc leaves it", async () => {

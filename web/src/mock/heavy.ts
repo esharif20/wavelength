@@ -53,3 +53,24 @@ export async function heavyProfile(api: JobsApi) {
   await api.patchProfile({ weights: { ...cur.weights, ...w }, stretch: 0.3 });
   await api.putLearn(["Rust", "CUDA", "Ray", "eBPF"]).catch(() => {});
 }
+
+// Ten families (the build's most) of 14 skills, long names, so the Families grid is traced at its ceiling.
+const FAMILY_NAMES = ["Backend Engineer", "Machine Learning Engineer", "Site Reliability and Platform Engineer", "Data Engineer", "Security Engineer",
+  "Forward Deployed Engineer", "Frontend Engineer", "Data Scientist", "Engineering Manager", "Research Engineer, Large Language Models"];
+export function heavyFamilies(api: JobsApi) {
+  const have = new Set(SKILLS.slice(0, 20).map((s) => s.toLowerCase()));
+  api.marketFamilies = async () => ({
+    built: new Date().toISOString(), threshold: 0.62,
+    families: FAMILY_NAMES.map((name, f) => {
+      const trend = Array.from({ length: 28 }, (_, d) => 4 + ((d * 7 + f * 5) % 11) + Math.round(d / (3 + f)));
+      return {
+        id: `fam-${f}`, name, jobs: 420 - f * 31, week: trend.slice(-7).reduce((a, b) => a + b, 0), trend, above: Math.max(0, 25 - f * 3),
+        skills: Array.from({ length: 14 }, (_, k) => {
+          const skill = SKILLS[(f * 5 + k * 3) % SKILLS.length];
+          const covered = have.has(skill.toLowerCase());
+          return { skill, jobs: 300 - k * 17, covered, best_score: covered ? 0.81 : 0.3, lift: covered ? 0 : (f + k) % 9, rising: k >= 11 };
+        }),
+      };
+    }),
+  });
+}

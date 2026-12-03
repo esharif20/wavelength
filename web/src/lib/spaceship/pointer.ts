@@ -159,6 +159,9 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     frame ??= requestAnimationFrame(tick)
   }
 
+  let underAt = { x: NaN, y: NaN }
+  let underEl: Element | null = null
+
   function tick(now: number) {
     frame = undefined
     // The layer covers the viewport, as Spaceship's does, but only the writer's box of it shows. A transformed
@@ -177,7 +180,13 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0
     last = now
     const isOnPage = hand.x >= 0
-    const under = isOnPage ? document.elementFromPoint(hand.x, hand.y) : null
+    // Hit-testing is a layout read: only when the hand moved, and not while something is being dragged (the zone
+    // does not change under a held knob).
+    if (isOnPage && (hand.x !== underAt.x || hand.y !== underAt.y) && !isDragging()) {
+      underAt = { x: hand.x, y: hand.y }
+      underEl = document.elementFromPoint(hand.x, hand.y)
+    }
+    const under = isOnPage ? underEl : null
     const zone = isSteering ? "ahead" : under ? zoneAt(under, hand.x, hand.y) : "other"
     const selecting = isPressed && !isSteering ? selection() : undefined
 
