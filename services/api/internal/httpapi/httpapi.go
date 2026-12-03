@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /applications/{event_id}", s.setApplication)
 	m.HandleFunc("GET /applications", s.listApplications)
 	m.HandleFunc("POST /jobs/paste", s.pasteJob)
+	m.HandleFunc("POST /jobs/capture", s.captureJob)
 	m.HandleFunc("GET /tailorings/{event_id}", s.getTailoring)
 	m.HandleFunc("POST /tailorings/{event_id}/render", s.renderTailoring)
 	m.HandleFunc("GET /companies/watched", s.watchedCompanies)

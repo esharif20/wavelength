@@ -25,8 +25,12 @@ type Mem struct {
 	companies    map[string]map[string]bool
 	devices      map[string]map[string]string // uid -> device id -> token
 	companyNames map[string]string
-	markers      map[string]bool
-	tails        map[string]Tailoring
+	// Boards maps company id to "type:slug" registered by RegisterBoard.
+	Boards  map[string]string
+	markers map[string]bool
+	tails   map[string]Tailoring
+	sights  map[string]Sighting
+	seen    map[string]EventSeen
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error
 }

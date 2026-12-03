@@ -34,6 +34,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/auth"
 	"github.com/esharif20/wavelength/services/api/internal/baselines"
 	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/capture"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
@@ -197,7 +198,9 @@ func main() {
 	routerHC := client(ctx, routerURL, 30*time.Second)
 	st := blob.GCS{Bucket: gcs.Bucket(bucket), Name: bucket}
 	idx := &index.Writer{Blob: st, Shards: index.DefaultShards, Workers: names}
-	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC}}
+	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC},
+		// Captured ATS links are read through public APIs only (JR-45).
+		Capture: capture.NewClient()}
 	idx.Drop = svc.SandboxExpired
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
@@ -336,7 +339,7 @@ func main() {
 	}
 	// JR-34 LinkedIn alert emails from the owner's Gmail script (lane gmail).
 	{
-		ei := &emailingest.Service{Index: emailingest.FirestoreIndex{C: fs}, Events: svc.Events, Now: time.Now}
+		ei := &emailingest.Service{Index: emailingest.FirestoreIndex{C: fs}, Events: svc.Events, Now: time.Now, Sightings: store.Firestore{C: fs}}
 		if svc.Skills != nil {
 			ei.Skills = svc.Skills
 		}

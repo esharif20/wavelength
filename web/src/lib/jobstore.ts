@@ -204,6 +204,31 @@ export function createSampleStore(): JobsApi {
       jobs = [item, ...jobs];
       return delay({ event_id }, 300);
     },
+    async captureJob(b) {
+      need();
+      const url = b.url?.trim() ?? "";
+      if (url && !/^https?:\/\//i.test(url)) throw new ApiRequestError(400, "invalid", "url must be http(s)");
+      const lines = (b.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+      const host = url ? new URL(url).hostname.replace(/^www\./, "") : "";
+      // The sample has no network: a link alone stands in for a fetched posting.
+      const title = b.title?.trim() || lines[0] || (host ? `Job from ${host}` : "");
+      const company = b.company?.trim() || lines[1] || host;
+      if (!title) throw new ApiRequestError(400, "invalid", "paste the ad text, or a Greenhouse, Lever, Ashby or Workable link");
+      const state = b.state ?? "new";
+      const event_id = hex(16);
+      const at = b.applied_at ? new Date(b.applied_at).toISOString() : new Date().toISOString();
+      const item: InboxItem = {
+        ...clone(jobs[0]), id: `${need().sub_id}__${event_id}`, event_id, score: 0, replayed: false,
+        event: {
+          ...clone(jobs[0].event), title, url, apply_url: url, source: "capture", published_at: hoursAgo(0),
+          company: { id: company.toLowerCase(), name: company }, requirements: [], responsibilities: [],
+        },
+        requirement_fit: [],
+        application: { state, skip_reason: null, updated_at: new Date().toISOString(), closes_at: null, ...(state === "applied" ? { applied_at: at } : {}) },
+      };
+      jobs = [item, ...jobs];
+      return delay({ event_id, application_id: `${need().sub_id}__${event_id}`, state, title, company, fetched: false }, 300);
+    },
     async setApplication(id, b) {
       const j = find(id);
       const now = new Date().toISOString();

@@ -505,56 +505,106 @@ func (s *Service) PasteJob(ctx context.Context, uid string, in PasteInput) (stri
 	}
 	url := ""
 	if in.URL != nil {
-		// The URL ends up in the ICS feed and in links; CR/LF and other
-		// control characters have no place in it.
-		url = strings.TrimSpace(strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return -1
-			}
-			return r
-		}, *in.URL))
-		if url != "" && !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
-			return "", errf("invalid", "url must be http(s)")
+		var err error
+		if url, err = cleanURL(*in.URL); err != nil {
+			return "", err
 		}
 	}
 	key := "paste:" + hexSum(normWords(in.Company), "|", normWords(in.Title), "|", normWords(in.Text))[:16]
-	eventID := hexSum("job:", key)[:16]
+	a, err := s.addJob(ctx, uid, ownJob{Source: "paste", Key: key, Title: in.Title, Company: in.Company, Text: in.Text, URL: url, State: "new"})
+	return a.EventID, err
+}
+
+// cleanURL keeps an http(s) link. The URL ends up in the ICS feed and in
+// links; CR/LF and other control characters have no place in it.
+func cleanURL(raw string) (string, error) {
+	url := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, raw))
+	if len(url) > 2000 {
+		return "", errf("invalid", "url is over 2000 characters")
+	}
+	if url != "" && !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return "", errf("invalid", "url must be http(s)")
+	}
+	return url, nil
+}
+
+// ownJob is a job the owner added by hand (paste or capture).
+type ownJob struct {
+	Source, Key, Title, Company, CompanyID, Text, URL, Location string
+	PublishedAt                                                 time.Time
+	State                                                       string
+	AppliedAt                                                   *time.Time
+}
+
+// addJob publishes j as an Event and files the owner's application in
+// j.State. An existing application is kept, except that a capture marked
+// applied moves it to applied.
+func (s *Service) addJob(ctx context.Context, uid string, j ownJob) (store.Application, error) {
+	eventID := hexSum("job:", j.Key)[:16]
 	now := s.now().UTC()
-	text := in.Title + "\n" + in.Text
+	pub := j.PublishedAt
+	if pub.IsZero() {
+		pub = now
+	}
+	if j.CompanyID == "" {
+		j.CompanyID = normWords(j.Company)
+	}
+	text := j.Title + "\n" + j.Text
 	// The same sections and skills ingest gives a scraped ad (QA C2); skills
 	// come from the requirements, or the whole ad when it names none.
-	reqs, resps := jobtext.Sections(in.Text)
+	reqs, resps := jobtext.Sections(j.Text)
 	src := reqs
 	if len(src) == 0 {
 		src = []string{text}
 	}
 	skills := s.Skills.Extract(src)
 	ev := map[string]any{
-		"event_id": eventID, "source": "paste", "source_id": eventID, "url": url, "title": in.Title,
-		"text": text, "published_at": now.Format(time.RFC3339), "content_hash": hexSum(text),
-		"kind": "job", "lifecycle": "opened", "canonical_key": key,
-		"company": map[string]string{"id": normWords(in.Company), "name": in.Company},
-		"remote":  "unknown", "seniority": "unknown", "apply_url": url, "requirements": reqs,
+		"event_id": eventID, "source": j.Source, "source_id": eventID, "url": j.URL, "title": j.Title,
+		"text": text, "published_at": pub.Format(time.RFC3339), "content_hash": hexSum(text),
+		"kind": "job", "lifecycle": "opened", "canonical_key": j.Key,
+		"company": map[string]string{"id": j.CompanyID, "name": j.Company},
+		"remote":  "unknown", "seniority": "unknown", "apply_url": j.URL, "requirements": reqs,
 		"responsibilities": resps, "skills": skills,
 		"trace": map[string]string{"published_at": now.Format(time.RFC3339Nano)},
 	}
+	if j.Location != "" {
+		ev["location"] = map[string]string{"raw": j.Location}
+	}
 	b, _ := json.Marshal(ev)
 	defer s.lockUser(uid)()
-	if err := s.putJobText(ctx, eventID, in.Title, in.Company, text, reqs); err != nil {
-		return "", err
+	if err := s.putJobText(ctx, eventID, j.Title, j.Company, text, reqs); err != nil {
+		return store.Application{}, err
 	}
 	if err := s.Events.Publish(ctx, b); err != nil {
-		return "", fmt.Errorf("publish pasted job: %w", err)
+		return store.Application{}, fmt.Errorf("publish %s job: %w", j.Source, err)
 	}
 	id := store.UserDocID(uid, eventID)
-	if _, err := s.Store.GetApplication(ctx, id); err == nil {
-		return eventID, nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "", err
+	a, err := s.Store.GetApplication(ctx, id)
+	switch {
+	case err == nil:
+		if j.State != "applied" || a.State == "applied" {
+			return a, nil
+		}
+	case !errors.Is(err, store.ErrNotFound):
+		return store.Application{}, err
+	default:
+		a = store.Application{ID: id, UID: uid, EventID: eventID,
+			Event: store.DeliveryEvent{Title: j.Title, URL: j.URL, Source: j.Source, PublishedAt: pub.Format(time.RFC3339), Company: j.Company, ApplyURL: j.URL}}
 	}
-	a := store.Application{ID: id, UID: uid, EventID: eventID, State: "new", UpdatedAt: now,
-		Event: store.DeliveryEvent{Title: in.Title, URL: url, Source: "paste", PublishedAt: now.Format(time.RFC3339), Company: in.Company, ApplyURL: url}}
-	return eventID, s.Store.PutApplication(ctx, a)
+	a.State, a.UpdatedAt = j.State, now
+	if j.State == "applied" {
+		at := now
+		if j.AppliedAt != nil {
+			at = *j.AppliedAt
+		}
+		a.AppliedAt = &at
+	}
+	return a, s.Store.PutApplication(ctx, a)
 }
 
 // CV returns the owner's stored .tex source.

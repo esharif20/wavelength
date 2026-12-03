@@ -549,6 +549,9 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 	if err := s.Store.DeletePushMarkers(ctx, uid); err != nil {
 		return err
 	}
+	if err := s.Store.DeleteSightings(ctx, uid); err != nil {
+		return err
+	}
 	s.forgetBullets(uid)
 	if err := s.Store.DeleteProfile(ctx, uid); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err

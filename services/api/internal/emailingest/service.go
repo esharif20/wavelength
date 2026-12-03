@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
 
 	"cloud.google.com/go/firestore"
+
+	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
 // Publisher sends one Event to events.raw.
@@ -34,6 +37,31 @@ type Known struct {
 	Company      struct {
 		Name string `firestore:"name"`
 	} `firestore:"company"`
+	Source      string    `firestore:"source"`
+	PublishedAt string    `firestore:"published_at"`
+	IngestAt    time.Time `firestore:"ingest_at"`
+	// FirstSeen is set once by ingest's first sweep of the job; zero on an
+	// alert's own doc and on docs from before the field.
+	FirstSeen time.Time `firestore:"first_seen"`
+}
+
+// ours is when a sweep first had k: first_seen, or for a board doc from
+// before first_seen existed, its ingest_at. A doc only an alert or a capture
+// wrote is not ours (zero).
+func (k Known) ours() time.Time {
+	switch {
+	case !k.FirstSeen.IsZero():
+		return k.FirstSeen
+	case k.Source != "" && k.Source != "linkedin_alert" && k.Source != "capture":
+		return k.IngestAt
+	}
+	return time.Time{}
+}
+
+// Sightings records which alert jobs Wavelength had first (JR-38a);
+// store.Firestore is one.
+type Sightings interface {
+	CreateSighting(ctx context.Context, s store.Sighting) error
 }
 
 // Index finds stored jobs sharing a SimHash band with a new one.
@@ -70,6 +98,15 @@ type Service struct {
 	Events Publisher
 	Skills Skills
 	Now    func() time.Time
+	// Sightings may be nil (no baseline is recorded).
+	Sightings Sightings
+}
+
+// Alert is who the email belongs to and when it arrived (baseline_at).
+type Alert struct {
+	UID  string
+	From string
+	At   time.Time
 }
 
 // Result says what became of each job in the email.
@@ -85,6 +122,13 @@ type Result struct {
 // server fault the script retries (event ids are stable, so a retry
 // publishes the same Events and the delivery writer drops repeats).
 func (s *Service) Ingest(ctx context.Context, from string, body io.Reader) (Result, error) {
+	return s.IngestAlert(ctx, Alert{From: from}, body)
+}
+
+// IngestAlert is Ingest that also writes one baseline sighting per parsed
+// job (new or duplicate) for a.UID, when a.UID is set.
+func (s *Service) IngestAlert(ctx context.Context, a Alert, body io.Reader) (Result, error) {
+	from := a.From
 	res := Result{Published: []string{}, Duplicates: []string{}}
 	if !SenderOK(from) {
 		return res, ErrSender
@@ -100,9 +144,16 @@ func (s *Service) Ingest(ctx context.Context, from string, body io.Reader) (Resu
 	if err != nil {
 		return res, err
 	}
+	at := a.At
+	if now := s.Now().UTC(); at.IsZero() || at.After(now) {
+		at = now
+	}
 	for _, j := range jobs {
-		id, dup, err := s.one(ctx, j)
+		id, dup, known, err := s.one(ctx, j)
 		if err != nil {
+			return res, err
+		}
+		if err := s.sight(ctx, a.UID, at, id, j, known); err != nil {
 			return res, err
 		}
 		if dup {
@@ -114,20 +165,44 @@ func (s *Service) Ingest(ctx context.Context, from string, body io.Reader) (Resu
 	return res, nil
 }
 
-func (s *Service) one(ctx context.Context, j Job) (string, bool, error) {
+// sight writes the baseline sighting once; a retried email finds it there.
+func (s *Service) sight(ctx context.Context, uid string, at time.Time, id string, j Job, k *Known) error {
+	if s.Sightings == nil || uid == "" {
+		return nil
+	}
+	var first time.Time
+	if k != nil {
+		first = k.ours()
+	}
+	sg := store.NewSighting(uid, id, "linkedin_alert", at, first)
+	sg.CompanyID, sg.Company, sg.Title, sg.CreatedAt = CompanyName(j.Company), j.Company, j.Title, s.Now().UTC()
+	if k != nil && !first.IsZero() {
+		sg.OursSource, sg.PostedAt = k.Source, k.PublishedAt
+	}
+	err := s.Sightings.CreateSighting(ctx, sg)
+	if errors.Is(err, store.ErrExists) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("record sighting: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) one(ctx context.Context, j Job) (string, bool, *Known, error) {
 	place := ReadPlace(j.Location)
 	h := SimHash(j.Company, j.Title, place.City)
 	if s.Index != nil {
 		known, err := s.Index.SharingBand(ctx, Bands(h))
 		if err != nil {
-			return "", false, fmt.Errorf("dedupe lookup: %w", err)
+			return "", false, nil, fmt.Errorf("dedupe lookup: %w", err)
 		}
 		for _, k := range known {
 			if k.Kind != "" && k.Kind != "job" || k.Lifecycle == "closed" {
 				continue
 			}
 			if same(k, j, h) {
-				return k.EventID, true, nil
+				return k.EventID, true, &k, nil
 			}
 		}
 	}
@@ -163,7 +238,7 @@ func (s *Service) one(ctx context.Context, j Job) (string, bool, error) {
 	}
 	data, _ := json.Marshal(ev)
 	if err := s.Events.Publish(ctx, data); err != nil {
-		return "", false, fmt.Errorf("publish alert job: %w", err)
+		return "", false, nil, fmt.Errorf("publish alert job: %w", err)
 	}
 	// Recorded after the publish, so a board posting never collapses into
 	// an Event that did not go out. A failure here is a 5xx: the script
@@ -174,10 +249,10 @@ func (s *Service) one(ctx context.Context, j Job) (string, bool, error) {
 			Remote: place.Remote, At: now}
 		seen.Company.ID, seen.Company.Name = CompanyName(j.Company), j.Company
 		if err := r.Remember(ctx, seen); err != nil {
-			return "", false, fmt.Errorf("record alert job: %w", err)
+			return "", false, nil, fmt.Errorf("record alert job: %w", err)
 		}
 	}
-	return id, false, nil
+	return id, false, nil, nil
 }
 
 // same is ingest's near-duplicate test, plus an exact company and title

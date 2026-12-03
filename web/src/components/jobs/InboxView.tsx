@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
-import { navigate } from "../../lib/route";
+import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
 import { Plus } from "../shell/Icons";
@@ -50,8 +50,6 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
   const [market] = useLoad<Market>((a) => a.market("seen"), api);
   const [said, setSaid] = useState<{ text: string; undo?: () => void } | null>(null);
-  const [paste, setPaste] = useState(false);
-  const pasteOpener = useRef<HTMLElement | null>(null);
   const [fold, setFold] = useState(false);
   const [oldFold, setOldFold] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -161,7 +159,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   return (
     <div className="bench jobs">
       <Panel area="a-list" title="Today" titleId="today-title"
-        actions={<button type="button" className="btn ghost t-tab" onClick={(e) => { pasteOpener.current = e.currentTarget; setPaste(true); }}><Plus />Paste a job</button>}>
+        actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
@@ -178,7 +176,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="scroll flex-1" ref={listRef}>
           {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
-          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing posted in the last {WITHIN_LABEL[within]}. Widen the window, or paste a job you found.</p>}
+          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing posted in the last {WITHIN_LABEL[within]}. Widen the window, or add a job you found.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
             {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
           </ol>
@@ -245,7 +243,6 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
-      {paste && <PasteDialog opener={pasteOpener.current} onClose={(added) => { setPaste(false); if (added) { setSaid({ text: `Added ${added}. It is scored like any other job.` }); reload(); } }} />}
     </div>
   );
 }
@@ -304,51 +301,5 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
         </span>
       </button>
     </li>
-  );
-}
-
-/** A small modal: focus goes in, Escape and Cancel close it, focus returns to the opener. */
-function PasteDialog({ opener: openedBy, onClose }: { opener: HTMLElement | null; onClose(added?: string): void }) {
-  const { api } = useJobs();
-  const first = useRef<HTMLInputElement>(null);
-  const opener = useRef<Element | null>(openedBy ?? document.activeElement);
-  const [f, setF] = useState({ title: "", company: "", url: "", text: "" });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  // Layout effect: focus goes back in the same commit that removes the dialog, not on a later passive flush
-  // (a test or a screen reader that looks right after the dialog closes must already see it on the opener).
-  useLayoutEffect(() => {
-    first.current?.focus();
-    const back = opener.current;
-    return () => { (back as HTMLElement | null)?.focus?.(); };
-  }, []);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!f.title.trim() || !f.company.trim() || f.text.trim().length < 40) { setErr("Add a title, the company and the posting text (at least a few lines)."); return; }
-    setBusy(true); setErr(null);
-    try {
-      await api.paste({ title: f.title.trim(), company: f.company.trim(), text: f.text.trim(), ...(f.url.trim() ? { url: f.url.trim() } : {}) });
-      onClose(f.title.trim());
-    } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't add it."); setBusy(false); }
-  };
-  return (
-    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="paste-title" className="modal" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
-        <div className="panel-head"><h2 id="paste-title" className="t-panel">Paste a job</h2></div>
-        <form className="flex flex-col gap-3 p-4" onSubmit={submit}>
-          <label className="flex flex-col gap-1"><span className="t-label">Job title</span><input ref={first} className="field" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
-          <label className="flex flex-col gap-1"><span className="t-label">Company</span><input className="field" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} /></label>
-          <label className="flex flex-col gap-1"><span className="t-label">Link (optional)</span><input className="field" type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></label>
-          <label className="flex flex-col gap-1"><span className="t-label">Posting text</span>
-            <textarea className="field min-h-[160px]" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} /></label>
-          <p className="t-meta m-0">The posting is cleaned and checked for hidden text before it is scored.</p>
-          {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn ghost t-tab" onClick={() => onClose()}>Cancel</button>
-            <button type="submit" className="btn primary t-tab" disabled={busy}>{busy ? "Adding…" : "Add job"}</button>
-          </div>
-        </form>
-      </div>
-    </div>
   );
 }
