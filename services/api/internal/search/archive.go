@@ -368,6 +368,20 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 	return slices.Clone(f.jobs), f.err
 }
 
+// Warm reports whether Recent(days) answers from memory now. When it does
+// not, it starts the scan in the background, so the next caller is served.
+func (a *Archive) Warm(ctx context.Context, days int) bool {
+	a.mu.Lock()
+	r, ok := a.recent[days]
+	ok = ok && r.day == a.Now().UTC().Format("2006-01-02")
+	busy := a.flights[days] != nil
+	a.mu.Unlock()
+	if !ok && !busy {
+		go func() { _, _ = a.Recent(context.WithoutCancel(ctx), days) }()
+	}
+	return ok
+}
+
 // waitFlights waits for the scans running now (tests: a refresh past
 // RecentTTL runs in the background).
 func (a *Archive) waitFlights() {

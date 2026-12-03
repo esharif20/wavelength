@@ -20,15 +20,22 @@ type User struct {
 }
 
 type Subscription struct {
-	ID            string             `firestore:"-" json:"id"`
-	OwnerUID      string             `firestore:"owner_uid" json:"owner_uid"`
-	Text          string             `firestore:"text" json:"text"`
-	Weights       map[string]float64 `firestore:"weights" json:"weights"`
-	Threshold     float64            `firestore:"threshold" json:"threshold"`
-	BaseVectorURI string             `firestore:"base_vector_uri" json:"-"`
-	IndexVersion  int                `firestore:"index_version" json:"index_version"`
-	CreatedAt     time.Time          `firestore:"created_at" json:"created_at"`
-	UpdatedAt     time.Time          `firestore:"updated_at" json:"updated_at"`
+	ID        string             `firestore:"-" json:"id"`
+	OwnerUID  string             `firestore:"owner_uid" json:"owner_uid"`
+	Text      string             `firestore:"text" json:"text"`
+	Weights   map[string]float64 `firestore:"weights" json:"weights"`
+	Threshold float64            `firestore:"threshold" json:"threshold"`
+	// PickK calibrates a job subscription's Threshold (core.Calibrate): the
+	// bar is the score of its k-th best job of the last 30 days. 0 is the
+	// kind's default k, core.ManualBar keeps Threshold as set. BarN is how
+	// many jobs it was ranked among and BarAt when (nil: never calibrated).
+	PickK         int        `firestore:"pick_k,omitempty" json:"pick_k,omitempty"`
+	BarN          int        `firestore:"bar_n,omitempty" json:"bar_n,omitempty"`
+	BarAt         *time.Time `firestore:"bar_at,omitempty" json:"bar_at,omitempty"`
+	BaseVectorURI string     `firestore:"base_vector_uri" json:"-"`
+	IndexVersion  int        `firestore:"index_version" json:"index_version"`
+	CreatedAt     time.Time  `firestore:"created_at" json:"created_at"`
+	UpdatedAt     time.Time  `firestore:"updated_at" json:"updated_at"`
 	// Kind is "profile" for a Job Radar profile subscription; empty means research.
 	Kind  string `firestore:"kind,omitempty" json:"kind,omitempty"`
 	Rules *Rules `firestore:"rules,omitempty" json:"rules,omitempty"`

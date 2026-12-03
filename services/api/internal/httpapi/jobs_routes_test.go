@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -41,6 +42,7 @@ func jobsHarness(t *testing.T) (*harness, *search.Archive, *int) {
 		Spokes:  &spokes.Service{Core: e.Core, Profiles: ps, Archive: a, Embed: e.Embed},
 	}
 	e.Core.LiveScore = j.Spokes.Scorer // as main.go
+	e.Core.Calibrate = j.Search.CalibrateSub
 	h.srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
 		res, err := j.Fill.Run(ctx, uid, true)
 		return &res.Stats, err
@@ -570,5 +572,38 @@ func TestFreshAccountReadsAreEmpty(t *testing.T) {
 	}
 	if w := h.do("GET", "/profile", nil, creds{user: "bob"}); w.Code != 404 {
 		t.Errorf("/profile: %d", w.Code)
+	}
+}
+
+// POST /admin/calibrate (nightly, Cloud Scheduler; or the owner): warms the
+// archive scan, then recalibrates every job subscription's bar to its k-th
+// best job of the month (core.Recalibrate). A profile saved on a cold
+// instance keeps its bar until then.
+func TestAdminCalibrateRecomputesBars(t *testing.T) {
+	h, a, _ := jobsHarness(t)
+	ctx := context.Background()
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	p, _ := h.e.Store.GetProfile(ctx, "alice")
+	cold := p.Threshold
+	base, err := (&search.Profiles{Store: h.e.Store, Blob: h.e.Blob, Concepts: testutil.Concepts()}).Load(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 80 {
+		j := search.Job{EventID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Graduate Engineer %02d", i), Lifecycle: "opened",
+			Vector: testutil.Toward(base.Vector, 0.95-float64(i)*0.005, uint64(i+1))}
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := h.do("POST", "/admin/calibrate", nil, creds{}); w.Code != 401 {
+		t.Fatalf("anonymous %d", w.Code)
+	}
+	var out map[string]int
+	h.mustJSON(h.do("POST", "/admin/calibrate", nil, creds{user: "alice"}), 200, &out)
+	p, _ = h.e.Store.GetProfile(ctx, "alice")
+	sub, _ := h.e.Store.GetSubscription(ctx, p.SubID)
+	if out["recalibrated"] != 1 || p.Threshold == cold || sub.Threshold != p.Threshold || sub.BarN != 80 {
+		t.Fatalf("out %v, bar %v -> %v (sub %v over %d)", out, cold, p.Threshold, sub.Threshold, sub.BarN)
 	}
 }

@@ -261,6 +261,27 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 	if j.Fill != nil {
 		m.HandleFunc("POST /push/fill", j.pushFill(s))
 	}
+	// Nightly (Cloud Scheduler as PUSH_SA, or the owner): every job
+	// subscription's bar is recalibrated to its k-th best job of the month
+	// as the archive now is. The scan is warmed first: calibration on a
+	// profile save never waits for a cold scan, it keeps the bar until here.
+	m.HandleFunc("POST /admin/calibrate", func(w http.ResponseWriter, r *http.Request) {
+		if !(s.Push.Audience != "" && s.Push.Check(r) == nil) {
+			if _, ok := s.owner(w, r); !ok {
+				return
+			}
+		}
+		if _, err := j.Archive.Recent(r.Context(), search.RecentDays); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		n, err := s.Core.Recalibrate(r.Context())
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, map[string]int{"recalibrated": n})
+	})
 	// Cloud Scheduler calls this after each ingest tick slot (as PUSH_SA,
 	// the /admin/expire check); the owner may call it too.
 	m.HandleFunc("POST /admin/pack-jobs", func(w http.ResponseWriter, r *http.Request) {
