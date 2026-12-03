@@ -17,9 +17,11 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/radar"
 	"github.com/esharif20/wavelength/services/ingest/internal/replay"
+	"github.com/esharif20/wavelength/services/ingest/internal/signals"
 	"github.com/esharif20/wavelength/services/ingest/internal/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/store"
 )
@@ -47,6 +49,8 @@ type server struct {
 	runs map[string]bool // Lab run ids already started, so a redelivered lab.runs message does not replay twice
 
 	ticker *radar.Ticker
+	// signals polls company signal sources after the boards (JR-22).
+	signals *signals.Ticker
 	// ticking drops a tick that overlaps a running one: two polls of one
 	// board at once would race on its stored validators.
 	ticking sync.Mutex
@@ -67,8 +71,25 @@ func (s *server) tick(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 503, "invalid", err.Error())
 		return
 	}
-	writeJSON(w, 200, res)
+	// Signals are few small fetches; they get what is left of a short
+	// window after the boards, so a tick stays inside its request timeout.
+	out := struct {
+		radar.Result
+		Signals signals.Result `json:"signals"`
+	}{Result: res}
+	if s.signals != nil {
+		sr, err := s.signals.Tick(r.Context(), time.Now().Add(signalBudget))
+		slog.Info("signal tick", "result", sr, "err", err)
+		if err != nil {
+			sr.Errors = append(sr.Errors, err.Error())
+		}
+		out.Signals = sr
+	}
+	writeJSON(w, 200, out)
 }
+
+// signalBudget bounds the signal sources' share of a tick.
+const signalBudget = 2 * time.Minute
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -187,13 +208,24 @@ func main() {
 		slog.Error("skills taxonomy not loaded", "err", err)
 	}
 
+	// Company signals go on their own topic: they are not matched against
+	// subscriptions, the api hands hiring_soon to the company's watchers.
+	sp := client.Publisher(env("SIGNALS_TOPIC", "signals"))
+	defer sp.Stop()
+	emit := &signals.Emitter{Pub: psPublisher{sp}, Windows: store.Windows{C: fs}, Now: time.Now}
+	companies := &store.Firestore{C: fs, CompaniesTTL: time.Hour}
+	getter := fetch.New(env("INGEST_USER_AGENT", "wavelength-job-radar/1.0"))
 	s := &server{pub: psPublisher{p}, runs: map[string]bool{}}
-	s.ticker = &radar.Ticker{
-		Store:    &store.Firestore{C: fs, CompaniesTTL: time.Hour},
-		Getter:   fetch.New(env("INGEST_USER_AGENT", "wavelength-job-radar/1.0")),
-		Pipeline: &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Skills: tax, Now: time.Now},
-		Now:      time.Now,
-		Budget:   budget,
+	pl := &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Skills: tax, Now: time.Now}
+	pl.FirstEng = func(ctx context.Context, e jobs.Event) error {
+		_, _, err := emit.Emit(ctx, signals.Signal{Type: signals.FirstEngPost, Source: signals.SrcIngest,
+			EvidenceURL: e.URL, At: time.Now(), Title: "First engineering job: " + e.Title, Company: e.Company, Key: e.EventID})
+		return err
+	}
+	s.ticker = &radar.Ticker{Store: companies, Getter: getter, Pipeline: pl, Now: time.Now, Budget: budget}
+	s.signals = &signals.Ticker{Store: companies, Getter: getter, Emit: emit, Now: time.Now}
+	if key := os.Getenv("COMPANIES_HOUSE_API_KEY"); key != "" {
+		s.signals.CH = &signals.CHClient{Key: key}
 	}
 	path := env("SNAPSHOT_EVENTS", "/snapshot/events.jsonl")
 	s.events, s.loadErr = replay.Load(path)

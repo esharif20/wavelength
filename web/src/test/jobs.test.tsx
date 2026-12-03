@@ -25,6 +25,11 @@ async function at(hash: string, prep?: (s: JobsApi) => Promise<unknown>) {
   location.hash = hash;
   render(<SessionProvider auth={devAuth} live={live}><App /></SessionProvider>);
 }
+/** The inbox's jobs, without the hiring-soon cards that ride along in it. */
+const jobInbox = async () => {
+  const i = await store.inbox();
+  return { ...i, top: i.top.filter((x) => x.kind !== "hiring_soon"), below: { ...i.below, items: i.below.items.filter((x) => x.kind !== "hiring_soon") } };
+};
 const sent = (m: string, path: string) => log.filter((c) => c.m === m && c.path === path);
 
 describe("Radar switch", () => {
@@ -110,7 +115,7 @@ describe("Job workbench", () => {
   const stage = () => screen.getByRole("region", { name: "Job stage" });
   /** The first pick nobody has kept or skipped yet. */
   const fresh = async () => {
-    const i = await store.inbox();
+    const i = await jobInbox();
     return [...i.top, ...i.below.items].find((x) => !x.application || x.application.state === "new")!;
   };
   /** Selects a job, opening the fold when it sits below the line. */
@@ -125,7 +130,7 @@ describe("Job workbench", () => {
   it("lists today's picks, folds the rest below the line, and maps the job's requirements to my bullets", async () => {
     await at("#/jobs");
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
-    const inbox = await store.inbox();
+    const inbox = await jobInbox();
     expect(rows()).toHaveLength(inbox.top.length);
     expect(rows()[0]).toHaveAttribute("aria-pressed", "true");
     const fold = screen.getByRole("button", { name: `Below the line (${inbox.below.items.length})` });
@@ -141,7 +146,7 @@ describe("Job workbench", () => {
 
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
-    const top = (await store.inbox()).top[0];
+    const top = (await jobInbox()).top[0];
     const sum = await within(await screen.findByRole("region", { name: "Why" })).findByLabelText(/^Score \d/);
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
     expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
@@ -182,7 +187,7 @@ describe("Job workbench", () => {
   it("filters by posting age", async () => {
     await at("#/jobs");
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
-    const inbox = await store.inbox();
+    const inbox = await jobInbox();
     // The default window is 7 days.
     const all = [...inbox.top, ...inbox.below.items].filter((x) => Date.now() - Date.parse(x.event.published_at) <= 168 * 3600e3);
     const day = all.filter((x) => Date.now() - Date.parse(x.event.published_at) <= 24 * 3600e3);
@@ -345,7 +350,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
     const text = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
     await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
-    expect(text).toHaveTextContent(/^I am applying for the Backend Engineer role at Acme\./);
+    // The sample note is written for this job, from this CV.
+    const job = (await jobInbox()).top[0];
+    expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
     const first = log.find((c) => c.path.startsWith("/cover/"))!;
     expect(first.path).toMatch(/warmth=0\.50&technical=0\.50&length=0\.50$/);
     // A dial change reopens with from = the sentences already shown.
@@ -367,6 +374,33 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     location.hash = "#/profile";
     await u.click(await screen.findByRole("button", { name: /^Accept change to / }));
     await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual(expect.objectContaining({ weights: expect.objectContaining({ Systems: 0.45 }) })));
+  });
+});
+
+describe("Likely hiring soon (JR-22)", () => {
+  it("shows watched companies' signals as their own rows, outside the daily count, and unwatches", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const soon = await screen.findByRole("list", { name: "Likely hiring soon" });
+    const rows = within(soon).getAllByRole("listitem").filter((li) => li.parentElement === soon);
+    expect(rows).toHaveLength(2);
+    expect(within(soon).getByRole("list", { name: "Signals for Tidewater Robotics" })).toHaveTextContent("FundingFirst engineering post");
+    expect(within(soon).getByRole("link", { name: /^Funding: Companies House/ })).toHaveAttribute("href", expect.stringMatching(/^https:\/\/find-and-update/));
+    // Not jobs: no score, and the picked count and list hold only jobs.
+    const inbox = await jobInbox();
+    const jobs = inbox.top.filter((x) => x.kind !== "hiring_soon").length;
+    expect(screen.getByText(/picked, up to/)).toHaveTextContent(`${jobs} picked`);
+    expect(within(screen.getByRole("list", { name: "Picked for you" })).queryByText(/Tidewater/)).toBeNull();
+    await u.click(within(soon).getByRole("button", { name: "Unwatch Tidewater Robotics" }));
+    await waitFor(() => expect(sent("DELETE", "/companies/tidewater-robotics/watch")).toHaveLength(1));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Likely hiring soon" })).queryByText("Tidewater Robotics")).toBeNull());
+  });
+
+  it("shows Watching for a company I already watch", async () => {
+    await at("#/search", async (s) => { const r = await s.search({ text: "ML platform engineer", days: 7 }); await s.watchCompany(r.results[0].company.id); });
+    const det = await screen.findByRole("region", { name: "Result" });
+    expect(await within(det).findByText(/^Watching /)).toBeInTheDocument();
+    expect(within(det).queryByRole("button", { name: /^Watch / })).toBeNull();
   });
 });
 

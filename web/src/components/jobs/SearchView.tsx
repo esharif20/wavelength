@@ -152,11 +152,14 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
   const { api, sample } = useJobs();
   const [watch, setWatch] = useState<{ id?: string; state: "idle" | "busy" | "done" | "error"; msg?: string }>({ state: "idle" });
   useEffect(() => setWatch({ state: "idle" }), [hit?.event_id]);
+  // Companies whose watched_by holds me, read once; a successful Watch adds to it.
+  const [watched, setWatched] = useState<Set<string>>(new Set());
+  useEffect(() => { let off = false; api.watchedCompanies().then((ids) => { if (!off) setWatched(new Set(ids)); }, () => {}); return () => { off = true; }; }, [api]);
   const co = hit?.company;
   const doWatch = async () => {
     if (!co) return;
     setWatch({ state: "busy" });
-    try { await api.watchCompany(co.id); setWatch({ id: co.id, state: "done" }); }
+    try { await api.watchCompany(co.id); setWatch({ id: co.id, state: "done" }); setWatched((w) => new Set(w).add(co.id)); }
     catch (e) { setWatch({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
   };
   return (
@@ -188,7 +191,7 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {co?.id && (watch.state === "done" && watch.id === co.id
+              {co?.id && (watched.has(co.id)
                 ? <span className="pill match t-label"><Eye size={12} />Watching {co.name}</span>
                 : <button type="button" className="btn primary t-tab" onClick={() => void doWatch()} disabled={watch.state === "busy"}><Eye />Watch {co.name}</button>)}
               <a className="btn ghost t-tab no-underline" href={hit.url} target="_blank" rel="noreferrer">Posting <External /></a>

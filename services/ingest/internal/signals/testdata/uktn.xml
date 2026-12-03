@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>UKTN</title>
+	<atom:link href="https://www.uktech.news/feed" rel="self" type="application/rss+xml" />
+	<link>https://www.uktech.news/</link>
+	<description>UK tech news</description>
+	<lastBuildDate>Mon, 30 Nov 2026 11:33:57 +0000</lastBuildDate>
+	<language>en-GB</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	
+	<item><title>Riverlane hits $1.2bn valuation with $140m Series D backed by NVIDIA and AMD</title><link>https://www.uktech.news/news/riverlane-hits-1-2bn-valuation-with-140m-series-d-backed-by-nvidia-and-amd-20261130</link><guid isPermaLink="false">https://www.uktech.news/?p=159610</guid><pubDate>Mon, 30 Nov 2026 11:33:57 +0000</pubDate></item>
+<item><title>AI-Powered Enterprise CMS in 2027: How to Personalise and Optimise Content with CoreMedia</title><link>https://www.uktech.news/partnership/ai-powered-enterprise-cms-in-2027-how-to-personalise-and-optimise-content-with-coremedia-20261127</link><guid isPermaLink="false">https://www.uktech.news/?p=159600</guid><pubDate>Fri, 27 Nov 2026 10:27:23 +0000</pubDate></item>
+<item><title>UK active business numbers back above 2019 level after three-year fall</title><link>https://www.uktech.news/news/uk-active-business-numbers-back-above-2019-level-after-three-year-fall-20261124</link><guid isPermaLink="false">https://www.uktech.news/?p=159593</guid><pubDate>Tue, 24 Nov 2026 14:43:32 +0000</pubDate></item>
+<item><title>From backlinks to AI answers: why tech startups need to prioritise AI discoverability</title><link>https://www.uktech.news/opinion/ai-discoverability-tech-startups-20261119</link><guid isPermaLink="false">https://www.uktech.news/?p=159568</guid><pubDate>Thu, 19 Nov 2026 11:45:33 +0000</pubDate></item>
+<item><title>Can AI be secure? It depends on where it runs</title><link>https://www.uktech.news/opinion/secure-ai-where-it-runs-20261117</link><guid isPermaLink="false">https://www.uktech.news/?p=159548</guid><pubDate>Tue, 17 Nov 2026 07:00:10 +0000</pubDate></item>
+<item><title>What Anthropic&#8217;s IPO tells us about the AI market</title><link>https://www.uktech.news/opinion/anthropic-ipo-ai-market-20261116</link><guid isPermaLink="false">https://www.uktech.news/?p=159552</guid><pubDate>Mon, 16 Nov 2026 12:59:19 +0000</pubDate></item>
+</channel></rss>

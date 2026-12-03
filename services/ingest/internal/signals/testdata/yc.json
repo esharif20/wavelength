@@ -1,0 +1,82 @@
+[
+ {
+  "id": 41988,
+  "name": "AgentWeb",
+  "slug": "agentweb",
+  "website": "https://www.agentweb.us",
+  "all_locations": "London, England, United Kingdom",
+  "one_liner": "we build reliable web infrastructure for agents",
+  "launched_at": 1796234991,
+  "isHiring": false,
+  "batch": "Winter 2027",
+  "status": "Active",
+  "regions": [
+   "United Kingdom",
+   "Europe"
+  ]
+ },
+ {
+  "id": 37698,
+  "name": "Canos",
+  "slug": "canos",
+  "website": "https://www.canos.ai",
+  "all_locations": "Oxford, England, United Kingdom",
+  "one_liner": "AI-powered blood test to detect cancer in dogs (and cats soon).",
+  "launched_at": 1792886320,
+  "isHiring": false,
+  "batch": "Fall 2026",
+  "status": "Active",
+  "regions": [
+   "United Kingdom",
+   "Europe"
+  ]
+ },
+ {
+  "id": 37071,
+  "name": "Acyclic Labs",
+  "slug": "acyclic",
+  "website": "https://acyclic.dev",
+  "all_locations": "London, England, United Kingdom",
+  "one_liner": "Benchmarks, RL envs and infra for scaling agent swarms",
+  "launched_at": 1791261091,
+  "isHiring": false,
+  "batch": "Fall 2026",
+  "status": "Active",
+  "regions": [
+   "United Kingdom",
+   "Europe"
+  ]
+ },
+ {
+  "id": 30923,
+  "name": "Frontier Computing",
+  "slug": "frontier-computing",
+  "website": "https://frontier.site",
+  "all_locations": "London, England, United Kingdom",
+  "one_liner": "Frontier grows scalable biological brains as an ML training substrate",
+  "launched_at": 1788161513,
+  "isHiring": true,
+  "batch": "Summer 2026",
+  "status": "Active",
+  "regions": [
+   "United Kingdom",
+   "Europe"
+  ]
+ },
+ {
+  "id": 6,
+  "name": "iCracked",
+  "slug": "icracked",
+  "website": "http://icracked.com",
+  "all_locations": "San Francisco, CA, USA; Redwood City, CA, USA",
+  "one_liner": "On-demand smartphone repair in 3 countries and launching smart home\u2026",
+  "launched_at": 1322045532,
+  "isHiring": false,
+  "batch": "Winter 2012",
+  "status": "Acquired",
+  "regions": [
+   "United States of America",
+   "America / Canada"
+  ]
+ }
+]

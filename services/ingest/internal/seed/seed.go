@@ -24,6 +24,9 @@ type Company struct {
 	Stage     string   `json:"stage" firestore:"stage"`
 	Sponsor   *bool    `json:"-" firestore:"sponsor"` // true on a register match, else nil; never false
 	Tags      []string `json:"tags" firestore:"tags"`
+	// Handles for the company signal sources (JR-22), where known.
+	GitHubOrg string `json:"github_org,omitempty" firestore:"github_org,omitempty"`
+	CHNumber  string `json:"companies_house_number,omitempty" firestore:"companies_house_number,omitempty"`
 }
 
 // CompanyID returns the document id for a company name: the normalised name

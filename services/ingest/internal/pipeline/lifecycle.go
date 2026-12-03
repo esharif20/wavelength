@@ -30,6 +30,9 @@ type Stored struct {
 	Company      jobs.Company `firestore:"company"`
 	Remote       string       `firestore:"remote"`
 	Seniority    string       `firestore:"seniority"`
+	// Field lets a later poll tell whether the board had an engineering
+	// job before (the first-engineering-post signal).
+	Field string `firestore:"field"`
 	// IngestAt is when ingest last published this job (opened, edited or
 	// closed); the activity feed orders by it.
 	IngestAt time.Time `firestore:"ingest_at"`
@@ -75,7 +78,7 @@ func storedFrom(e jobs.Event, scope string, h uint64) Stored {
 		EventID: e.EventID, Kind: "job", Source: e.Source, SourceID: e.SourceID, URL: e.URL, Title: e.Title,
 		PublishedAt: e.PublishedAt, ContentHash: e.ContentHash, CanonicalKey: e.CanonicalKey,
 		Lifecycle: e.Lifecycle, Scope: scope, SimHash: hex64(h), Bands: jobs.Bands(h),
-		Company: e.Company, Remote: e.Remote, Seniority: e.Seniority,
+		Company: e.Company, Remote: e.Remote, Seniority: e.Seniority, Field: e.Field,
 	}
 }
 
