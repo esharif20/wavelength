@@ -312,6 +312,9 @@ type Store interface {
 	// CloseEvent sets closed_at on every delivery and application for the
 	// event that does not have one yet.
 	CloseEvent(ctx context.Context, eventID string, at time.Time) error
+	// ReopenEvent clears closed_at on the deliveries and applications of
+	// eventID: a close is reversible (an 'opened' for a closed id).
+	ReopenEvent(ctx context.Context, eventID string) error
 	// RefreshEvent sets the posted date and company on every delivery of
 	// eventID (a "refreshed" job: same ad, card fixed).
 	RefreshEvent(ctx context.Context, eventID, publishedAt, company string) error

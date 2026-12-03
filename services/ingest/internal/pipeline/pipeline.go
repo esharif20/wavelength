@@ -4,6 +4,8 @@
 package pipeline
 
 import (
+	"github.com/esharif20/wavelength/libs/go/posting"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -173,6 +175,11 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 	}
 
+	resolveTwins(inScope, stored, batch)
+	if err := breaker(res, inScope, batch); err != nil {
+		return 0, err
+	}
+
 	n := 0
 	present := map[string]bool{}
 	for _, b := range batch {
@@ -290,4 +297,96 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 // each refresh is embedded again).
 func cardFixed(prev Stored, e jobs.Event) bool {
 	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name
+}
+
+// MinHeldCloses is the fewest closes the breaker holds: a small board
+// closing most of a handful of jobs is normal.
+const MinHeldCloses = 20
+
+// PollReport is sources.PollReport.
+type PollReport = sources.PollReport
+
+// HeldError is a poll the breaker held: it would close Closes of the
+// source's Open jobs, a larger share than Limit. Nothing was published
+// and no state written; the next poll fetches again.
+type HeldError struct {
+	Closes, Open int
+	Limit        float64
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("held: would close %d of %d open jobs (limit %.0f%%)", e.Closes, e.Open, e.Limit*100)
+}
+
+// breaker predicts the closes of a complete poll (open stored jobs it no
+// longer lists) before anything is published. On 2026-12-03 a parser
+// change re-keyed every Workable job: one poll closed all ~7.9k and
+// reopened them under new ids. Keyed on closes, never opens: a new
+// board's first sweep is all opens.
+func breaker(res sources.Result, inScope []Stored, batch []built) error {
+	if !res.Complete {
+		return nil
+	}
+	listed := make(map[string]bool, len(batch))
+	for _, b := range batch {
+		listed[b.e.EventID] = true
+	}
+	nOpen, closes := 0, 0
+	for _, s := range inScope {
+		if !open(s) {
+			continue
+		}
+		nOpen++
+		if !listed[s.EventID] {
+			closes++
+		}
+	}
+	if res.Report != nil {
+		*res.Report = PollReport{Open: nOpen, Closes: closes}
+	}
+	if res.CloseLimit > 0 && closes >= MinHeldCloses && float64(closes) > res.CloseLimit*float64(nOpen) {
+		return &HeldError{Closes: closes, Open: nOpen, Limit: res.CloseLimit}
+	}
+	return nil
+}
+
+// resolveTwins gives a posting the id of the open stored job it already
+// is: same canonical key once whitespace is removed, or same apply URL at
+// the same company (posting.Key, posting.URL). On 2026-12-03 trimming the
+// Workable ref moved every key: the same ~7.9k postings came as new ids
+// and their old ids closed. Resolved here, where both docs are in view,
+// they are the old ids' edits, refreshes or nothing; never opens and
+// closes. Runs before the breaker, so a re-key never counts as closes.
+func resolveTwins(inScope []Stored, stored map[string]Stored, batch []built) {
+	byKey, byURL := map[string]Stored{}, map[string]Stored{}
+	for _, s := range inScope {
+		if !open(s) {
+			continue
+		}
+		byKey[posting.Key(s.CanonicalKey)] = s
+		if u := posting.URL(s.URL); u != "" {
+			byURL[u] = s
+		}
+	}
+	claimed := map[string]bool{}
+	for i := range batch {
+		claimed[batch[i].e.EventID] = true
+	}
+	for i := range batch {
+		e := &batch[i].e
+		if _, ok := stored[e.EventID]; ok {
+			continue
+		}
+		tw, ok := byKey[posting.Key(e.CanonicalKey)]
+		if !ok {
+			if t, found := byURL[posting.URL(e.URL)]; found && posting.URL(e.URL) != "" && t.Company.ID == e.Company.ID {
+				tw, ok = t, true
+			}
+		}
+		if !ok || claimed[tw.EventID] {
+			continue
+		}
+		claimed[tw.EventID] = true
+		e.EventID = tw.EventID
+	}
 }

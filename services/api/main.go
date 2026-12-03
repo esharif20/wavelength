@@ -349,13 +349,17 @@ func main() {
 		svc.Mean = cachedMean(archive, 10*time.Minute)
 		// Re-keyed postings (core.Rekey) are matched against this archive,
 		// the one the job-vectors push writes.
-		svc.LiveByURL = archive.LiveByURL
+		svc.LiveTwin = archive.LiveTwin
+		svc.OpenByURL = archive.OpenTwin
 		// Start the shared scan with the instance: it takes about 100 s
 		// cold (e2e-live #6), and the first owner request then joins it
 		// rather than starting it. Instances usually start on a push.
 		go func() {
 			_, err := archive.Recent(context.WithoutCancel(ctx), search.RecentDays)
-			slog.Info("archive scan warmed", "err", err)
+			if err == nil {
+				err = archive.WarmURLs(context.WithoutCancel(ctx))
+			}
+			slog.Info("archive scan and url index warmed", "err", err)
 		}()
 		// Own spokes made before steer.OwnDir pulled every job down
 		// (e2e-live P0 #4): rewrite them once, in the background.
