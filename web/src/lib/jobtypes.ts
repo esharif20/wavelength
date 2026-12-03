@@ -28,6 +28,8 @@ export interface Profile {
   cv_uri?: string;
   last_active_at?: string;
   rules?: Rules;
+  /** "pending" until the upload has been read and embedded; "ready" after. */
+  status?: "pending" | "ready" | "deleting";
 }
 
 /** The job fields an Event carries when kind is "job". */

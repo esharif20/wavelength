@@ -2,7 +2,7 @@ import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
-import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
 /** The Job Radar REST surface from the M5 contract. The sample store implements the same interface. */
@@ -48,6 +48,19 @@ export interface JobsApi {
 
 const enc = encodeURIComponent;
 
+/** The api sends the application state flat on each inbox item (`state`, `skip_reason`); the views read it as `application`.
+ *  Without this a reload forgets which jobs were kept, and the Tailor and Cover note tabs stay shut. */
+export function normInbox(inb: Inbox): Inbox {
+  const one = (x: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem =>
+    x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
+  return { top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) } };
+}
+
+/** The server marshals a Go nil slice as null (a profile whose upload was cut off mid-way is stored with status "pending" and no skills); the views read these as arrays. */
+export function normProfile(p: Profile): Profile {
+  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: p.weights ?? {} };
+}
+
 export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {
   return {
     base,
@@ -59,11 +72,11 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
       if (!open) throw new Error("No stream opener for the cover note.");
       return coverSource(open, id, dials, shown, from, signal);
     },
-    uploadCv: (tex) => call("POST", "/profile/cv", { tex }),
-    getProfile: () => call("GET", "/profile"),
-    patchProfile: (b) => call("PATCH", "/profile", b),
+    uploadCv: (tex) => call<Profile>("POST", "/profile/cv", { tex }).then(normProfile),
+    getProfile: () => call<Profile>("GET", "/profile").then(normProfile),
+    patchProfile: (b) => call<{ profile: Profile; index_version: number }>("PATCH", "/profile", b).then((r) => ({ ...r, profile: normProfile(r.profile) })),
     deleteProfile: () => call("DELETE", "/profile"),
-    inbox: (within) => call("GET", within ? `/inbox?within=${enc(within)}` : "/inbox"),
+    inbox: (within) => call<Inbox>("GET", within ? `/inbox?within=${enc(within)}` : "/inbox").then(normInbox),
     paste: (b) => call("POST", "/jobs/paste", b),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call("GET", "/applications"),
