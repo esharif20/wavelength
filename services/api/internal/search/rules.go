@@ -1,7 +1,10 @@
 package search
 
 import (
+	"slices"
 	"strings"
+
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
@@ -12,7 +15,22 @@ const (
 	RuleCountry   = "country"
 	RuleVisa      = "visa"
 	RuleField     = "field"
+	RuleRoleType  = "role_type"
 )
+
+// WithRole returns attrs with role_type set from the title and the stored
+// seniority tag, unless the job already carries one.
+func WithRole(title string, attrs map[string]string) map[string]string {
+	if attrs["role_type"] != "" {
+		return attrs
+	}
+	out := make(map[string]string, len(attrs)+1)
+	for k, v := range attrs {
+		out[k] = v
+	}
+	out["role_type"] = jobclass.RoleType(title, attrs["seniority"])
+	return out
+}
 
 var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
 
@@ -30,6 +48,16 @@ func Removed(r *store.Rules, attrs map[string]string) string {
 	if max, ok := seniorityRank[strings.ToLower(r.SeniorityMax)]; ok {
 		if got, ok := seniorityRank[strings.ToLower(attrs["seniority"])]; ok && got > max {
 			return RuleSeniority
+		}
+	}
+	if len(r.RoleTypes) > 0 {
+		rt := attrs["role_type"]
+		if rt == "" {
+			// No title here (what-if passes bare attrs): the seniority tag decides.
+			rt = jobclass.RoleType("", attrs["seniority"])
+		}
+		if !slices.Contains(r.RoleTypes, rt) {
+			return RuleRoleType
 		}
 	}
 	if c := attrs["country"]; r.Country != "" && known(c) && !strings.EqualFold(c, r.Country) {

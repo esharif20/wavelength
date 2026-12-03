@@ -2,6 +2,7 @@
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
+import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
 import type { OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
@@ -200,7 +201,8 @@ export function createSampleStore(): JobsApi {
     },
     async inbox() {
       const p = need();
-      const live = jobs.filter((j) => j.application?.state !== "skipped").sort((a, b) => b.score - a.score);
+      const allow = p.rules?.role_types ?? [];
+      const live = jobs.filter((j) => j.application?.state !== "skipped" && (!allow.length || (allow as string[]).includes(roleType(j.event.title, j.event.seniority)))).sort((a, b) => b.score - a.score);
       const above = live.filter((j) => j.score >= p.threshold);
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
@@ -227,6 +229,31 @@ export function createSampleStore(): JobsApi {
       };
       jobs = [item, ...jobs];
       return delay({ event_id }, 300);
+    },
+    async captureJob(b) {
+      need();
+      const url = b.url?.trim() ?? "";
+      if (url && !/^https?:\/\//i.test(url)) throw new ApiRequestError(400, "invalid", "url must be http(s)");
+      const lines = (b.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+      const host = url ? new URL(url).hostname.replace(/^www\./, "") : "";
+      // The sample has no network: a link alone stands in for a fetched posting.
+      const title = b.title?.trim() || lines[0] || (host ? `Job from ${host}` : "");
+      const company = b.company?.trim() || lines[1] || host;
+      if (!title) throw new ApiRequestError(400, "invalid", "paste the ad text, or a Greenhouse, Lever, Ashby or Workable link");
+      const state = b.state ?? "new";
+      const event_id = hex(16);
+      const at = b.applied_at ? new Date(b.applied_at).toISOString() : new Date().toISOString();
+      const item: InboxItem = {
+        ...clone(jobs[0]), id: `${need().sub_id}__${event_id}`, event_id, score: 0, replayed: false,
+        event: {
+          ...clone(jobs[0].event), title, url, apply_url: url, source: "capture", published_at: hoursAgo(0),
+          company: { id: company.toLowerCase(), name: company }, requirements: [], responsibilities: [],
+        },
+        requirement_fit: [],
+        application: { state, skip_reason: null, updated_at: new Date().toISOString(), closes_at: null, ...(state === "applied" ? { applied_at: at } : {}) },
+      };
+      jobs = [item, ...jobs];
+      return delay({ event_id, application_id: `${need().sub_id}__${event_id}`, state, title, company, fetched: false }, 300);
     },
     async setApplication(id, b) {
       const j = find(id);
@@ -301,7 +328,7 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
-    async search({ text, weights, days = 30, all = false }) {
+    async search({ text, weights, days = 30, all = false, role_types }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -331,7 +358,8 @@ export function createSampleStore(): JobsApi {
       const results: SearchHit[] = [], older: SearchHit[] = [];
       let hidden = 0;
       for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => b.score - a.score)) {
-        if (!all && h.outcome === "removed") { hidden++; continue; }
+        const allow: string[] = role_types ?? p.rules?.role_types ?? [];
+        if (!all && (h.outcome === "removed" || (allow.length && !allow.includes(roleType(h.title))))) { hidden++; continue; }
         const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
         (posted === "old" ? older : results).push({ ...h, posted });
       }

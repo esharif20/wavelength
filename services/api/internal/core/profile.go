@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"hash/fnv"
 	"math"
 	"slices"
@@ -269,6 +270,19 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	if err := s.Blob.Put(ctx, cvVecKey(uid), vec.EncodeF32(cv)); err != nil {
 		return p, err
 	}
+	// JR-43: a profile with no target role takes the CV's own (the owner's
+	// choice, once set, is never replaced by an upload).
+	if p.TargetRole == "" && parsed.TargetRole != nil && strings.TrimSpace(*parsed.TargetRole) != "" {
+		role := strings.TrimSpace(*parsed.TargetRole)
+		t, err := s.embedOne(ctx, role)
+		if err != nil {
+			return p, err
+		}
+		if err := s.Blob.Put(ctx, targetVecKey(uid), vec.EncodeF32(t)); err != nil {
+			return p, err
+		}
+		p.TargetRole, p.TargetVectorURI = role, s.Blob.URI(targetVecKey(uid))
+	}
 	target, err := s.targetVec(ctx, uid, p.TargetRole)
 	if err != nil {
 		return p, err
@@ -304,6 +318,10 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 			// new CV, but keeps the fields the owner chose.
 			if old.Rules != nil && old.Rules.Fields != nil {
 				rules.Fields = old.Rules.Fields
+			}
+			// Role types are the owner's choice, never read from the CV.
+			if old.Rules != nil {
+				rules.RoleTypes = old.Rules.RoleTypes
 			}
 		}
 	}
@@ -374,6 +392,11 @@ func validRules(r *store.Rules) error {
 	for _, f := range r.Fields {
 		if !slices.Contains(JobFields, f) {
 			return errf("invalid", "fields must be from %s", strings.Join(JobFields, "|"))
+		}
+	}
+	for _, t := range r.RoleTypes {
+		if !slices.Contains(jobclass.RoleTypes, t) {
+			return errf("invalid", "role_types must be from %s", strings.Join(jobclass.RoleTypes, "|"))
 		}
 	}
 	return nil

@@ -25,9 +25,12 @@ type Mem struct {
 	companies    map[string]map[string]bool
 	devices      map[string]map[string]string // uid -> device id -> token
 	companyNames map[string]string
-	markers      map[string]bool
-	tails        map[string]Tailoring
-	sights       map[string]Sighting
+	// Boards maps company id to "type:slug" registered by RegisterBoard.
+	Boards  map[string]string
+	markers map[string]bool
+	tails   map[string]Tailoring
+	sights  map[string]Sighting
+	seen    map[string]EventSeen
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error
 }
@@ -199,6 +202,20 @@ func (m *Mem) SetFeedback(_ context.Context, id string, v int) error {
 		return ErrNotFound
 	}
 	d.Feedback = &v
+	m.dels[id] = d
+	return nil
+}
+
+func (m *Mem) SetRequirementFit(_ context.Context, id string, fit []RequirementFit) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	d, ok := m.dels[id]
+	if !ok {
+		return ErrNotFound
+	}
+	d.RequirementFit = append([]RequirementFit(nil), fit...)
 	m.dels[id] = d
 	return nil
 }

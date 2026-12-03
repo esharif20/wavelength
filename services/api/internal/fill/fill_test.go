@@ -84,10 +84,16 @@ func TestFillRulesBarCapAndStats(t *testing.T) {
 	if got := ids(dry.Picks); got != "best,ml,third,fourth,undated" {
 		t.Fatalf("dry picks %s", got)
 	}
+	// JR-51 count first: every open job by role type, before rules.
+	if b := st.ByRoleType; b["junior"] != 8 || b["experienced"] != 1 || len(b) != 2 {
+		t.Fatalf("by_role_type %v", b)
+	}
 	if ds, _ := e.Store.ListDeliveries(ctx, sub.ID, 50); len(ds) != 0 {
 		t.Fatalf("dry run delivered %d", len(ds))
 	}
 
+	// Like the Firestore store, report the ID even for a missing delivery.
+	e.Core.Store = idOnMiss{e.Core.Store}
 	res, err := f.Run(ctx, "alice", true)
 	if err != nil || res.Delivered != 3 {
 		t.Fatalf("%+v %v", res, err)
@@ -124,6 +130,9 @@ func TestRetag(t *testing.T) {
 	if got["seniority"] != "senior" || got["field"] != "data" || got["country"] != "GB" {
 		t.Fatalf("%v", got)
 	}
+	if r := Retag("Graduate Engineer", nil)["role_type"]; r != "graduate" {
+		t.Fatalf("role_type %q", r)
+	}
 	keep := Retag("Wizard", map[string]string{"seniority": "junior", "field": "software"})
 	if keep["seniority"] != "junior" || keep["field"] != "software" {
 		t.Fatalf("%v", keep)
@@ -139,4 +148,12 @@ func ids(ps []Pick) string {
 		s += p.EventID
 	}
 	return s
+}
+
+type idOnMiss struct{ store.Store }
+
+func (s idOnMiss) GetDelivery(ctx context.Context, id string) (store.Delivery, error) {
+	d, err := s.Store.GetDelivery(ctx, id)
+	d.ID = id
+	return d, err
 }

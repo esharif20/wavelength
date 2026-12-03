@@ -103,9 +103,31 @@ func TestSealedPackAnswersWithoutListing(t *testing.T) {
 	if cl.calls != 1 || cb.gets() != 1 {
 		t.Fatalf("cold read: %d lists, %d gets", cl.calls, cb.gets())
 	}
-	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 2 || cb.gets() != 1 {
+	// Warm, within TodayTTL: today's listing is reused, not listed again.
+	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 1 || cb.gets() != 1 {
 		t.Fatalf("warm read: %d lists, %d gets", cl.calls, cb.gets())
 	}
+	// A job this archive writes shows at once, without a new listing.
+	if err := cold.Put(ctx, Job{EventID: "fresh", Vector: testutil.RandUnit(5)}); err != nil {
+		t.Fatal(err)
+	}
+	if js, err := cold.Recent(ctx, 2); err != nil || cl.calls != 1 || !hasJob(js, "fresh") {
+		t.Fatalf("own put: %d lists, err %v", cl.calls, err)
+	}
+	// After TodayTTL today is listed again.
+	e.Clock.Add(TodayTTL)
+	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 2 {
+		t.Fatalf("after ttl: %d lists", cl.calls)
+	}
+}
+
+func hasJob(js []Job, id string) bool {
+	for _, j := range js {
+		if j.EventID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func days(e *testutil.Env, back int) string {

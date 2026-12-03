@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
-ORDER="${MATCHERS_LIST} router embedder embedder-live ingest latex tailor api briefing"
+ORDER="${MATCHERS_LIST} router embedder embedder-live ingest latex tailor api jobs-packer briefing"
 
 has_image() { g artifacts docker images describe "$(image "$1")" >/dev/null 2>&1; }
 
@@ -38,7 +38,7 @@ deploy() {
   local auth=--no-allow-unauthenticated
   case " ${PUBLIC_SERVICES} " in *" ${svc} "*) auth=--allow-unauthenticated ;; esac
   local id="$svc"
-  case "$svc" in matcher-*) id=matcher ;; embedder-live) id=embedder ;; esac
+  case "$svc" in matcher-*) id=matcher ;; embedder-live) id=embedder ;; jobs-packer) id=api ;; esac
   log "deploy ${svc} ($(image "$svc"))"
   g run deploy "$svc" --region "$REGION" --image "$(image "$svc")" \
     --service-account "$(sa "$id")" "$auth" --min-instances 0 --execution-environment gen2 \
@@ -119,7 +119,7 @@ deploy_service() {
       # PUSH_SA and PUSH_AUDIENCE let the api verify Pub/Sub push tokens
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
       ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(live_embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|LATEX_URL=$(url latex)|MATCHERS=${m}"
-      ENV_EXTRA+="|EVENTS_TOPIC=events.raw|TAILOR_TOPIC=tailor.requests"
+      ENV_EXTRA+="|EVENTS_TOPIC=events.raw|TAILOR_TOPIC=tailor.requests|FILL_TOPIC=profile.fill"
       ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
@@ -134,6 +134,14 @@ deploy_service() {
         $(gcs_mount concepts assets/concepts /concepts) \
         $(gcs_mount labout assets/lab-out /lab-out)
       for w in embedder router $MATCHERS_LIST; do invoker "$w" "$(sa api)"; done
+      ;;
+    jobs-packer)
+      # The api image with ROLE=packer: only POST /admin/pack-jobs. Packing
+      # 30 days of job vectors on the api's single instance starved owner
+      # requests (429 "no available instance"), so it runs here, private,
+      # one request at a time. Same identity as the api (bucket access).
+      ENV_EXTRA="|ROLE=packer"
+      deploy jobs-packer --port 8000 --cpu 1 --memory 1Gi --max-instances 1 --concurrency 1 --timeout 300
       ;;
     briefing)
       # L4 needs at least 4 vCPU / 16 GiB and instance-based billing

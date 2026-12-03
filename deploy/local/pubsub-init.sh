@@ -3,7 +3,7 @@
 set -e
 E=http://pubsub:8085/v1/projects/wavelength-local
 until curl -sf "$E/topics" >/dev/null; do sleep 1; done
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill; do
   curl -s -X PUT "$E/topics/$t" >/dev/null
 done
 push() { # name topic endpoint [dlq]
@@ -16,6 +16,8 @@ push router-push events.embedded http://router:8002/push
 push api-matches matches http://api:8000/push/matches matches.dlq
 push api-job-vectors events.embedded http://api:8000/push/job-vectors
 push api-signals signals http://api:8000/push/signals
+# JR-41 inbox fill after a CV upload (reads up to 30 archive days).
+ACK=300 push api-fill profile.fill http://api:8000/push/fill
 ACK=600 push ingest-lab lab.runs http://ingest:8003/push/lab-run
 # tailor's 300 s lease answers 503 to duplicates; back off past it.
 ACK=300 MIN_RETRY=30s MAX_RETRY=600s push tailor-push tailor.requests http://tailor:8005/push/tailor tailor.dlq

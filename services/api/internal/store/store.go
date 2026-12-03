@@ -56,6 +56,11 @@ type Rules struct {
 	// Fields is an allow-list of job fields (software|data|ml|security|infra);
 	// empty never filters.
 	Fields []string `firestore:"fields,omitempty" json:"fields,omitempty"`
+	// RoleTypes is an allow-list of role types (jobclass.RoleTypes:
+	// internship|placement|graduate|junior|unstated); empty never filters.
+	// Unlike the other rules, "unstated" is a value here, so a list without
+	// it drops jobs whose title and tags name no level (JR-51).
+	RoleTypes []string `firestore:"role_types,omitempty" json:"role_types,omitempty"`
 }
 
 // Event is the archived copy of an Event, kept 30 days for replay.
@@ -242,10 +247,15 @@ type Store interface {
 	AlertOwners(ctx context.Context) ([]Profile, error)
 	// CreateSighting writes a baseline_sightings doc once (ErrExists after).
 	CreateSighting(ctx context.Context, s Sighting) error
+	// EventFirstSeen is when a sweep first had events/{id} (zero if never).
+	EventFirstSeen(ctx context.Context, eventID string) (EventSeen, error)
 	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
 	DeleteSightings(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
 	SetFeedback(ctx context.Context, id string, value int) error
+	// SetRequirementFit stores a delivery's requirement fit, computed when
+	// the inbox first shows it (fill deliveries skip it, JR-41).
+	SetRequirementFit(ctx context.Context, id string, fit []RequirementFit) error
 	// DeleteDeliveries removes a subscription's deliveries; a non-empty owner
 	// limits it to deliveries with that owner_uid.
 	DeleteDeliveries(ctx context.Context, subID, owner string) (int, error)
@@ -270,6 +280,10 @@ type Store interface {
 	// Without one, ErrNotFound if the company is unknown. Unwatching a
 	// missing company is a no-op.
 	WatchCompany(ctx context.Context, companyID, name, uid string, on bool) error
+	// RegisterBoard records a company's ATS board (from a captured
+	// posting) so ingest sweeps it; a company that already has a board, or
+	// a name, keeps it.
+	RegisterBoard(ctx context.Context, companyID, name, atsType, slug string) error
 	// CompanyOnOwnersJob returns the company name on one of uid's
 	// applications, or a delivery on subID, whose company id is companyID;
 	// ErrNotFound if none.

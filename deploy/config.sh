@@ -35,7 +35,7 @@ WIF_PROVIDER="github-actions"
 # image <service>: the image built for a service (all matchers share one).
 image() {
   local name="$1"
-  case "$name" in matcher-*) name=matcher ;; embedder-live) name=embedder ;; esac
+  case "$name" in matcher-*) name=matcher ;; embedder-live) name=embedder ;; jobs-packer) name=api ;; esac
   echo "${REGISTRY}/${name}:${IMAGE_TAG}"
 }
 

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -53,7 +54,12 @@ type GCSLister struct{ Bucket *storage.BucketHandle }
 
 func (g GCSLister) List(ctx context.Context, prefix string) ([]string, error) {
 	var out []string
-	it := g.Bucket.Objects(ctx, &storage.Query{Prefix: prefix, Projection: storage.ProjectionNoACL})
+	q := &storage.Query{Prefix: prefix, Projection: storage.ProjectionNoACL}
+	// Names only: a listing of today's ~20k objects is mostly metadata.
+	if err := q.SetAttrSelection([]string{"Name"}); err != nil {
+		return nil, err
+	}
+	it := g.Bucket.Objects(ctx, q)
 	for {
 		a, err := it.Next()
 		if errors.Is(err, iterator.Done) {
@@ -94,7 +100,21 @@ type Archive struct {
 	// sealedDays holds the names of days whose pack is sealed: those days
 	// never change, so they are not listed again.
 	sealedDays map[string][]string
+
+	// today caches today's listing for TodayTTL: after a backfill today holds
+	// ~20k objects and listing them took 3 s on every /activity, /market and
+	// /search. listMu makes concurrent callers share one listing. Put adds
+	// its own names, so a job archived here shows at once.
+	listMu    sync.Mutex
+	todayDay  string
+	todayAt   time.Time
+	todayList []string
 }
+
+// TodayTTL is how long a listing of today's objects is reused. Only this
+// api writes the archive (via Put), so the listing mainly catches objects
+// another instance wrote.
+const TodayTTL = time.Minute
 
 // objectName is the archive key for j. A closed Event gets its own name:
 // it carries no useful vector, and on the day a job opens and closes it
@@ -120,7 +140,39 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	if err := zw.Close(); err != nil {
 		return err
 	}
-	return a.Blob.Put(ctx, objectName(j), buf.Bytes())
+	name := objectName(j)
+	if err := a.Blob.Put(ctx, name, buf.Bytes()); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	if a.todayDay == j.ArrivedAt.UTC().Format("2006-01-02") && !slices.Contains(a.todayList, name) {
+		a.todayList = append(a.todayList, name)
+	}
+	a.mu.Unlock()
+	return nil
+}
+
+// listToday returns today's object names, reusing a listing younger than
+// TodayTTL.
+func (a *Archive) listToday(ctx context.Context, day string) ([]string, error) {
+	a.listMu.Lock()
+	defer a.listMu.Unlock()
+	now := a.Now()
+	a.mu.Lock()
+	if a.todayDay == day && now.Sub(a.todayAt) < TodayTTL {
+		out := slices.Clone(a.todayList)
+		a.mu.Unlock()
+		return out, nil
+	}
+	a.mu.Unlock()
+	names, err := a.Lister.List(ctx, archivePrefix+day+"/")
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	a.todayDay, a.todayAt, a.todayList = day, now, slices.Clone(names)
+	a.mu.Unlock()
+	return names, nil
 }
 
 // Recent returns the latest state of every job that arrived in the last
@@ -208,7 +260,12 @@ func (a *Archive) dayNames(ctx context.Context, day string, today bool) ([]strin
 			return p.Names, nil
 		}
 	}
-	names, err := a.Lister.List(ctx, archivePrefix+day+"/")
+	var err error
+	if today {
+		names, err = a.listToday(ctx, day)
+	} else {
+		names, err = a.Lister.List(ctx, archivePrefix+day+"/")
+	}
 	if err != nil {
 		return nil, err
 	}

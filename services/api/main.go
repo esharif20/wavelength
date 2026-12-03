@@ -34,6 +34,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/auth"
 	"github.com/esharif20/wavelength/services/api/internal/baselines"
 	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/capture"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
@@ -167,6 +168,17 @@ func main() {
 		// fake-gcs-server starts empty; real buckets are created by deploy/.
 		_ = gcs.Bucket(bucket).Create(ctx, project, nil)
 	}
+	if os.Getenv("ROLE") == "packer" {
+		// jobs-packer: only POST /admin/pack-jobs (see httpapi.PackerHandler).
+		st := blob.GCS{Bucket: gcs.Bucket(bucket), Name: bucket}
+		a := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
+		addr := ":" + env("PORT", "8000")
+		slog.Info("jobs-packer listening", "addr", addr)
+		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a)); err != nil {
+			fatal("listen", err)
+		}
+		return
+	}
 	fs, err := firestore.NewClient(ctx, project)
 	if err != nil {
 		fatal("firestore client", err)
@@ -181,6 +193,8 @@ func main() {
 	defer eventsTopic.Stop()
 	tailorTopic := ps.Publisher(env("TAILOR_TOPIC", "tailor.requests"))
 	defer tailorTopic.Stop()
+	fillTopic := ps.Publisher(env("FILL_TOPIC", "profile.fill"))
+	defer fillTopic.Stop()
 
 	concepts, err := steer.Load(env("CONCEPTS_DIR", "/concepts"))
 	if err != nil {
@@ -197,7 +211,9 @@ func main() {
 	routerHC := client(ctx, routerURL, 30*time.Second)
 	st := blob.GCS{Bucket: gcs.Bucket(bucket), Name: bucket}
 	idx := &index.Writer{Blob: st, Shards: index.DefaultShards, Workers: names}
-	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC}}
+	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC},
+		// Captured ATS links are read through public APIs only (JR-45).
+		Capture: capture.NewClient()}
 	idx.Drop = svc.SandboxExpired
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
@@ -315,12 +331,10 @@ func main() {
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now},
 		}
+		// The fill runs as its own push request (POST /push/fill), so the
+		// upload replies at once; the inbox polls until the picks land.
 		srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
-			res, err := jobs.Fill.Run(ctx, uid, true)
-			if err != nil {
-				return nil, err
-			}
-			return &res.Stats, nil
+			return nil, httpapi.QueueFill(ctx, psPublisher{fillTopic}, uid)
 		}
 		srv.Extra = append(srv.Extra, jobs.Register)
 	}

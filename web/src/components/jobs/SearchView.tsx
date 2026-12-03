@@ -12,6 +12,8 @@ import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel"
 import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
+import { RoleChips } from "./RoleChips";
+import type { RoleType } from "../../lib/roletype";
 
 // Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
 const DAYS = ["3", "7", "14", "30"] as const;
@@ -36,6 +38,10 @@ export function SearchView() {
   const [showAll, setShowAll] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("score");
   const [oldFold, setOldFold] = useState(false);
+  // Role types for this search only; null follows the profile's list (JR-51).
+  const [roles, setRoles] = useState<RoleType[] | null>(null);
+  const rolesRef = useRef(roles);
+  rolesRef.current = roles;
   const [w, setW] = useState<Weights>({});
   const wRef = useRef(w);
   wRef.current = w;
@@ -60,7 +66,7 @@ export function SearchView() {
     const n = ++seq.current;
     setRes((r) => ({ ...r, state: "loading" }));
     try {
-      const data = await api.search({ text: q, weights, days: Number(d), all: everything });
+      const data = await api.search({ text: q, weights, days: Number(d), all: everything, ...(rolesRef.current ? { role_types: rolesRef.current } : {}) });
       // Only the newest request may land; an older, slower one must not overwrite it.
       if (n === seq.current) { setLiveW(null); setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
     } catch (e) {
@@ -104,6 +110,9 @@ export function SearchView() {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(text, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
+            <RoleChips label="Role types" value={roles ?? p?.rules?.role_types ?? []}
+              onChange={(v) => { setRoles(v); rolesRef.current = v; void run(); }} />
+            {roles && <p className="t-meta m-0">This search only. <button type="button" className="linkbtn" onClick={() => { setRoles(null); rolesRef.current = null; void run(); }}>Use my profile's role types</button></p>}
             <Segment label="Your rules" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
               items={[{ value: "rules", label: "Applied" }, { value: "all", label: "Show all" }]} />
             <div className="flex flex-wrap items-center gap-2">

@@ -198,8 +198,22 @@ class Parsed:
     skills: list[str] = field(default_factory=list)
     locations: list[str] = field(default_factory=list)
     roles: list[str] = field(default_factory=list)  # title and dates lines, for seniority
+    titles: list[str] = field(default_factory=list)  # job titles from work sections, newest first
     sections: list[str] = field(default_factory=list)
     hidden_removed: int = 0
+
+
+_MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_DATES = re.compile(
+    rf"\b(19|20)\d{{2}}\b|\b{_MONTH}\s*(\d|$|[-–—]|to\b)|\b(present|current|ongoing|now)\s*$|^\s*\d{{1,2}}/\d{{2,4}}",
+    re.IGNORECASE,
+)
+_WORK_SECTION = re.compile(r"experience|employment|work|career|internship", re.IGNORECASE)
+
+
+def looks_like_dates(s: str) -> bool:
+    """'Jun 2025 -- Present', 'Sep. 2022 -- Jun. 2025', '2024', '06/2023': a date range, not a place."""
+    return bool(_DATES.search(s))
 
 
 def _body(tex: str) -> str:
@@ -306,10 +320,20 @@ def parse(tex: str) -> Parsed:
             continue
         args, last = macro_args(body, m.end(), 4, close)
         if len(args) == 4 and all(len(a) <= 300 for a in args):
-            loc = to_text(args[1])
-            if loc and loc not in p.locations:
+            a = [to_text(x) for x in args]
+            # Two layouts are common: {Org}{Place}{Title}{Dates} and
+            # {Title}{Dates}{Org}{Place}. Whichever slot holds dates is the
+            # dates; only the other one can be a place.
+            if looks_like_dates(a[1]) and not looks_like_dates(a[3]):
+                title, org, dates, loc = a[0], a[2], a[1], a[3]
+                p.roles.append(f"{title} at {org} ({dates})" if org else f"{title} ({dates})")
+            else:
+                title, dates, loc = a[2], a[3], a[1]
+                p.roles.append(f"{title} ({dates})")
+            if loc and not looks_like_dates(loc) and loc not in p.locations:
                 p.locations.append(loc)
-            p.roles.append(f"{to_text(args[2])} ({to_text(args[3])})")
+            if title and _WORK_SECTION.search(_section_at(sections, m.start())) and len(title) <= 120:
+                p.titles.append(title)
 
     seen = set()
     skills = set()
