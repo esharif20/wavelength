@@ -1,8 +1,9 @@
 package search
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -362,43 +363,44 @@ func (lx *Lexicon) Hybrid(p Plan, q []float64) ([]string, []float64) {
 		p.Company, p.City, p.Country, p.Remote = "", "", "", false
 		return lx.Hybrid(p, q)
 	}
-	cos := make(map[int]float64, len(idx))
-	lex := make(map[int]float64, len(idx))
-	for _, i := range idx {
+	// Positions into idx throughout: plain slices, no maps, so a keystroke
+	// ranks 22k jobs in a few milliseconds.
+	cos := make([]float64, len(idx))
+	lex := make([]float64, len(idx))
+	for n, i := range idx {
 		if len(jobs[i].Vector) == len(q) {
-			cos[i] = vec.Dot(jobs[i].Vector, q)
+			cos[n] = vec.Dot(jobs[i].Vector, q)
 		}
-		lex[i] = lx.bm25(p, i)
+		lex[n] = lx.bm25(p, i)
 	}
-	rank := func(score map[int]float64, keep func(float64) bool) map[int]int {
+	ranks := func(score []float64, keep func(float64) bool) []int {
 		ord := make([]int, 0, len(idx))
-		for _, i := range idx {
-			if keep(score[i]) {
-				ord = append(ord, i)
+		for n := range idx {
+			if keep(score[n]) {
+				ord = append(ord, n)
 			}
 		}
-		sort.SliceStable(ord, func(a, b int) bool { return score[ord[a]] > score[ord[b]] })
-		r := make(map[int]int, len(ord))
-		for n, i := range ord {
-			r[i] = n + 1
+		slices.SortStableFunc(ord, func(a, b int) int { return cmp.Compare(score[b], score[a]) })
+		r := make([]int, len(idx)) // 0: not ranked
+		for k, n := range ord {
+			r[n] = k + 1
 		}
 		return r
 	}
-	rv := rank(cos, func(float64) bool { return true })
-	rl := rank(lex, func(x float64) bool { return x > 0 })
+	rv := ranks(cos, func(float64) bool { return true })
+	rl := ranks(lex, func(x float64) bool { return x > 0 })
 	fused := make([]float64, len(idx))
-	for n, i := range idx {
-		f := 1 / float64(rrfK+rv[i])
-		if r, ok := rl[i]; ok {
-			f += 1 / float64(rrfK+r)
+	for n := range idx {
+		fused[n] = 1 / float64(rrfK+rv[n])
+		if rl[n] > 0 {
+			fused[n] += 1 / float64(rrfK+rl[n])
 		}
-		fused[n] = f
 	}
 	order := make([]int, len(idx))
 	for n := range order {
 		order[n] = n
 	}
-	sort.SliceStable(order, func(a, b int) bool { return fused[order[a]] > fused[order[b]] })
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(fused[b], fused[a]) })
 	ids := make([]string, len(idx))
 	scores := make([]float64, len(idx))
 	for n, o := range order {
