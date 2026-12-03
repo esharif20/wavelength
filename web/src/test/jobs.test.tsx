@@ -370,6 +370,24 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   });
 });
 
+describe("Calendar feed (JR-27)", () => {
+  it("makes a private https and webcal link, rotates it, and turns it off", async () => {
+    await at("#/profile");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "Make a calendar link" }));
+    const input = await screen.findByLabelText("Calendar link");
+    expect((input as HTMLInputElement).value).toMatch(new RegExp(`^${API}/calendar/[0-9a-f]+\\.ics$`));
+    expect(screen.getByRole("link", { name: "Open in calendar" }).getAttribute("href")).toMatch(/^webcal:\/\/.+\.ics$/);
+    const first = (input as HTMLInputElement).value;
+    await u.click(screen.getByRole("button", { name: "New link" }));
+    await waitFor(() => expect((screen.getByLabelText("Calendar link") as HTMLInputElement).value).not.toBe(first));
+    expect(sent("POST", "/calendar/token")).toHaveLength(2);
+    await u.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
+    expect(sent("DELETE", "/calendar/token")).toHaveLength(1);
+  });
+});
+
 describe("Apply queue", () => {
   const column = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name} \\d+$`) });
 
