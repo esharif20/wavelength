@@ -109,6 +109,32 @@ type Archive struct {
 	todayDay  string
 	todayAt   time.Time
 	todayList []string
+
+	// Recent is shared: the owner's page loads fire /inbox, /search,
+	// /market, /market/next and /activity together, and twelve concurrent
+	// scans OOM-killed the api (2026-12-03 13:34:51). Callers asking for the
+	// same window wait for one scan (flights), scans run one at a time
+	// (scanMu) so only one is ever building, and a result younger than
+	// RecentTTL is reused until a Put changes the archive (gen).
+	scanMu  sync.Mutex
+	flights map[int]*flight
+	recent  map[int]recentResult
+	gen     uint64
+}
+
+// RecentTTL is how long a Recent result is reused.
+const RecentTTL = 15 * time.Second
+
+type flight struct {
+	done chan struct{}
+	jobs []Job
+	err  error
+}
+
+type recentResult struct {
+	at   time.Time
+	gen  uint64
+	jobs []Job
 }
 
 // TodayTTL is how long a listing of today's objects is reused. Only this
@@ -148,6 +174,7 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	if a.todayDay == j.ArrivedAt.UTC().Format("2006-01-02") && !slices.Contains(a.todayList, name) {
 		a.todayList = append(a.todayList, name)
 	}
+	a.gen++ // a reused Recent result no longer holds every job
 	a.mu.Unlock()
 	return nil
 }
@@ -179,6 +206,52 @@ func (a *Archive) listToday(ctx context.Context, day string) ([]string, error) {
 // days days (today counts as one), newest arrival first. A job archived
 // again later (edited or closed) is returned once, as its latest object.
 func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
+	if days < 1 {
+		days = 1
+	}
+	a.mu.Lock()
+	if r, ok := a.recent[days]; ok && r.gen == a.gen && a.Now().Sub(r.at) < RecentTTL {
+		a.mu.Unlock()
+		return slices.Clone(r.jobs), nil
+	}
+	if f, ok := a.flights[days]; ok {
+		a.mu.Unlock()
+		select {
+		case <-f.done:
+			return slices.Clone(f.jobs), f.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	f := &flight{done: make(chan struct{})}
+	if a.flights == nil {
+		a.flights = map[int]*flight{}
+	}
+	a.flights[days] = f
+	gen, at := a.gen, a.Now()
+	a.mu.Unlock()
+
+	// The scan serves every waiter, so one caller giving up must not
+	// cancel it.
+	a.scanMu.Lock()
+	f.jobs, f.err = a.scan(context.WithoutCancel(ctx), days)
+	a.scanMu.Unlock()
+
+	a.mu.Lock()
+	delete(a.flights, days)
+	if f.err == nil {
+		if a.recent == nil {
+			a.recent = map[int]recentResult{}
+		}
+		a.recent[days] = recentResult{at: at, gen: gen, jobs: f.jobs}
+	}
+	a.mu.Unlock()
+	close(f.done)
+	return slices.Clone(f.jobs), f.err
+}
+
+// scan is one uncached Recent.
+func (a *Archive) scan(ctx context.Context, days int) ([]Job, error) {
 	if days < 1 {
 		days = 1
 	}

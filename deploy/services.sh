@@ -126,10 +126,13 @@ deploy_service() {
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
       # Push notifications link back to the web app (JR-32a).
       ENV_EXTRA+="|APP_URL=https://${HOSTING_SITE}.web.app"
+      # 2 CPU / 2Gi: the owner's page loads run several archive reads at
+      # once, and 1Gi was OOM-killed on 2026-12-03 (Archive.Recent now
+      # shares one scan, but the headroom stays).
       # One instance: the api's in-process lock is the index writer lock
       # (GH-9 review); a second instance could write a conflicting version.
       # The cover note route streams for up to a few minutes (JR-24).
-      deploy api --port 8000 --cpu 1 --memory 1Gi --max-instances 1 --concurrency 40 --cpu-boost --timeout 300 \
+      deploy api --port 8000 --cpu 2 --memory 2Gi --max-instances 1 --concurrency 40 --cpu-boost --timeout 300 \
         --set-secrets SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest \
         $(gcs_mount concepts assets/concepts /concepts) \
         $(gcs_mount labout assets/lab-out /lab-out)
