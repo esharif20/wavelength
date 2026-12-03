@@ -13,6 +13,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/spokes"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
@@ -45,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	for i := range 60 {
-		j := search.Job{EventID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Graduate Engineer %d", i), Lifecycle: "opened",
+		j := search.Job{EventID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Graduate Software Engineer %d", i), Lifecycle: "opened",
 			PublishedAt: e.Clock.Now().Add(-time.Duration(i) * time.Hour).Format(time.RFC3339),
 			Vector:      testutil.Toward(v.Base, 0.5+float64(i%40)/100, uint64(1000+i))}
 		if err := f.a.Put(ctx, j); err != nil {
@@ -97,17 +98,17 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
-	// Same label twice gets its own id; then the limit of 6.
+	// Same label twice gets its own id; then the limit of 8 (JR-58).
 	if a, err := f.sp.Add(ctx, "alice", "Robotics"); err != nil || a.Spoke.ID != "own:robotics-2" {
 		t.Fatalf("dup %+v %v", a.Spoke, err)
 	}
-	for i := range 4 {
+	for i := range 6 {
 		if _, err := f.sp.Add(ctx, "alice", fmt.Sprintf("spoke %d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.sp.Add(ctx, "alice", "seventh"); codeOf(err) != "too_many_spokes" {
-		t.Fatalf("seventh: %v", err)
+	if _, err := f.sp.Add(ctx, "alice", "ninth"); codeOf(err) != "too_many_spokes" {
+		t.Fatalf("ninth: %v", err)
 	}
 	// Delete takes the spoke and its weight away.
 	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{"own:robotics": 0.5}}); err != nil {
@@ -117,7 +118,7 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ = f.e.Core.GetProfile(ctx, "alice")
-	if len(p.OwnSpokes) != 5 || p.Weights["own:robotics"] != 0 {
+	if len(p.OwnSpokes) != 7 || p.Weights["own:robotics"] != 0 {
 		t.Fatalf("after delete %+v %v", p.OwnSpokes, p.Weights)
 	}
 	if err := f.sp.Delete(ctx, "alice", "own:robotics"); codeOf(err) != "not_found" {
@@ -183,6 +184,7 @@ func TestRescoreOfDotsEqualsServerScore(t *testing.T) {
 	// Inbox: deliver a few of the jobs as the router would, then rescore.
 	for _, j := range f.jobs {
 		m := f.e.Matches(j.EventID, j.Vector, f.e.Clock.Now(), nil)
+		m.Event.Title = j.Title // a tech title: the relevance gate lets it through
 		m.Event.JobInfo = core.JobInfo{Kind: "job", Lifecycle: "opened", Seniority: "grad"}
 		if err := f.e.Core.HandleMatches(ctx, m); err != nil {
 			t.Fatal(err)
@@ -313,5 +315,140 @@ func TestUnknownWeightIsDroppedNotRejected(t *testing.T) {
 	// A known weight out of range is still an error.
 	if _, err := f.srch.Search(ctx, "alice", search.Query{Text: "graduate engineer", Weights: map[string]float64{a.Spoke.ID: 9}}); codeOf(err) != "invalid" {
 		t.Fatalf("out of range: %v", err)
+	}
+}
+
+// JR-58: with a positively weighted own spoke, search and the inbox show a
+// job only if it is near the phrase (centred cosine >= core.GateTau) or
+// has a strong tech title; the field rule no longer applies, so an AI
+// consultancy role near the phrase passes. A spoke weighted below zero
+// never lets a job in. The spoke adding most is matched_spoke.
+func TestRelevanceGate(t *testing.T) {
+	f := newFixture(t)
+	// Real phrases and postings share a common direction (raw cosines of
+	// 0.35 and up); the fixture's base plays that part.
+	v, err := f.ps.Load(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ai := testutil.Toward(v.Base, 0.6, 31)
+	f.e.Embed.Vectors["ai consulting"] = ai
+	sales := testutil.Toward(v.Base, 0.6, 32)
+	f.e.Embed.Vectors["sales"] = sales
+	for _, l := range []string{"ai consulting", "sales"} {
+		if _, err := f.sp.Add(ctx, "alice", l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := map[string]float64{"own:ai-consulting": 0.25, "own:sales": -0.5}
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: w}); err != nil {
+		t.Fatal(err)
+	}
+	now := f.e.Clock.Now().Format(time.RFC3339)
+	extra := []search.Job{
+		// non_tech by title, but near the phrase.
+		{EventID: "near", Title: "AI Consultant, Strategy Practice", Vector: testutil.Toward(ai, 0.9, 41), Attrs: map[string]string{"field": "non_tech"}},
+		{EventID: "far", Title: "Client Services Associate", Vector: testutil.Toward(v.Base, 0.6, 42)},
+		// Near only the negatively weighted phrase.
+		{EventID: "neg", Title: "Account Executive", Vector: testutil.Toward(sales, 0.95, 43)},
+		{EventID: "tech", Title: "Platform Engineer", Vector: testutil.Toward(v.Base, 0.6, 44)},
+	}
+	for _, j := range extra {
+		j.Lifecycle, j.PublishedAt = "opened", now
+		if err := f.a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.e.Embed.Vectors["anything"] = ai
+	res, err := f.srch.Search(ctx, "alice", search.Query{Text: "anything", Weights: w, All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]search.Result{}
+	for _, r := range append(res.Results, res.Older...) {
+		got[r.EventID] = r
+	}
+	if r := got["near"]; r.Outcome == search.OutcomeRemoved || r.MatchedSpoke != "own:ai-consulting" {
+		t.Errorf("near: %+v", r)
+	}
+	for _, id := range []string{"far", "neg"} {
+		if r := got[id]; r.Outcome != search.OutcomeRemoved || r.Rule != search.RuleInterest {
+			t.Errorf("%s: %s %s", id, r.Outcome, r.Rule)
+		}
+	}
+	if r := got["tech"]; r.Rule == search.RuleInterest {
+		t.Errorf("tech title gated: %+v", r)
+	}
+
+	// Inbox: deliveries the live matcher made (it has no gate) are hidden
+	// there too.
+	for _, j := range extra {
+		d := store.Delivery{ID: store.DeliveryID(v.Profile.SubID, j.EventID), SubID: v.Profile.SubID, OwnerUID: "alice", EventID: j.EventID,
+			Score: 0.9, Threshold: 0.5, Hops: store.Hops{Delivered: f.e.Clock.Now().UTC().Format(time.RFC3339Nano)}, Event: store.DeliveryEvent{Title: j.Title, PublishedAt: now}}
+		if err := f.e.Store.CreateDelivery(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in, err := f.e.Core.Inbox(ctx, "alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sp.Dots(ctx, "alice", &in); err != nil {
+		t.Fatal(err)
+	}
+	shown := map[string]core.InboxItem{}
+	for _, it := range append(append([]core.InboxItem{}, in.Top...), in.Below.Items...) {
+		shown[it.EventID] = it
+	}
+	if it, ok := shown["near"]; !ok || it.MatchedSpoke != "own:ai-consulting" {
+		t.Errorf("inbox near: %v %+v", ok, it.MatchedSpoke)
+	}
+	if _, ok := shown["far"]; ok {
+		t.Error("inbox shows far")
+	}
+	if _, ok := shown["neg"]; ok {
+		t.Error("inbox shows a job near only a negative spoke")
+	}
+}
+
+// The preview counts the open jobs a phrase would let through the gate
+// under the owner's rules, lists the closest three, and writes nothing.
+func TestPreview(t *testing.T) {
+	f := newFixture(t)
+	v, err := f.ps.Load(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ph := testutil.Toward(v.Base, 0.6, 51)
+	f.e.Embed.Vectors["compilers"] = ph
+	now := f.e.Clock.Now().Format(time.RFC3339)
+	for _, j := range []search.Job{
+		{EventID: "c1", Title: "Compiler Engineer", Vector: testutil.Toward(ph, 0.95, 52)},
+		{EventID: "c2", Title: "LLVM Toolchain Developer", Vector: testutil.Toward(ph, 0.9, 53)},
+		{EventID: "c3", Title: "Senior Compiler Engineer", Vector: testutil.Toward(ph, 0.97, 54), Attrs: map[string]string{"seniority": "senior"}},
+	} {
+		j.Lifecycle, j.PublishedAt = "opened", now
+		if err := f.a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub := v.Sub
+	sub.Rules = &store.Rules{SeniorityMax: "mid"}
+	if err := f.e.Store.UpdateSubscription(ctx, sub); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.sp.Preview(ctx, "alice", " compilers ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Label != "compilers" || p.Count < 2 || len(p.Top) == 0 || p.Top[0] != "Compiler Engineer" || slices.Contains(p.Top, "Senior Compiler Engineer") {
+		t.Fatalf("%+v", p)
+	}
+	prof, _ := f.e.Core.GetProfile(ctx, "alice")
+	if len(prof.OwnSpokes) != 0 {
+		t.Fatal("preview wrote a spoke")
+	}
+	if _, err := f.sp.Preview(ctx, "alice", " "); codeOf(err) != "bad_label" {
+		t.Fatalf("empty label: %v", err)
 	}
 }

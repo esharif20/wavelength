@@ -68,6 +68,9 @@ type FillStats struct {
 	PassedRules    int  `firestore:"passed_rules" json:"passed_rules"`
 	AboveBar       int  `firestore:"above_bar" json:"above_bar"`
 	Picked         int  `firestore:"picked" json:"picked"`
+	// Gated passed the hard rules but was near none of the positively
+	// weighted own spokes and had no tech title (JR-58).
+	Gated int `firestore:"gated" json:"gated"`
 	// ByRoleType counts open, recent, real-titled jobs per role type before
 	// any rule (JR-51), so the owner sees what an allow-list would keep.
 	ByRoleType map[string]int `firestore:"by_role_type,omitempty" json:"by_role_type,omitempty"`
