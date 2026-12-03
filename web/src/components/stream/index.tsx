@@ -135,7 +135,7 @@ export function SoundToggle({ className }: { className?: string }) {
   return (
     <>
       {on && hint && (
-        <button type="button" className="btn ghost t-meta hide-phone" onClick={() => { sounds.ladderReady(innerWidth - 40); heardIt(); }}>
+        <button type="button" className="btn ghost t-meta hide-phone whitespace-nowrap" onClick={() => { sounds.ladderReady(innerWidth - 40); heardIt(); }}>
           Sound on, click to hear
         </button>
       )}
