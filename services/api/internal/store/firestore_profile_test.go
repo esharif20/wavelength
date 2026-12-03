@@ -188,6 +188,9 @@ func TestFirestoreEmulatorWatchCompany(t *testing.T) {
 	if w, _ := m["watched_by"].([]any); len(w) != 2 || m["watched_at"] == nil || m["name"] != "Acme" {
 		t.Fatalf("after watch: %v", m)
 	}
+	if ids, err := f.WatchedCompanies(ctx, "u1"); err != nil || len(ids) != 1 || ids[0] != "w-acme" {
+		t.Fatalf("watched: %v %v", ids, err)
+	}
 	if err := f.UnwatchAll(ctx, "u1"); err != nil {
 		t.Fatal(err)
 	}

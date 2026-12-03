@@ -26,7 +26,22 @@ func TestCompanyWatchRoutes(t *testing.T) {
 			t.Errorf("%s %s: %d want %d %s", c.method, c.path, w.Code, c.want, w.Body)
 		}
 	}
-	if w := h.do("POST", "/companies/acme/watch", nil, alice); w.Code != 204 || len(h.e.Store.Watchers("acme")) != 1 {
-		t.Fatalf("watch: %d %v", w.Code, h.e.Store.Watchers("acme"))
+	var got struct{ IDs []string }
+	h.mustJSON(h.do("GET", "/companies/watched", nil, alice), 200, &got)
+	if got.IDs == nil || len(got.IDs) != 0 {
+		t.Fatalf("none watched: %#v", got.IDs)
+	}
+	h.e.Store.PutCompany("beta")
+	for _, id := range []string{"acme", "beta"} {
+		if w := h.do("POST", "/companies/"+id+"/watch", nil, alice); w.Code != 204 {
+			t.Fatalf("watch %s: %d", id, w.Code)
+		}
+	}
+	h.mustJSON(h.do("GET", "/companies/watched", nil, alice), 200, &got)
+	if len(got.IDs) != 2 || got.IDs[0] != "acme" || got.IDs[1] != "beta" {
+		t.Fatalf("watched: %v", got.IDs)
+	}
+	if w := h.do("GET", "/companies/watched", nil, creds{sandbox: sbxTok}); w.Code != 403 {
+		t.Fatalf("sandbox: %d", w.Code)
 	}
 }
