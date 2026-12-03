@@ -10,6 +10,7 @@ import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { CoverNote } from "./CoverNote";
+import { Dial } from "./Dial";
 import { SpokeChips } from "./SpokeChips";
 import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
@@ -82,6 +83,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // JR-62: "How picky" moves the bar from the scores already in the browser; the count follows the drag (no request), the save waits for release.
+  const [picky, setPicky] = useState<number | null>(null);
+  const bar = picky ?? (profile.state === "ready" ? profile.data.threshold : 0);
+  const pickyCount = [...top, ...below, ...older].filter((x) => x.score >= bar).length;
   const [hover, setHover] = useState<InboxItem | null>(null);
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
@@ -225,6 +230,14 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
             onChange={(v) => void patchProfile({ rules: { ...p?.rules, role_types: v } })} />
           <SpokeChips own={p?.own_spokes ?? []} disabled={!p} onAdd={addSpoke} onRemove={removeSpoke} preview={(l) => api.previewSpoke(l)} />
+          {p && (
+            <div className="flex flex-col gap-1">
+              <Dial id="how-picky" label="How picky" min={0.3} max={0.95} step={0.01} value={picky ?? p.threshold} disabled={!data}
+                onChange={setPicky} onCommit={(v) => { void patchProfile({ threshold: v }).finally(() => setPicky(null)); }}
+                left="Broad" right="Picky" valueText={`${pickyCount} ${pickyCount === 1 ? "job" : "jobs"} would show`} />
+              <p className="t-meta m-0" aria-live="polite">{picky !== null && Math.abs(picky - p.threshold) >= 0.005 ? "Let go to save." : "Drag to see how many jobs would show. Nothing is sent until you let go."}</p>
+            </div>
+          )}
           {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}

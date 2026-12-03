@@ -276,6 +276,19 @@ describe("Job workbench", () => {
     expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
+  it("JR-62: How picky moves the bar in the browser with a live count and saves the threshold on release", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const slider = await screen.findByRole("slider", { name: /How picky/ });
+    await waitFor(() => expect(slider).not.toBeDisabled());
+    const count = () => Number(/(\d+) jobs? would show/.exec(slider.getAttribute("aria-valuetext") ?? "")?.[1]);
+    const before = count();
+    slider.focus();
+    await u.keyboard("{Home}");
+    expect(count()).toBeGreaterThanOrEqual(before);
+    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => typeof (c.body as { threshold?: number }).threshold === "number" && (c.body as { threshold: number }).threshold === 0.3)).toBe(true));
+  });
+
   it("links Add a job to the one-box capture page", async () => {
     await at("#/jobs");
     expect(await screen.findByRole("link", { name: "Add a job" })).toHaveAttribute("href", "#/capture");
