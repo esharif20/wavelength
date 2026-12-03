@@ -127,6 +127,9 @@ deploy_service() {
       # JR-70 mail: the same Gemini model, EU location and monthly ceiling
       # as tailor (one usage/gemini_month doc), plus mail's own daily cap.
       ENV_EXTRA+="${GEMINI_ENV}|MAIL_DAILY_CALLS=20|MAIL_TOPIC=mail.events"
+      # Keyless Gmail scripts: the OAuth client id(s) of the script's Cloud
+      # project, the aud of ScriptApp.getIdentityToken(). Empty: keyless off.
+      ENV_EXTRA+="|MAIL_SCRIPT_CLIENT_IDS=${MAIL_SCRIPT_CLIENT_IDS:-}"
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"

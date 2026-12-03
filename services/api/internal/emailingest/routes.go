@@ -19,7 +19,9 @@ import (
 type Tokens interface {
 	NewEmailIngestToken(ctx context.Context, uid string) (string, error)
 	DropEmailIngestToken(ctx context.Context, uid string) error
-	EmailIngestOwner(ctx context.Context, token string) (string, error)
+	// EmailIngestCaller checks a Bearer Google ID token (keyless) or the
+	// token header (fallback).
+	EmailIngestCaller(ctx context.Context, authorization, token string) (uid, accountID string, err error)
 }
 
 // Routes are JR-34's endpoints, registered through httpapi.Server.Extra.
@@ -80,7 +82,7 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 // email takes one alert email's HTML as the raw body. It needs no sign-in:
 // Apps Script holds only the token, which names the owner.
 func (rt *Routes) email(w http.ResponseWriter, r *http.Request) {
-	uid, err := rt.Tokens.EmailIngestOwner(r.Context(), r.Header.Get(TokenHeader))
+	uid, _, err := rt.Tokens.EmailIngestCaller(r.Context(), r.Header.Get("Authorization"), r.Header.Get(TokenHeader))
 	if err != nil {
 		writeErr(w, r, err)
 		return

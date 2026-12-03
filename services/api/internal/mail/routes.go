@@ -25,11 +25,13 @@ type Publisher interface {
 // Accounts is core's email-account list (one token per Gmail account).
 type Accounts interface {
 	EmailAccounts(ctx context.Context, uid string) ([]store.EmailAccount, error)
-	AddEmailAccount(ctx context.Context, uid, label string) (store.EmailAccount, string, error)
+	AddEmailAccount(ctx context.Context, uid, label, address string) (store.EmailAccount, string, error)
 	RotateEmailAccount(ctx context.Context, uid, id string) (string, error)
 	EditEmailAccount(ctx context.Context, uid, id string, e core.EmailAccountEdit) (store.EmailAccount, error)
 	DeleteEmailAccount(ctx context.Context, uid, id string) error
-	EmailIngestAccount(ctx context.Context, token string) (uid, accountID string, err error)
+	// EmailIngestCaller checks a script's Bearer Google ID token (keyless
+	// accounts) or its token header (the fallback).
+	EmailIngestCaller(ctx context.Context, authorization, token string) (uid, accountID string, err error)
 	RecordDryRun(ctx context.Context, uid, accountID, label string) (store.MailCounts, error)
 	ResetDryRun(ctx context.Context, uid, accountID string) error
 }
@@ -84,17 +86,24 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		}
 		var in struct {
 			Label string `json:"label"`
+			// Address makes the account keyless: no token, its script's
+			// Google ID token must carry this address.
+			Address string `json:"address"`
 		}
 		if err := readJSON(r, &in); err != nil {
 			fail(w, 400, "invalid", err.Error())
 			return
 		}
-		a, tok, err := rt.Accounts.AddEmailAccount(r.Context(), uid, in.Label)
+		a, tok, err := rt.Accounts.AddEmailAccount(r.Context(), uid, in.Label, in.Address)
 		if err != nil {
 			writeErr(w, r, err)
 			return
 		}
-		writeJSON(w, 201, map[string]any{"account": a, "token": tok})
+		out := map[string]any{"account": a}
+		if tok != "" {
+			out["token"] = tok
+		}
+		writeJSON(w, 201, out)
 	})
 	m.HandleFunc("PATCH /email-ingest/accounts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := owner(identify, w, r)
@@ -159,7 +168,7 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 	// could not read yet (budget spent or a failed call). Nothing of the
 	// mail was kept, so only the script, reading Gmail, can resend it.
 	m.HandleFunc("GET /mail/retry", func(w http.ResponseWriter, r *http.Request) {
-		uid, acct, err := rt.Accounts.EmailIngestAccount(r.Context(), r.Header.Get(TokenHeader))
+		uid, acct, err := rt.Accounts.EmailIngestCaller(r.Context(), r.Header.Get("Authorization"), r.Header.Get(TokenHeader))
 		if err != nil {
 			writeErr(w, r, err)
 			return
@@ -362,7 +371,7 @@ type EventResult struct {
 // events takes one recruiting mail from an account's script. Like
 // /jobs/email it needs no sign-in: the token names owner and account.
 func (rt *Routes) events(w http.ResponseWriter, r *http.Request) {
-	uid, acct, err := rt.Accounts.EmailIngestAccount(r.Context(), r.Header.Get(TokenHeader))
+	uid, acct, err := rt.Accounts.EmailIngestCaller(r.Context(), r.Header.Get("Authorization"), r.Header.Get(TokenHeader))
 	if err != nil {
 		writeErr(w, r, err)
 		return

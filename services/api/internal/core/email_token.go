@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
+	netmail "net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -43,12 +45,29 @@ func (s *Service) EmailAccounts(ctx context.Context, uid string) ([]store.EmailA
 	return p.EmailAccounts, nil
 }
 
-// AddEmailAccount connects one more Gmail account and returns its token,
-// shown once. The first account also creates calendar events.
-func (s *Service) AddEmailAccount(ctx context.Context, uid, label string) (store.EmailAccount, string, error) {
+// AddEmailAccount connects one more Gmail account. With an address the
+// account is keyless: its script proves itself with a Google ID token for
+// that address, so no token is minted. Without one, it returns a token,
+// shown once (the setup used before keyless, kept as a fallback). The first
+// account also creates calendar events.
+func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address string) (store.EmailAccount, string, error) {
 	var acct store.EmailAccount
 	var token string
-	err := s.editEmailAccounts(ctx, uid, func(p *store.Profile) error {
+	addr, err := cleanAddress(address)
+	if err != nil {
+		return acct, "", err
+	}
+	if addr != "" {
+		// One address, one owner: otherwise a verified token could name two
+		// profiles. Checked again inside the edit for this profile.
+		other, err := s.Store.ProfileByEmailAddress(ctx, addr)
+		if err == nil && other.UID != uid {
+			return acct, "", errf("conflict", "that Gmail address is connected to another profile")
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return acct, "", err
+		}
+	}
+	err = s.editEmailAccounts(ctx, uid, func(p *store.Profile) error {
 		if len(p.EmailAccounts) >= store.MaxEmailAccounts {
 			return ErrEmailAccountLimit
 		}
@@ -56,15 +75,22 @@ func (s *Service) AddEmailAccount(ctx context.Context, uid, label string) (store
 		if err != nil {
 			return err
 		}
+		for _, a := range p.EmailAccounts {
+			if addr != "" && a.Address == addr {
+				return errf("conflict", "%s is already connected", addr)
+			}
+		}
 		id, err := randomHex(6)
 		if err != nil {
 			return err
 		}
-		token, err = newToken()
-		if err != nil {
-			return err
+		acct = store.EmailAccount{ID: id, Label: l, Address: addr, CreatedAt: s.now().UTC(), Calendar: !hasCalendar(p.EmailAccounts)}
+		if addr == "" {
+			if token, err = newToken(); err != nil {
+				return err
+			}
+			acct.TokenHash = calendarHash(token)
 		}
-		acct = store.EmailAccount{ID: id, Label: l, TokenHash: calendarHash(token), CreatedAt: s.now().UTC(), Calendar: !hasCalendar(p.EmailAccounts)}
 		p.EmailAccounts = append(p.EmailAccounts, acct)
 		return nil
 	})
@@ -211,16 +237,8 @@ func (s *Service) EmailIngestAccount(ctx context.Context, token string) (uid, ac
 	}
 	now := s.now().UTC().Truncate(receivedGrain)
 	for _, a := range p.EmailAccounts {
-		if subtle.ConstantTimeCompare([]byte(a.TokenHash), []byte(h)) == 1 {
-			if a.LastReceivedAt == nil || a.LastReceivedAt.Before(now) {
-				err = s.editEmailAccounts(ctx, p.UID, func(q *store.Profile) error {
-					if b := findAccount(q, a.ID); b != nil {
-						b.LastReceivedAt = &now
-					}
-					return nil
-				})
-			}
-			return p.UID, a.ID, err
+		if a.TokenHash != "" && subtle.ConstantTimeCompare([]byte(a.TokenHash), []byte(h)) == 1 {
+			return p.UID, a.ID, s.markReceived(ctx, p.UID, a)
 		}
 	}
 	// A JR-34 token: fold it into an account so it gets a last received too.
@@ -232,6 +250,67 @@ func (s *Service) EmailIngestAccount(ctx context.Context, token string) (uid, ac
 		return nil
 	})
 	return p.UID, accountID, err
+}
+
+// EmailIngestCaller names the owner and account behind a script's request:
+// a Google ID token sent as "Authorization: Bearer" (keyless accounts), or
+// else the X-Wavelength-Token header (token accounts, the fallback).
+func (s *Service) EmailIngestCaller(ctx context.Context, authorization, token string) (uid, accountID string, err error) {
+	raw, bearer := strings.CutPrefix(authorization, "Bearer ")
+	if !bearer {
+		return s.EmailIngestAccount(ctx, token)
+	}
+	refused := errf("unauthenticated", "bad Google ID token")
+	if s.IDTokens == nil {
+		return "", "", refused
+	}
+	c, err := s.IDTokens.Verify(ctx, strings.TrimSpace(raw))
+	if err != nil {
+		// The reason only (a sentinel), never the token.
+		slog.Info("mail id token refused", "reason", err.Error())
+		return "", "", refused
+	}
+	p, err := s.Store.ProfileByEmailAddress(ctx, c.Email)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
+		return "", "", refused
+	}
+	if err != nil {
+		return "", "", err
+	}
+	for _, a := range p.EmailAccounts {
+		if a.Address != "" && a.Address == c.Email {
+			return p.UID, a.ID, s.markReceived(ctx, p.UID, a)
+		}
+	}
+	return "", "", refused
+}
+
+// markReceived records that the account just sent mail, at most once per
+// receivedGrain.
+func (s *Service) markReceived(ctx context.Context, uid string, a store.EmailAccount) error {
+	now := s.now().UTC().Truncate(receivedGrain)
+	if a.LastReceivedAt != nil && !a.LastReceivedAt.Before(now) {
+		return nil
+	}
+	return s.editEmailAccounts(ctx, uid, func(q *store.Profile) error {
+		if b := findAccount(q, a.ID); b != nil {
+			b.LastReceivedAt = &now
+		}
+		return nil
+	})
+}
+
+// cleanAddress lower-cases a Gmail address; "" stays "" (a token account).
+func cleanAddress(a string) (string, error) {
+	a = strings.ToLower(strings.TrimSpace(a))
+	if a == "" {
+		return "", nil
+	}
+	m, err := netmail.ParseAddress(a)
+	if err != nil || m.Address != a || m.Name != "" || len(a) > 254 {
+		return "", errf("invalid", "that is not an email address")
+	}
+	return a, nil
 }
 
 // RecordDryRun counts one dry-run mail against its account: the label the
@@ -292,9 +371,14 @@ func (s *Service) editEmailAccounts(ctx context.Context, uid string, f func(*sto
 	if err := f(&p); err != nil {
 		return err
 	}
-	p.EmailIngestTokenHashes = nil
+	p.EmailIngestTokenHashes, p.EmailIngestAddresses = nil, nil
 	for _, a := range p.EmailAccounts {
-		p.EmailIngestTokenHashes = append(p.EmailIngestTokenHashes, a.TokenHash)
+		if a.TokenHash != "" {
+			p.EmailIngestTokenHashes = append(p.EmailIngestTokenHashes, a.TokenHash)
+		}
+		if a.Address != "" {
+			p.EmailIngestAddresses = append(p.EmailIngestAddresses, a.Address)
+		}
 	}
 	p.EmailIngestOn = len(p.EmailAccounts) > 0
 	if len(p.EmailAccounts) == 0 {

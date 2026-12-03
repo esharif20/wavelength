@@ -22,6 +22,17 @@ func (m *Mem) ProfileByEmailIngestToken(_ context.Context, hash string) (Profile
 	}, hash)
 }
 
+func (m *Mem) ProfileByEmailAddress(_ context.Context, address string) (Profile, error) {
+	return m.profileBy(func(p Profile) string {
+		for _, a := range p.EmailIngestAddresses {
+			if a == address {
+				return a
+			}
+		}
+		return ""
+	}, address)
+}
+
 func (m *Mem) AlertOwners(_ context.Context) ([]Profile, error) {
 	defer m.lock()()
 	if m.Fail != nil {
