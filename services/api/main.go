@@ -167,6 +167,17 @@ func main() {
 		// fake-gcs-server starts empty; real buckets are created by deploy/.
 		_ = gcs.Bucket(bucket).Create(ctx, project, nil)
 	}
+	if os.Getenv("ROLE") == "packer" {
+		// jobs-packer: only POST /admin/pack-jobs (see httpapi.PackerHandler).
+		st := blob.GCS{Bucket: gcs.Bucket(bucket), Name: bucket}
+		a := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
+		addr := ":" + env("PORT", "8000")
+		slog.Info("jobs-packer listening", "addr", addr)
+		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a)); err != nil {
+			fatal("listen", err)
+		}
+		return
+	}
 	fs, err := firestore.NewClient(ctx, project)
 	if err != nil {
 		fatal("firestore client", err)
