@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/esharif20/wavelength/services/api/internal/notify"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -36,6 +37,8 @@ type Server struct {
 	SyntheticDir string
 	Origins      []string // CORS allowlist; "*" allows any
 	Wake         func(ctx context.Context)
+	// Notify runs the scheduled push triggers (JR-32); nil turns the tick off.
+	Notify *notify.Notifier
 	// Extra registers routes that live outside this file's list (lane jobs'
 	// jobs_routes.go). Each runs once, after the core routes, on the same
 	// mux, so it gets CORS and the body limit; a pattern that clashes with a
@@ -79,6 +82,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /tailorings/{event_id}", s.getTailoring)
 	m.HandleFunc("POST /tailorings/{event_id}/render", s.renderTailoring)
 	m.HandleFunc("GET /companies/watched", s.watchedCompanies)
+	m.HandleFunc("POST /push/devices", s.device(true))
+	m.HandleFunc("DELETE /push/devices", s.device(false))
+	m.HandleFunc("POST /admin/push-tick", s.pushTick)
 	m.HandleFunc("POST /companies/{id}/watch", s.watchCompany(true))
 	m.HandleFunc("DELETE /companies/{id}/watch", s.watchCompany(false))
 	m.HandleFunc("POST /calendar/token", s.newCalendarToken)

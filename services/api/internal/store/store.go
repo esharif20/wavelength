@@ -237,6 +237,21 @@ type Store interface {
 	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by;
 	// ErrNotFound if the company is unknown.
 	WatchCompany(ctx context.Context, companyID, uid string, on bool) error
+	// PutDevice stores an FCM token at profiles/{uid}/devices/{DeviceID};
+	// ListDevices returns the tokens; DeleteDevice and DeleteDevices remove.
+	PutDevice(ctx context.Context, uid, token string, at time.Time) error
+	ListDevices(ctx context.Context, uid string) ([]string, error)
+	DeleteDevice(ctx context.Context, uid, token string) error
+	DeleteDevices(ctx context.Context, uid string) error
+	// CreatePushMarker records push_sent/{uid}__{key}; ErrExists if it was
+	// already sent. DeletePushMarkers removes a user's markers.
+	CreatePushMarker(ctx context.Context, uid, key string, at time.Time) error
+	DeletePushMarkers(ctx context.Context, uid string) error
+	// ListApplicationsClosing lists applications of every user with
+	// closes_at in [from, to).
+	ListApplicationsClosing(ctx context.Context, from, to time.Time) ([]Application, error)
+	// ListApplicationsInState lists applications of every user in state.
+	ListApplicationsInState(ctx context.Context, state string) ([]Application, error)
 	// WatchedCompanies lists the ids of companies whose watched_by has uid.
 	WatchedCompanies(ctx context.Context, uid string) ([]string, error)
 	// UnwatchAll removes uid from every company it watches.
