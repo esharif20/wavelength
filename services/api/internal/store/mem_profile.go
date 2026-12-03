@@ -324,6 +324,26 @@ func (m *Mem) WatchCompany(_ context.Context, companyID, name, uid string, on bo
 	return nil
 }
 
+func (m *Mem) RegisterBoard(_ context.Context, companyID, name, atsType, slug string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	if m.companies[companyID] == nil {
+		m.companies[companyID] = map[string]bool{}
+	}
+	if m.companyNames[companyID] == "" {
+		m.companyNames[companyID] = name
+	}
+	if m.Boards == nil {
+		m.Boards = map[string]string{}
+	}
+	if m.Boards[companyID] == "" {
+		m.Boards[companyID] = atsType + ":" + slug
+	}
+	return nil
+}
+
 func (m *Mem) UnwatchAll(_ context.Context, uid string) error {
 	defer m.lock()()
 	if m.Fail != nil {

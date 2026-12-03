@@ -6,6 +6,10 @@ import type { Baselines } from "../components/baselines/types";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
+/** JR-45: a link, pasted ad text, or both. A Greenhouse, Lever, Ashby or Workable link is read through that ATS's API. */
+export interface CaptureInput { url?: string; title?: string; company?: string; text?: string; state?: "new" | "applied"; applied_at?: string }
+export interface CaptureResult { event_id: string; application_id: string; state: "new" | "applied"; title: string; company: string; fetched: boolean }
+
 /** The Job Radar REST surface from the M5 contract. The sample store implements the same interface. */
 export interface JobsApi {
   uploadCv(tex: string): Promise<Profile>;
@@ -15,6 +19,8 @@ export interface JobsApi {
   /** `within` (24h|3d|7d|14d|30d, default 30d) filters on each posting's own date; older open jobs come back in `older`. */
   inbox(within?: string): Promise<Inbox>;
   paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
+  /** JR-45: one-box add, also behind the bookmarklet and the Android share sheet. Owner only (sandbox gets 403). */
+  captureJob(b: CaptureInput): Promise<CaptureResult>;
   setApplication(eventId: string, b: { state: AppState; skip_reason?: SkipReason }): Promise<Application>;
   applications(): Promise<ApplicationRow[]>;
   tailoring(eventId: string): Promise<Tailoring>;
@@ -99,6 +105,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     deleteProfile: () => call("DELETE", "/profile"),
     inbox: (within) => call<Inbox>("GET", within ? `/inbox?within=${enc(within)}` : "/inbox").then(normInbox),
     paste: (b) => call("POST", "/jobs/paste", b),
+    captureJob: (b) => call("POST", "/jobs/capture", b),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call("GET", "/applications"),
     tailoring: (id) => call("GET", `/tailorings/${enc(id)}`),

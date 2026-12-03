@@ -6,6 +6,7 @@ import { Briefing } from "./components/Briefing";
 import { Lab } from "./components/Lab";
 import { Onboarding, useActiveSubscription } from "./components/Account";
 import { BottomNav, TopBar } from "./components/shell/Shell";
+import { CaptureSheet } from "./components/capture/CaptureSheet";
 import { radarOf, useRoute, type View } from "./lib/route";
 import { JobRadar } from "./components/jobs/JobRadar";
 import { DemoWorkbench, LiveWorkbench, useWorkbench } from "./lib/workbench";
@@ -36,7 +37,8 @@ export function App() {
   useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); }, [route.view]);
 
   let content: ReactNode;
-  if (radarOf(route.view) === "job") content = <JobRadar view={route.view} arg={route.arg} />;
+  if (route.view === "capture") content = <CaptureSheet query={route.query} />;
+  else if (radarOf(route.view) === "job") content = <JobRadar view={route.view} arg={route.arg} />;
   else if (route.view === "lab") content = <Lab />;
   else if (active.kind === "loading") content = <LoadingBench />;
   else if (active.kind === "ready") content = <LiveWorkbench sub={active.sub}><ViewFor view={route.view} arg={route.arg} /></LiveWorkbench>;

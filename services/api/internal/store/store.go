@@ -242,6 +242,8 @@ type Store interface {
 	AlertOwners(ctx context.Context) ([]Profile, error)
 	// CreateSighting writes a baseline_sightings doc once (ErrExists after).
 	CreateSighting(ctx context.Context, s Sighting) error
+	// EventFirstSeen is when a sweep first had events/{id} (zero if never).
+	EventFirstSeen(ctx context.Context, eventID string) (EventSeen, error)
 	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
 	DeleteSightings(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
@@ -270,6 +272,10 @@ type Store interface {
 	// Without one, ErrNotFound if the company is unknown. Unwatching a
 	// missing company is a no-op.
 	WatchCompany(ctx context.Context, companyID, name, uid string, on bool) error
+	// RegisterBoard records a company's ATS board (from a captured
+	// posting) so ingest sweeps it; a company that already has a board, or
+	// a name, keeps it.
+	RegisterBoard(ctx context.Context, companyID, name, atsType, slug string) error
 	// CompanyOnOwnersJob returns the company name on one of uid's
 	// applications, or a delivery on subID, whose company id is companyID;
 	// ErrNotFound if none.
