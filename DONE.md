@@ -37,3 +37,10 @@ Live: https://wavelength-es01.web.app (demo1-ff0f7, europe-west1). All services 
 - The sharded, replicated matchers do not speed up a single user (README says so).
 - A Lab run redelivered after its 600 s ack deadline could replay twice across the two ingest instances.
 - Cloud Run request logs record the calendar feed URL; rotate it if logs are shared.
+
+## Added after the first deploy (2026-12-03)
+- Monthly Gemini ceiling GBP 4 (reserve worst case, settle actual), cover cap 40/day: 15769db.
+- LinkedIn alert emails via the owner's Gmail Apps Script, with review fixes: a11223d, 9e651d6.
+- Cross-radar privacy fix (job Events reached sandbox research subs; 6,566 wrong deliveries deleted, recount 0): 2e6e0a1.
+- Streaming day packs and api at 1 GiB after two OOMs: d3af286.
+- Measured: ~90-100 genuine UK entry-level CS jobs in the archive today; title-only alert jobs clear the 0.69 bar 3 times in 8.
