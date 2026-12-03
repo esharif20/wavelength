@@ -296,6 +296,9 @@ type Store interface {
 	// CloseEvent sets closed_at on every delivery and application for the
 	// event that does not have one yet.
 	CloseEvent(ctx context.Context, eventID string, at time.Time) error
+	// RefreshEvent sets the posted date and company on every delivery of
+	// eventID (a "refreshed" job: same ad, card fixed).
+	RefreshEvent(ctx context.Context, eventID, publishedAt, company string) error
 
 	PutEvent(ctx context.Context, e Event) error
 	ListEvents(ctx context.Context, since time.Time) ([]Event, error)

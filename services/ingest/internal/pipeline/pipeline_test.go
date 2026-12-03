@@ -189,3 +189,29 @@ func tax(t *testing.T) *skills.Taxonomy {
 	}
 	return tx
 }
+
+// e2e F9: Workable jobs were archived with no date and a padded company;
+// the parser is fixed but title and text, so the content hash, are not
+// changed, so the fix never reached them. A job whose card (posted date,
+// company name) changed with the same content goes out once as
+// "refreshed", which the api applies to what the owner already has
+// without treating the job as new.
+func TestCardChangeIsRefreshedOnce(t *testing.T) {
+	pl, pub, _ := newPL()
+	old := ghPosting("1", "Backend Engineer", "Build payments")
+	old.PublishedAt = time.Time{}
+	old.Company.Name = "\n   Monzo\n "
+	run(t, pl, gh, true, old)
+	first := pub.take()
+
+	fixed := ghPosting("1", "Backend Engineer", "Build payments")
+	run(t, pl, gh, true, fixed)
+	got := pub.take()
+	if len(got) != 1 || got[0].Lifecycle != "refreshed" || got[0].EventID != first[0].EventID ||
+		got[0].PublishedAt == "" || got[0].Company.Name != "Monzo" {
+		t.Fatalf("refresh %+v", got)
+	}
+	if run(t, pl, gh, true, fixed); len(pub.take()) != 0 {
+		t.Fatal("refreshed twice")
+	}
+}

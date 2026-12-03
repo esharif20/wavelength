@@ -122,3 +122,63 @@ func TestPutsMergeIntoTheSharedScan(t *testing.T) {
 		t.Fatal("no rescan on a new day")
 	}
 }
+
+// e2e F9: a "refreshed" job (same ad, card fixed) is archived under today
+// but is not new: Recent keeps the job's first arrival, lifecycle, text
+// and vector and takes only the fixed date and company; one whose original
+// is outside the window stays out. Same answer from a scan and a merge.
+func TestRefreshedKeepsArrival(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	a := &Archive{Blob: e.Blob, Lister: MemLister{e.Blob}, Now: e.Clock.Now}
+	now := e.Clock.Now()
+	orig := Job{EventID: "w", Title: "Graduate Engineer", Lifecycle: "opened", Vector: testutil.RandUnit(1),
+		Company: Company{Name: "Acme"}, ArrivedAt: now.Add(-72 * time.Hour)}
+	if err := a.Put(ctx, orig); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Recent(ctx, 7); err != nil { // cached, so the next Put merges
+		t.Fatal(err)
+	}
+	fixed := Job{EventID: "w", Title: "Graduate Engineer", Lifecycle: "refreshed", Vector: testutil.RandUnit(2),
+		Company: Company{Name: "Acme Ltd"}, PublishedAt: "2026-11-28T09:00:00Z", ArrivedAt: now}
+	stray := Job{EventID: "gone", Title: "Old Job", Lifecycle: "refreshed", Vector: testutil.RandUnit(3), ArrivedAt: now}
+	for _, j := range []Job{fixed, stray} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := &Archive{Blob: e.Blob, Lister: MemLister{e.Blob}, Now: e.Clock.Now}
+	for name, ar := range map[string]*Archive{"merged": a, "scanned": fresh} {
+		js, err := ar.Recent(ctx, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(js) != 1 {
+			t.Fatalf("%s: %d jobs", name, len(js))
+		}
+		j := js[0]
+		if !j.ArrivedAt.Equal(orig.ArrivedAt) || j.Lifecycle != "opened" || j.PublishedAt != fixed.PublishedAt ||
+			j.Company.Name != "Acme Ltd" || j.Vector[0] != orig.Vector[0] {
+			t.Fatalf("%s: %+v", name, j)
+		}
+	}
+	// The refreshed object does not overwrite a job opened the same day.
+	same := Job{EventID: "t", Lifecycle: "opened", Vector: testutil.RandUnit(4), ArrivedAt: now}
+	if err := a.Put(ctx, same); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Put(ctx, Job{EventID: "t", Lifecycle: "refreshed", Vector: testutil.RandUnit(4), PublishedAt: "2026-12-01T00:00:00Z", ArrivedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	js, _ := (&Archive{Blob: e.Blob, Lister: MemLister{e.Blob}, Now: e.Clock.Now}).Recent(ctx, 7)
+	found := false
+	for _, j := range js {
+		if j.EventID == "t" {
+			found = j.Lifecycle == "opened" && j.PublishedAt == "2026-12-01T00:00:00Z"
+		}
+	}
+	if !found {
+		t.Fatalf("same-day refresh: %+v", js)
+	}
+}
