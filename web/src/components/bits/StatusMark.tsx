@@ -15,6 +15,8 @@ export interface StatusMarkProps {
   size?: number;
   strokeWidth?: number;
   dashes?: number;
+  /** Share of each dash period drawn while idle: 0.3 reads as a dashed (busy-looking) ring, 1 as a plain empty ring. */
+  idleDash?: number;
   fontSize?: number;
   spinDuration?: number;
   arcLength?: number;
@@ -53,6 +55,7 @@ const StatusMark: React.FC<StatusMarkProps> = ({
   size = 20,
   strokeWidth = 2,
   dashes = 8,
+  idleDash = IDLE_DASH,
   fontSize = 14,
   spinDuration = 1100,
   arcLength = 0.68,
@@ -76,23 +79,23 @@ const StatusMark: React.FC<StatusMarkProps> = ({
   const arc = useMotionValue(targetArc);
   const travel = useMotionValue(0);
   const ringRef = useRef<SVGCircleElement>(null);
-  const geo = useRef({ C, P });
-  geo.current = { C, P };
+  const geo = useRef({ C, P, I: idleDash });
+  geo.current = { C, P, I: idleDash };
   const gen = useRef(0);
 
   const writeDash = () => {
     const g = geo.current;
     const m = mode.get();
     const a = arc.get();
-    const dash = IDLE_DASH * g.P + (a * g.C - IDLE_DASH * g.P) * m;
-    const gap = (1 - IDLE_DASH) * g.P + ((1 - a) * g.C - (1 - IDLE_DASH) * g.P) * m;
+    const dash = g.I * g.P + (a * g.C - g.I * g.P) * m;
+    const gap = (1 - g.I) * g.P + ((1 - a) * g.C - (1 - g.I) * g.P) * m;
     ringRef.current?.setAttribute('stroke-dasharray', `${Math.max(0, dash)} ${Math.max(0, gap)}`);
   };
   useLayoutEffect(() => {
     writeDash();
     ringRef.current?.setAttribute('stroke-dashoffset', String(travel.get()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [C, P]);
+  }, [C, P, idleDash]);
   useEffect(() => {
     const offs = [
       mode.on('change', writeDash),
