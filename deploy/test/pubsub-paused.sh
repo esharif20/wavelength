@@ -29,6 +29,9 @@ touches() { grep -E "subscriptions (update|create|add-iam-policy-binding|modify-
 
 run ""
 touches embedder-push || fail "embedder-push not updated when nothing is paused"
+# CI's deployer may not read or set subscription IAM (2026-12-03: every CI
+# run failed here); the DLQ grant lives in bootstrap.sh.
+grep -q "subscriptions add-iam-policy-binding" "$tmp/log" && fail "pubsub.sh changes subscription IAM"
 
 run $'# incident 2026-12-03\nembedder-push\n'
 touches embedder-push && fail "paused embedder-push was updated"

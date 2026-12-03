@@ -8,8 +8,6 @@ cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
-PROJECT_NUMBER="$(g projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
-PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
 
 # A subscription named in deploy/paused-subs.txt (one per line, # comments)
 # is left exactly as it is, so an incident pause (push endpoint cleared)
@@ -44,9 +42,9 @@ push() { # name topic service path audience [dlq] [ack-deadline-s]
     *) g run services add-iam-policy-binding "$svc" --region "$REGION" \
          --member "serviceAccount:${PUSH_SA}" --role roles/run.invoker >/dev/null ;;
   esac
-  # Forwarding to the DLQ needs the Pub/Sub agent to ack the source.
-  [ -n "$dlq" ] && g pubsub subscriptions add-iam-policy-binding "$name" \
-    --member "serviceAccount:${PUBSUB_AGENT}" --role roles/pubsub.subscriber >/dev/null
+  # Forwarding to the DLQ needs the Pub/Sub agent to ack the source. That
+  # grant is made once in deploy/bootstrap.sh: CI's deployer may not read
+  # or set subscription IAM, and every CI run failed on it here.
   return 0
 }
 
