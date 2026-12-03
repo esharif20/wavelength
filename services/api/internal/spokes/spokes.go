@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -37,6 +38,7 @@ type Service struct {
 	// of deliveries.
 	mu       sync.Mutex
 	verdicts map[string]cachedVerdicts
+	judged   atomic.Int64 // jobs judged by rejudge (tests)
 }
 
 type cachedVerdicts struct {
@@ -65,7 +67,7 @@ func rejudgeKey(v search.View) string {
 
 // Verdicts is core.Service.Verdicts: the current verdict of every
 // archived job for uid's profile, cached per profile version.
-func (s *Service) Verdicts(ctx context.Context, uid string) (map[string]store.Verdict, error) {
+func (s *Service) Verdicts(ctx context.Context, uid string, ids []string) (map[string]store.Verdict, error) {
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
 		return nil, err
@@ -78,12 +80,30 @@ func (s *Service) Verdicts(ctx context.Context, uid string) (map[string]store.Ve
 	if err != nil {
 		return nil, err
 	}
-	return s.rejudge(ctx, uid, v, jobs, mean), nil
+	return s.rejudge(ctx, uid, v, only(jobs, ids), mean), nil
 }
 
-// rejudge returns the one verdict (JR-59) for every archived job, for the
+// only is the jobs named by ids. The inbox needs verdicts for its own
+// deliveries, not the whole archive: after a weights save the cache key
+// changes, and judging all 22k jobs took 1.2 s per save (lag.md R1).
+func only(jobs []search.Job, ids []string) []search.Job {
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := make([]search.Job, 0, len(ids))
+	for _, j := range jobs {
+		if want[j.EventID] {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// rejudge returns the one verdict (JR-59) for each of jobs, for the
 // profile as it is now: an avoid phrase, a facts change or a new rule
-// applies to deliveries already made, not only to new ones.
+// applies to deliveries already made, not only to new ones. The returned
+// map may also hold jobs judged for earlier calls.
 //
 // For the same profile, only jobs not judged yet are judged (new
 // arrivals), into a copy, since callers hold the old map. The whole set is
@@ -114,6 +134,7 @@ func (s *Service) rejudge(ctx context.Context, uid string, v search.View, jobs [
 	for _, j := range missing {
 		by[j.EventID] = vj.Judge(j.VerdictJob())
 	}
+	s.judged.Add(int64(len(missing)))
 	s.mu.Lock()
 	if s.verdicts == nil {
 		s.verdicts = map[string]cachedVerdicts{}
@@ -215,7 +236,13 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	}
 	// Items carry the verdict as it is now (core.Inbox already dropped
 	// those it hides, through Verdicts).
-	verdicts := s.rejudge(ctx, uid, v, jobs, mean)
+	var ids []string
+	for _, g := range [][]core.InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items} {
+		for _, it := range g {
+			ids = append(ids, it.EventID)
+		}
+	}
+	verdicts := s.rejudge(ctx, uid, v, only(jobs, ids), mean)
 	evVecs, bulletIDs := v.EvidenceBullets()
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d

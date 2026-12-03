@@ -458,7 +458,11 @@ func TestPreview(t *testing.T) {
 func TestVerdictsJudgeNewArrivals(t *testing.T) {
 	f := newFixture(t)
 	f.sp.Now = f.e.Clock.Now
-	first, err := f.sp.Verdicts(ctx, "alice")
+	var ids []string
+	for _, j := range f.jobs {
+		ids = append(ids, j.EventID)
+	}
+	first, err := f.sp.Verdicts(ctx, "alice", ids)
 	if err != nil || len(first) != len(f.jobs) {
 		t.Fatalf("first: %d verdicts, %v", len(first), err)
 	}
@@ -468,11 +472,37 @@ func TestVerdictsJudgeNewArrivals(t *testing.T) {
 	if err := f.a.Put(ctx, late); err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.sp.Verdicts(ctx, "alice")
+	second, err := f.sp.Verdicts(ctx, "alice", append(ids, "late"))
 	if _, ok := second["late"]; err != nil || !ok || len(second) != len(f.jobs)+1 {
 		t.Fatalf("after a put: %d verdicts, late judged %v, %v", len(second), ok, err)
 	}
 	if _, ok := first["late"]; ok {
 		t.Fatal("the map a caller already holds was changed")
+	}
+}
+
+// A weights save changes the verdict cache key. The next inbox then
+// judges only its own jobs, not the whole archive (lag.md R1: 22k jobs,
+// 1.2 s, on every save).
+func TestSaveRejudgesOnlyListedJobs(t *testing.T) {
+	f := newFixture(t)
+	f.sp.Now = f.e.Clock.Now
+	ids := []string{f.jobs[0].EventID, f.jobs[1].EventID}
+	got, err := f.sp.Verdicts(ctx, "alice", ids)
+	if err != nil || len(got) != 2 || f.sp.Judged() != 2 {
+		t.Fatalf("%d verdicts, judged %d, %v", len(got), f.sp.Judged(), err)
+	}
+	if _, err := f.sp.Verdicts(ctx, "alice", ids); err != nil || f.sp.Judged() != 2 {
+		t.Fatalf("cached call judged again: %d", f.sp.Judged())
+	}
+	w := map[string]float64{}
+	for _, id := range f.ps.Concepts.IDs()[:1] {
+		w[id] = 0.4
+	}
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: w}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sp.Verdicts(ctx, "alice", ids); err != nil || f.sp.Judged() != 4 {
+		t.Fatalf("after a save judged %d, want 4 (only the 2 listed), %v", f.sp.Judged(), err)
 	}
 }

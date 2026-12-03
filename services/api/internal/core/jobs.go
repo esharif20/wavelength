@@ -376,7 +376,11 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	}
 	var current map[string]store.Verdict
 	if s.Verdicts != nil {
-		if current, err = s.Verdicts(ctx, uid); err != nil {
+		ids := make([]string, 0, len(ds))
+		for _, d := range ds {
+			ids = append(ids, d.EventID)
+		}
+		if current, err = s.Verdicts(ctx, uid, ids); err != nil {
 			return in, err
 		}
 	}

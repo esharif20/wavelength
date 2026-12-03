@@ -84,7 +84,7 @@ func (g *Gate) Near(v []float64) float64 {
 // StrongTechTitle reports a title that by itself names a tech field
 // (jobclass: software, data, ml, security or infra).
 func StrongTechTitle(title string) bool {
-	switch jobclass.Field(title, "") {
+	switch titleField(title) {
 	case jobclass.FieldSoftware, jobclass.FieldData, jobclass.FieldML, jobclass.FieldSecurity, jobclass.FieldInfra:
 		return true
 	}
