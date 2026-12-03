@@ -1,8 +1,10 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 /** A framed panel: `<section aria-labelledby>` with a 44px header (title left, actions right). */
-export function Panel({ title, actions, className, children, area, titleId, headClass }: {
+export function Panel({ title, note, actions, className, children, area, titleId, headClass }: {
   title: ReactNode; actions?: ReactNode; className?: string; children: ReactNode; area?: string; titleId?: string; headClass?: string;
+  /** A remark that belongs to the title (the sample flag), kept beside it so it never reads as one of the actions. */
+  note?: ReactNode;
 }) {
   const auto = useId();
   const id = titleId ?? auto;
@@ -10,6 +12,7 @@ export function Panel({ title, actions, className, children, area, titleId, head
     <section aria-labelledby={id} className={`panel ${area ?? ""} ${className ?? ""}`}>
       <div className={`panel-head ${headClass ?? ""}`}>
         <h2 id={id} className="t-panel">{title}</h2>
+        {note && <span className="ml-2 shrink-0">{note}</span>}
         {actions && <div className="ml-auto flex min-w-0 items-center gap-2">{actions}</div>}
       </div>
       {children}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CantApply, HideBlockedToggle, useHideBlocked } from "./Eligibility";
 import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
@@ -42,6 +43,7 @@ export function SearchView() {
   const [showAll, setShowAll] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("score");
   const [oldFold, setOldFold] = useState(false);
+  const hb = useHideBlocked();
   // Role types for this search only; null follows the profile's list (JR-51).
   const [roles, setRoles] = useState<RoleType[] | null>(null);
   const rolesRef = useRef(roles);
@@ -107,8 +109,9 @@ export function SearchView() {
   const basis = basisOf(res.data?.spoke_ids, res.data?.dots, res.data?.results ?? []);
   const all = useMemo(() => (liveW && basis && res.data ? rerankHits(res.data.results, basis, liveW) : res.data?.results ?? []), [res.data, liveW, basis]);
   const only = (xs: SearchHit[]) => sortHits(asking ? xs.filter((h) => asking.event_ids.includes(h.event_id)) : xs, sortBy);
-  const hits = only(all);
-  const older = only(res.data?.older ?? []);
+  const hits0 = only(all), older0 = only(res.data?.older ?? []);
+  const hits = hits0.filter((h) => !hb.isBlocked(h)), older = older0.filter((h) => !hb.isBlocked(h));
+  const cant = [...hits0, ...older0].filter((h) => hb.isBlocked(h));
   const current = hits.find((h) => h.event_id === sel) ?? older.find((h) => h.event_id === sel) ?? null;
   const orderKey = hits.map((h) => h.event_id).join(",");
   useEffect(() => {
@@ -134,6 +137,7 @@ export function SearchView() {
             {roles && <p className="t-meta m-0">This search only. <button type="button" className="linkbtn" onClick={() => { setRoles(null); rolesRef.current = null; void run(); }}>Use my profile's role types</button></p>}
             <Segment label="Which postings" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
               items={[{ value: "rules", label: "Your rules" }, { value: "all", label: "Everything" }]} />
+            <HideBlockedToggle on={hb.hide} onChange={hb.set} />
             <div className="flex flex-wrap items-center gap-2">
               <button type="submit" className="btn primary t-tab" disabled={res.state === "loading"}><SearchIcon />Search</button>
               <button type="button" className="btn ghost t-tab" onClick={() => void watchSearch()} disabled={watching.state === "busy" || !text.trim()}><Eye />Watch this</button>
@@ -169,6 +173,7 @@ export function SearchView() {
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
                 <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
+                <CantApply items={cant} onShow={hb.show} />
                 {older.length > 0 && (
                   <>
                     <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
@@ -396,9 +401,8 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
   const skills = market.state === "ready" ? market.data.skills : [];
   const top = Math.max(1, ...skills.map((s) => s.companies));
   return (
-    <Panel area="a-dock" title="Market" titleId="market-title"
+    <Panel area="a-dock" title="Market" titleId="market-title" note={sample ? <SampleNote>Sample jobs</SampleNote> : undefined}
       actions={<>
-        {sample && <SampleNote>Sample jobs</SampleNote>}
         <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>

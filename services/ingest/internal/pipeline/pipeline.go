@@ -46,6 +46,9 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	}
 	e.RoleType = jobs.RoleType(e.Title, e.Seniority)
 	e.Stated = reqs.Tag(e.Title, c.Lines)
+	if e.Salary == nil {
+		e.Salary = reqs.Pay(c.Lines)
+	}
 	e.FullText = clip(c.Visible, jobs.MaxFullText)
 	if p.ClosesAt != nil {
 		e.ClosesAt = jobs.Str(p.ClosesAt.UTC().Format(time.RFC3339))

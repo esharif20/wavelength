@@ -4,15 +4,19 @@ package spokes
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // ContrastTop is how many of the profile's current top results the phrase
@@ -24,6 +28,79 @@ type Service struct {
 	Profiles *search.Profiles
 	Archive  *search.Archive
 	Embed    search.Embedder
+	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
+	Hide verdict.HideKinds
+
+	// verdicts caches the inbox re-judging per owner, keyed by every input
+	// that can change a verdict (rejudgeKey), so a GET /inbox poll does
+	// not re-judge 30 days of deliveries.
+	mu       sync.Mutex
+	verdicts map[string]cachedVerdicts
+}
+
+type cachedVerdicts struct {
+	key string
+	by  map[string]store.Verdict // event id
+}
+
+// rejudgeKey names one profile version: the subscription's index version
+// (rules, spokes, weights), the avoid list, the facts and skills to learn,
+// and the archive version the vectors and mean came from.
+func rejudgeKey(v search.View, archiveVersion uint64) string {
+	var ids []string
+	for _, a := range v.Profile.Avoid {
+		ids = append(ids, a.ID)
+	}
+	f, _ := json.Marshal(struct {
+		F *store.Facts
+		L []string
+	}{v.Profile.Facts, v.Profile.Learn})
+	h := fnv.New64a()
+	h.Write(f)
+	return fmt.Sprintf("%d|%d|%s|%x", v.Sub.IndexVersion, archiveVersion, strings.Join(ids, ","), h.Sum64())
+}
+
+// Verdicts is core.Service.Verdicts: the current verdict of every
+// archived job for uid's profile, cached per profile version.
+func (s *Service) Verdicts(ctx context.Context, uid string) (map[string]store.Verdict, error) {
+	v, err := s.Profiles.Load(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := s.Archive.Recent(ctx, search.RecentDays)
+	if err != nil {
+		return nil, err
+	}
+	mean, err := s.Archive.Mean(ctx, search.RecentDays)
+	if err != nil {
+		return nil, err
+	}
+	return s.rejudge(ctx, uid, v, jobs, mean), nil
+}
+
+// rejudge returns the one verdict (JR-59) for every archived job, for the
+// profile as it is now: an avoid phrase, a facts change or a new rule
+// applies to deliveries already made, not only to new ones.
+func (s *Service) rejudge(ctx context.Context, uid string, v search.View, jobs []search.Job, mean []float64) map[string]store.Verdict {
+	key := rejudgeKey(v, s.Archive.Version())
+	s.mu.Lock()
+	if c, ok := s.verdicts[uid]; ok && c.key == key {
+		s.mu.Unlock()
+		return c.by
+	}
+	s.mu.Unlock()
+	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, s.Hide)
+	by := make(map[string]store.Verdict, len(jobs))
+	for _, j := range jobs {
+		by[j.EventID] = vj.Judge(j.VerdictJob())
+	}
+	s.mu.Lock()
+	if s.verdicts == nil {
+		s.verdicts = map[string]cachedVerdicts{}
+	}
+	s.verdicts[uid] = cachedVerdicts{key: key, by: by}
+	s.mu.Unlock()
+	return by
 }
 
 // Added is the POST /profile/spokes answer.
@@ -68,6 +145,24 @@ func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 	}
 	set := core.ConceptSet(s.Profiles.Concepts, sub)
 	return Added{Spoke: sp, SpokeIDs: set.IDs(), Dots: set.SubDots(v.Base)}, nil
+}
+
+// AddAvoid embeds label and stores it as an avoid phrase (JR-59). The raw
+// phrase vector is kept: the verdict centres both sides itself.
+func (s *Service) AddAvoid(ctx context.Context, uid, label string) (store.Spoke, error) {
+	label, err := core.SpokeLabel(label)
+	if err != nil {
+		return store.Spoke{}, err
+	}
+	vs, err := s.Embed.Embed(ctx, []string{label})
+	if err != nil {
+		return store.Spoke{}, err
+	}
+	if len(vs) != 1 || len(vs[0]) != vec.Dim {
+		return store.Spoke{}, fmt.Errorf("embed: bad vector for avoid phrase")
+	}
+	phrase, _ := vec.Normalize(vs[0])
+	return s.Core.AddAvoid(ctx, uid, label, phrase)
 }
 
 // TopVectors are the vectors of the n best open jobs for the profile as it
@@ -137,21 +232,20 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	if err != nil {
 		return err
 	}
-	// Deliveries made before the owner's phrases (or by the live matcher,
-	// which has no gate) are hidden here when the gate refuses them.
-	// Jobs the owner captured (FromLinkedIn) are theirs and always shown.
-	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
+	// Items carry the verdict as it is now (core.Inbox already dropped
+	// those it hides, through Verdicts).
+	verdicts := s.rejudge(ctx, uid, v, jobs, mean)
 	evVecs, bulletIDs := v.EvidenceBullets()
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
-	dot := func(items []core.InboxItem, filter bool) []core.InboxItem {
+	dot := func(items []core.InboxItem) []core.InboxItem {
 		out := items[:0]
 		for _, it := range items {
-			e, ok := vecs[it.EventID]
-			if filter && ok && !gate.Pass(it.Event.Title, e) {
-				continue
+			if vd, ok := verdicts[it.EventID]; ok {
+				vd := vd
+				it.Verdict = &vd
 			}
-			if ok {
+			if e, ok := vecs[it.EventID]; ok {
 				ed := v.Set.EventDots(e, v.Base)
 				it.Dots = &ed
 				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
@@ -161,10 +255,10 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 		}
 		return out
 	}
-	in.Top = dot(in.Top, true)
-	in.Below.Items = dot(in.Below.Items, true)
-	in.Older.Items = dot(in.Older.Items, true)
-	in.FromLinkedIn.Items = dot(in.FromLinkedIn.Items, false)
+	in.Top = dot(in.Top)
+	in.Below.Items = dot(in.Below.Items)
+	in.Older.Items = dot(in.Older.Items)
+	in.FromLinkedIn.Items = dot(in.FromLinkedIn.Items)
 	// JR-67: the best picks are ordered by evidence; the alert and
 	// captured groups keep their own order.
 	if bulletIDs != nil {

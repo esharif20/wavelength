@@ -46,10 +46,9 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
   return (
     <>
     {pop && <ArrivalPop it={pop} />}
-    <Panel area="a-dock" title={mode === "today" ? "Today's radar" : "Trip and event log"} titleId="trip-title" headClass="dock-head"
+    <Panel area="a-dock" title={mode === "today" ? "Today's radar" : "Trip and event log"} titleId="trip-title" note={sample ? <SampleNote>Sample timings</SampleNote> : undefined} headClass="dock-head" className={mode === "today" ? "dock-today" : ""}
       actions={<>
         {sample && it && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={() => setPop(it)}>Simulate arrival</button>}
-        {sample && <SampleNote>Sample timings</SampleNote>}
         <Segment label="Dock view" value={mode} onChange={(v) => setMode(v as "today" | "eng")} items={[{ value: "today", label: "Today's radar" }, { value: "eng", label: "Engineering view" }]} />
         {mode === "eng" && it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
       </>}>

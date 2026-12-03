@@ -316,7 +316,7 @@ export function Network({ d, hops, step, phase, playing, current, reduce, totalM
               <NodeGlyph kind={info.kind} size={24} />
             </g>
             {reached && <circle cx={x + NW / 2 - 14} cy={y - NH / 2 + 16} r={4} fill={failed ? "var(--fault)" : "var(--match)"} />}
-            <text x={x - NW / 2 + 12} y={y + 12} fill="var(--ink-strong)" style={{ font: "700 13px var(--font-cond)", fontStretch: "85%", letterSpacing: ".06em" }}>{info.label.toUpperCase()}</text>
+            <text x={x - NW / 2 + 12} y={y + 12} fill="var(--ink-strong)" style={{ fontWeight: 700, fontSize: 13, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".06em" }}>{info.label.toUpperCase()}</text>
             <text x={x - NW / 2 + 12} y={y + 28} fill="var(--ink-soft)" style={{ font: "400 12px var(--font-text)" }}>{info.sub}</text>
           </g>
         );

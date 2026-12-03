@@ -1,3 +1,5 @@
+import { useId, useState } from "react";
+import { useJobs } from "./JobRadar";
 import type { Eligibility, EligibilityBand, EligibilityCheck } from "../../lib/jobtypes";
 
 export const BAND_LABEL: Record<EligibilityBand, string> = { eligible: "Eligible", have_a_chance: "Have a chance", blocked: "Blocked", not_checked: "Not checked" };
@@ -39,5 +41,58 @@ export function EligibilityBlock({ e, onAbout }: { e: Eligibility | undefined; o
       )}
       {unchecked && onAbout && <p className="t-meta m-0">Some of this isn't checked because it isn't answered yet. <button type="button" className="linkbtn" onClick={onAbout}>Answer it under About you</button></p>}
     </div>
+  );
+}
+
+const KEY = "wl.jobs.hideBlocked";
+/** The owner's own choice, off by default and remembered: fold the jobs the ads say you can't apply to. `shown` are the ones they asked to see anyway. */
+export function useHideBlocked() {
+  const [hide, setHide] = useState(() => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } });
+  const [shown, setShown] = useState<Set<string>>(new Set());
+  const set = (v: boolean) => { setHide(v); try { localStorage.setItem(KEY, v ? "1" : "0"); } catch { /* private mode */ } };
+  const isBlocked = (x: { event_id: string; eligibility?: Eligibility }) => hide && x.eligibility?.band === "blocked" && !shown.has(x.event_id);
+  return { hide, set, isBlocked, show: (id: string) => setShown((s) => new Set(s).add(id)) };
+}
+
+export function HideBlockedToggle({ on, onChange }: { on: boolean; onChange(v: boolean): void }) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <input id={id} type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <label htmlFor={id} className="t-body">Hide jobs I can't apply to</label>
+    </div>
+  );
+}
+
+interface Blocked { event_id: string; title: string; company?: { name: string } | string | null; eligibility?: Eligibility }
+
+/** The fold the hidden jobs go to: counted, each with the ad's own sentence and "Show anyway" (POST /labels), which also brings it back into the list. */
+export function CantApply({ items, onShow }: { items: Blocked[]; onShow(id: string): void }) {
+  const { api } = useJobs();
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<Record<string, "saving" | "failed">>({});
+  if (!items.length) return null;
+  const go = (id: string) => {
+    setState((s) => ({ ...s, [id]: "saving" }));
+    api.label(id, "show_anyway").then(() => onShow(id), () => setState((s) => ({ ...s, [id]: "failed" })));
+  };
+  return (
+    <>
+      <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={open} aria-controls="cant-apply" onClick={() => setOpen(!open)}>
+        <span aria-hidden="true" className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>›</span> Can't apply ({items.length})
+      </button>
+      {open && (
+        <ul id="cant-apply" className="m-0 flex list-none flex-col gap-2 p-0 px-4 py-2" aria-label="Can't apply">
+          {items.map((x) => (
+            <li key={x.event_id} className="flex flex-col gap-1">
+              <span className="t-body text-ink-strong">{x.title}<span className="t-meta"> · {typeof x.company === "string" ? x.company : x.company?.name}</span></span>
+              {x.eligibility?.blocker && <span className="t-meta">“{x.eligibility.blocker.quote}”</span>}
+              <button type="button" className="linkbtn t-meta self-start" disabled={state[x.event_id] === "saving"} onClick={() => go(x.event_id)}>
+                {state[x.event_id] === "failed" ? "Couldn't save. Try again" : "Show anyway"}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

@@ -83,6 +83,7 @@ func TestMeasure(t *testing.T) {
 		ID, RoleType, Title string
 		TextRunes, CutRunes int
 		Beyond              int // tags whose sentence is not in the 2000-rune text
+		PaySource, PayText  bool
 		Reqs                []Requirement
 	}
 	var mu sync.Mutex
@@ -130,6 +131,7 @@ func TestMeasure(t *testing.T) {
 				}
 				mu.Lock()
 				rows = append(rows, row{ID: tg.id, RoleType: tg.rt, Title: title, Beyond: beyond,
+					PaySource: p.Salary != nil && (p.Salary.Min != nil || p.Salary.Max != nil), PayText: Pay(c.Lines) != nil,
 					TextRunes: len([]rune(c.Visible)), CutRunes: len([]rune(c.Text)), Reqs: rs})
 				mu.Unlock()
 			}
@@ -146,6 +148,7 @@ func TestMeasure(t *testing.T) {
 	samples := map[string][]string{}
 	taggedBy, read := map[string]int{}, map[string]int{}
 	beyondTags, beyondJobs := 0, 0
+	paySource, payText := map[string]int{}, map[string]int{}
 	for _, r := range rows {
 		if len(r.Reqs) > 0 {
 			anyTag++
@@ -157,6 +160,11 @@ func TestMeasure(t *testing.T) {
 			taggedBy[r.RoleType]++
 		}
 		read[r.RoleType]++
+		if r.PaySource {
+			paySource[r.RoleType]++
+		} else if r.PayText {
+			payText[r.RoleType]++
+		}
 		beyondTags += r.Beyond
 		if r.Beyond > 0 {
 			beyondJobs++
@@ -189,7 +197,7 @@ func TestMeasure(t *testing.T) {
 	}
 	rep := map[string]any{"jobs_read": len(rows), "with_any_tag": anyTag, "text_over_2000": over2k,
 		"by_kind_essential_nice": byKind, "min_essential_years": years, "asks_le_1_year_by_role_type": chance,
-		"samples": samples, "read_by_role_type": read, "tags_beyond_2000_cut": beyondTags, "jobs_with_tag_beyond_cut": beyondJobs, "tagged_by_role_type": taggedBy, "target_by_role_type": total, "boards": len(boards)}
+		"samples": samples, "read_by_role_type": read, "pay_structured": paySource, "pay_from_text_only": payText, "tags_beyond_2000_cut": beyondTags, "jobs_with_tag_beyond_cut": beyondJobs, "tagged_by_role_type": taggedBy, "target_by_role_type": total, "boards": len(boards)}
 	out, _ := json.MarshalIndent(rep, "", " ")
 	t.Logf("%s", out)
 	if p := os.Getenv("REQS_OUT"); p != "" {

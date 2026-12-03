@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,6 +62,9 @@ type NextSkill struct {
 	Examples []JobRef `json:"examples"`
 	// Gained is the inline what-if preview: every lifted job, best first.
 	Gained []JobRef `json:"gained"`
+	// Wanted is set when the skill is on the owner's skills to learn
+	// ("I want this", PUT /profile/learn).
+	Wanted bool `json:"wanted"`
 }
 
 // Next is GET /market/next.
@@ -97,6 +101,11 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 	if err != nil {
 		return Next{}, err
 	}
+	mean, err := s.Archive.Mean(ctx, search.RecentDays)
+	if err != nil {
+		return Next{}, err
+	}
+	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, s.Hide)
 	sum := make([]float64, vec.Dim)
 	for _, b := range v.BulletVecs {
 		for i := range sum {
@@ -128,7 +137,7 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 	var near, above []scored
 	res := Next{Threshold: bar, Margin: NearMiss, Skills: []NextSkill{}}
 	for _, j := range all {
-		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || search.Removed(v.Sub.Rules, j.Attrs) != "" ||
+		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || !vj.Judge(j.VerdictJob()).Show ||
 			jobclass.Recency(j.PublishedAt, now, NextDays) == jobclass.PostedOld {
 			continue
 		}
@@ -172,7 +181,8 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 	}
 	for i, sk := range cands {
 		q := profile(vs[i])
-		r := NextSkill{Skill: sk.Skill, Asked: sk.Jobs, Best: sk.Best, Examples: []JobRef{}, Gained: []JobRef{}}
+		r := NextSkill{Skill: sk.Skill, Asked: sk.Jobs, Best: sk.Best, Examples: []JobRef{}, Gained: []JobRef{},
+			Wanted: slices.ContainsFunc(v.Profile.Learn, func(l string) bool { return strings.EqualFold(l, sk.Skill) })}
 		for _, n := range near {
 			if after := vec.Dot(n.j.Vector, q); after >= bar {
 				r.Lifted++

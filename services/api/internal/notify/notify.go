@@ -177,7 +177,7 @@ func label(title, company string) string {
 // the bar while today's count of such jobs is within the daily cap, or a
 // hiring_soon.
 func (n *Notifier) Delivered(ctx context.Context, d store.Delivery) {
-	if n == nil || d.Sandbox || (d.Kind != "job" && d.Kind != "hiring_soon") {
+	if n == nil || d.Sandbox || (d.Kind != "job" && d.Kind != "hiring_soon") || (d.Verdict != nil && !d.Verdict.Show) {
 		return
 	}
 	p, err := n.Store.GetProfile(ctx, d.OwnerUID)
@@ -201,7 +201,7 @@ func (n *Notifier) Delivered(ctx context.Context, d store.Delivery) {
 	}
 	count := 0
 	for _, x := range ds {
-		if x.Kind == "job" && x.Score >= p.Threshold {
+		if x.Kind == "job" && x.Score >= p.Threshold && (x.Verdict == nil || x.Verdict.Show) {
 			count++
 		}
 	}

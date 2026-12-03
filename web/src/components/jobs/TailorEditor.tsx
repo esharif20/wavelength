@@ -286,7 +286,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               <div className="paper">
                 {[...new Set(bullets.map((b) => b.section))].map((s) => (
                   <section key={s} className="mb-3">
-                    <h4 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h4>
+                    <h3 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
                     <ul className="m-0 mt-1 pl-5">
                       {bullets.filter((b) => b.section === s).map((b) => (
                         <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}><ChangedText text={shown[b.id] ?? b.text} /></li>

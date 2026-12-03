@@ -162,13 +162,18 @@ type Result struct {
 	// Eligibility is the ad's stated must-haves against the owner's facts
 	// (JR-60): a band, each check and its quoted sentence.
 	Eligibility *verdict.Eligibility `json:"eligibility,omitempty"`
+	// Verdict is the one verdict (JR-59) the job got: why it is hidden,
+	// skills it uses that the owner wants to learn, whether pay is stated.
+	Verdict *verdict.Verdict `json:"verdict,omitempty"`
+	// Pay is the ad's stated pay, absent when it states none.
+	Pay *Pay `json:"pay,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
 // are checked first, as in the matcher, so a removed job's score is shown
 // but it is never "above".
 func Judge(j Job, q []float64, bar float64, rules *store.Rules) Result {
-	return judge(j, q, bar, rules, nil)
+	return judge(j, q, bar, verdict.WithGate(rules, nil))
 }
 
 // GateRules is rules as a gated profile applies them: the relevance gate
@@ -183,27 +188,33 @@ func GateRules(rules *store.Rules, g *core.Gate) *store.Rules {
 	return &r
 }
 
-func judge(j Job, q []float64, bar float64, rules *store.Rules, g *core.Gate) Result {
-	rules = GateRules(rules, g)
+func judge(j Job, q []float64, bar float64, vj *verdict.Judge) Result {
 	r := Result{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL,
 		PublishedAt: j.PublishedAt, Skills: j.Skills, Bar: bar}
 	if len(j.Vector) == len(q) && len(q) > 0 {
 		r.Score = round(vec.Dot(j.Vector, q))
 	}
 	r.Gap = round(r.Score - bar)
+	r.Pay = j.Pay
+	v := vj.Judge(j.VerdictJob())
+	r.Verdict, r.Eligibility = &v, &v.Eligibility
 	switch {
 	case j.Lifecycle == "closed":
 		r.Outcome = OutcomeClosed
-	case Removed(rules, Retag(j.Title, j.Attrs)) != "":
-		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, Retag(j.Title, j.Attrs))
-	case !g.Pass(j.Title, j.Vector):
-		r.Outcome, r.Rule = OutcomeRemoved, RuleInterest
+	case !v.Show:
+		r.Outcome, r.Rule = OutcomeRemoved, v.Reason
 	case r.Score >= bar:
 		r.Outcome = OutcomeAbove
 	default:
 		r.Outcome = OutcomeBelow
 	}
 	return r
+}
+
+// VerdictJob is what verdict.Judge reads of an archived job.
+func (j Job) VerdictJob() verdict.Job {
+	return verdict.Job{Title: j.Title, Attrs: j.Attrs, Vector: j.Vector, Skills: j.Skills,
+		Stated: j.Stated, PayStated: j.Pay != nil}
 }
 
 func round(x float64) float64 { return math.Round(x*1e4) / 1e4 }
@@ -215,6 +226,8 @@ type Embedder interface {
 
 // Service answers POST /search.
 type Service struct {
+	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
+	Hide     verdict.HideKinds
 	Profiles *Profiles
 	Archive  *Archive
 	Embed    Embedder
@@ -242,6 +255,10 @@ type Query struct {
 	// RoleTypes, when set, replaces the profile's role_types for this
 	// query only (the search chips); an empty list allows every type.
 	RoleTypes *[]string `json:"role_types"`
+	// Sort is "" (best match first) or "pay": jobs stating pay first,
+	// highest yearly amount first; the rest keep their match order after
+	// them, labelled "pay not stated". Pay is never estimated.
+	Sort string `json:"sort,omitempty"`
 }
 
 // MaxDays bounds how far back the market and pack routes read (one object
@@ -275,6 +292,9 @@ type Response struct {
 	// facts contradict (JR-60); they stay listed until that kind's hiding
 	// is switched on.
 	Blocked int `json:"blocked"`
+	// HiddenBy counts jobs hidden by the avoid list ("avoid") and by
+	// switched-on eligibility kinds ("eligibility"), for the folds.
+	HiddenBy map[string]int `json:"hidden_by,omitempty"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -344,6 +364,9 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	if q.Days < 1 || q.Days > RecentDays {
 		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", RecentDays)}
 	}
+	if q.Sort != "" && q.Sort != SortPay {
+		return Response{}, &core.Error{Code: "invalid", Message: "sort is empty or pay"}
+	}
 	// Own spokes are valid weights for this owner's searches too.
 	set := core.ConceptSet(s.Concepts, v.Sub)
 	if set != nil {
@@ -395,12 +418,8 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		d := set.SubDots(base)
 		res.Dots = &d
 	}
-	stated := map[string]Job{}
 	for _, j := range jobs {
 		vecs[j.EventID] = j.Vector
-		if len(j.Stated) > 0 {
-			stated[j.EventID] = j
-		}
 	}
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
@@ -408,8 +427,14 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	}
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
-	g := core.NewGate(mean, v.Sub.Spokes, q.Weights)
-	for _, r := range RankGated(jobs, qv, v.Sub.Threshold, rules, g) {
+	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
+	for _, r := range RankJudged(jobs, qv, v.Sub.Threshold, vj) {
+		if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
+			if res.HiddenBy == nil {
+				res.HiddenBy = map[string]int{}
+			}
+			res.HiddenBy[r.Rule]++
+		}
 		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 			res.Hidden++
 			continue
@@ -422,9 +447,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		if e := vecs[r.EventID]; len(e) == len(base) {
 			r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
 		}
-		el := verdict.Assess(stated[r.EventID].Stated, v.Profile.Facts, stated[r.EventID].Attrs["country"])
-		r.Eligibility = &el
-		if el.Band == verdict.Blocked && r.Outcome != OutcomeRemoved {
+		if r.Eligibility.Band == verdict.Blocked && r.Outcome != OutcomeRemoved {
 			res.Blocked++
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
@@ -441,7 +464,36 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		core.ReorderByEvidence(res.Results, shown, ev)
 		core.ReorderByEvidence(res.Older, shown, ev)
 	}
+	if q.Sort == SortPay {
+		byPay(res.Results)
+		byPay(res.Older)
+	}
 	return res, nil
+}
+
+// SortPay is Query.Sort for highest stated pay first.
+const SortPay = "pay"
+
+var perYear = map[string]float64{"": 1, "year": 1, "month": 12, "week": 52, "day": 230, "hour": 1950}
+
+// yearly is a stated pay's top yearly amount (max, else min), or -1.
+func yearly(p *Pay) float64 {
+	if p == nil {
+		return -1
+	}
+	x := p.Max
+	if x == nil {
+		x = p.Min
+	}
+	k, ok := perYear[p.Period]
+	if x == nil || !ok {
+		return -1
+	}
+	return *x * k
+}
+
+func byPay(rs []Result) {
+	sort.SliceStable(rs, func(i, k int) bool { return yearly(rs[i].Pay) > yearly(rs[k].Pay) })
 }
 
 // Rank judges every job and orders them by score, highest first; closed
@@ -452,9 +504,14 @@ func Rank(jobs []Job, q []float64, bar float64, rules *store.Rules) []Result {
 
 // RankGated is Rank with the relevance gate g (nil: none).
 func RankGated(jobs []Job, q []float64, bar float64, rules *store.Rules, g *core.Gate) []Result {
+	return RankJudged(jobs, q, bar, verdict.WithGate(rules, g))
+}
+
+// RankJudged ranks jobs with the profile's whole verdict (JR-59).
+func RankJudged(jobs []Job, q []float64, bar float64, vj *verdict.Judge) []Result {
 	out := make([]Result, 0, len(jobs))
 	for _, j := range jobs {
-		if r := judge(j, q, bar, rules, g); r.Outcome != OutcomeClosed {
+		if r := judge(j, q, bar, vj); r.Outcome != OutcomeClosed {
 			out = append(out, r)
 		}
 	}

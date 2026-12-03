@@ -39,6 +39,7 @@ func TestAuthProfileRoutesAreOwnerOnly(t *testing.T) {
 		{"GET", "/profile/cover", nil, 200},
 		{"PUT", "/profile/facts", map[string]any{"degree_level": "bachelor"}, 200},
 		{"GET", "/profile/facts", nil, 200},
+		{"PUT", "/profile/learn", map[string]any{"skills": []string{"Rust"}}, 200},
 		{"POST", "/cover/ev1/check", map[string]any{"text": "I build Go services."}, 200},
 		{"DELETE", "/profile", nil, 204}, // last: it removes the profile
 	}
