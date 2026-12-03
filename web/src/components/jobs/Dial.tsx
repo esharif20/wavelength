@@ -1,4 +1,6 @@
-import { useRef, type ReactNode } from "react";
+import { memo, useRef, useState, type ReactNode } from "react";
+import { graduationsOf, majorOf, numeralOf } from "../../lib/hud";
+import { sounds } from "../../lib/sound/sounds";
 
 /**
  * A horizontal slider between two named ends (My CV ↔ Target role, Me ↔ Job). Continuous, or stepped when
@@ -13,9 +15,11 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
   pending?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  // Spaceship S3: the readout is live (orange) while the pointer holds the dial, then settles to ink.
+  const [live, setLive] = useState(false);
   const st = steps ? (max - min) / (steps - 1) : step;
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round((v - min) / st) * st + min));
-  const pct = ((value - min) / (max - min)) * 100;
+  const frac = (value - min) / (max - min);
   const set = (v: number) => { const c = +clamp(v).toFixed(4); if (c !== value) onChange(c); return c; };
 
   const drag = (e: React.PointerEvent) => {
@@ -26,8 +30,16 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
     const r = el.getBoundingClientRect();
     const at = (x: number) => min + ((x - r.left) / (r.width || 1)) * (max - min);
     let last = set(at(e.clientX));
-    const move = (ev: PointerEvent) => { last = set(at(ev.clientX)); };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); onCommit?.(last); };
+    let major = majorOf((last - min) / (max - min));
+    setLive(true);
+    const move = (ev: PointerEvent) => {
+      last = set(at(ev.clientX));
+      // A click as the thumb crosses a numbered graduation (Spaceship's ruler); a stepped dial's owner sounds its steps.
+      const m = majorOf((last - min) / (max - min));
+      if (m !== major && !steps) sounds.step(m, 4, ev.clientX + scrollX);
+      major = m;
+    };
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); setLive(false); onCommit?.(last); };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
   };
@@ -46,18 +58,45 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
     <div className="dial">
       <span><span id={`${id}-label`} className="t-label">{label}</span>{help}</span>
       {/* One line: wrapping as the value text grows mid-drag moved the track under the pointer (lag trace). */}
-      <span className="t-body block truncate font-semibold text-ink-strong" aria-hidden="true" title={valueText}>{valueText}</span>
-      <div ref={track} className={`dial-track ${disabled ? "is-off" : ""}`} onPointerDown={drag}>
-        <div className="dial-fill" style={{ width: `${pct}%` }} />
+      <span className="flex items-baseline gap-2" aria-hidden="true">
+        <span className="t-body min-w-0 flex-1 truncate font-semibold text-ink-strong" title={valueText}>{valueText}</span>
+        <span className="dial-readout t-data flex-none" data-live={live || undefined}>{numeralOf(value)}</span>
+      </span>
+      {/* Thumb and fill move by --p alone (translate / scale, in the track's container units): a drag restyles, it
+          never lays out. */}
+      <div ref={track} className={`dial-track ${disabled ? "is-off" : ""}`} onPointerDown={drag} style={{ "--p": +frac.toFixed(4) } as React.CSSProperties}>
+        {!steps && <Graduations />}
+        <div className="dial-fill" />
         {steps && Array.from({ length: steps }, (_, i) => (
           <span key={i} className={`dial-tick ${marks?.[i] ? `is-${marks[i]}` : ""}`} style={{ left: `${(i / (steps - 1)) * 100}%` }} aria-hidden="true" />
         ))}
         <div role="slider" tabIndex={disabled ? -1 : 0} aria-labelledby={`${id}-label`} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
           aria-valuetext={valueText} aria-disabled={disabled || undefined} onKeyDown={key} aria-busy={pending || undefined}
-          className={`dial-thumb ${pending ? "is-pending" : ""} ${ghost ? "ghost-nudge" : ""}`} onAnimationEnd={ghost ? onGhostDone : undefined} style={{ left: `${pct}%` }} />
+          className={`dial-thumb ${pending ? "is-pending" : ""} ${ghost ? "ghost-nudge" : ""}`} onAnimationEnd={ghost ? onGhostDone : undefined} />
       </div>
+      {!steps && <Numerals min={min} max={max} />}
       {/* The short end keeps one line; a long end (a target role) wraps flush right instead of squeezing both. */}
       <div className="flex justify-between gap-4 t-meta" aria-hidden="true"><span className="shrink-0">{left}</span><span className="text-right">{right}</span></div>
     </div>
   );
 }
+
+/** 40 graduations, every tenth major (Spaceship's knob ruler, laid flat). Drawn once: nothing in it moves. */
+const Graduations = memo(function Graduations() {
+  return (
+    <svg className="dial-grad" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true">
+      {graduationsOf(0, 1).map((g) => (
+        <line key={g.at} className={g.major ? "is-major" : undefined} x1={g.at * 1000} x2={g.at * 1000} y1={0} y2={g.major ? 10 : 5} vectorEffect="non-scaling-stroke" />
+      ))}
+    </svg>
+  );
+});
+
+/** The numbered majors' values, under the track. */
+const Numerals = memo(function Numerals({ min, max }: { min: number; max: number }) {
+  return (
+    <div className="dial-numerals t-data" aria-hidden="true">
+      {graduationsOf(min, max).filter((g) => g.label !== undefined).map((g) => <span key={g.at} style={{ left: `${g.at * 100}%` }}>{g.label}</span>)}
+    </div>
+  );
+});

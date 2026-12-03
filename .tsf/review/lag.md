@@ -112,3 +112,12 @@ Sweep: real mouse moves over every sentence and requirement chip, 3 passes (~370
 - Shipped, meters jump (no transition), rows memoised, rail contained: 1 frame >25 ms (33.3) in 8 runs,
   2,958 frames; 7 of 8 runs max 16.8, p95 16.7-16.8. Hover state stubbed out: 0 in 4 runs.
 Screens: .tsf/review/spaceship/s1-sentence.png, s1-requirement.png (pin hover shades its sentence).
+
+## S3 Dial HUD, Stretch drag, 6x CPU, HEAVY=1, production mock build (qa/lag-trace.mjs)
+
+Old Dial (left/width per move), 3 runs: over 2/1/0 frames, max 33.4; layout during drag ~102 passes, 50-57 ms.
+New Dial (one --p custom property; translate/scale in cqw; graduations static), 4 runs: over 1/2/1/0,
+max 33.4; layout during drag 15-17 passes, 20-32 ms; the drops show no long animation frame (loafDuring
+empty). The remaining layouts belong to the live re-rank (InboxView, lane jobs). Why spider (WhyJob, lane
+jobs now): 0-1 frames of 33 ms a run, unchanged; left to lane jobs per the ownership change.
+Screens: .tsf/review/spaceship/s3-dial-{light,dark}{,-drag}.png.
