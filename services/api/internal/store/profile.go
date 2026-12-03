@@ -149,6 +149,18 @@ type Application struct {
 	Mail *MailNote `firestore:"mail,omitempty" json:"mail"`
 	// FromEmail marks an application created from an email, not a job card.
 	FromEmail bool `firestore:"from_email,omitempty" json:"from_email,omitempty"`
+	// Calendar holds the events the Gmail script wrote for this
+	// application, keyed by kind (assessment|interview).
+	Calendar map[string]CalendarEntry `firestore:"calendar,omitempty" json:"-"`
+}
+
+// CalendarEntry is one event the calendar-writer account's script made.
+type CalendarEntry struct {
+	EventID   string    `firestore:"event_id" json:"event_id"`
+	Version   string    `firestore:"version" json:"version"`
+	WrittenBy string    `firestore:"written_by" json:"written_by"`
+	WrittenAt time.Time `firestore:"written_at" json:"written_at"`
+	Deleted   bool      `firestore:"deleted,omitempty" json:"deleted,omitempty"`
 }
 
 // MailNote is the part of a recruiting email that is kept: extracted
@@ -282,6 +294,8 @@ type EmailAccount struct {
 	LastReceivedAt *time.Time `firestore:"last_received_at,omitempty" json:"last_received_at"`
 	// Calendar marks the one account whose script creates calendar events.
 	Calendar bool `firestore:"calendar" json:"calendar"`
+	// LastWrittenAt is when that script last wrote a calendar event.
+	LastWrittenAt *time.Time `firestore:"last_written_at,omitempty" json:"last_written_at"`
 	// DryRun counts what the rules made of mail posted with the dry-run
 	// header: nothing else is kept from those posts.
 	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`

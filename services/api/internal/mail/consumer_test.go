@@ -50,7 +50,7 @@ func newRig(t *testing.T) rig {
 	var c *mail.Consumer
 	v := newEnvWith(t, true, func(r *mail.Routes) {
 		c = &mail.Consumer{Records: recs, Apps: r.Accounts.(mail.Apps), Model: model, Budget: budget, DailyCalls: 2, Ceiling: 5_000_000, MaxOutput: 1024}
-		r.Consumer, r.Topic = c, topic
+		r.Consumer, r.Topic, r.Calendar = c, topic, r.Accounts.(mail.Calendar)
 	})
 	c.Now = v.e.Clock.Now
 	v.e.Core.MailDelete = recs.DeleteAll

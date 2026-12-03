@@ -57,7 +57,8 @@ emails to the Wavelength api, which turns each job card into a job Event
   message unlabelled; `newer_than:2d` stops retries after two days.
 - Scopes, pinned in `appsscript.json`: `gmail.modify` (read the mail, add
   the labels), `script.external_request` (the POSTs) and `script.scriptapp`
-  (`setup` makes the trigger). Nothing else.
+  (`setup` makes the trigger) and `calendar` (the Wavelength calendar, used
+  only in the writer account). Nothing else.
 
 The api keeps no copy of the email: it reads title, company, location and the
 LinkedIn job id from the HTML (1 MB cap, no links followed, no images
