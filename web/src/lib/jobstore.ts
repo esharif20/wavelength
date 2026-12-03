@@ -460,10 +460,7 @@ export function createSampleStore(): JobsApi {
         const last = sweepStart - phase;
         // One source shows ingest's close breaker holding a mass close (the Engineering view lists it first).
         const outcome: SourceSweep["outcome"] = id === "ashby:meridian" ? "held" : n ? "published" : "unchanged";
-        // The last poll by lifecycle (as ingest writes it): opens and a few edits, now and then closes and refreshes.
-        const counts = outcome === "held" ? { opened: 0, closed: 0, edited: 0, refreshed: 0, held: 14 }
-          : { opened: Math.max(0, n - (i % 3)), closed: i % 4 === 1 ? 2 : 0, edited: i % 3 === 2 ? 1 : 0, refreshed: i % 5 === 0 && n ? 1 : 0, held: 0 };
-        return { id, last_check: new Date(last).toISOString(), outcome, published: n, next_due: new Date(last + period).toISOString(), ...counts };
+        return { id, last_check: new Date(last).toISOString(), outcome, published: n, next_due: new Date(last + period).toISOString() };
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
@@ -548,10 +545,7 @@ export function createSampleStore(): JobsApi {
       const gone = live.filter((e) => e.outcome === "removed");
       const by: Record<string, number> = {};
       for (const e of gone) by[e.rule ?? "a rule"] = (by[e.rule ?? "a rule"] ?? 0) + 1;
-      const today = { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length };
-      // A fixed, believable yesterday (a quieter day) so the dock's day-on-day change has something to say.
-      const yesterday = { scanned: Math.round(today.scanned * 0.8), passed: Math.round(today.passed * 0.85), above: Math.max(0, today.above - 2), picked: Math.max(0, today.picked - 1) };
-      return { ...today, removed_by_reason: by, yesterday };
+      return { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length, removed_by_reason: by };
     },
     async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
     async mailProposals() { need(); return delay({ proposals: clone(proposalList()), unsettled: [{ id: "un-1", label: "" as const, company: "", role: "", sentence: "", deadline: null, link: null, sender_domain: "mail.example", received_at: new Date().toISOString(), application_id: null, by: "model" as const, confidence: "", reason: "daily_budget" as const }] }); },

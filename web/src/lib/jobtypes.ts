@@ -252,13 +252,9 @@ export interface SourceSweep {
   published: number;
   next_due: string;
   error?: string;
-  /** The last poll's published events by lifecycle, and the closes ingest's breaker held (0 when nothing changed). */
-  opened?: number; closed?: number; edited?: number; refreshed?: number; held?: number;
 }
 /** JR-69 GET /activity/summary: today's funnel counted by the api, so a capped event list cannot make it low. */
-export interface ActivitySummary { scanned: number; passed: number; above: number; picked: number; removed_by_reason: Record<string, number>;
-  /** The same four counts for yesterday (UTC), judged by today's profile; absent from an older api. */
-  yesterday?: { scanned: number; passed: number; above: number; picked: number } }
+export interface ActivitySummary { scanned: number; passed: number; above: number; picked: number; removed_by_reason: Record<string, number> }
 export type LabelVerdict = "show_anyway" | "wrong_level" | "wrong_country" | "not_relevant" | "wrong_field" | "wrong_industry" | "not_eligible" | "pay_too_low" | "good_fit";
 
 export interface Activity { events: ActivityEvent[]; sources: SourceSweep[]; deliveries?: unknown[] }
