@@ -19,7 +19,7 @@ IMAGE_TAG="${IMAGE_TAG:-latest}"
 # load-balances instances anonymously, and rendezvous placement needs a
 # stable address per worker.
 MATCHERS_LIST="matcher-0 matcher-1 matcher-2"
-CPU_SERVICES="embedder router api ingest tailor latex ${MATCHERS_LIST}"
+CPU_SERVICES="embedder embedder-live router api ingest tailor latex ${MATCHERS_LIST}"
 # Browser-facing services. Everything else only accepts callers with
 # roles/run.invoker (Pub/Sub push identity, api, router).
 PUBLIC_SERVICES="api briefing"
@@ -35,7 +35,7 @@ WIF_PROVIDER="github-actions"
 # image <service>: the image built for a service (all matchers share one).
 image() {
   local name="$1"
-  case "$name" in matcher-*) name=matcher ;; esac
+  case "$name" in matcher-*) name=matcher ;; embedder-live) name=embedder ;; esac
   echo "${REGISTRY}/${name}:${IMAGE_TAG}"
 }
 
