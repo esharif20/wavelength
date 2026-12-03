@@ -161,20 +161,42 @@ describe("Job workbench", () => {
     expect(within(screen.getByRole("list", { name: "Below the line" })).getAllByRole("button")).toHaveLength(inbox.below.items.length);
     // The kept first pick opens on Tailor; the Fit tab maps each requirement to the bullet that meets it.
     await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Why it fits" }));
-    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(inbox.top[0].requirement_fit!.length);
+    // Met first; the unmet fold behind "N not met" (FitMap tests cover the order and the fold).
+    const fit = inbox.top[0].requirement_fit!;
+    const metN = fit.filter((f) => f.score >= 0.6).length;
+    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(metN || fit.length);
+    if (metN && metN < fit.length) {
+      await userEvent.setup().click(within(stage()).getByRole("button", { name: `${fit.length - metN} not met` }));
+      expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(fit.length);
+    }
     expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
+  });
+
+  it("says the list is re-ranking from a Stretch release until the api's list lands (lag trace: ~4 s on live)", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
+    const whyPanel = await screen.findByRole("region", { name: "Why" });
+    const dial = await within(whyPanel).findByRole("slider", { name: "Stretch" });
+    dial.focus();
+    await u.keyboard("{ArrowRight}");
+    await waitFor(() => expect(dial).toHaveAttribute("aria-busy", "true"));
+    expect(await screen.findByTestId("rerank-status")).toHaveTextContent(/Re-ranking with your change/);
+    await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
+    expect(dial).not.toHaveAttribute("aria-busy");
   });
 
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
     const whyPanel = await screen.findByRole("region", { name: "Why" });
-    // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
+    // JR-62: a word and plain sentences first; the numbers are behind "The maths".
     expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
     expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
-    // JR-67: the three CV bullets that back the job.
+    // JR-67: the three CV bullets that back the job, one click away (spaceship-gap #4).
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /More reasons and evidence/ }));
     expect(within(whyPanel).getByRole("list", { name: "Your strongest evidence" }).children).toHaveLength(3);
-    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /^The maths/ }));
     const sum = await within(whyPanel).findByLabelText(/^Score \d/);
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
     expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
@@ -273,6 +295,30 @@ describe("Job workbench", () => {
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
   });
 
+  it("Engineering view opens on the pipeline: push vs fill per hour, held sources first, subscriptions with their last match", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("radio", { name: "Engineering view" }));
+    expect(screen.getByRole("radio", { name: "Pipeline" })).toBeChecked();
+    const pipe = await screen.findByRole("region", { name: "Pipeline today" });
+    expect(within(pipe).getByRole("img", { name: /^Deliveries per hour in the last 24 hours: \d+ pushed, \d+ filled$/ })).toBeInTheDocument();
+    const sources = within(pipe).getByRole("table", { name: /^Sources/ });
+    await waitFor(() => expect(within(sources).getAllByRole("row").length).toBeGreaterThan(3));
+    const first = within(sources).getAllByRole("row")[1];
+    expect(first).toHaveTextContent("ashby:meridian");
+    expect(first).toHaveTextContent("held");
+    expect(pipe).toHaveTextContent(/1 held by the close breaker/);
+    expect(within(within(pipe).getByRole("table", { name: "Subscriptions" })).getByText("Your profile")).toBeInTheDocument();
+    // No request of its own: it reads the inbox and /activity the page already has.
+    expect(sent("GET", "/activity")).toHaveLength(1);
+  });
+
+  it("today's radar leads with one sentence: what Wavelength did for you today", async () => {
+    await at("#/jobs");
+    const line = await screen.findByTestId("today-headline");
+    await waitFor(() => expect(line).toHaveTextContent(/^(\d+ new jobs? for you today|No new jobs for you yet today)from [\d,]+ postings? checked across \d+ sources?/));
+  });
+
   it("JR-65: today's radar says what happened in plain words, lists the jobs behind a removal reason, and tells the job's story", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
@@ -292,19 +338,29 @@ describe("Job workbench", () => {
     expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
-  it("JR-62: How picky moves the bar in the browser with a live count and saves the threshold on release", async () => {
+  it("How picky is a rank: the dial says about N a day and saves pick_k only, never a threshold", async () => {
     await at("#/jobs");
     await openFilters();
     const u = userEvent.setup();
     const slider = await screen.findByRole("slider", { name: /How picky/ });
-    await waitFor(() => expect(slider).not.toBeDisabled());
-    const count = () => Number(/(\d+) jobs? would show/.exec(slider.getAttribute("aria-valuetext") ?? "")?.[1]);
-    await waitFor(() => expect(count()).toBeGreaterThan(0)); // the list is in before the bar moves
-    const before = count();
+    await waitFor(() => expect(slider).not.toHaveAttribute("aria-disabled")); // the inbox is in
+    // The default k is 60 a month: about 2 a day, with the api's calibrated bar read-only beside it.
+    expect(slider).toHaveAttribute("aria-valuetext", "about 2 a day");
+    expect(screen.getByTestId("picky-bar")).toHaveTextContent(/bar 0\.\d\d: your top 60 this month/);
     slider.focus();
-    await u.keyboard("{Home}");
-    expect(count()).toBeGreaterThanOrEqual(before);
-    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => typeof (c.body as { threshold?: number }).threshold === "number" && (c.body as { threshold: number }).threshold === 0.3)).toBe(true));
+    await u.keyboard("{Home}"); // all the way to Broad: the most jobs
+    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => (c.body as { pick_k?: number }).pick_k === 500)).toBe(true));
+    expect(sent("PATCH", "/profile").every((c) => !("threshold" in (c.body as object)))).toBe(true);
+  });
+
+  it("a manual bar (pick_k -1) says so, and Use automatic PATCHes pick_k 60", async () => {
+    await at("#/jobs", async (s) => { const get = s.getProfile.bind(s); s.getProfile = async () => ({ ...(await get()), pick_k: -1 }); });
+    await openFilters();
+    const bar = await screen.findByTestId("picky-bar");
+    expect(bar).toHaveTextContent(/Manual bar 0\.\d\d/);
+    expect(screen.getByRole("slider", { name: /How picky/ })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().click(within(bar).getByRole("button", { name: "Use automatic" }));
+    await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ pick_k: 60 }));
   });
 
   it("F5: after a dial is released the inbox and Why follow the saved weights, even when the api's inbox is stale", async () => {
@@ -469,6 +525,9 @@ describe("Search, sweep and market", () => {
     // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
     expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
     expect(await screen.findByText(/removed by your rules/)).toBeInTheDocument();
+    // The bar is the query's own (response.bar), so it is named as this search's, never "your bar".
+    expect(screen.getByText(/above this search's bar of 0\.\d\d/)).toBeInTheDocument();
+    expect(screen.queryByText(/above your bar/i)).toBeNull();
     expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
     await userEvent.setup().click(screen.getByRole("radio", { name: "Everything" }));
     await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
@@ -485,7 +544,9 @@ describe("Search, sweep and market", () => {
     expect(await within(det).findByText(/Watching Halden Systems: its job board/)).toBeInTheDocument();
     // "Watch this" saves the search itself as a Subscription.
     await u.click(screen.getByRole("button", { name: "Watch this" }));
-    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", threshold: 0.69, radar: "job" }));
+    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", radar: "job" }));
+    // No threshold: that would make the watch's bar manual; the api calibrates it.
+    expect(sent("POST", "/subscriptions")[0].body).not.toHaveProperty("threshold");
     expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
   });
 
@@ -889,11 +950,11 @@ describe("JR-47 requirement spider", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Steer with the spider" }));
-    const pane = within(stage).getByRole("region", { name: "Requirement spider" });
+    await u.click(await within(stage).findByRole("button", { name: "Lean all bullets" }));
+    const pane = within(stage).getByRole("region", { name: "Requirement dials" });
     expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
     const before = log.length;
-    await u.click(within(pane).getByRole("button", { name: "Reset spider" }));
+    await u.click(within(pane).getByRole("button", { name: "Reset dials" }));
     expect(log.length).toBe(before);
   });
 });
@@ -904,16 +965,16 @@ describe("JR-49 own spokes", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("tab", { name: "Steer" }));
-    await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
+    await u.type(within(stage).getByRole("textbox", { name: "Add a dial" }), "Robotics");
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
     // A new spoke starts at +0.25.
     await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1), { timeout: 4000 });
     const w = (sent("PATCH", "/profile")[0].body as { weights: Record<string, number> }).weights;
     expect(w["own:robotics"]).toBe(0.25);
-    const mine = await within(stage).findByRole("list", { name: "Your own spokes" }, { timeout: 4000 });
+    const mine = await within(stage).findByRole("list", { name: "Your own dials" }, { timeout: 4000 });
     expect(within(mine).getByText("Robotics")).toBeInTheDocument();
-    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
+    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics dial" }));
     await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1), { timeout: 4000 });
     expect(sent("PATCH", "/profile")).toHaveLength(1);
   });

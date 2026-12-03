@@ -31,6 +31,8 @@ export interface Profile {
   stretch: number;
   weights: Weights;
   threshold: number;
+  /** Calibrated bar as a rank (the k-th best of the month): 0 or missing = 60, -1 = manual threshold. */
+  pick_k?: number;
   daily_cap: number;
   sub_id: string;
   /** Index version the profile's subscription is on (the api may omit it). */

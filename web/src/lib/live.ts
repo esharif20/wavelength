@@ -38,18 +38,38 @@ export function keepEvidenceOrder<T extends { score: number; evidence_score?: nu
 
 /** Inbox items at weights `w`, best first. Base parts (cv, target) keep their split; each dial's part is w_i·(e·d_i)/Z. */
 export function rerankInbox(items: InboxItem[], b: Basis, w: Weights): InboxItem[] {
-  return keepEvidenceOrder(items, items
-    .map((it) => {
-      if (!it.dots) return it;
-      const r = rescore(b.ids, b.sub, it.dots, w);
-      const oldBase = (it.contributions.cv ?? 0) + (it.contributions.target ?? 0) + (it.contributions.base ?? 0);
-      const k = oldBase ? r.contributions.base / oldBase : 0;
-      const contributions: Record<string, number> = {};
-      for (const key of ["cv", "target", "base"]) if (key in it.contributions) contributions[key] = it.contributions[key] * k;
-      if (!Object.keys(contributions).length) contributions.base = r.contributions.base;
-      for (const id of b.ids) if (id in r.contributions) contributions[id] = r.contributions[id];
-      return { ...it, score: r.score, contributions };
-    }));
+  return keepEvidenceOrder(items, items.map((it) => rescoreItem(it, b, w)));
+}
+
+/**
+ * Today's list and the rest at weights `w`, split the way the api splits them (services/api core.Inbox): top and below
+ * are one pool, dated postings first and then by score, cut where the api cut (today's count); today's list is then
+ * ordered by CV evidence when the api sent it. A drag therefore moves jobs across the cut as the api's reply will, and
+ * that reply lands without reshuffling the list (lag trace, .tsf/review/lag.md).
+ */
+export function rerankPool(top: InboxItem[], below: InboxItem[], b: Basis, w: Weights, dated: (it: InboxItem) => boolean): { top: InboxItem[]; below: InboxItem[] } {
+  const pool = [...top, ...below].map((it) => rescoreItem(it, b, w));
+  const isDated = new Map(pool.map((it) => [it, dated(it)] as const));
+  pool.sort((a, c) => Number(isDated.get(c)) - Number(isDated.get(a)) || c.score - a.score);
+  const today = pool.slice(0, top.length);
+  if (today.some((x) => x.evidence_score !== undefined)) {
+    const ev = (x: InboxItem) => x.evidence_score ?? -Infinity;
+    const head = today.slice(0, EVIDENCE_TOP).sort((a, c) => ev(c) - ev(a) || c.score - a.score);
+    return { top: [...head, ...today.slice(EVIDENCE_TOP)], below: pool.slice(top.length) };
+  }
+  return { top: today, below: pool.slice(top.length) };
+}
+
+function rescoreItem(it: InboxItem, b: Basis, w: Weights): InboxItem {
+  if (!it.dots) return it;
+  const r = rescore(b.ids, b.sub, it.dots, w);
+  const oldBase = (it.contributions.cv ?? 0) + (it.contributions.target ?? 0) + (it.contributions.base ?? 0);
+  const k = oldBase ? r.contributions.base / oldBase : 0;
+  const contributions: Record<string, number> = {};
+  for (const key of ["cv", "target", "base"]) if (key in it.contributions) contributions[key] = it.contributions[key] * k;
+  if (!Object.keys(contributions).length) contributions.base = r.contributions.base;
+  for (const id of b.ids) if (id in r.contributions) contributions[id] = r.contributions[id];
+  return { ...it, score: r.score, contributions };
 }
 
 /** Search hits at weights `w`: new score, gap and above/below outcome (removed, closed and delivered stay as they are). */

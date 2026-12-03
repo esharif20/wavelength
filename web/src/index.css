@@ -484,9 +484,23 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .fit-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .fit-col { display: flex; flex-direction: column; gap: 10px; }
 .fit-req, .fit-bullet { position: relative; z-index: 1; background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; transition: box-shadow var(--d-instant) linear; }
-.fit-req { border-left: 3px solid var(--line-mid); }
-.fit-req.is-met { border-left-color: var(--match); }
+/* Met reads from the order and the check; unmet rows are dashed like their lines. */
+.fit-req { cursor: default; }
+.fit-req.is-unmet { border-style: dashed; }
+.fit-req:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.fit-req-row { display: flex; align-items: flex-start; gap: 6px; }
+.fit-req-mark { flex: none; margin-top: 3px; color: var(--match-text); }
+.fit-req .linkbtn { margin-top: 2px; }
 .fit-req.is-on, .fit-bullet.is-on { box-shadow: var(--ring-selected); }
+.fit-bullet { transition: box-shadow var(--d-instant) linear, opacity 160ms var(--ease-out); }
+.fit-bullet.is-off { opacity: .45; }
+.fit-req-via { display: none; }
+/* A narrow stage has no room for three columns and lines: one column, each requirement with its bullet. */
+@container stage (max-width: 560px) {
+  .fitmap { display: block; }
+  .fitmap > .fit-lines, .fitmap > .fit-col:last-child { display: none; }
+  .fit-req-via { display: block; margin-top: 4px; padding-left: 20px; }
+}
 .tripdock { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 .trip { min-width: 0; }
 .tripline { display: flex; align-items: stretch; }
@@ -554,6 +568,13 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .tripnode .t-meta { max-width: 120px; }
 .fit-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
 .fit-gaps .paper { padding: 12px 14px; }
+/* A wide stage (2560 screens): the map takes the width and the gaps and skills sit beside it, not under it. */
+@container stage (min-width: 1100px) {
+  .fitmap-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); grid-auto-rows: min-content; column-gap: 32px; row-gap: 12px; align-items: start; }
+  .fitmap-wrap > :not(.fit-gaps) { grid-column: 1; }
+  .fitmap-wrap > .fit-gaps { grid-column: 2; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+  .fitmap { grid-template-columns: minmax(0, 1fr) minmax(96px, 160px) minmax(0, 1.2fr); }
+}
 .tripline { flex-wrap: wrap; row-gap: 8px; }
 /* Line numbers on a changed line sit on the match tint; --ink-faint is too light there. */
 .texline .ln { color: var(--ink-soft); }
@@ -567,6 +588,7 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 /* Text keeps its own colour (contrast holds at every frame); the accent is a wash and an underline. */
 @keyframes land { from { background: var(--select); box-shadow: inset 0 -2px 0 var(--active); } }
 @media (prefers-reduced-motion: reduce) { .stream .land, .statusstrip .land { animation: none; } }
+.stream .landed { box-shadow: inset 0 -2px 0 var(--active); }
 .statusstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 0; font-size: var(--fs-small); color: var(--ink-soft); }
 .statusstrip .reading { display: inline-flex; align-items: baseline; gap: 6px; padding: 0 10px; border-left: 1px solid var(--line-soft); }
 .statusstrip .reading:first-child { padding-left: 0; border-left: 0; }
@@ -751,3 +773,34 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 }
 /* Below 1440 the outcome pill says it alone; the score-against-bar strip needs room the titles need more. */
 @media (min-width: 900px) and (max-width: 1439px) { .results-table td:nth-child(3) .bg-tint { display: none; } }
+/* Teach by doing (spaceship-gap #5): a ghost handle slides out along a dial and back, twice, once ever. */
+.ghost-drag { position: absolute; z-index: 5; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid var(--active); background: color-mix(in srgb, var(--active) 18%, transparent); pointer-events: none; animation: ghost-drag 1400ms var(--ease-relayout) 600ms 2 both; }
+@keyframes ghost-drag { 0%, 100% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 55% { transform: translate(var(--gx), var(--gy)); opacity: 1; } 85% { opacity: .6; } }
+.dial-thumb.ghost-nudge { animation: ghost-nudge 1400ms var(--ease-relayout) 600ms 2 both; }
+@keyframes ghost-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(48px); box-shadow: 0 0 0 6px color-mix(in srgb, var(--active) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .ghost-drag { display: none; } .dial-thumb.ghost-nudge { animation: none; } }
+
+/* Engineering view, Pipeline (PipelineToday): push vs fill per hour and the source and subscription tables. */
+.pipe-hours { width: 100%; max-width: 560px; height: 64px; display: block; }
+.pipe-ticks { display: flex; justify-content: space-between; max-width: 560px; font-size: 11px; color: var(--ink-soft); }
+.pipe-push { fill: var(--match); }
+.pipe-fill { fill: var(--line-mid); }
+.pipe-axis { stroke: var(--line); }
+.pipe-key { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: baseline; }
+.pipe-key.pipe-push { background: var(--match); }
+.pipe-key.pipe-fill { background: var(--line-mid); }
+.pipe-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pipe-table caption { padding-bottom: 4px; }
+.pipe-table th, .pipe-table td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+.pipe-table thead th { color: var(--ink-soft); font-weight: 500; }
+.pipe-table tbody th { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.pipe-table tr.is-held { background: var(--route-tint); }
+.pipe-table tr.is-error { background: var(--fault-tint); }
+
+/* The Why column's rhythm: 20 px between blocks, 8 px inside them; the action row stays one line where it fits. */
+.why-flow { display: flex; flex-direction: column; gap: var(--s5); }
+.why-flow > * { margin: 0; }
+.why-flow > div, .why-flow > section { display: flex; flex-direction: column; gap: var(--s2); }
+.why-flow > .why-actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.why-flow > div:has(> .fold) { gap: 0; }
+.why-flow > div:has(> .fold) > .fold:last-child { border-bottom: var(--rule); }
