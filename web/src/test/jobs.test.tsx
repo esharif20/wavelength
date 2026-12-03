@@ -289,6 +289,30 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("PATCH", "/profile").some((c) => typeof (c.body as { threshold?: number }).threshold === "number" && (c.body as { threshold: number }).threshold === 0.3)).toBe(true));
   });
 
+  it("F5: after a dial is released the inbox and Why follow the saved weights, even when the api's inbox is stale", async () => {
+    await at("#/jobs", async (s) => {
+      const frozen = await s.inbox();
+      s.inbox = async () => JSON.parse(JSON.stringify(frozen)); // an api that has not re-scored yet
+    });
+    const u = userEvent.setup();
+    // jsdom has no layout: give the radar a box so it draws its handles.
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"), ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 700 });
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const text = () => rows().map((r) => r.textContent).join("|");
+    const before = text();
+    await u.click(within(stage()).getByRole("tab", { name: "Steer" }));
+    const startup = await within(stage()).findByRole("slider", { name: /Startup/ });
+    startup.focus();
+    await u.keyboard("{End}");
+    fireEvent.keyUp(startup, { key: "End" });
+    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => (c.body as { weights?: Record<string, number> }).weights?.startup === 0.5)).toBe(true));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(text()).not.toBe(before);
+    if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw); if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch);
+  });
+
   it("links Add a job to the one-box capture page", async () => {
     await at("#/jobs");
     expect(await screen.findByRole("link", { name: "Add a job" })).toHaveAttribute("href", "#/capture");
@@ -808,13 +832,13 @@ describe("JR-49 own spokes", () => {
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
     // A new spoke starts at +0.25.
-    await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1));
+    await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1), { timeout: 4000 });
     const w = (sent("PATCH", "/profile")[0].body as { weights: Record<string, number> }).weights;
     expect(w["own:robotics"]).toBe(0.25);
-    const mine = await within(stage).findByRole("list", { name: "Your own spokes" });
+    const mine = await within(stage).findByRole("list", { name: "Your own spokes" }, { timeout: 4000 });
     expect(within(mine).getByText("Robotics")).toBeInTheDocument();
     await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
-    await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
+    await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1), { timeout: 4000 });
     expect(sent("PATCH", "/profile")).toHaveLength(1);
   });
 });

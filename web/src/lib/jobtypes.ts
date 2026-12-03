@@ -169,7 +169,7 @@ export const SENIORITY: Seniority[] = ["intern", "grad", "junior", "mid", "senio
 /** Names for the parts of a job score: the base split by Stretch, then the tech Radar's dials (radars/tech.json). */
 export const PART_NAMES: Record<string, string> = {
   cv: "Your CV", target: "Target role", base: "Your CV", query: "Your search",
-  startup: "Startup", research: "Research", infra: "Infra and platform", ml: "ML and AI",
+  startup: "Startup", research: "Research", platform: "Infra and platform", ml_ai: "ML and AI",
   security: "Security", frontend: "Frontend", data: "Data",
 };
 export const partName = (id: string) => PART_NAMES[id] ?? (id.startsWith("own:") ? id.slice(4).replace(/-/g, " ") : id);
@@ -178,8 +178,8 @@ export const partName = (id: string) => PART_NAMES[id] ?? (id.startsWith("own:")
 export const TECH_DIALS: Concept[] = [
   { id: "startup", name: "Startup vs big company", description: "Small, early teams, versus large established companies.", max_weight: 0.5 },
   { id: "research", name: "Research vs product", description: "Research roles, versus shipping product.", max_weight: 0.5 },
-  { id: "infra", name: "Infra", description: "Platforms, infrastructure and developer tooling.", max_weight: 0.5 },
-  { id: "ml", name: "ML and AI", description: "Machine learning and AI systems.", max_weight: 0.5 },
+  { id: "platform", name: "Infra", description: "Platforms, infrastructure and developer tooling.", max_weight: 0.5 },
+  { id: "ml_ai", name: "ML and AI", description: "Machine learning and AI systems.", max_weight: 0.5 },
   { id: "security", name: "Security", description: "Security engineering.", max_weight: 0.5 },
   { id: "frontend", name: "Frontend", description: "Web and UI engineering.", max_weight: 0.5 },
   { id: "data", name: "Data", description: "Data engineering and analytics.", max_weight: 0.5 },

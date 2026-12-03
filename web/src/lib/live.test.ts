@@ -9,7 +9,7 @@ describe("live re-rank (JR-49)", () => {
     const items = [...before.top, ...before.below.items].filter((x) => x.kind !== "hiring_soon");
     const basis = basisOf(before.spoke_ids, before.dots, items)!;
     expect(basis).not.toBeNull();
-    const w = { ml: 0.5, infra: -0.3, frontend: 0.4 };
+    const w = { ml_ai: 0.5, platform: -0.3, frontend: 0.4 };
     const local = rerankInbox(items, basis, w);
     await s.patchProfile({ weights: w });
     const after = await s.inbox();
@@ -24,7 +24,7 @@ describe("live re-rank (JR-49)", () => {
     const s = createSampleStore();
     const r = await s.search({ text: "ml platform engineer", days: 7 });
     const basis = basisOf(r.spoke_ids, r.dots, r.results.filter((h) => h.outcome === "above_bar" || h.outcome === "below_bar"))!;
-    const hits = rerankHits(r.results, basis, { ml: -0.5, infra: -0.5 });
+    const hits = rerankHits(r.results, basis, { ml_ai: -0.5, platform: -0.5 });
     expect(hits.map((h) => h.score)).toEqual([...hits.map((h) => h.score)].sort((a, b) => b - a));
     for (const h of hits) if (h.outcome === "above_bar" || h.outcome === "below_bar") expect(h.outcome).toBe(h.gap >= 0 ? "above_bar" : "below_bar");
   });
@@ -50,7 +50,7 @@ describe("items without a stored vector", () => {
     const items = [...inbox.top, ...inbox.below.items].filter((x) => x.kind !== "hiring_soon");
     const bare = { ...items[0], dots: undefined, score: 0.123 };
     const basis = basisOf(inbox.spoke_ids, inbox.dots, [bare, ...items.slice(1)])!;
-    const out = rerankInbox([bare, ...items.slice(1)], basis, { ml: 0.5 });
+    const out = rerankInbox([bare, ...items.slice(1)], basis, { ml_ai: 0.5 });
     expect(out.find((x) => x.event_id === bare.event_id)!.score).toBe(0.123);
   });
 });

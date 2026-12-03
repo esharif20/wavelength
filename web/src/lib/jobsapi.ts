@@ -1,4 +1,4 @@
-import type { ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
+import type { ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
@@ -107,7 +107,9 @@ function orNone<T extends object, K extends keyof T>(o: T, ...keys: K[]): T {
 }
 /** Dot products are only usable as a whole: a null `ed` drops them, as if the api had sent none. */
 const withDots = <T extends { dots?: { ed: number[] } | null }>(x: T): T => (x.dots && !Array.isArray(x.dots.ed) ? { ...x, dots: undefined } : x);
-const normEvent = <E extends JobEvent>(e: E): E => (e ? orNone(e, "requirements", "responsibilities", "skills") : e);
+/** The api sends a posting's company as a plain string; the views read {id, name}. Accept both. */
+export const normCompany = <C>(c: C | string | null | undefined): C | { id: string; name: string } | undefined => (typeof c === "string" ? { id: "", name: c } : c ?? undefined);
+const normEvent = <E extends JobEvent>(e: E): E => (e ? { ...orNone(e, "requirements", "responsibilities", "skills"), ...(e.company !== undefined ? { company: normCompany(e.company) } : {}) } as E : e);
 const normRoute = (r: Route | null | undefined): Route | null | undefined => (r && (r.calls === null || r.shards === null) ? { ...r, shards: list(r.shards), calls: list(r.calls) } : r);
 
 /** The api sends the application state flat on each inbox item (`state`, `skip_reason`); the views read it as `application`.
@@ -124,10 +126,10 @@ export function normInbox(inb: Inbox): Inbox {
 }
 
 export const normSearch = (r: SearchResult): SearchResult => {
-  const hit = (h: SearchHit) => withDots(orNone(h, "skills"));
+  const hit = (h: SearchHit) => withDots({ ...orNone(h, "skills"), ...(h.company !== undefined ? { company: normCompany(h.company) as SearchHit["company"] } : {}) });
   return { ...orNone(r, "spoke_ids"), results: list(r.results).map(hit), ...(r.older !== undefined ? { older: list(r.older).map(hit) } : {}) };
 };
-export const normActivity = (a: Activity): Activity => ({ ...orNone(a, "deliveries"), events: list(a.events), sources: list(a.sources) });
+export const normActivity = (a: Activity): Activity => ({ ...orNone(a, "deliveries"), events: list(a.events).map((e) => (e.company !== undefined ? { ...e, company: normCompany(e.company) as ActivityEvent["company"] } : e)), sources: list(a.sources) });
 export const normMarket = (m: Market): Market => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, event_ids: list(s.event_ids) })) });
 export const normMarketNext = (m: MarketNext): MarketNext => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, examples: list(s.examples), gained: list(s.gained) })) });
 /** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written. */
@@ -138,8 +140,16 @@ export const normTaste = (t: TasteResult): TasteResult => ({ ...t, proposals: li
 export const normBaselines = (b: Baselines): Baselines => ({ ...b, recent: list(b.recent), missed_companies: list(b.missed_companies) });
 
 /** The server marshals a Go nil slice as null (a profile whose upload was cut off mid-way is stored with status "pending" and no skills); the views read these as arrays. */
+/** The web once sent dial ids `infra` and `ml`; the api's radar ids are `platform` and `ml_ai`. A saved weight under an old id moves to the new one (a value already under the new id wins). */
+const LEGACY_DIALS: Record<string, string> = { infra: "platform", ml: "ml_ai" };
+export function modernWeights(w: Record<string, number> | null | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(w ?? {})) if (!(k in LEGACY_DIALS)) out[k] = v;
+  for (const [k, v] of Object.entries(w ?? {})) if (k in LEGACY_DIALS && !(LEGACY_DIALS[k] in out)) out[LEGACY_DIALS[k]] = v;
+  return out;
+}
 export function normProfile(p: Profile): Profile {
-  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: p.weights ?? {}, ...(p.own_spokes === null ? { own_spokes: [] } : {}),
+  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: modernWeights(p.weights), ...(p.own_spokes === null ? { own_spokes: [] } : {}),
     ...(p.rules ? { rules: { ...p.rules, ...(p.rules.role_types === null ? { role_types: [] } : {}), ...(p.rules.fields === null ? { fields: [] } : {}) } } : {}) };
 }
 

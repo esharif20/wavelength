@@ -74,9 +74,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // weights are saved when the drag is released.
   const [live, setLive] = useState<Weights | null>(null);
   const basis = useMemo(() => basisOf(data?.spoke_ids, data?.dots, [...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x))), [data]);
-  const rank = (xs: InboxItem[]) => (live && basis ? rerankInbox(xs, basis, live) : xs);
-  const top = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, basis]); // eslint-disable-line react-hooks/exhaustive-deps
-  const below = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  // F5: the inbox always follows the weights in the browser (the drag's, else the saved ones). The api's inbox can lag a save; the
+  // re-rank equals its scores once it has caught up (the 1e-6 rescore contract), so nothing is shown twice.
+  const saved = profile.state === "ready" ? profile.data.weights : undefined;
+  const rank = (xs: InboxItem[]) => { const w = live ?? saved; return w && basis ? rerankInbox(xs, basis, w) : xs; };
+  const top = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const below = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const older = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
@@ -104,6 +107,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
   // moment: that is not a new job, so the tab the owner chose stays.
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
   const lastJob = useRef<string | null>(null);
   const chose = useRef(false);
   useEffect(() => {
@@ -113,6 +118,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     lastJob.current = id;
     // The first job opens by itself: do not override a tab the owner already picked while it loaded.
     if (first && chose.current) return;
+    // Steering re-ranks the list, which changes the top job under you: stay on Steer, do not jump to another tab.
+    if (tabNow.current === "dials") return;
     chose.current = false;
     setTab(tabArg ?? (canTailor ? "tailor" : "fit"));
   }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps

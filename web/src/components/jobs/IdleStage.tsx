@@ -39,9 +39,12 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const aspect = RADAR_W / RADAR_H;
   // The bottom 130 px belong to the add-a-spoke box and the hint.
   const room = onAddSpoke ? 130 : 24;
-  const w = Math.max(0, Math.min(box.cw - 24, (box.ch - room) * aspect));
+  // JR-F4: on a phone the fill counts are one line above the radar, never a card on top of it.
+  const narrow = box.cw > 0 && box.cw < 600;
+  const strip = fill && narrow ? 44 : 0;
+  const w = Math.max(0, Math.min(box.cw - 24, (box.ch - room - strip) * aspect));
   const h = w / aspect, s = w / RADAR_W;
-  const ox = (box.cw - w) / 2, oy = (box.ch - room - h) / 2 + 12;
+  const ox = (box.cw - w) / 2, oy = (box.ch - room - strip - h) / 2 + 12 + strip;
   const cards = cardsFor(hovered, weights);
   const placed = cards.flatMap((c, i) => {
     const p = handlePoint(concepts, weights, c.id);
@@ -54,7 +57,7 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
     <div ref={ref} className="absolute inset-0" aria-label="Your dials">
       {w > 0 && (
         <div className="absolute" style={{ left: ox, top: oy, width: w, height: h }}>
-          <Radar concepts={concepts} weights={weights} onChange={onChange} onDragEnd={() => onCommit(latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
+          <Radar concepts={concepts} weights={weights} onChange={onChange} onDragEnd={(w) => onCommit(w ?? latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
         </div>
       )}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[3]">
@@ -76,7 +79,9 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
       <p className="t-meta pointer-events-none absolute bottom-3 left-1/2 m-0 -translate-x-1/2 text-center" aria-live="polite">
         {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Hover a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
       </p>
-      {fill && <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>}
+      {fill && (narrow
+        ? <div className="absolute left-2 right-2 top-2 z-[4]"><FillCounts fill={fill} compact /></div>
+        : <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>)}
       {own.length >= 3 && <button type="button" className="btn ghost t-tab absolute left-3 top-3 z-[4]" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
       {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke} />}
     </div>
@@ -84,8 +89,16 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
 }
 
 /** First run: the fill's counts, open to passed rules to above the bar to picked. */
-export function FillCounts({ fill }: { fill: FillStats }) {
+export function FillCounts({ fill, compact }: { fill: FillStats; compact?: boolean }) {
   const steps: [string, number][] = [["Open jobs", fill.open], ["Passed your rules", fill.passed_rules], ["Above your bar", fill.above_bar], ["Picked", fill.picked]];
+  if (compact) {
+    return (
+      <p className="t-meta m-0 flex flex-wrap items-baseline gap-x-3 border bg-panel px-2 py-1" style={{ borderColor: "var(--line-soft)" }} aria-label="Filling your inbox from the last 7 days" role="group">
+        <span className="t-label">Filling your inbox</span>
+        {steps.map(([label, n]) => <span key={label}><span className="t-data text-ink-strong"><Figure value={n} decimals={0} /></span> {label.toLowerCase()}</span>)}
+      </p>
+    );
+  }
   return (
     <ol className="m-0 flex list-none flex-col gap-1 border bg-panel p-3" style={{ borderColor: "var(--line-soft)" }} aria-label="Filling your inbox from the last 7 days">
       <li className="t-label">Filling your inbox</li>

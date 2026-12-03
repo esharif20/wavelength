@@ -57,7 +57,8 @@ export interface RadarProps {
   highlight?: string[];
   /** Extra SVG drawn above the polygon, in viewBox units (callout leaders, the tour halo). */
   overlay?: ReactNode;
-  onDragEnd?(): void;
+  /** Called when a drag or a key press ends; a key press passes the new weights (the parent has not re-rendered yet). */
+  onDragEnd?(w?: Weights): void;
   compact?: boolean;
   /** Rendered px per viewBox unit, so chip text and handles keep their real sizes (12px floor, 14px dots). */
   scale?: number;
@@ -70,10 +71,12 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
   const n = concepts.length;
   const g = GEOM;
 
-  const set = (c: Concept, w: number) => {
+  const set = (c: Concept, w: number): Weights => {
     const next = roundWeight(clampWeight(c, w));
-    if (next === (weights[c.id] ?? 0)) return;
-    onChange({ ...weights, [c.id]: next });
+    if (next === (weights[c.id] ?? 0)) return weights;
+    const all = { ...weights, [c.id]: next };
+    onChange(all);
+    return all;
   };
 
   // Track phase is 1:1: the handle follows the pointer projection with no easing (gestures skill).
@@ -112,11 +115,12 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
       ArrowRight: w + step, ArrowUp: w + step, ArrowLeft: w - step, ArrowDown: w - step,
       PageUp: w + KEY_STEP * 4, PageDown: w - KEY_STEP * 4, Home: -c.max_weight, End: c.max_weight,
     };
-    if (e.key === "0") { set(c, 0); onDragEnd?.(); return; }
+    // set() must run even without an onDragEnd; an optional call would skip evaluating its argument.
+    if (e.key === "0") { const all = set(c, 0); onDragEnd?.(all); return; }
     if (e.key in next) {
       e.preventDefault();
-      set(c, next[e.key]);
-      onDragEnd?.();
+      const all = set(c, next[e.key]);
+      onDragEnd?.(all);
     }
   };
 
