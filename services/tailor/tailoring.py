@@ -14,7 +14,7 @@ import json
 import logging
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 import injection
@@ -147,6 +147,11 @@ class Deps:
     guard: Guard
     now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC)
     cover_llm: LLM | None = None  # cover notes have their own daily cap
+
+    def for_uid(self, uid: str) -> "Deps":
+        """These deps with the daily Gemini caps counted for uid (Budgeted.for_uid)."""
+        per = lambda m: m.for_uid(uid) if hasattr(m, "for_uid") else m  # noqa: E731
+        return replace(self, llm=per(self.llm), cover_llm=per(self.cover_llm) if self.cover_llm else None)
 
 
 class Leased(RuntimeError):
@@ -501,6 +506,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
 def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
     """Runs one tailor.requests message. Returns what happened (for logs and tests); raises to
     make Pub/Sub retry. Logs carry ids and outcomes only, never CV or job text."""
+    d = d.for_uid(uid)
     did = doc_id(uid, event_id)
     profile = d.store.get_profile(uid)
     if profile is None or profile.get("status") == "deleting":

@@ -187,3 +187,16 @@ def test_cover_endpoint_429_budget_exhausted(env):  # noqa: F811
     finally:
         appmod.app.dependency_overrides.clear()
     assert r.status_code == 429 and r.json()["code"] == "budget_exhausted"
+
+
+def test_daily_cap_is_per_uid():
+    """The daily call cap counts per user: a test account's calls never spend the owner's."""
+    store = MemStore()
+    b = deps.Budgeted(UsageLLM(), store, 1, now=lambda: DEC, ceiling=10**9)
+    b.for_uid("alice").json("p", {})
+    with pytest.raises(deps.BudgetExceeded):
+        b.for_uid("alice").json("p", {})
+    b.for_uid("bob").json("p", {})
+    assert store.calls == {"gemini_alice_2026-12-15": 1, "gemini_bob_2026-12-15": 1}
+    # The monthly spend ceiling stays shared: it is the money guard.
+    assert list(store.months) == [MONTH]
