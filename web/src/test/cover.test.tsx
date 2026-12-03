@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useMemo, useState } from "react";
 import { CoverWriter } from "../components/cover/CoverWriter";
 import { coverReducer, DEFAULT_DIALS, finishedCount, initialCover, mockCoverSource, samePrompt, sentences, toTex, type CoverEvent, type Dials } from "../lib/cover";
@@ -135,5 +135,70 @@ describe("axe", () => {
     await screen.findByText("Backend Engineer, Acme");
     const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(r.violations.map((v) => `${v.id}: ${v.nodes[0].html}`)).toEqual([]);
+  });
+});
+
+describe("Requirement pins (Spaceship S2)", () => {
+  const pins = () => screen.getByRole("region", { name: "Requirements this note covers" });
+  const pin = (name: RegExp) => within(pins()).getByRole("listitem", { name });
+
+  it("pins a requirement beside the sentence that addresses it, solid only after the claim check passes", async () => {
+    render(<Harness log={[]} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    expect(pins()).toHaveTextContent("Covers 2 of 3");
+    expect(pin(/^Go services at scale/)).toHaveAttribute("data-state", "met");
+    expect(pin(/^Go services at scale/)).toHaveAccessibleName(/sentence 2, checked against your CV/);
+    expect(pin(/^Platform team experience/)).toHaveAttribute("data-state", "met");
+    // Sentence 4 addresses Kubernetes but the check found no CV bullet for it: it stays dashed, not counted.
+    expect(pin(/^Kubernetes in production/)).toHaveAttribute("data-state", "unsupported");
+  });
+
+  it("is pending (dashed) while its paragraph's check has not come back", async () => {
+    async function* noCheck(): AsyncGenerator<CoverEvent> {
+      yield { type: "requirements", list: ["Go services at scale"] };
+      yield { type: "token", text: "I built a Go service. " };
+      yield { type: "draws", sentence: 0, bullet: "b", score: 0.8, reqs: [0.81] };
+    }
+    render(<CoverWriter source={noCheck()} dials={DEFAULT_DIALS} onDials={() => {}} onRestart={() => {}} />);
+    await waitFor(() => expect(pin(/^Go services at scale/)).toHaveAttribute("data-state", "pending"));
+    expect(pins()).toHaveTextContent("Covers 0 of 1");
+  });
+
+  it("unpins when the timeline is scrubbed back before the sentence", async () => {
+    render(<Harness log={[]} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    fireEvent.change(screen.getByLabelText("Rewrite from sentence"), { target: { value: "1" } });
+    expect(pin(/^Go services at scale/)).toHaveAttribute("data-state", "open");
+    expect(pins()).toHaveTextContent("Covers 0 of 3");
+  });
+});
+
+describe("Focus rail (Spaceship S1)", () => {
+  const rail = () => screen.getByRole("region", { name: "What this sentence draws on" });
+  const lit = (row: HTMLElement) => Number(row.querySelector<HTMLElement>(".meter")?.dataset.lit);
+
+  it("hovering a sentence lights the bullets it draws on and the requirements it addresses", async () => {
+    render(<Harness log={[]} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    expect(rail()).toHaveTextContent("Point at a sentence or a requirement");
+    fireEvent.pointerOver(screen.getByText(/At Beta I built a Go service/));
+    expect(rail()).toHaveTextContent("Sentence 2");
+    const bullets = within(rail()).getByRole("list", { name: "Draws on" });
+    const first = within(bullets).getAllByRole("listitem")[0];
+    expect(first).toHaveTextContent("Built a Go service handling 2k requests per second");
+    const reqs = within(within(rail()).getByRole("list", { name: "Addresses" })).getAllByRole("listitem");
+    const go = reqs.find((r) => /Go services at scale/.test(r.textContent ?? ""))!;
+    const k8s = reqs.find((r) => /Kubernetes/.test(r.textContent ?? ""))!;
+    // The strongest row fills the meter; the weakest still shows one segment, as measured.
+    expect(lit(first)).toBe(10);
+    expect(lit(go)).toBeGreaterThan(lit(k8s));
+    expect(lit(k8s)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("hovering a requirement names the sentences that address it", async () => {
+    render(<Harness log={[]} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    fireEvent.pointerOver(within(screen.getByRole("region", { name: "Requirements this note covers" })).getByRole("listitem", { name: /^Platform team experience/ }));
+    expect(rail()).toHaveTextContent("Platform team experience: sentence 3");
   });
 });

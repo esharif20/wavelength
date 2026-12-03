@@ -2,6 +2,9 @@
 // merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
 // text not yet shown and the writer continues from the last shown sentence.
 
+/** A CV bullet close to a sentence (bge cosine), for the focus rail. */
+export interface Near { bullet_id: string; text?: string; score: number }
+
 export interface Dials { warmth: number; technical: number; length: number }
 export const DEFAULT_DIALS: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
 
@@ -20,7 +23,10 @@ export type CoverEvent =
   /** Claim check result for one finished sentence. */
   | { type: "claim"; sentence: number; ok: boolean; reason?: string }
   /** JR-68b: the CV bullet a finished sentence is closest to on our embedder, or null if none is close enough. */
-  | { type: "draws"; sentence: number; bullet: string | null; score: number }
+  /** S1/S2: also its bge cosine to each job requirement (in `requirements` order) and its nearest CV bullets. */
+  | { type: "draws"; sentence: number; bullet: string | null; score: number; reqs?: number[]; near?: Near[] }
+  /** The job requirements the reqs scores refer to (sent with the draws). */
+  | { type: "requirements"; list: string[] }
   | { type: "done" };
 
 /** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
@@ -37,10 +43,13 @@ export interface CoverState {
   /** sentence index -> why it is unsupported. Absent means supported or not yet checked. */
   unsupported: Record<number, string>;
   /** sentence index -> the CV bullet it draws on (null: none close enough). Absent means not looked up yet. */
-  draws?: Record<number, { bullet: string | null; score: number }>;
+  draws?: Record<number, { bullet: string | null; score: number; reqs?: number[]; near?: Near[] }>;
+  /** Sentences whose claim check has come back (supported or not). */
+  checked?: Record<number, true>;
+  requirements?: string[];
   done: boolean;
 }
-export const initialCover: CoverState = { text: "", unsupported: {}, draws: {}, done: false };
+export const initialCover: CoverState = { text: "", unsupported: {}, draws: {}, checked: {}, requirements: [], done: false };
 
 /** Split into sentences, keeping the trailing space so joining restores the text. */
 export function sentences(text: string): string[] {
@@ -62,13 +71,16 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       for (const [k, v] of Object.entries(state.unsupported)) if (Number(k) < e.from) unsupported[Number(k)] = v;
       const draws: NonNullable<CoverState["draws"]> = {};
       for (const [k, v] of Object.entries(state.draws ?? {})) if (Number(k) < e.from) draws[Number(k)] = v;
-      return { text: keep.join(""), unsupported, draws, done: false };
+      const checked: Record<number, true> = {};
+      for (const k of Object.keys(state.checked ?? {})) if (Number(k) < e.from) checked[Number(k)] = true;
+      return { ...state, text: keep.join(""), unsupported, draws, checked, done: false };
     }
-    case "draws": return { ...state, draws: { ...state.draws, [e.sentence]: { bullet: e.bullet, score: e.score } } };
+    case "draws": return { ...state, draws: { ...state.draws, [e.sentence]: { bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) } } };
+    case "requirements": return e.list.join("\n") === (state.requirements ?? []).join("\n") ? state : { ...state, requirements: e.list };
     case "claim": {
       const unsupported = { ...state.unsupported };
       if (e.ok) delete unsupported[e.sentence]; else unsupported[e.sentence] = e.reason ?? "Not supported by your CV or the job ad";
-      return { ...state, unsupported };
+      return { ...state, unsupported, checked: { ...state.checked, [e.sentence]: true } };
     }
     case "done": return { ...state, done: true };
   }
@@ -86,6 +98,9 @@ export function toTex(text: string): string {
 }
 export const toTxt = (text: string) => text.trim() + "\n";
 
+const MOCK_NEAR = ["Built a Go service handling 2k requests per second", "Led a platform team of four", "Cut p99 latency by 40%", "Wrote the on-call runbook", "Mentored two graduates"];
+const MOCK_REQS = [[0.41, 0.38, 0.2], [0.81, 0.33, 0.21], [0.3, 0.72, 0.12], [0.22, 0.2, 0.78]];
+
 /** A fixed note streamed in small chunks. Dials change its length so tests can see a restart. */
 export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs = 0): AsyncGenerator<CoverEvent> {
   const all = [
@@ -96,14 +111,17 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
   ];
   const n = dials.length < 0.34 ? 2 : dials.length < 0.67 ? 3 : 4;
   const out = all.slice(fromSentence, n);
+  yield { type: "requirements", list: ["Go services at scale", "Platform team experience", "Kubernetes in production"] };
   for (let i = 0; i < out.length; i++) {
     for (const w of out[i].split(/(?<= )/)) {
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
       yield { type: "token", text: w };
     }
     const idx = fromSentence + i;
-    // Only sentence 2 restates a (fictional) CV bullet; the rest draw on none.
-    yield { type: "draws", sentence: idx, bullet: idx === 1 ? "Built a Go service handling 2k requests per second" : null, score: idx === 1 ? 0.84 : 0.52 };
+    // Only sentence 2 restates a (fictional) CV bullet; the rest draw on none. Sentence 2 addresses the Go
+    // requirement, 3 the platform team, 4 Kubernetes (which the check then cannot find in the CV).
+    yield { type: "draws", sentence: idx, bullet: idx === 1 ? "Built a Go service handling 2k requests per second" : null, score: idx === 1 ? 0.84 : 0.52,
+      reqs: MOCK_REQS[idx], near: MOCK_NEAR.map((t, k) => ({ bullet_id: `b${k}`, text: t, score: idx === 1 ? [0.84, 0.61, 0.55, 0.5, 0.48][k] : [0.52, 0.5, 0.47, 0.45, 0.41][k] })) };
     yield idx === 3
       ? { type: "claim", sentence: idx, ok: false, reason: "No CV bullet mentions Kubernetes" }
       : { type: "claim", sentence: idx, ok: true };

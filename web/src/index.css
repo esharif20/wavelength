@@ -807,3 +807,35 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 
 /* Connections B: one block per Google account under the Connections rows. */
 .gacct { border-top: 1px solid var(--line-soft); padding-top: 8px; }
+
+/* Spaceship S2 requirement pins (CoverWriter RequirementPins). Pins slide with transform only; placement is per pin
+   change, never per frame. Open and pending are dashed; met is solid; unsupported stays dashed in the fault colour. */
+.req-sheet-wrap { display: flex; flex-direction: column; gap: 8px; }
+.req-sheet { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 200px; column-gap: 16px; }
+.req-margin { position: relative; }
+.req-margin > .req-pin { position: absolute; top: 0; left: 0; right: 0; transition: transform 260ms var(--ease-out), background-color 160ms linear, border-color 160ms linear; }
+.req-pin { border: 1px dashed var(--line-mid); background: var(--panel); padding: 2px 8px; color: var(--ink-soft); }
+.req-pin .req-pin-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.req-pin.is-pending { border-color: var(--active); color: var(--ink); }
+.req-pin.is-met { border-style: solid; border-color: var(--match); background: var(--match-tint); color: var(--match-text); }
+.req-pin.is-unsupported { border-color: var(--fault); color: var(--fault-text); }
+@container stage (max-width: 640px) {
+  .req-sheet { display: block; }
+  .req-margin { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .req-margin > .req-pin { position: static; transform: none !important; }
+}
+@media (prefers-reduced-motion: reduce) { .req-margin > .req-pin { transition: none; } }
+
+/* Spaceship S1 focus rail (cover/FocusRail.tsx): fixed rows, so a hover changes colours and transforms only, never
+   layout. The meters jump rather than animate: Spaceship's per-segment fade, and even a composited scaleX
+   transition, dropped frames on a 6x CPU hover sweep; jumping did not (.tsf/review/lag.md). */
+.focus-rail { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; contain: layout paint style; }
+.focus-rail-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 24px; }
+.focus-row { display: grid; grid-template-columns: auto 2.5em minmax(0, 1fr); align-items: center; gap: 8px; min-height: 22px; }
+.focus-row[data-focus] .focus-text { color: var(--ink); font-weight: 600; }
+.focus-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-row .meter { position: relative; width: 68px; height: 10px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.focus-row .meter > b { position: absolute; inset: 0; background: var(--active); transform-origin: left center; }
+/* The gaps between the 10 segments (5px each, 2px apart), drawn over the bar in the panel colour. */
+.focus-row .meter::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 5px, var(--panel) 5px 7px); }
+::highlight(cover-focus) { background-color: color-mix(in srgb, var(--active) 18%, transparent); }
