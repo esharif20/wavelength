@@ -55,3 +55,27 @@ export function altsFor(choices: Record<string, number>, alts: Alts): Record<str
   for (const [id, k] of Object.entries(choices)) if ((alts[altKey(id, k)] ?? 0) > 0) out[id] = alts[altKey(id, k)];
   return out;
 }
+
+type Rung = TailoredBullet["ladder"][number];
+const passes = (r: Rung | undefined) => !!r && r.guard.ok && r.guard.claim_ok;
+
+/**
+ * e2e-live #8: a refused rung holds only the original text, which read as "the job end is your original".
+ * Show the nearest lower rung that passed every check instead (rung 0, your own wording, always does),
+ * and hand back the refused rung so the editor can say what was refused and why.
+ */
+export function shownRung(b: TailoredBullet, k: number): { at: number; refused: Rung | null } {
+  if (k <= 0 || passes(b.ladder[k])) return { at: k, refused: null };
+  let i = k - 1;
+  while (i > 0 && !passes(b.ladder[i])) i--;
+  return { at: i, refused: b.ladder[k] };
+}
+
+/** Why a rung was refused, in a few plain words. */
+export function refusedWhy(g: Rung["guard"]): string {
+  const said = g.unsupported ?? [];
+  if (said.length) return `it adds ${said.map((x) => `“${x}”`).join(", ")}`;
+  if (!g.ok && g.new_tokens.length) return `it adds ${g.new_tokens.join(", ")}, which isn't in your CV`;
+  if (g.reasons?.includes("over_budget")) return "it runs past the bullet's line budget";
+  return "it claims more than your bullet";
+}

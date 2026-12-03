@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -23,5 +24,18 @@ func TestRungKeepsAlternativesAndDrawsOn(t *testing.T) {
 	_ = json.Unmarshal(out, &back)
 	if d := back["draws_on"].(map[string]any); d["bullet_id"] != nil {
 		t.Fatalf("null bullet_id must stay null: %s", out)
+	}
+}
+
+// e2e-live #8: a refused rung carries the claim check's words, so the editor can say what was added.
+func TestGuardKeepsTheClaimCheckWords(t *testing.T) {
+	in := `{"ok":false,"new_tokens":[],"claim_ok":false,"reasons":["claim_check"],"unsupported":["attention to detail"]}`
+	var g Guard
+	if err := json.Unmarshal([]byte(in), &g); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(g)
+	if !json.Valid(out) || !strings.Contains(string(out), `"unsupported":["attention to detail"]`) {
+		t.Fatalf("%s", out)
 	}
 }

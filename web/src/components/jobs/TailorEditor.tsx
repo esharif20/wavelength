@@ -9,7 +9,7 @@ import { DiffText } from "../stream";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { FitRadar } from "../FitRadar";
-import { altsFor, cycleAlt, pickSteps, rungAt, spokeId, SPIDER_MAX, type Alts } from "../../lib/spider";
+import { altsFor, cycleAlt, pickSteps, refusedWhy, rungAt, shownRung, spokeId, SPIDER_MAX, type Alts } from "../../lib/spider";
 import type { Concept, Weights } from "../../lib/types";
 
 /** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
@@ -137,15 +137,17 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   if (t.status === "failed") return <p role="alert" className="t-body m-0 p-4">{failedWhy(t.reason)} Your CV stays as it is.</p>;
   if (tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time: none of your bullets matched this job's requirements. Your CV stays as it is.</p>;
 
-  const step = rungAt(cur!, p, alts);
-  const nAlts = cur!.ladder[p].alternatives?.length ?? 0;
-  const altAt = (alts[`${cur!.bullet_id}:${p}`] ?? 0) + 1;
-  const cycle = (by: number) => { if (nAlts > 1) { setAlts(cycleAlt(cur!, p, alts, by)); sounds.step(p, 4, xOf(root.current)); } };
+  // e2e-live #8: a refused rung shows the nearest rung that passed (q), and says why p was refused.
+  const { at: q, refused } = shownRung(cur!, p);
+  const step = rungAt(cur!, q, alts);
+  const nAlts = cur!.ladder[q].alternatives?.length ?? 0;
+  const altAt = (alts[`${cur!.bullet_id}:${q}`] ?? 0) + 1;
+  const cycle = (by: number) => { if (nAlts > 1) { setAlts(cycleAlt(cur!, q, alts, by)); sounds.step(q, 4, xOf(root.current)); } };
   const orig = new Set(words(cur!.original));
   const blocked = !step.guard.ok || !step.guard.claim_ok;
   // JR-68b: the CV bullet this version is closest to (our embedder, computed with the ladder).
   const drawsText = step.draws_on?.bullet_id ? bullets.find((b) => b.id === step.draws_on!.bullet_id)?.text ?? tb.find((b) => b.bullet_id === step.draws_on!.bullet_id)?.original : undefined;
-  const accept = () => setChoice({ ...choice, [cur!.bullet_id]: p });
+  const accept = () => setChoice({ ...choice, [cur!.bullet_id]: shownRung(cur!, p).at });
   const keep = () => setChoice({ ...choice, [cur!.bullet_id]: null });
   const chosen = Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number"));
   const doRender = async () => {
@@ -183,7 +185,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             onChange={moveTo}
             left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
             marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
-          <div tabIndex={nAlts > 1 ? 0 : undefined} aria-label={nAlts > 1 ? `Version ${altAt} of ${nAlts} for step ${p + 1}; up and down arrows switch` : undefined}
+          <div tabIndex={nAlts > 1 ? 0 : undefined} aria-label={nAlts > 1 ? `Version ${altAt} of ${nAlts} for step ${q + 1}; up and down arrows switch` : undefined}
             onKeyDown={nAlts > 1 ? (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); cycle(e.key === "ArrowDown" ? 1 : -1); } } : undefined}
             onWheel={nAlts > 1 ? (e) => {
               // A trackpad sends dozens of wheel events per swipe: one switch per 300 ms.
@@ -194,7 +196,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               <DiffText text={step.text} prev={shownBefore.current.prev}
                 mark={(w) => (orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? w : <ins className="added">{w}</ins>)} />
             </p>
-            <p className="t-meta m-0 mt-1">{step.why}</p>
+            {refused
+              ? <p className="pill fault t-meta m-0 mt-1">Step {p + 1} refused: {refusedWhy(refused.guard)}. {q === 0 ? "Showing your original." : `Showing step ${q + 1}, the closest that passed.`}</p>
+              : <p className="t-meta m-0 mt-1">{step.why}</p>}
             {nAlts > 1 && (
               <div className="mt-1 flex items-center gap-1" role="group" aria-label="Versions of this step">
                 <button type="button" className="btn ghost t-tab" aria-label="Previous version" onClick={() => cycle(-1)}>‹</button>
@@ -213,17 +217,17 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {p > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
+              {q > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
               {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}
               {!step.guard.claim_ok && <span className="pill fault t-label">Claims more than your bullet</span>}
               {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
-              {p > 0 && linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
+              {q > 0 && linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
             </div>
-            {p > 0 && step.draws_on && (drawsText
+            {q > 0 && step.draws_on && (drawsText
               ? <p className="t-meta stream m-0 mt-1"><span className="land" key={drawsText}>Draws on: <span className="text-ink">{drawsText}</span> <span className="t-data">({step.draws_on.score.toFixed(2)})</span></span></p>
               : step.draws_on.bullet_id === null && <p className="pill warn t-meta m-0 mt-1">No CV bullet is close to this version ({step.draws_on.score.toFixed(2)}); check it says what you did.</p>)}
             <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className="btn primary t-tab" onClick={accept} disabled={blocked} aria-describedby={blocked ? "blocked-why" : undefined}>Accept step {p + 1}</button>
+              {q > 0 && <button type="button" className="btn primary t-tab" onClick={accept} disabled={blocked} aria-describedby={blocked ? "blocked-why" : undefined}>Accept step {q + 1}</button>}
               <button type="button" className="btn ghost t-tab" onClick={keep}>Keep my original</button>
               {blocked && <span id="blocked-why" className="t-meta self-center">Can't accept: it says something your CV doesn't.</span>}
             </div>

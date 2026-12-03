@@ -98,7 +98,8 @@ def test_claim_check_failure_keeps_the_original(env):
     tailoring.handle(env, UID, EID, 1)
     lad = ladder(env, go)
     assert lad[2]["text"] == orig
-    assert lad[2]["guard"] == {"ok": False, "new_tokens": [], "claim_ok": False, "reasons": ["claim_check"]}
+    # e2e-live #8: the claim check's own words go with the refusal, so the editor can say what was added.
+    assert lad[2]["guard"] == {"ok": False, "new_tokens": [], "claim_ok": False, "reasons": ["claim_check"], "unsupported": ["x"]}
 
 
 def test_model_admitting_new_facts_is_refused(env):
@@ -438,3 +439,16 @@ def test_duplicate_claim_keys_keep_the_unsupported_verdict(env):
 def test_tailoring_cap_counts_per_uid(env):
     tailoring.handle(env, UID, EID, 1)
     assert env.store.calls and all(k.startswith(f"gemini_{UID}_") for k in env.store.calls)
+
+
+def test_an_alternative_identical_to_the_original_is_not_offered(env):
+    """e2e-live #19: "Next version" gave back the original word for word."""
+    go = bid(env, "Built a Go")
+    orig = next(t for t, i in env.bullets.items() if i == go)
+    plain = "Built a Go service that reconciled 2k payments per second with exactly-once writes"
+    env.fake.steps[go] = cands([plain, orig], [orig], [plain], [plain])
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    lad = ladder(env, go)
+    assert [a["text"] for a in lad[1]["alternatives"]] == [plain]
+    # A rung whose only candidate is the original offers nothing and is not a refusal.
+    assert lad[2]["alternatives"] == [] and lad[2]["text"] == orig and lad[2]["guard"]["ok"]
