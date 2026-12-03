@@ -29,5 +29,43 @@ var junkTitle = regexp.MustCompile(`^(full|part)?[ -]?(time|timer)?$|^(full[ -]?
 func JunkTitle(title string) bool {
 	t := strings.ToLower(strings.Join(strings.Fields(title), " "))
 	t = strings.Trim(t, " .,:;-–—()[]")
-	return len(t) < 3 || junkTitle.MatchString(t)
+	if len(t) < 3 || junkTitle.MatchString(t) {
+		return true
+	}
+	// A title made only of places, work modes, sector or department names
+	// and filler ("Remote (EU)", "Multiple Roles", "LegalTech") names no
+	// role either. One role word ("Engineer", "Analyst") is enough to keep it.
+	words := titleWord.FindAllString(t, -1)
+	if len(words) == 0 {
+		return true
+	}
+	for _, w := range words {
+		if !noRole[w] {
+			return false
+		}
+	}
+	return true
 }
+
+var titleWord = regexp.MustCompile(`[\p{L}\p{N}]+`)
+
+// noRole are words that never name a role on their own.
+var noRole = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`
+		remote hybrid onsite on site office based anywhere worldwide global international flexible
+		uk gb us usa eu emea apac europe european america americas asia
+		england scotland wales ireland london manchester edinburgh glasgow bristol cambridge oxford leeds birmingham belfast dublin
+		germany berlin munich france paris netherlands amsterdam spain madrid barcelona portugal lisbon poland warsaw
+		sweden stockholm denmark copenhagen switzerland zurich austria vienna belgium brussels italy milan
+		canada toronto india bangalore singapore japan tokyo australia sydney israel new york san francisco
+		multiple various several many open general speculative future opportunities opportunity roles role
+		positions position vacancies vacancy jobs job careers career talent pool community network hiring
+		fintech legaltech healthtech edtech proptech insurtech regtech climatetech cleantech deeptech biotech medtech agritech
+		engineering technology tech it sales marketing operations finance design product people hr legal data
+		and or the a in of for at with to
+	`) {
+		m[w] = true
+	}
+	return m
+}()

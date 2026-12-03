@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -52,23 +51,9 @@ type Result struct {
 	Delivered int `json:"delivered"`
 }
 
-// Retag applies the JR-35 title rules to an archived job's stored tags: the
-// title's level and field win; a title that names neither keeps the tag.
+// Retag is search.Retag (shared with search and spokes).
 func Retag(title string, attrs map[string]string) map[string]string {
-	out := make(map[string]string, len(attrs)+2)
-	for k, v := range attrs {
-		out[k] = v
-	}
-	if s := jobclass.TitleSeniority(title); s != "" {
-		out["seniority"] = s
-	}
-	if f := jobclass.Field(title, ""); f != "" {
-		out["field"] = f
-	}
-	// The role type is read from the retagged level, so a stored tag that
-	// predates JR-51 cannot leave a job unclassified.
-	out["role_type"] = jobclass.RoleType(title, out["seniority"])
-	return out
+	return search.Retag(title, attrs)
 }
 
 func norm(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }

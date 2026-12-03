@@ -18,17 +18,23 @@ const (
 	RuleRoleType  = "role_type"
 )
 
-// WithRole returns attrs with role_type set from the title and the stored
-// seniority tag, unless the job already carries one.
-func WithRole(title string, attrs map[string]string) map[string]string {
-	if attrs["role_type"] != "" {
-		return attrs
-	}
-	out := make(map[string]string, len(attrs)+1)
+// Retag applies the JR-35 title rules to a job's stored tags: the title's
+// level and field win, a title that names neither keeps the stored tag,
+// and the role type is read from the result. Archived tags predate JR-35
+// (a "Senior ..." job stored as junior), so the fill, search and spokes
+// all judge rules on Retag's attrs, as the matcher does on fresh tags.
+func Retag(title string, attrs map[string]string) map[string]string {
+	out := make(map[string]string, len(attrs)+3)
 	for k, v := range attrs {
 		out[k] = v
 	}
-	out["role_type"] = jobclass.RoleType(title, attrs["seniority"])
+	if s := jobclass.TitleSeniority(title); s != "" {
+		out["seniority"] = s
+	}
+	if f := jobclass.Field(title, ""); f != "" {
+		out["field"] = f
+	}
+	out["role_type"] = jobclass.RoleType(title, out["seniority"])
 	return out
 }
 

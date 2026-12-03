@@ -44,6 +44,9 @@ export const metCount = (it: InboxItem) => (it.requirement_fit ?? []).filter((f)
  * The Job workbench. List: today's picks and filters. Stage: the job against your CV, then the tailor editor
  * once kept. Details: the exact why, dials, Stretch, keep or skip. Dock: the job's trip and the event log.
  */
+/** Starting weight of an own spoke the owner just added. */
+export const NEW_SPOKE_WEIGHT = 0.25;
+
 export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: "fit" | "tailor" }) {
   const { api, profile, sample, setProfile, reloadProfile } = useJobs();
   const [within, setWithin] = useState<Within>("30d");
@@ -181,7 +184,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     catch (e) { setErr(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
     finally { setLive(null); }
   };
-  const addSpoke = async (label: string) => { await api.addSpoke(label); reloadProfile(); reload(); };
+  // A new spoke starts at +0.25 (a phrase at +0.5 replaced the whole top 10 for the owner), keeping the other weights.
+  const addSpoke = async (label: string) => {
+    const { spoke } = await api.addSpoke(label);
+    await patchProfile({ weights: { ...(p?.weights ?? {}), [spoke.id]: NEW_SPOKE_WEIGHT } });
+    reloadProfile(); reload();
+  };
   const removeSpoke = async (id: string) => {
     try { await api.removeSpoke(id); reloadProfile(); reload(); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't remove it."); }
   };
