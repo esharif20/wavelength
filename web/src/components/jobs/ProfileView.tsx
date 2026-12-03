@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
@@ -21,9 +21,7 @@ export function ProfileView() {
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
           <Steps p={p} />
           <UploadBox has={!!p} />
-          {p && !sample && <NotifyMe />}
-          {p && !sample && <CalendarFeed />}
-          {p && !sample && <LinkedInAlerts />}
+          {p && !sample && <More><NotifyMe /><CalendarFeed /><LinkedInAlerts /></More>}
           {p && <DeleteData />}
         </div>
       </Panel>
@@ -36,8 +34,22 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <div className="scroll min-h-0 flex-1"><Aim p={p} /><Taste /></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><Aim p={p} /><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
+    </div>
+  );
+}
+
+/** One fold for the setup that is not on the way to a job: closed until asked for, so the page has one path. */
+function More({ children, label = "More" }: { children: React.ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-3">
+      <button type="button" className="group-row-btn t-tab self-start" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true" className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>›</span> {label}
+      </button>
+      {open && <div id={id} className="flex flex-col gap-5">{children}</div>}
     </div>
   );
 }

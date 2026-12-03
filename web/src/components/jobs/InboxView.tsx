@@ -186,7 +186,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} onWeights={(w) => void patchProfile({ weights: w })} /></div>
               : tab === "cover" && canTailor ? <CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} />
-              : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
+              : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
           </div>
