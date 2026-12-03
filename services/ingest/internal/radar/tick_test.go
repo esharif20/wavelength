@@ -182,3 +182,24 @@ func TestSponsorRegisterUsedWhenAdSilent(t *testing.T) {
 		}
 	}
 }
+
+// JR-39: a watched or learned board is due again after FastInterval, the
+// rest after their hourly interval.
+func TestFastBoardsArePolledEveryFiveMinutes(t *testing.T) {
+	tk, st, _, now := setup(t)
+	st.companies[1].Fast = true // palantir (lever)
+	if _, err := tk.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.states["lever:palantir"].NextDueAt; !got.Equal(now.Add(FastInterval)) {
+		t.Fatalf("fast next due %v", got)
+	}
+	*now = now.Add(FastInterval)
+	res, err := tk.Tick(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Due != 1 || res.Polled+res.NotModified != 1 {
+		t.Fatalf("after 5 min only the fast board is due: %+v", res)
+	}
+}

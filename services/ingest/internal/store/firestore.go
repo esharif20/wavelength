@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/esharif20/wavelength/services/ingest/internal/discover"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/radar"
@@ -109,7 +110,8 @@ func (f *Firestore) PollableCompanies(ctx context.Context) ([]radar.CompanyRow, 
 		if len(c.WatchedBy) == 0 && !slices.Contains(c.Tags, "tech") {
 			continue
 		}
-		out = append(out, radar.CompanyRow{ID: id, Name: c.Name, ATSType: c.ATS.Type, ATSSlug: c.ATS.Slug, Sponsor: c.Sponsor})
+		out = append(out, radar.CompanyRow{ID: id, Name: c.Name, ATSType: c.ATS.Type, ATSSlug: c.ATS.Slug, Sponsor: c.Sponsor,
+			Fast: len(c.WatchedBy) > 0 || slices.Contains(c.Tags, discover.LearnedTag)})
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].ID < out[k].ID })
 	return out, nil
