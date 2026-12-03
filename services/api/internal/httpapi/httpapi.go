@@ -49,6 +49,9 @@ type Server struct {
 	// mux, so it gets CORS and the body limit; a pattern that clashes with a
 	// core route panics at startup rather than silently shadowing it.
 	Extra []func(s *Server, m *http.ServeMux)
+	// InboxDots adds the re-rank dots to GET /inbox (JR-49); nil leaves
+	// them out. A failure is logged and the inbox still returns.
+	InboxDots func(ctx context.Context, uid string, in *core.Inbox) error
 }
 
 func (s *Server) Handler() http.Handler {
@@ -137,7 +140,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429, "model_unavailable": 503}
+var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429, "model_unavailable": 503, "bad_label": 400, "too_many_spokes": 409}
 
 func fail(w http.ResponseWriter, code, msg string) {
 	st, ok := statusOf[code]

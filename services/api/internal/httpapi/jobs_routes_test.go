@@ -13,6 +13,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/spokes"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 )
@@ -35,6 +36,7 @@ func jobsHarness(t *testing.T) (*harness, *search.Archive, *int) {
 		Archive: a,
 		Hiring:  &hiring.Service{Store: e.Store, Now: e.Clock.Now, Watchers: watchers{"acme": {"alice"}}},
 		Fill:    &fill.Filler{Profiles: ps, Archive: a, Core: e.Core, Now: e.Clock.Now},
+		Spokes:  &spokes.Service{Core: e.Core, Profiles: ps, Archive: a, Embed: e.Embed},
 	}
 	h.srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
 		res, err := j.Fill.Run(ctx, uid, true)
@@ -244,3 +246,45 @@ func TestCVUploadFillsInbox(t *testing.T) {
 type pubFunc func([]byte)
 
 func (f pubFunc) Publish(_ context.Context, b []byte) error { f(b); return nil }
+
+// JR-49 routes: add, refuse a bad label, list on the profile, the inbox
+// carries spoke_ids and dots, delete.
+func TestOwnSpokeRoutes(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	var added struct {
+		Spoke    struct{ ID, Label string } `json:"spoke"`
+		SpokeIDs []string                   `json:"spoke_ids"`
+		Dots     struct {
+			BB float64   `json:"bb"`
+			BD []float64 `json:"bd"`
+		} `json:"dots"`
+	}
+	h.mustJSON(h.do("POST", "/profile/spokes", map[string]any{"label": "Fintech"}, creds{user: "alice"}), 201, &added)
+	if added.Spoke.ID != "own:fintech" || len(added.SpokeIDs) != len(added.Dots.BD) || added.Dots.BB == 0 {
+		t.Fatalf("%+v", added)
+	}
+	if w := h.do("POST", "/profile/spokes", map[string]any{"label": "x"}, creds{user: "alice"}); w.Code != 400 || !strings.Contains(w.Body.String(), "bad_label") {
+		t.Fatalf("bad label: %d %s", w.Code, w.Body)
+	}
+	var p struct {
+		OwnSpokes []struct{ ID string } `json:"own_spokes"`
+	}
+	h.mustJSON(h.do("GET", "/profile", nil, creds{user: "alice"}), 200, &p)
+	if len(p.OwnSpokes) != 1 {
+		t.Fatalf("profile %+v", p)
+	}
+	var in struct {
+		SpokeIDs []string `json:"spoke_ids"`
+	}
+	h.mustJSON(h.do("GET", "/inbox", nil, creds{user: "alice"}), 200, &in)
+	if len(in.SpokeIDs) == 0 || in.SpokeIDs[len(in.SpokeIDs)-1] != "own:fintech" {
+		t.Fatalf("inbox spoke_ids %v", in.SpokeIDs)
+	}
+	if w := h.do("DELETE", "/profile/spokes/own:fintech", nil, creds{user: "alice"}); w.Code != 204 {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("DELETE", "/profile/spokes/own:fintech", nil, creds{user: "alice"}); w.Code != 404 {
+		t.Fatalf("second delete: %d", w.Code)
+	}
+}

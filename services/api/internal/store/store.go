@@ -35,6 +35,18 @@ type Subscription struct {
 	// Stretch is the profile's CV/target mix, kept here so an Explanation
 	// can split the base into cv and target without reading the profile.
 	Stretch float64 `firestore:"stretch,omitempty" json:"-"`
+	// Spokes are the profile's own steering directions (JR-49), steered
+	// with like curated Concepts; their weights share Weights.
+	Spokes []Spoke `firestore:"spokes,omitempty" json:"-"`
+}
+
+// Spoke is one own spoke: the owner's phrase, embedded and contrasted
+// against their current top results. Dir is the unit direction.
+type Spoke struct {
+	ID        string    `firestore:"id" json:"id"`
+	Label     string    `firestore:"label" json:"label"`
+	CreatedAt time.Time `firestore:"created_at" json:"created_at"`
+	Dir       []float64 `firestore:"dir" json:"-"`
 }
 
 const KindProfile = "profile"

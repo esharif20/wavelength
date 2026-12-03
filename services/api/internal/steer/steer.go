@@ -117,3 +117,78 @@ func (s *Set) Explain(event, base []float64, w map[string]float64) (float64, map
 	}
 	return score, out
 }
+
+// With returns a Set of s's Concepts followed by extra (a profile's own
+// spokes, JR-49). Own spokes take weights in ±their MaxWeight like curated
+// ones; s itself is unchanged.
+func (s *Set) With(extra []Concept) *Set {
+	if len(extra) == 0 {
+		return s
+	}
+	return NewSet(append(append([]Concept(nil), s.list...), extra...))
+}
+
+// IDs lists every Concept id in order: curated, then own spokes. It is the
+// order of SubDots.BD and EventDots.ED.
+func (s *Set) IDs() []string {
+	out := make([]string, len(s.list))
+	for i, c := range s.list {
+		out[i] = c.ID
+	}
+	return out
+}
+
+// SubDots are a subscription's weight-independent dot products: base·base,
+// base·dᵢ and dᵢ·dⱼ in IDs order (web/src/lib/rescore.ts). With them a
+// client re-scores any Event for any weights without the vectors.
+type SubDots struct {
+	BB float64     `json:"bb"`
+	BD []float64   `json:"bd"`
+	DD [][]float64 `json:"dd"`
+}
+
+// EventDots are one Event's e·base and e·dᵢ in IDs order.
+type EventDots struct {
+	EB float64   `json:"eb"`
+	ED []float64 `json:"ed"`
+}
+
+func (s *Set) SubDots(base []float64) SubDots {
+	n := len(s.list)
+	d := SubDots{BB: vec.Dot(base, base), BD: make([]float64, n), DD: make([][]float64, n)}
+	for i, c := range s.list {
+		d.BD[i] = vec.Dot(base, c.Dir)
+		d.DD[i] = make([]float64, n)
+		for j, o := range s.list {
+			d.DD[i][j] = vec.Dot(c.Dir, o.Dir)
+		}
+	}
+	return d
+}
+
+func (s *Set) EventDots(event, base []float64) EventDots {
+	d := EventDots{EB: vec.Dot(event, base), ED: make([]float64, len(s.list))}
+	for i, c := range s.list {
+		d.ED[i] = vec.Dot(event, c.Dir)
+	}
+	return d
+}
+
+// Rescore is web/src/lib/rescore.ts in Go: the score of an Event against
+// normalise(base + Σ wᵢdᵢ) from dots alone. Tests use it to hold the
+// client's maths to the server's.
+func Rescore(ids []string, sub SubDots, ev EventDots, w map[string]float64) float64 {
+	z2 := sub.BB
+	for i, a := range ids {
+		z2 += 2 * w[a] * sub.BD[i]
+		for j, b := range ids {
+			z2 += w[a] * w[b] * sub.DD[i][j]
+		}
+	}
+	z := math.Sqrt(math.Max(z2, 1e-12))
+	score := ev.EB / z
+	for i, a := range ids {
+		score += w[a] * ev.ED[i] / z
+	}
+	return score
+}
