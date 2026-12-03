@@ -221,6 +221,31 @@ describe("Job workbench", () => {
     expect(sent("GET", "/inbox")).toHaveLength(1);
   });
 
+  it("opens the job the owner clicks while a released Stretch waits for the api's list", async () => {
+    let hold = false;
+    await at("#/jobs", async (s) => {
+      const { spoke } = await s.addSpoke("robotics software");
+      await s.patchProfile({ weights: { ...(await s.getProfile()).weights, [spoke.id]: 0.5 } });
+      const patch = s.patchProfile.bind(s);
+      s.patchProfile = (b) => (hold ? new Promise(() => {}) : patch(b));
+    });
+    const u = userEvent.setup();
+    await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
+    const open = () => document.querySelector("li[data-flip] button[aria-pressed='true']")?.closest("li")?.getAttribute("data-flip");
+    await waitFor(() => expect(open()).toBeTruthy());
+    const first = open();
+    hold = true;
+    const dial = await within(screen.getByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+    dial.focus();
+    await u.keyboard("{End}");
+    await waitFor(() => expect(dial).toHaveAttribute("aria-busy", "true"));
+    expect(open()).toBe(first);
+    // The open job is pinned while steering (lib/pin.ts); the click must still win.
+    const other = [...document.querySelectorAll<HTMLElement>("li[data-flip]")].find((li) => li.getAttribute("data-flip") !== first)!;
+    await u.click(within(other).getByRole("button", { pressed: false }));
+    await waitFor(() => expect(open()).toBe(other.getAttribute("data-flip")));
+  });
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];

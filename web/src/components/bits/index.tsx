@@ -14,6 +14,15 @@ import { useToken } from "../../lib/theme";
  * Counter mounts only while a value changes, because its stacked digit strips are ten lines of text to
  * anything that reads the page (find-in-page, copy, layout meters).
  */
+// One formatter per decimals: toLocaleString with options builds a new Intl.NumberFormat on every call, and a dial drag
+// renders many figures per frame (lag trace, 2026-12-03). Same output.
+const figureFormats = new Map<number, Intl.NumberFormat>();
+const figureText = (value: number, decimals: number) => {
+  let f = figureFormats.get(decimals);
+  if (!f) figureFormats.set(decimals, f = new Intl.NumberFormat("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
+  return f.format(value);
+};
+
 export function Figure({ value, decimals = 2, prefix, suffix, className }: {
   value: number; decimals?: number; prefix?: ReactNode; suffix?: ReactNode; className?: string;
 }) {
@@ -34,7 +43,7 @@ export function Figure({ value, decimals = 2, prefix, suffix, className }: {
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.clearTimeout(timer.current), []);
   if (!roll || !rolling) {
-    const text = value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    const text = figureText(value, decimals);
     return <span className={`t-num inline-flex items-baseline ${className ?? ""}`}>{prefix}{text}{suffix}</span>;
   }
   return (

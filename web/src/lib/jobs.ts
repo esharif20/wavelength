@@ -68,7 +68,9 @@ export function age(iso: string, now = Date.now()): string {
  * ("0001-01-01"), which once read as "739952 days ago"; the api treats them as unknown too (jobclass.Posted).
  */
 /** Thousands separators for any count shown to the owner ("9,323"). */
-export const num = (n: number): string => n.toLocaleString("en-GB");
+// One formatter, not one per call (toLocaleString builds an Intl.NumberFormat each time; same output).
+const gbNumber = new Intl.NumberFormat("en-GB");
+export const num = (n: number): string => gbNumber.format(n);
 
 export function postedKnown(iso: string | null | undefined, now = Date.now()): boolean {
   const t = iso ? Date.parse(iso) : NaN;
