@@ -8,5 +8,9 @@ export const config = {
   firestoreEmulator: env.VITE_FIRESTORE_EMULATOR_HOST as string | undefined,
   projectId: (env.VITE_GOOGLE_CLOUD_PROJECT as string | undefined) ?? "wavelength-local",
   firebaseApiKey: (env.VITE_FIREBASE_API_KEY as string | undefined) ?? "",
+  /** Web push (FCM) public VAPID key; without it the Notify me control says push isn't set up here. */
+  vapidKey: (env.VITE_FIREBASE_VAPID_KEY as string | undefined) ?? "",
+  messagingSenderId: (env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined) ?? "",
+  firebaseAppId: (env.VITE_FIREBASE_APP_ID as string | undefined) ?? "",
   firebaseAuthDomain: (env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) ?? "",
 };

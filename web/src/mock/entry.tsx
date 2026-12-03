@@ -1,3 +1,4 @@
+import { fakePush, setPushPlatform } from "../lib/push";
 import { createRoot } from "react-dom/client";
 import { http, HttpResponse } from "msw";
 import { setupWorker } from "msw/browser";
@@ -56,6 +57,9 @@ const worker = setupWorker(
   ...jobHandlers(API, () => jobStore),
   http.post(`${API}/lab/runs`, () => HttpResponse.json({ id: "run9", status: "pending", config: { mode: "sharded", rate_per_s: 5, count: 50 } })),
 );
+
+// msw's worker owns "/" here, so push is a stand-in: permission on click, a fixed token, no real worker.
+setPushPlatform(fakePush());
 
 worker.start({ onUnhandledFrame: "bypass", quiet: true }).then(() => {
   // After start: msw wraps WebSocket while starting.

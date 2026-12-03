@@ -11,6 +11,7 @@ import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
 import { SAMPLE_TAILORINGS, SAMPLE_TEX } from "../lib/jobsample";
+import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let store: JobsApi;
@@ -401,6 +402,37 @@ describe("Likely hiring soon (JR-22)", () => {
     const det = await screen.findByRole("region", { name: "Result" });
     expect(await within(det).findByText(/^Watching /)).toBeInTheDocument();
     expect(within(det).queryByRole("button", { name: /^Watch / })).toBeNull();
+  });
+});
+
+describe("Notify me (JR-32b)", () => {
+  afterEach(() => setPushPlatform(browserPush));
+
+  it("asks permission only on click, registers the device, tests and turns off", async () => {
+    const push = fakePush();
+    const ask = vi.spyOn(push, "requestPermission");
+    setPushPlatform(push);
+    await at("#/profile");
+    const u = userEvent.setup();
+    const btn = await screen.findByRole("button", { name: "Notify me on this device" });
+    expect(ask).not.toHaveBeenCalled();
+    await u.click(btn);
+    expect(ask).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(sent("POST", "/push/devices")[0]?.body).toEqual({ fcm_token: "mock-fcm-token" }));
+    expect(await screen.findByText("On for this device")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Send a test" }));
+    await waitFor(() => expect(push.tests).toBe(1));
+    await u.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(sent("DELETE", "/push/devices")[0]?.body).toEqual({ fcm_token: "mock-fcm-token" }));
+    expect(await screen.findByRole("button", { name: "Notify me on this device" })).toBeInTheDocument();
+  });
+
+  it("says how to unblock when permission is denied, and sends nothing", async () => {
+    setPushPlatform(fakePush("default", "denied"));
+    await at("#/profile");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Notify me on this device" }));
+    expect(await screen.findByText(/blocked for this site/)).toBeInTheDocument();
+    expect(sent("POST", "/push/devices")).toHaveLength(0);
   });
 });
 

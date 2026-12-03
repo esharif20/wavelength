@@ -18,6 +18,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
   };
   const json = async (r: Request) => { try { return await r.json(); } catch { return undefined; } };
   return [
+    http.post(`${base}/push/devices`, async ({ request }) => { const b = await json(request); return run("POST", "/push/devices", b, () => store().addPushDevice(b?.fcm_token)); }),
+    http.delete(`${base}/push/devices`, async ({ request }) => { const b = await json(request); return run("DELETE", "/push/devices", b, () => store().removePushDevice(b?.fcm_token)); }),
     http.post(`${base}/calendar/token`, () => run("POST", "/calendar/token", undefined, () => store().calendarToken())),
     http.delete(`${base}/calendar/token`, () => run("DELETE", "/calendar/token", undefined, () => store().deleteCalendarToken())),
     http.post(`${base}/whatif`, async ({ request }) => { const b = await json(request); return run("POST", "/whatif", b, () => store().whatIf(b.skills ?? [])); }),
