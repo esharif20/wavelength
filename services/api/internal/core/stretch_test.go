@@ -31,7 +31,7 @@ const (
 func goldenEnv(t *testing.T) (*testutil.Env, store.Profile) {
 	t.Helper()
 	e := testutil.New()
-	e.Core.Concepts = steer.NewSet([]steer.Concept{{ID: "practical", MaxWeight: 0.6, Dir: axis(2, 1)}})
+	e.Core.JobConcepts = steer.NewSet([]steer.Concept{{ID: "practical", MaxWeight: 0.6, Dir: axis(2, 1)}})
 	for _, b := range testutil.CVBullets {
 		e.Embed.Vectors[b.Text] = axis(0, 1)
 	}

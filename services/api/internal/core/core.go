@@ -56,11 +56,14 @@ type Service struct {
 	Blob     blob.Store
 	Index    *index.Writer
 	Concepts *steer.Set
-	Embed    Embedder
-	Lab      LabSink
-	Tailor   CVParser
-	Render   Renderer
-	Cover    CoverStreamer
+	// JobConcepts are the Job radar dials; nil steers job subscriptions
+	// with Concepts.
+	JobConcepts *steer.Set
+	Embed       Embedder
+	Lab         LabSink
+	Tailor      CVParser
+	Render      Renderer
+	Cover       CoverStreamer
 	// Capture reads captured ATS postings; nil stores links only.
 	Capture Fetcher
 	Now     func() time.Time
