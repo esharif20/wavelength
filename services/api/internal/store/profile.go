@@ -252,6 +252,29 @@ type CoverNote struct {
 	Checks    []SentenceCheck `firestore:"checks" json:"checks"`
 	Model     string          `firestore:"model" json:"model"`
 	CreatedAt time.Time       `firestore:"created_at" json:"created_at"`
+	// Letter is the frame around the body (Cover v2): the header (the owner's
+	// name and contact, from their CV source), greeting, sign-off and checks.
+	Letter *CoverLetter `firestore:"letter,omitempty" json:"letter,omitempty"`
+}
+
+// CoverLetter is the part of a cover letter made without a model.
+type CoverLetter struct {
+	Header     []string          `firestore:"header" json:"header"`
+	Salutation string            `firestore:"salutation" json:"salutation"`
+	SignOff    []string          `firestore:"sign_off" json:"sign_off"`
+	Words      int               `firestore:"words" json:"words"`
+	Lint       []string          `firestore:"lint" json:"lint"`
+	Lengths    []CoverParaLength `firestore:"lengths,omitempty" json:"lengths,omitempty"`
+}
+
+// CoverParaLength is one body paragraph's word count against its range.
+type CoverParaLength struct {
+	Para  int    `firestore:"para" json:"para"`
+	Name  string `firestore:"name" json:"name"`
+	Words int    `firestore:"words" json:"words"`
+	Min   int    `firestore:"min" json:"min"`
+	Max   int    `firestore:"max" json:"max"`
+	OK    bool   `firestore:"ok" json:"ok"`
 }
 
 // Tailoring is tailorings/{uid}__{event_id}, written by the tailor service.
@@ -288,6 +311,9 @@ type CoverKit struct {
 	Prompt      string `firestore:"prompt" json:"prompt"`
 	Example     string `firestore:"example" json:"example"`
 	DocTemplate string `firestore:"doc_template" json:"doc_template"`
+	// ExampleFile names the uploaded file the example came from (kept at
+	// private/{uid}/cover_example.{ext}); empty when it was typed.
+	ExampleFile string `firestore:"example_file,omitempty" json:"example_file,omitempty"`
 }
 
 // MaxEmailAccounts is how many Gmail accounts one profile may connect.

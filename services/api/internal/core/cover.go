@@ -140,6 +140,7 @@ func (s *Service) storeCover(ctx context.Context, uid, eventID string, payload [
 		Dials  store.CoverDials      `json:"dials"`
 		Checks []store.SentenceCheck `json:"checks"`
 		Model  string                `json:"model"`
+		Letter *store.CoverLetter    `json:"letter"`
 	}
 	if err := json.Unmarshal(payload, &done); err != nil {
 		return errf("error", "bad done event from tailor: %v", err)
@@ -151,5 +152,5 @@ func (s *Service) storeCover(ctx context.Context, uid, eventID string, payload [
 		return err
 	}
 	return s.Store.SetCover(ctx, uid, eventID, store.CoverNote{Text: done.Text, Dials: done.Dials,
-		Checks: done.Checks, Model: done.Model, CreatedAt: s.now().UTC()})
+		Checks: done.Checks, Model: done.Model, Letter: done.Letter, CreatedAt: s.now().UTC()})
 }

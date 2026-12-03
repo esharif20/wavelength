@@ -1,3 +1,4 @@
+import type { CoverLetterFrame } from "./jobtypes";
 // Cover note writer state. The server (JR-24, lane profile) streams SSE frames; the api proxy is not
 // merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
 // text not yet shown and the writer continues from the last shown sentence.
@@ -38,7 +39,7 @@ export type CoverEvent =
   /** Swaps one sentence's text (a rewrite landing, or its Undo), dropping its old marks. */
   | { type: "replace"; sentence: number; text: string }
   /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
-  | { type: "done"; text?: string; cap?: Cap };
+  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame };
 
 /** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
 export function savedEvents(saved: { text: string; checks: { supported: boolean; unsupported: string[] }[] }): CoverEvent[] {
@@ -114,10 +115,16 @@ const TEX_ESC: Record<string, string> = {
 export const texEscape = (s: string) => s.replace(/[\\&%$#_{}~^]/g, (c) => TEX_ESC[c]);
 
 /** Paragraph-ready snippet to paste into the CV's .tex; no preamble, so it never breaks the compile. */
-export function toTex(text: string): string {
-  return text.trim().split(/\n{2,}/).map(texEscape).join("\n\n") + "\n";
+/** The whole letter: header, greeting, body, sign-off, then the body's word count (the owner's layout). */
+export function withFrame(text: string, f?: CoverLetterFrame | null): string[] {
+  if (!f) return [text.trim()];
+  const body = text.trim();
+  return [f.header.join("\n"), f.salutation, body, f.sign_off.join("\n"), `Body: ${body.split(/\s+/).filter(Boolean).length} words`];
 }
-export const toTxt = (text: string) => text.trim() + "\n";
+export function toTex(text: string, f?: CoverLetterFrame | null): string {
+  return withFrame(text, f).map((b) => b.split(/\n{2,}/).map((p) => p.split("\n").map(texEscape).join(" \\\\\n")).join("\n\n")).join("\n\n") + "\n";
+}
+export const toTxt = (text: string, f?: CoverLetterFrame | null) => withFrame(text, f).join("\n\n") + "\n";
 
 const MOCK_NEAR = ["Built a Go service handling 2k requests per second", "Led a platform team of four", "Cut p99 latency by 40%", "Wrote the on-call runbook", "Mentored two graduates"];
 const MOCK_REQS = [[0.41, 0.38, 0.2], [0.81, 0.33, 0.21], [0.3, 0.72, 0.12], [0.22, 0.2, 0.78]];

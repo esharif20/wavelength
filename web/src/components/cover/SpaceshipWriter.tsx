@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials } from "../../lib/cover";
+import type { CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter } from "../../lib/spaceship/writer";
 import { checkedLine } from "./CoverWriter";
@@ -37,8 +38,10 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, base, initial, initialChecks, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
+  /** The saved letter's header, greeting, sign-off and length checks. */
+  initialLetter?: CoverLetterFrame | null;
   /** The saved letter's claim check, sentence by sentence. */
   initialChecks?: { supported: boolean; unsupported: string[] }[];
   /** A saved letter: shown in full, nothing written until the owner steers or drags back. */
@@ -59,6 +62,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
   const [unread, setUnread] = useState(!initial);
   const emptyNow = useRef(!initial), unreadNow = useRef(!initial);
   /** Set when a pass ends: how its claim check came out. */
+  const [frameOf, setFrameOf] = useState<CoverLetterFrame | null>(initialLetter ?? null);
   const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
   useEffect(() => onSoundChange(setSound), []);
 
@@ -108,6 +112,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
                 w.mark();
               } else if (e.type === "done") {
                 if (e.cap) cap.current = e.cap;
+                if (e.letter) setFrameOf(e.letter);
                 setChecked(claims.current.size);
               }
             }
@@ -145,11 +150,17 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note</h2>
         <div className="flex gap-1">
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text())); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.txt`, toTxt(text()), "text/plain")}>Download .txt</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text()), "text/x-tex")}>Download .tex</button>
+          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
+          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.txt`, toTxt(text(), frameOf), "text/plain")}>Download .txt</button>
+          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
         </div>
       </div>
+      {frameOf && (
+        <div className="sp-frame" data-testid="cover-header">
+          <pre>{frameOf.header.join("\n")}</pre>
+          <p>{frameOf.salutation}</p>
+        </div>
+      )}
       <div ref={root} className="sp-page">
         <div className="sp-text" data-testid="cover-text" />
         <div className="sp-layer" aria-hidden="false">
@@ -167,6 +178,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
         <div className="sp-cursor" aria-hidden="true" />
         {unread && <p className="sp-hint" aria-live="polite">{empty ? "writing…" : "press below the knob and hold, or drag it, to read"}</p>}
       </div>
+      {frameOf && <pre className="sp-frame sp-signoff">{frameOf.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
         <span className="zone">
@@ -176,6 +188,15 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
       </footer>
       {error && <p className="t-meta m-0 text-fault" role="alert">{error}</p>}
       {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
+      {frameOf && (
+        <p className="t-meta m-0 flex flex-wrap gap-x-3 px-4" aria-label="Paragraph lengths">
+          <span className="tabular-nums">{frameOf.words} words</span>
+          {frameOf.lengths?.map((l) => (
+            <span key={l.para} className={`tabular-nums ${l.ok ? "" : "text-fault"}`} title={l.name}>¶{l.para + 1} {l.words}/{l.min}–{l.max}</span>
+          ))}
+          {frameOf.lint.length > 0 && <span className="text-fault">stock: {frameOf.lint.join(", ")}</span>}
+        </p>
+      )}
       {flagged.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">
           {flagged.map(([i, why]) => <li key={i} className="t-meta"><span className="text-fault">Sentence {i + 1}:</span> {why}</li>)}

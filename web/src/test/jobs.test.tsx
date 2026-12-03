@@ -709,6 +709,12 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(flagged).toHaveTextContent(/^Sentence 4: No CV bullet or line in the ad shows .*kubernetes/i);
     expect(coverStreams()[0]).toMatchObject({ m: "POST", body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     expect(coverStreams()[0].body).not.toHaveProperty("from");
+    // Cover v2 part 2: the letter's frame (made without a model) around the body, and each paragraph's length.
+    const header = within(stage).getByTestId("cover-header");
+    expect(header).toHaveTextContent(`Subject: Application for ${job.event.title}`);
+    expect(header).toHaveTextContent("Dear Hiring Manager,");
+    expect(within(stage).getByText(/^Kind regards,/)).toBeInTheDocument();
+    expect(within(stage).getByLabelText("Paragraph lengths")).toHaveTextContent(/^\d+ words¶1 \d+\/60–90/);
   }, 15000);
 
   it("Spaceship: moving the knob back and resting writes everything past it again, once, from exactly the words kept", async () => {
@@ -770,6 +776,22 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
+
+  it("Cover v2: an uploaded example letter fills the example (style only), and can be removed", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Set your prompt" }));
+    expect(within(stage).getByText(/^Private\. Replaces the built-in letter structure/)).toBeInTheDocument();
+    await u.upload(within(stage).getByLabelText("Upload example (.txt, .md, .docx)"), new File(["Dear team,\r\n\r\nI like ledgers."], "mine.txt", { type: "text/plain" }));
+    await waitFor(() => expect(within(stage).getByLabelText("Example letter (style only)")).toHaveValue("Dear team,\n\nI like ledgers."));
+    expect(within(stage).getByText("From mine.txt")).toBeInTheDocument();
+    expect(log.find((c) => c.path === "/profile/cover/example")).toMatchObject({ m: "PUT", body: { name: "mine.txt" } });
+    await u.click(within(stage).getByRole("button", { name: "Remove example" }));
+    await waitFor(() => expect(within(stage).getByLabelText("Example letter (style only)")).toHaveValue(""));
+    expect(within(stage).queryByText("From mine.txt")).toBeNull();
+  });
 
   it("wakes the services once, even under StrictMode", async () => {
     let wakes = 0;

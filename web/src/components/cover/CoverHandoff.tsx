@@ -30,7 +30,7 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
   const [letter, setLetter] = useState("");
   const [checks, setChecks] = useState<SentenceCheck[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const ids = { prompt: useId(), example: useId(), doc: useId(), letter: useId() };
+  const ids = { prompt: useId(), example: useId(), file: useId(), doc: useId(), letter: useId() };
 
   useEffect(() => { api.coverKit().then(setKit, () => {}); }, [api]);
 
@@ -49,6 +49,20 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
     if (!draft) return;
     setErr(null);
     try { setKit(await api.setCoverKit(draft)); setDraft(null); setSaid("Saved."); } catch (e) { fail(e); }
+  };
+  // Cover v2: an uploaded example letter is saved at once (privately); its text fills the example field.
+  const upload = async (file: File | undefined) => {
+    if (!file || !draft) return;
+    setErr(null);
+    try {
+      const k = await api.setCoverExample(file);
+      setKit(k); setDraft({ ...draft, example: k.example, example_file: k.example_file }); setSaid(`Read ${file.name}.`);
+    } catch (e) { fail(e); }
+  };
+  const removeExample = async () => {
+    if (!draft) return;
+    setErr(null);
+    try { const k = await api.deleteCoverExample(); setKit(k); setDraft({ ...draft, example: "", example_file: undefined }); setSaid("Example removed."); } catch (e) { fail(e); }
   };
   const check = async () => {
     setErr(null); setBusy(true);
@@ -82,9 +96,21 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
       {draft && (
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <label htmlFor={ids.prompt} className="t-label">Your prompt</label>
-          <textarea id={ids.prompt} className="field t-body" rows={4} value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
+          <textarea id={ids.prompt} className="field t-body" rows={4} value={draft.prompt} aria-describedby={`${ids.prompt}-hint`} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
+          <p id={`${ids.prompt}-hint`} className="t-meta m-0">Private. Replaces the built-in letter structure; the claim check still holds.</p>
           <label htmlFor={ids.example} className="t-label">Example letter (style only)</label>
           <textarea id={ids.example} className="field t-body" rows={5} value={draft.example} onChange={(e) => setDraft({ ...draft, example: e.target.value })} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={ids.file} className="btn ghost t-tab">Upload example (.txt, .md, .docx)</label>
+            <input id={ids.file} type="file" className="sr-only" accept=".txt,.md,.docx,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+            {kit.example_file && kit.example === draft.example && (
+              <>
+                <span className="t-meta">From {kit.example_file}</span>
+                <button type="button" className="btn ghost t-tab" onClick={() => void removeExample()}>Remove example</button>
+              </>
+            )}
+          </div>
           <label htmlFor={ids.doc} className="t-label">Google Docs template link</label>
           <input id={ids.doc} className="field t-data" value={draft.doc_template} placeholder="https://docs.google.com/document/d/..." onChange={(e) => setDraft({ ...draft, doc_template: e.target.value })} />
           <div><button type="submit" className="btn t-tab">Save</button></div>

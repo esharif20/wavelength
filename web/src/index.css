@@ -850,6 +850,11 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 }
 .sp-text::selection { background: var(--hot-wash); color: inherit; }
 ::highlight(cover-unsupported) { text-decoration: underline dashed var(--hair) var(--fault-text); text-underline-offset: 4px; }
+/* Cover v2 part 2: the letter's header, greeting and sign-off (made without a model), in the column's type. */
+.sp-frame { width: clamp(30ch, 100% - 2 * 16ch - 32px, 72ch); margin: 0 auto; padding: 12px 0 0; color: var(--ink-2); font: 13px/22px var(--font-data); }
+.sp-frame pre, .sp-frame p, pre.sp-frame { margin: 0; white-space: pre-wrap; font: inherit; }
+.sp-frame p { margin-top: 22px; }
+.sp-signoff { padding: 0 0 12px; }
 .sp-hint { position: absolute; left: 50%; top: 64px; translate: -50% 0; margin: 0; color: var(--ink-3); font-family: var(--font-data); font-size: var(--hud-size); pointer-events: none; }
 .sp-layer { position: absolute; inset: 0; pointer-events: none; }
 .sp-layer > * { pointer-events: auto; }
