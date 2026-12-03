@@ -618,3 +618,18 @@ describe("JR-50 phone path", () => {
     expect(await screen.findByText(/Marked .* as applied/)).toBeInTheDocument();
   });
 });
+
+describe("JR-47 requirement spider", () => {
+  it("opens beside the preview with one spoke per requirement and resets without a request", async () => {
+    const [id] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready")!;
+    await at(`#/tailor/${id}`);
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Requirement spider" }));
+    const pane = within(stage).getByRole("region", { name: "Requirement spider" });
+    expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
+    const before = log.length;
+    await u.click(within(pane).getByRole("button", { name: "Reset spider" }));
+    expect(log.length).toBe(before);
+  });
+});
