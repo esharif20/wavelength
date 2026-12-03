@@ -239,6 +239,8 @@ describe("Job workbench", () => {
 
   it("logs every job event with its outcome: delivered, below the bar by a gap, or removed by a rule", async () => {
     await at("#/jobs");
+    // JR-65: the dock opens on today's radar; the raw log and the trip views are behind "Engineering view".
+    await userEvent.setup().click(await screen.findByRole("radio", { name: "Engineering view" }));
     const logEl = await screen.findByRole("log", { name: "Event log" });
     await waitFor(() => expect(within(logEl).getAllByText(/removed: too senior/).length).toBeGreaterThan(0));
     expect(within(logEl).getAllByText(/below bar by 0\.\d\d/).length).toBeGreaterThan(0);
@@ -251,6 +253,19 @@ describe("Job workbench", () => {
     await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
+  });
+
+  it("JR-65: today's radar says what happened in plain words, lists the jobs behind a removal reason, and tells the job's story", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const funnel = await screen.findByRole("list", { name: "Funnel" });
+    await waitFor(() => expect(within(funnel).getByText("Scanned").previousSibling).not.toHaveTextContent(/^0$/));
+    for (const w of ["Scanned", "Passed your rules", "Above your bar", "Picked"]) expect(within(funnel).getByText(w)).toBeInTheDocument();
+    const chips = within(screen.getByRole("group", { name: "Removed because" })).getAllByRole("button");
+    expect(chips[0]).toHaveTextContent(/^\d+ \S/);
+    await u.click(chips[0]);
+    expect(screen.getByRole("list", { name: /^Jobs removed: / }).children.length).toBeGreaterThan(0);
+    expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
   it("links Add a job to the one-box capture page", async () => {

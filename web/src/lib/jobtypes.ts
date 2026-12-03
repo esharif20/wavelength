@@ -107,6 +107,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   matched_interest?: string;
   /** JR-58 (api): the id of the own spoke nearest this job; map it to a label through profile.own_spokes. */
   matched_spoke?: string;
+  /** Other places this posting was seen (e.g. LinkedIn), with when; absent until the api sends them. */
+  sightings?: { source: string; at: string }[];
 }
 
 export type SignalType = "funding" | "launch" | "first_eng_post" | "github_spike";
