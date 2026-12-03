@@ -1,5 +1,5 @@
 import { NO_FACTS, type EmailAccount, type EmailAccounts, type Facts, type MailProposals } from "./jobtypes";
-import type { ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
+import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
@@ -68,6 +68,13 @@ export interface JobsApi {
   calendarToken(): Promise<{ token: string; path: string }>;
   /** JR-27: turn the feed off. */
   deleteCalendarToken(): Promise<void>;
+  /** Connections B: the owner's Google accounts (404 when the api has no OAuth client configured). */
+  googleConnections(): Promise<GoogleConnections>;
+  connectGoogle(code: string): Promise<GoogleConnection>;
+  useGoogleCalendar(id: string): Promise<GoogleConnection>;
+  setGoogleTemplate(id: string, fileId: string): Promise<GoogleConnection>;
+  /** Revokes the account's access at Google, then forgets it. */
+  disconnectGoogle(id: string): Promise<void>;
   /** JR-34: a new token for the Gmail script that forwards LinkedIn alerts (rotates any old one). */
   emailIngestToken(): Promise<{ token: string }>;
   /** JR-70: up to `max` labelled Gmail accounts, each with its own token (shown once), one of them the calendar writer. */
@@ -190,6 +197,11 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     addPushDevice: (fcm_token) => call("POST", "/push/devices", { fcm_token }),
     removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
+    googleConnections: () => call<GoogleConnections>("GET", "/google/connections").then((r) => ({ ...r, connections: r.connections ?? [] })),
+    connectGoogle: (code) => call("POST", "/google/connections", { code }),
+    useGoogleCalendar: (id) => call("POST", `/google/connections/${encodeURIComponent(id)}/calendar`),
+    setGoogleTemplate: (id, file_id) => call("POST", `/google/connections/${encodeURIComponent(id)}/template`, { file_id }),
+    disconnectGoogle: (id) => call("DELETE", `/google/connections/${encodeURIComponent(id)}`),
     emailIngestToken: () => call("POST", "/email-ingest/token"),
     mailProposals: () => call<MailProposals>("GET", "/mail/proposals").then((r) => ({ proposals: (r.proposals ?? []).map((p) => ({ ...p, candidates: p.candidates ?? [] })), unsettled: r.unsettled ?? [] })),
     confirmProposal: (id, application_id) => call("POST", `/mail/proposals/${enc(id)}/confirm`, application_id ? { application_id } : undefined),

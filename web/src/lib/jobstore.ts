@@ -4,9 +4,10 @@ import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
+import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
-import type { MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
@@ -177,6 +178,8 @@ export function createSampleStore(): JobsApi {
   };
   const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
   let calendarOn = false;
+  // Connections B in sample mode: a fake client id makes lib/gis answer without Google.
+  let google: GoogleConnection[] = [];
   const labels: { eventId: string; verdict: string }[] = [];
   const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), avoid: clone(avoid), learn: [...learn], calendar_active: calendarOn, ...(calendarOn ? { last_fetched_at: new Date(Date.now() - 2 * 3600e3).toISOString() } : {}) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
@@ -444,6 +447,29 @@ export function createSampleStore(): JobsApi {
     async removePushDevice() { need(); return delay(undefined); },
     async calendarToken() { need(); calendarOn = true; const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
     async deleteCalendarToken() { need(); calendarOn = false; return delay(undefined); },
+    async googleConnections() { need(); return delay({ client_id: SAMPLE_GOOGLE_CLIENT, picker_app_id: "0", connections: clone(google) }); },
+    async connectGoogle(code) {
+      need();
+      if (!code) throw new ApiRequestError(400, "invalid", "missing authorization code");
+      const n = google.length + 1;
+      const c: GoogleConnection = { id: `sample-google-${n}`, email: n === 1 ? "you@example.com" : `you+${n}@example.com`, calendar: true, docs: true, calendar_writer: false, template: null, connected_at: new Date().toISOString() };
+      google = [...google, c];
+      return delay(clone(c));
+    },
+    async useGoogleCalendar(id) {
+      need();
+      if (!google.some((g) => g.id === id)) throw new ApiRequestError(404, "not_found", "no such connected account");
+      google = google.map((g) => ({ ...g, calendar_writer: g.id === id, calendar_id: g.id === id ? `${id}-wavelength@group.calendar.google.com` : g.calendar_id }));
+      return delay(clone(google.find((g) => g.id === id)!));
+    },
+    async setGoogleTemplate(id, fileId) {
+      need();
+      google = google.map((g) => (g.id === id ? { ...g, template: { id: fileId, name: "CV and cover letter template" } } : g));
+      const c = google.find((g) => g.id === id);
+      if (!c) throw new ApiRequestError(404, "not_found", "no such connected account");
+      return delay(clone(c));
+    },
+    async disconnectGoogle(id) { need(); google = google.filter((g) => g.id !== id); return delay(undefined); },
     async activitySummary() {
       const a = await this.activity();
       const live = a.events.filter((e) => e.outcome !== "closed");

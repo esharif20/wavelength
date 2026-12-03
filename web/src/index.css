@@ -804,3 +804,6 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .why-flow > .why-actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .why-flow > div:has(> .fold) { gap: 0; }
 .why-flow > div:has(> .fold) > .fold:last-child { border-bottom: var(--rule); }
+
+/* Connections B: one block per Google account under the Connections rows. */
+.gacct { border-top: 1px solid var(--line-soft); padding-top: 8px; }

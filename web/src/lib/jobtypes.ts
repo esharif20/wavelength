@@ -227,6 +227,17 @@ export interface Judged {
   outcome: OutcomeKind;
   rule?: string;
 }
+/** Connections B: a Google account connected for the Wavelength calendar and the Docs template (never Gmail). */
+export interface GoogleConnection {
+  id: string; email: string;
+  /** Which of the two the account granted on Google's screen. */
+  calendar: boolean; docs: boolean;
+  calendar_writer: boolean; calendar_id?: string;
+  template: { id: string; name: string } | null;
+  connected_at: string;
+}
+export interface GoogleConnections { client_id: string; picker_app_id: string; connections: GoogleConnection[] }
+
 export interface ActivityEvent extends Judged { lifecycle: string; arrived_at: string; index_version?: number }
 export interface SourceSweep {
   id: string;
