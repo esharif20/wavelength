@@ -513,29 +513,6 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
   .fitmap > .fit-lines, .fitmap > .fit-col:last-child { display: none; }
   .fit-req-via { display: block; margin-top: 4px; padding-left: 20px; }
 }
-.tripdock { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-.trip { min-width: 0; }
-.tripline { display: flex; align-items: stretch; }
-.tripstep { display: flex; align-items: center; opacity: .45; transition: opacity var(--d-quick) var(--ease-out); }
-.tripstep.is-lit { opacity: 1; }
-/* Trip nodes are Inspect's node cards: panel ground, 1px frame, a hue strip on top, condensed caps name. */
-.tripnode { display: flex; flex-direction: column; gap: 2px; min-width: 104px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--route); }
-.tripstep:first-child .tripnode { border-top-color: var(--publish); }
-.tripstep:nth-child(3) .tripnode { border-top-color: var(--embed); }
-.tripstep:last-child .tripnode { border-top-color: var(--match); }
-.tripedge { position: relative; display: flex; align-items: center; justify-content: center; min-width: 76px; align-self: center; height: 28px; }
-.tripedge::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px solid var(--line-mid); }
-.tripedge.pubsub::before { border-top-style: dashed; }
-.tripedge.http::before { border-top-style: dotted; }
-.tripedge .topic { position: relative; padding: 0 4px; background: var(--panel); font-size: var(--fs-small); color: var(--ink-soft); }
-.legend { display: inline-block; width: 22px; vertical-align: middle; border-top: 1.5px solid var(--line-mid); }
-.legend.dashed { border-top-style: dashed; }
-.eventlog { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line-soft); }
-.logline { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-small); }
-.logline .topic { color: var(--active); }
-.logline.k-filtered { color: var(--route-text); }
-.logline.k-delivered { color: var(--match-text); }
-.logline.is-focus { background: var(--select); }
 .tailor { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
 .tailor-bar { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; container-type: inline-size; }
 .tl-grid { display: grid; gap: 12px; margin-top: 8px; }
@@ -570,14 +547,9 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .tailor:has(.pane-spider) { display: flex; flex-direction: column; height: auto; }
 .tailor:has(.pane-spider) > .tailor-split { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; min-height: 0; }
 .tailor:has(.pane-spider) .pane-preview { min-height: 520px; }
-@media (max-width: 1099px) { .tripdock, .tailor-split { grid-template-columns: minmax(0, 1fr); } .eventlog { border-left: 0; border-top: 1px solid var(--line-soft); } }
+@media (max-width: 1099px) { .tailor-split { grid-template-columns: minmax(0, 1fr); } }
 /* The job bench's details hold the dials radar, which needs more than 300px for its chips. */
 @media (min-width: 1100px) { .bench.jobs:not(.no-dock) { --details-w: 360px; } }
-.tripdock { overflow: hidden; }
-.trip { overflow: auto; }
-.tripnode { min-width: 92px; padding: 6px 8px; }
-.tripedge { min-width: 58px; }
-.tripnode .t-meta { max-width: 120px; }
 .fit-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
 .fit-gaps .paper { padding: 12px 14px; }
 /* A wide stage (2560 screens): the map takes the width and the gaps and skills sit beside it, not under it. */
@@ -587,10 +559,8 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   .fitmap-wrap > .fit-gaps { grid-column: 2; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr); margin-top: 0; }
   .fitmap { grid-template-columns: minmax(0, 1fr) minmax(96px, 160px) minmax(0, 1.2fr); }
 }
-.tripline { flex-wrap: wrap; row-gap: 8px; }
 /* Line numbers on a changed line sit on the match tint; --ink-faint is too light there. */
 .texline .ln { color: var(--ink-soft); }
-.logline.is-focus .topic { color: inherit; }
 /* Ready ring: the ladder dial waits on the tailor with a turning arc on its thumb. */
 .dial-thumb.is-pending { background: var(--panel); box-shadow: 0 0 0 1px var(--line-mid); border: 2px solid var(--line-soft); border-top-color: var(--active); animation: ready-ring 900ms linear infinite; }
 @keyframes ready-ring { to { transform: rotate(360deg); } }
@@ -608,7 +578,7 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .statusstrip b { font-weight: 500; color: var(--ink-strong); }
 .statusstrip small { margin-left: 2px; font-size: 12px; color: var(--ink-soft); }
 .statusstrip[data-live] [data-field="rate"] b { font-weight: 700; box-shadow: inset 0 -2px 0 var(--active); }
-/* The job dock carries the readings strip above the trip, so it is a row taller than the research dock. */
+/* The job dock holds the Live radar, so it is a row taller than the research dock. */
 @media (min-width: 1100px) { .bench.jobs { --dock-h: 272px; } }
 @media (min-width: 1100px) and (min-height: 900px) { .bench.jobs { --dock-h: 316px; } }
 /* With the sound switch in the top bar, the tour's step bar gives way below 1280px; its count stays. */
@@ -617,15 +587,12 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .market-split { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); }
 @media (max-width: 1099px) { .market-split { grid-template-columns: minmax(0, 1fr); } }
 
-/* JR-57: the route diagram fills the dock; the dock is tall enough for it to be read (nodes ~12px at 1512 and 2560). */
-.route-fill > svg { width: 100%; height: 100%; }
-@media (min-width: 1100px) { .bench.jobs:not(.no-dock) { --dock-h: 380px; } .bench.jobs .tripdock { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+@media (min-width: 1100px) { .bench.jobs:not(.no-dock) { --dock-h: 380px; } }
 /* Short screens (1512x982): the Why panel runs the full height so its dial radar fits; the dock sits under the stage only. */
 @media (min-width: 1100px) and (max-height: 999px) {
   .bench.jobs:not(.no-dock) { --dock-h: 300px; }
   .bench.jobs:not(.no-dock) > .a-details { grid-row: 1 / -1; }
   .bench.jobs:not(.no-dock) > .a-dock { grid-column: 2; }
-  .bench.jobs:not(.no-dock) .tripdock { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 }
 @media (min-width: 1100px) and (min-height: 1100px) { .bench.jobs:not(.no-dock) { --dock-h: 440px; } }
 @media (min-width: 2000px) and (min-height: 1200px) { .bench.jobs:not(.no-dock) { --dock-h: 480px; } }
@@ -635,8 +602,6 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @keyframes boxpop-out { 0%, 78% { opacity: 1; transform: translate(-50%, -50%); } 100% { opacity: 0; transform: translate(-50%, 40%) scale(.92); } }
 @media (prefers-reduced-motion: reduce) { .boxpop, .boxpop-box { animation: none; } }
 
-.route-fill { position: relative; }
-.route-bar { position: absolute; left: 12px; top: 6px; z-index: 2; }
 
 /* Search progress (JR-56): an indeterminate bar and placeholder rows; both stand still under reduced motion. */
 .search-bar { left: 0; animation: search-slide 1.2s ease-in-out infinite; }
@@ -695,7 +660,6 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 
 /* #32: on a tall screen the dock grows for the Engineering view's boxes; Today's radar needs ~300 px, so in that mode the
    height goes back to the stage and the Why panel (whose Stretch dial was clipped at 2560x1400). */
-@media (min-width: 1100px) and (min-height: 1100px) { .bench.jobs:not(.no-dock):has(> .a-dock.dock-today) { --dock-h: 316px; } }
 
 /* e2e-live #21: on a phone the stage tabs wrap rather than cut a label off ("COVER NOTE · laptop"). */
 @media (max-width: 899px) { .segtabs { flex-wrap: wrap; max-width: 100%; } .segtabs [role="tab"] { padding: 0 8px; } }
@@ -792,22 +756,6 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @keyframes ghost-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(48px); box-shadow: 0 0 0 6px color-mix(in srgb, var(--active) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .ghost-drag { display: none; } .dial-thumb.ghost-nudge { animation: none; } }
 
-/* Engineering view, Pipeline (PipelineToday): push vs fill per hour and the source and subscription tables. */
-.pipe-hours { width: 100%; max-width: 560px; height: 64px; display: block; }
-.pipe-ticks { display: flex; justify-content: space-between; max-width: 560px; font-size: 11px; color: var(--ink-soft); }
-.pipe-push { fill: var(--match); }
-.pipe-fill { fill: var(--line-mid); }
-.pipe-axis { stroke: var(--line); }
-.pipe-key { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: baseline; }
-.pipe-key.pipe-push { background: var(--match); }
-.pipe-key.pipe-fill { background: var(--line-mid); }
-.pipe-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.pipe-table caption { padding-bottom: 4px; }
-.pipe-table th, .pipe-table td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
-.pipe-table thead th { color: var(--ink-soft); font-weight: 500; }
-.pipe-table tbody th { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-.pipe-table tr.is-held { background: var(--route-tint); }
-.pipe-table tr.is-error { background: var(--fault-tint); }
 
 /* The Why column's rhythm: 20 px between blocks, 8 px inside them; the action row stays one line where it fits. */
 .why-flow { display: flex; flex-direction: column; gap: var(--s5); }
@@ -1024,3 +972,16 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .sp-cursor .readout b { font-weight: inherit; color: var(--ink-1); }
 .sp-cursor .readout:empty { display: none; }
 .sp-cursor[data-steer="pulling"] .vector-label b { color: var(--hot); }
+
+/* The Live dock (LiveDock): one canvas fills the stage and is redrawn by one rAF loop; the three figures sit to its
+   right. The tooltip moves by transform only, written from the pointer handler, so hover never lays out. */
+.live { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.live-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; contain: strict; }
+.live-stage > canvas { position: absolute; inset: 0; display: block; }
+.live-stats { display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 12px 24px; border-left: 1px solid var(--line-soft); }
+.live-stats dd { margin: 2px 0 0; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink-strong); }
+.live-stats dd.is-hue { color: var(--match-text); }
+.live-tip { position: absolute; left: 0; top: 0; z-index: 2; max-width: 260px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--active); pointer-events: none; will-change: transform; }
+.live-tip[hidden] { display: none; }
+.live-tip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1099px) { .live { min-height: 260px; } }

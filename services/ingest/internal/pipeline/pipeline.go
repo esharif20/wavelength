@@ -298,7 +298,9 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 // merely moved is not enough (some boards bump it on every repost, and
 // each refresh is embedded again).
 func cardFixed(prev Stored, e jobs.Event) bool {
-	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name
+	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name ||
+		// Stored before the archive kept locations: one refresh carries it.
+		prev.LocVersion < locVersion && e.Location.Raw != ""
 }
 
 // MinHeldCloses is the fewest closes the breaker holds: a small board

@@ -273,6 +273,12 @@ type Service struct {
 	results   *lru[Response]
 	vectors   *lru[[]float64]
 
+	// lex is the archive's lexicon at lexVersion (hybrid.go), rebuilt when
+	// the archive moves.
+	lexMu      sync.Mutex
+	lex        *Lexicon
+	lexVersion uint64
+
 	// Remember, when set, keeps the search as a recent-search subscription
 	// (core.RememberSearch). It runs after the answer, off the request.
 	Remember func(ctx context.Context, uid, text string, w map[string]float64, base []float64) (string, error)
@@ -328,6 +334,20 @@ type Response struct {
 	// HiddenBy counts jobs hidden by the avoid list ("avoid") and by
 	// switched-on eligibility kinds ("eligibility"), for the folds.
 	HiddenBy map[string]int `json:"hidden_by,omitempty"`
+	// Read is how the query was read (hybrid.go): the corrected words the
+	// page shows as "Searching for: ...", and the company and place it named.
+	Read *Read `json:"read,omitempty"`
+}
+
+// Read is Plan as the page sees it.
+type Read struct {
+	// Shown is set only when a word was corrected.
+	Shown   string `json:"shown,omitempty"`
+	Text    string `json:"text"`
+	Company string `json:"company,omitempty"`
+	City    string `json:"city,omitempty"`
+	Country string `json:"country,omitempty"`
+	Remote  bool   `json:"remote,omitempty"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -360,7 +380,11 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	res.IndexVersion = version
 	if s.Remember != nil {
 		res.SearchID = core.RecentSearchID(uid, q.Text)
-		if base, ok := s.vectors.get(normText(q.Text), t0); ok {
+		text := q.Text
+		if res.Read != nil {
+			text = res.Read.Text // what was embedded
+		}
+		if base, ok := s.vectors.get(normText(text), t0); ok {
 			go func(ctx context.Context) {
 				if _, err := s.Remember(ctx, uid, q.Text, q.Weights, base); err != nil {
 					slog.WarnContext(ctx, "search: remember failed", "err", err)
@@ -411,19 +435,24 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			return Response{}, &core.Error{Code: "invalid", Message: err.Error()}
 		}
 	}
-	qvec, err := s.embedQuery(ctx, q.Text)
+	// A job arrives after it is posted, so RecentDays of arrivals hold every
+	// posting in any window plus the older open ones to fold.
+	version := s.Archive.Version()
+	jobs, err := s.Archive.Recent(ctx, RecentDays)
+	if err != nil {
+		return Response{}, err
+	}
+	// The query is read against the archive first (hybrid.go): misspellings
+	// fixed and places out before it is embedded.
+	lx := s.lexicon(jobs, version)
+	plan := lx.Read(q.Text)
+	qvec, err := s.embedQuery(ctx, plan.Text)
 	if err != nil {
 		return Response{}, err
 	}
 	base, qv := qvec, qvec
 	if set != nil {
 		qv, _ = set.Steer(base, q.Weights)
-	}
-	// A job arrives after it is posted, so RecentDays of arrivals hold every
-	// posting in any window plus the older open ones to fold.
-	jobs, err := s.Archive.Recent(ctx, RecentDays)
-	if err != nil {
-		return Response{}, err
 	}
 	now := time.Now()
 	if s.Archive.Now != nil {
@@ -444,7 +473,15 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		rules = &r
 	}
 	evVecs, bulletIDs := v.EvidenceBullets()
-	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{}}
+	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{},
+		Read: &Read{Shown: plan.Shown, Text: plan.Text, Company: plan.Company, City: plan.City, Country: plan.Country, Remote: plan.Remote}}
+	// The query decides the order: lexical and vector ranks fused, on the
+	// unsteered query. A company or place it named filters.
+	hybridIDs, _ := lx.Hybrid(plan, base)
+	place := make(map[string]int, len(hybridIDs))
+	for n, id := range hybridIDs {
+		place[id] = n
+	}
 	vecs := map[string][]float64{}
 	if set != nil {
 		res.SpokeIDs = set.IDs()
@@ -483,6 +520,9 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			}
 			res.HiddenBy[r.Rule]++
 		}
+		if _, ok := place[r.EventID]; !ok {
+			continue // outside the company or place the query named
+		}
 		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 			res.Hidden++
 			continue
@@ -504,11 +544,22 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			res.Results = append(res.Results, r)
 		}
 	}
-	// A typed query leads: results stay in score order (query, steered by
-	// the dials). Evidence is shown in Why but no longer reorders: JR-67's
-	// reorder of the top 100 put the same CV-evidence-rich jobs first for
-	// every query (2026-12-03: 'ai engineering grad roles' and 'compiler
-	// engineer' shared 17 of their top 20, led by an Automation Tester).
+	// A typed query leads: results follow the hybrid order, and the score
+	// (query steered by the dials) only breaks ties. Steering the order
+	// itself dragged short queries toward the dials' concepts (eval:
+	// steered P@10 .48 against .65 unsteered); evidence is shown in Why but
+	// never reorders (JR-67's reorder made unrelated queries share 17 of
+	// their top 20).
+	byPlace := func(rs []Result) {
+		sort.SliceStable(rs, func(i, k int) bool {
+			if a, b := place[rs[i].EventID], place[rs[k].EventID]; a != b {
+				return a < b
+			}
+			return rs[i].Score > rs[k].Score
+		})
+	}
+	byPlace(res.Results)
+	byPlace(res.Older)
 	if q.Sort == SortPay {
 		byPay(res.Results)
 		byPay(res.Older)
@@ -562,4 +613,15 @@ func RankJudged(jobs []Job, q []float64, bar float64, vj *verdict.Judge) []Resul
 	}
 	sort.SliceStable(out, func(i, k int) bool { return out[i].Score > out[k].Score })
 	return out
+}
+
+// lexicon returns the archive's lexicon for jobs read at version, building
+// it when the archive has moved (about 50 ms for 22k titles).
+func (s *Service) lexicon(jobs []Job, version uint64) *Lexicon {
+	s.lexMu.Lock()
+	defer s.lexMu.Unlock()
+	if s.lex == nil || s.lexVersion != version {
+		s.lex, s.lexVersion = NewLexicon(jobs), version
+	}
+	return s.lex
 }

@@ -3,6 +3,7 @@ package search
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
@@ -22,6 +23,8 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 		Company     *Company  `json:"company"`
 		Location    *struct {
 			Country *string `json:"country"`
+			City    *string `json:"city"`
+			Raw     string  `json:"raw"`
 		} `json:"location"`
 		Seniority string           `json:"seniority"`
 		Remote    string           `json:"remote"`
@@ -69,6 +72,15 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 	}
 	if e.Location != nil && e.Location.Country != nil {
 		put("country", *e.Location.Country)
+	}
+	if l := e.Location; l != nil {
+		loc := Location{Raw: strings.Join(strings.Fields(l.Raw), " ")}
+		if l.City != nil {
+			loc.City = strings.Join(strings.Fields(*l.City), " ")
+		}
+		if loc.City != "" || loc.Raw != "" {
+			j.Location = &loc
+		}
 	}
 	put("seniority", e.Seniority)
 	put("remote", e.Remote)

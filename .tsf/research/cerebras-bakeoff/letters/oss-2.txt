@@ -1,0 +1,33 @@
+Alex Example  
+07700 900000 | alex@example.org | github.com/alex-example  
+
+3 December 2026  
+
+Hiring Manager  
+Marrow Health  
+Leeds  
+
+Application for Graduate Data Engineer  
+
+Dear Hiring Manager,
+
+I am writing to express my interest in the Graduate Data Engineer position at Marrow Health. With a BSc in Computer Science from the University of Exampleton and a recent software engineering internship where I built high‑throughput services, I have developed the technical foundation and collaborative mindset needed to support your platform. I am eager to apply my skills in SQL, Python and containerised deployment to help Marrow Health deliver reliable waiting‑list forecasts for NHS trusts.
+
+Marrow Health’s “Queue” platform stands out because it processes about 9 million appointment records each night, turning raw NHS data into actionable forecasts for 23 trusts. Competitors such as Palantir Foundry and Cerner analytics target large enterprises and often require dedicated data‑science teams, whereas Queue is purpose‑built for trust‑level teams that lack those resources. By offering a streamlined, trust‑focused solution, Marrow Health enables hospitals to anticipate bottlenecks and allocate resources more efficiently. The scale of nightly processing, combined with the focus on NHS trusts, aligns closely with my experience handling large data volumes and building systems that prioritise reliability and simplicity.
+
+The graduate role appeals to me because it centres on constructing and maintaining the nightly pipelines that power Queue. Working within a platform team of seven will give me the chance to deepen my knowledge of orchestration tools such as Airflow while contributing directly to the data flows that impact patient care. I am particularly drawn to the opportunity to ensure data quality and privacy in a real‑world health‑tech environment.
+
+During my internship at Example Payments Ltd I built a Go service that reconciled 2 000 card payments per second with exactly‑once writes, demonstrating my ability to handle high‑volume data streams. I also reduced the p99 latency of a ledger API by 38 % by adding a Redis read‑through cache, showing my skill in performance optimisation. My work on pytest suites raised coverage to 85 %, reflecting a strong commitment to testing. In addition, I have solid experience with PostgreSQL, having indexed 1 million Wikipedia abstracts for a search project and serving queries in under 20 ms on a modest VPS. My familiarity with Docker and Kubernetes, together with a background in Python and SQL, equips me to design robust, scalable pipelines that meet Marrow Health’s standards for data quality and GDPR compliance.
+
+I would welcome the chance to discuss how my technical background and enthusiasm for health‑tech can contribute to Marrow Health’s mission. Thank you for considering my application. I look forward to the possibility of joining your team and supporting the delivery of reliable waiting‑list forecasts.
+
+Kind regards,  
+Alex Example  
+
+---FACTS---  
+- Marrow Health processes about 9 million appointment records each night on its Queue platform.  
+- The company works with 23 NHS trusts and employs 140 staff.  
+- Competitors include Palantir Foundry and Cerner analytics, which target larger enterprises.  
+- Role is based in Leeds, on‑site two days a week, within a platform team of seven.  
+- Requirements: degree in Computer Science, solid SQL and Python, knowledge of Airflow/Dagster, PostgreSQL or cloud warehouse, Docker, Kubernetes, data quality testing, UK GDPR awareness, communication with non‑technical colleagues.  
+- Candidate facts: BSc Computer Science (2022‑2025), Software Engineering Intern (June‑Sept 2024) building Go service handling 2 k payments per second, latency reduction of 38 %, pytest coverage 85 %, Redis cache use, PostgreSQL project indexing 1 M abstracts, query latency <20 ms, skills in Go, Python, C++, SQL, TypeScript, FastAPI, React, ROS 2, Git, Docker, Kubernetes, Redis.

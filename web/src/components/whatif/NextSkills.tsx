@@ -1,3 +1,4 @@
+import { Help } from "../bits/Help";
 import { useEffect, useState } from "react";
 import { Panel } from "../shell/Panel";
 import { Figure } from "../bits";
@@ -30,8 +31,8 @@ export function NextSkills({ load, bare, want }: { load(): Promise<MarketNext>; 
         {error && <p role="alert" className="pill fault t-meta">Couldn't rank skills: {error}</p>}
         {data && (
           <p className="t-meta m-0">
-            {jobs(data.jobs)} from the last 30 days pass your rules, scored for your CV: <span className="t-num text-ink-strong">{data.above}</span> over your bar of {data.threshold.toFixed(2)},{" "}
-            <span className="t-num text-ink-strong">{data.near_miss}</span> within {data.margin.toFixed(2)} under it. Each skill below is one your CV does not cover yet; the count is how many of those near misses one bullet naming it would lift over the bar.
+            {jobs(data.jobs)} · <span className="t-num text-ink-strong">{data.above}</span> ≥ {data.threshold.toFixed(2)} · <span className="t-num text-ink-strong">{data.near_miss}</span> within {data.margin.toFixed(2)}
+            <Help label="skills to learn">{jobs(data.jobs)} from the last 30 days pass your rules, scored for your CV. Each skill below is one your CV does not cover yet; the count is how many of the near misses one bullet naming it would lift over the bar.</Help>
           </p>
         )}
         {data && data.skills.length === 0 && (

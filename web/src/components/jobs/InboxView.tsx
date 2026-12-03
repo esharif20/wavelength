@@ -5,6 +5,7 @@ import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Act
 import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment, Working } from "../bits";
+import { Help } from "../bits/Help";
 import { Plus } from "../shell/Icons";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
@@ -24,7 +25,7 @@ import { basisOf, rerankPool } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import type { ExtraSkip } from "./WhyJob";
-import { SHOW_ANYWAY } from "./TodayRadar";
+import { SHOW_ANYWAY } from "../../lib/liveradar";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
@@ -362,10 +363,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   return (
     <div className={`bench jobs ${dockOpen ? "" : "dock-folded"}`}>
       <Panel area="a-list" title="Today" titleId="today-title"
-        note={saving && <span className="t-meta" role="status" data-testid="rerank-status">Re-ranking with your change…</span>}
+        note={<><Help label="Today">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</Help>{saving && <span className="t-meta ml-2" role="status" data-testid="rerank-status">Re-ranking…</span>}</>}
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
-        <p className="t-meta m-0 px-4 pt-3" data-testid="today-help">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</p>
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <button type="button" id="today-filters-toggle" className="group-row-btn t-tab -mx-4 -my-1 text-left" style={{ width: "calc(100% + 2rem)" }} aria-expanded={filtersOpen} aria-controls="today-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
             <span aria-hidden="true" className={`inline-block transition-transform ${filtersOpen ? "rotate-90" : ""}`}>›</span> Filters
@@ -384,7 +384,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             </div>
           )}
           </div>
-          {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
+          {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span>/{p?.daily_cap ?? 8} picked today</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}
         <p role="status" className="t-meta m-0 px-4 empty:hidden">
@@ -440,6 +440,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
             <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => openTab(t)}
               tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV" }, { id: "cover", label: "Cover note" }]} />
+            {/* What the tab is for, behind "?": the owner asked for far less text on the stage. */}
+            <span data-testid="stage-hint"><Help label={STAGE_LABEL[tab]}>{STAGE_HINT[tab]}</Help></span>
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
@@ -447,7 +449,6 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </p>
             )}
           </div>
-          <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
           <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
               <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
@@ -578,7 +579,8 @@ export function filterSummary(within: string, roles: string[], interests: number
   return parts.join(" · ");
 }
 
-/** One line under the stage tabs saying what each one is for. */
+const STAGE_LABEL: Record<"fit" | "tailor" | "cover" | "dials", string> = { fit: "Why it fits", dials: "Steer", tailor: "Tailor CV", cover: "Cover note" };
+/** What each stage tab is for, behind its "?". */
 const STAGE_HINT: Record<"fit" | "tailor" | "cover" | "dials", string> = {
   fit: "Which of your bullets and skills match each requirement of this job.",
   dials: "Drag a dial out to lean toward it; the list re-ranks as you move.",

@@ -1,0 +1,408 @@
+package search
+
+import (
+	"math"
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// Hybrid search: the query decides relevance. A lexical score (BM25 over
+// each job's title and company) and the query embedding's cosine are each
+// ranked and fused by reciprocal rank; dials and CV only break ties
+// (callers). The words a query is made of are read against the archive's
+// own vocabulary first: a company it names and a place become filters, a
+// misspelt word becomes the archive's nearest title word. Measured on the
+// eval set (testdata/search_eval.json, search_eval_test.go).
+
+// Lexicon is the archive's searchable text: built once per archive version.
+type Lexicon struct {
+	jobs      []Job
+	docs      []lexDoc
+	df        map[string]int // title words: in how many jobs
+	n         int
+	avgLen    float64
+	companies map[string]string // collapsed name -> name as archived
+	cities    map[string]bool   // collapsed city names from archived locations
+	countries map[string]bool   // country codes present in the archive
+}
+
+type lexDoc struct {
+	title, company []string
+}
+
+// rrfK is the reciprocal-rank constant (the usual 60): a rank's weight is
+// 1/(k+rank), so the top few of either list matter and deep tails do not.
+const rrfK = 60
+
+// BM25 parameters, the usual ones.
+const (
+	bm25K1 = 1.2
+	bm25B  = 0.75
+)
+
+// commonTitleDF is how many titles a word may be in and still be read as a
+// company name: "Data" or "Elastic" as a company must not swallow the word.
+const commonTitleDF = 25
+
+// countryWords are the names people type for the countries the archive
+// holds (codes from ingest's location parse). Only codes present in the
+// archive are recognised.
+var countryWords = map[string]string{
+	"uk": "GB", "united kingdom": "GB", "england": "GB", "scotland": "GB", "wales": "GB", "britain": "GB", "great britain": "GB", "gb": "GB",
+	"us": "US", "usa": "US", "united states": "US", "america": "US",
+	"ireland": "IE", "germany": "DE", "france": "FR", "spain": "ES", "netherlands": "NL", "canada": "CA",
+	"india": "IN", "singapore": "SG", "australia": "AU", "japan": "JP", "portugal": "PT", "poland": "PL",
+}
+
+// words lower-cases s and splits it into words: letters and digits, with
+// + and # kept inside (c++, c#).
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' && r != '#'
+	})
+}
+
+// tokens is words with a plural s dropped (engineers -> engineer), so the
+// two forms match as one word.
+func tokens(s string) []string {
+	out := words(s)
+	for i, w := range out {
+		out[i] = stem(w)
+	}
+	return out
+}
+
+func stem(w string) string {
+	if len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") && !strings.HasSuffix(w, "us") {
+		return w[:len(w)-1]
+	}
+	return w
+}
+
+// NewLexicon indexes jobs (in the order rankings will refer to).
+func NewLexicon(jobs []Job) *Lexicon {
+	lx := &Lexicon{jobs: jobs, docs: make([]lexDoc, len(jobs)), df: map[string]int{}, n: len(jobs),
+		companies: map[string]string{}, cities: map[string]bool{}, countries: map[string]bool{}}
+	total := 0
+	for i, j := range jobs {
+		d := lexDoc{title: tokens(j.Title), company: tokens(j.Company.Name)}
+		lx.docs[i] = d
+		total += len(d.title)
+		seen := map[string]bool{}
+		for _, w := range d.title {
+			if !seen[w] {
+				seen[w] = true
+				lx.df[w]++
+			}
+		}
+		if c := strings.Join(d.company, " "); c != "" {
+			lx.companies[c] = strings.Join(strings.Fields(j.Company.Name), " ")
+		}
+		if j.Location != nil && j.Location.City != "" {
+			lx.cities[strings.Join(tokens(j.Location.City), " ")] = true
+		}
+		if c := j.Attrs["country"]; c != "" {
+			lx.countries[c] = true
+		}
+	}
+	if len(jobs) > 0 {
+		lx.avgLen = float64(total) / float64(len(jobs))
+	}
+	// A company named like a common title word is not recognised as one.
+	for c := range lx.companies {
+		if !strings.Contains(c, " ") && lx.df[c] > commonTitleDF {
+			delete(lx.companies, c)
+		}
+	}
+	return lx
+}
+
+// Plan is what a query was read as.
+type Plan struct {
+	// Terms are the words matched against titles, misspellings fixed;
+	// Text is what is embedded: the query as typed, corrected words
+	// swapped in and place words left out.
+	Terms []string
+	Text  string
+	// Company, City, Country and Remote are filters the query named.
+	Company string
+	City    string
+	Country string
+	Remote  bool
+	// Shown is "Searching for: ..." when a word was corrected.
+	Shown string
+}
+
+// Read reads a query against the archive's vocabulary.
+func (lx *Lexicon) Read(q string) Plan {
+	raw := words(q)
+	ws := make([]string, len(raw))
+	for i, w := range raw {
+		ws[i] = stem(w)
+	}
+	used := make([]bool, len(ws))
+	var p Plan
+	// Longest match first, up to four words: "united kingdom", "jane street".
+	match := func(set func(string) bool) (string, bool) {
+		for n := min(4, len(ws)); n >= 1; n-- {
+			for i := 0; i+n <= len(ws); i++ {
+				if anyUsed(used[i : i+n]) {
+					continue
+				}
+				s := strings.Join(ws[i:i+n], " ")
+				if set(s) {
+					for k := i; k < i+n; k++ {
+						used[k] = true
+					}
+					return s, true
+				}
+			}
+		}
+		return "", false
+	}
+	if s, ok := match(func(s string) bool { _, ok := lx.companies[s]; return ok }); ok {
+		p.Company = lx.companies[s]
+	}
+	if s, ok := match(func(s string) bool { return lx.cities[s] }); ok {
+		p.City = s
+	}
+	if s, ok := match(func(s string) bool { c, ok := countryWords[s]; return ok && lx.countries[c] }); ok {
+		p.Country = countryWords[s]
+	}
+	if _, ok := match(func(s string) bool { return s == "remote" }); ok {
+		p.Remote = true
+	}
+	corrected, placed := false, false
+	var shown, text []string
+	for i, w := range ws {
+		if used[i] {
+			shown = append(shown, raw[i])
+			// The company stays in what is embedded; a place does not
+			// (it is a filter, and "london" pulled London titles of any
+			// kind: eval "ai engeineer london" P@10 0).
+			if p.Company != "" && strings.Contains(" "+strings.Join(tokens(p.Company), " ")+" ", " "+w+" ") {
+				text = append(text, raw[i])
+			} else {
+				placed = true
+			}
+			continue
+		}
+		out := raw[i]
+		if c := lx.correct(w); c != w {
+			w, out, corrected = c, c, true
+		}
+		p.Terms = append(p.Terms, w)
+		shown = append(shown, out)
+		text = append(text, out)
+	}
+	switch {
+	case !corrected && !placed:
+		p.Text = strings.Join(strings.Fields(q), " ")
+	case len(text) > 0:
+		p.Text = strings.Join(text, " ")
+	default:
+		p.Text = strings.Join(raw, " ")
+	}
+	if corrected {
+		p.Shown = strings.Join(shown, " ")
+	}
+	return p
+}
+
+func anyUsed(bs []bool) bool {
+	for _, b := range bs {
+		if b {
+			return true
+		}
+	}
+	return false
+}
+
+// correct returns w, or the archive's most common title word within one
+// edit (two for long words) when w is in no title. Short words and numbers
+// are left alone: "ai", "go", "c#".
+func (lx *Lexicon) correct(w string) string {
+	if len(w) < 4 || lx.df[w] > 0 {
+		return w
+	}
+	maxD := 1
+	if len(w) >= 8 {
+		maxD = 2
+	}
+	best, bestDF := w, 0
+	for c, df := range lx.df {
+		if abs(len(c)-len(w)) > maxD {
+			continue
+		}
+		if d := editDistance(w, c, maxD); d <= maxD && (df > bestDF) {
+			best, bestDF = c, df
+		}
+	}
+	return best
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// editDistance is the optimal-string-alignment distance (insert, delete,
+// substitute, swap two neighbours), stopping early past max.
+func editDistance(a, b string, max int) int {
+	ra, rb := []rune(a), []rune(b)
+	prev2 := make([]int, len(rb)+1)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		low := cur[0]
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				cur[j] = min(cur[j], prev2[j-2]+1)
+			}
+			low = min(low, cur[j])
+		}
+		if low > max {
+			return max + 1
+		}
+		prev2, prev, cur = prev, cur, prev2
+	}
+	return prev[len(rb)]
+}
+
+// Allows reports whether job i passes the plan's filters.
+func (lx *Lexicon) allows(p Plan, j Job, i int) bool {
+	if p.Company != "" && strings.Join(lx.docs[i].company, " ") != strings.Join(tokens(p.Company), " ") {
+		return false
+	}
+	if p.City != "" && (j.Location == nil || strings.Join(tokens(j.Location.City), " ") != p.City) {
+		return false
+	}
+	if p.Country != "" && j.Attrs["country"] != p.Country {
+		return false
+	}
+	if p.Remote && j.Attrs["remote"] != "remote" {
+		return false
+	}
+	return true
+}
+
+// bm25 is job i's lexical score for the plan's terms: title words count
+// fully, company words at half (a company not named as a filter).
+func (lx *Lexicon) bm25(p Plan, i int) float64 {
+	d := lx.docs[i]
+	s := 0.0
+	for _, t := range p.Terms {
+		df := lx.df[t]
+		if df == 0 {
+			continue
+		}
+		idf := math.Log(1 + (float64(lx.n)-float64(df)+0.5)/(float64(df)+0.5))
+		tf := 0.0
+		for _, w := range d.title {
+			if w == t {
+				tf++
+			}
+		}
+		for _, w := range d.company {
+			if w == t {
+				tf += 0.5
+			}
+		}
+		if tf == 0 {
+			continue
+		}
+		norm := 1 - bm25B + bm25B*float64(len(d.title))/lx.avgLen
+		s += idf * tf * (bm25K1 + 1) / (tf + bm25K1*norm)
+	}
+	// Words typed together that stand together in the title ("research
+	// engineer") are the phrase, not two words anywhere in it.
+	for k := 0; k+1 < len(p.Terms); k++ {
+		a, b := p.Terms[k], p.Terms[k+1]
+		for x := 0; x+1 < len(d.title); x++ {
+			if d.title[x] == a && d.title[x+1] == b {
+				s += phraseBonus
+				break
+			}
+		}
+	}
+	return s
+}
+
+// phraseBonus is added per adjacent pair of query words found adjacent in
+// a title: about one rare word's idf, so a phrase outranks scattered words.
+const phraseBonus = 3.0
+
+// Hybrid ranks the lexicon's jobs for plan p and the query vector q (the
+// embedding of p.Text): the event ids that pass p's filters, best first,
+// with each one's fused score. A filter that matches nothing is dropped, so
+// a query never comes back empty for a place or company the archive lacks.
+func (lx *Lexicon) Hybrid(p Plan, q []float64) ([]string, []float64) {
+	jobs := lx.jobs
+	var idx []int
+	for i, j := range jobs {
+		if lx.allows(p, j, i) {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 && (p.Company != "" || p.City != "" || p.Country != "" || p.Remote) {
+		p.Company, p.City, p.Country, p.Remote = "", "", "", false
+		return lx.Hybrid(p, q)
+	}
+	cos := make(map[int]float64, len(idx))
+	lex := make(map[int]float64, len(idx))
+	for _, i := range idx {
+		if len(jobs[i].Vector) == len(q) {
+			cos[i] = vec.Dot(jobs[i].Vector, q)
+		}
+		lex[i] = lx.bm25(p, i)
+	}
+	rank := func(score map[int]float64, keep func(float64) bool) map[int]int {
+		ord := make([]int, 0, len(idx))
+		for _, i := range idx {
+			if keep(score[i]) {
+				ord = append(ord, i)
+			}
+		}
+		sort.SliceStable(ord, func(a, b int) bool { return score[ord[a]] > score[ord[b]] })
+		r := make(map[int]int, len(ord))
+		for n, i := range ord {
+			r[i] = n + 1
+		}
+		return r
+	}
+	rv := rank(cos, func(float64) bool { return true })
+	rl := rank(lex, func(x float64) bool { return x > 0 })
+	fused := make([]float64, len(idx))
+	for n, i := range idx {
+		f := 1 / float64(rrfK+rv[i])
+		if r, ok := rl[i]; ok {
+			f += 1 / float64(rrfK+r)
+		}
+		fused[n] = f
+	}
+	order := make([]int, len(idx))
+	for n := range order {
+		order[n] = n
+	}
+	sort.SliceStable(order, func(a, b int) bool { return fused[order[a]] > fused[order[b]] })
+	ids := make([]string, len(idx))
+	scores := make([]float64, len(idx))
+	for n, o := range order {
+		ids[n], scores[n] = jobs[idx[o]].EventID, fused[o]
+	}
+	return ids, scores
+}

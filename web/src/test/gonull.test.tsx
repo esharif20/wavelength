@@ -127,15 +127,13 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await at(`#/jobs/${await firstTop()}`, mode, { keep: { inbox: selectable } });
     await heading("Today");
     await heading("Why");
-    await heading("Today's radar");
+    await heading("Live");
     await asked("GET /inbox", "GET /activity", "GET /market", "GET /profile");
     await waitFor(() => expect(screen.getByRole("list", { name: "Why this score" })).toBeInTheDocument());
     await click(screen.getByRole("button", { name: /^The maths/ }));
     expect(screen.getByRole("list", { name: "Score parts" })).toBeInTheDocument();
     for (const name of [/Below the line/, /Older, still open/, /^\+\d+ more/]) await click(screen.queryByRole("button", { name }));
-    await click(screen.queryByRole("radio", { name: "Engineering view" }));
-    await heading("Trip and event log");
-    await click(screen.queryByRole("radio", { name: "Boxes" }));
+    await click(screen.queryByRole("radio", { name: "Pipeline" }));
     const stage = screen.getByRole("region", { name: "Job stage" });
     for (const name of ["Why it fits", "Steer", "Tailor CV"]) { await click(within(stage).getByRole("tab", { name })); await settle(); }
     await clean();
@@ -147,8 +145,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await heading("Why");
     await asked("GET /inbox", "GET /activity");
     expect(await screen.findByText("Pick a job to see why it scored what it did.")).toBeInTheDocument();
-    await click(screen.queryByRole("radio", { name: "Engineering view" }));
-    await click(screen.queryByRole("radio", { name: "Boxes" }));
+    await click(screen.queryByRole("radio", { name: "Pipeline" }));
     await clean();
   }, 20000);
 

@@ -1,3 +1,4 @@
+import { useNewBuild } from "../../lib/buildcheck";
 import type { ReactNode } from "react";
 import { href, navigate, radarOf, RADAR_LABEL, RADAR_VIEWS, RADARS, VIEW_LABEL, type Radar, type View } from "../../lib/route";
 import { setTheme, useTheme } from "../../lib/theme";
@@ -36,6 +37,7 @@ export function RadarSwitch({ view }: { view: View }) {
 }
 
 export function TopBar({ view }: { view: View }) {
+  const newBuild = useNewBuild();
   return (
     <header className="topbar">
       <div className="flex min-w-0 items-center gap-3">
@@ -57,6 +59,7 @@ export function TopBar({ view }: { view: View }) {
         {radarOf(view) === "job" && (
           <button type="button" className="btn ghost t-tab hide-phone" onClick={() => { if (view !== "jobs") navigate("jobs"); replayTour(); }}>Take the tour</button>
         )}
+        {newBuild && <button type="button" className="pill match t-label" onClick={() => location.reload()}>New version · Reload</button>}
         <span className="hide-phone"><AccountBar /></span>
         <SoundToggle />
         <ThemeSwitch />

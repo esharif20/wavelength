@@ -1,0 +1,140 @@
+package search
+
+import (
+	"context"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
+)
+
+func lexJobs() []Job {
+	return []Job{
+		{EventID: "ai", Title: "AI Engineer", Company: Company{Name: "Acme"}, Attrs: map[string]string{"country": "GB", "remote": "hybrid"}, Location: &Location{City: "London"}},
+		{EventID: "ml", Title: "Machine Learning Engineer", Company: Company{Name: "Jane Street"}, Attrs: map[string]string{"country": "US", "remote": "remote"}},
+		{EventID: "fe", Title: "Frontend Developer", Company: Company{Name: "Acme"}, Attrs: map[string]string{"country": "GB"}},
+		{EventID: "fe2", Title: "Frontend Engineer", Company: Company{Name: "Data"}, Attrs: map[string]string{"country": "GB"}},
+		{EventID: "de", Title: "Data Engineer", Company: Company{Name: "Other"}, Attrs: map[string]string{"country": "GB"}},
+	}
+}
+
+// The query is read against the archive's own words: a misspelling
+// becomes the nearest title word, a company and a place become filters.
+func TestLexiconReadsTheQuery(t *testing.T) {
+	jobs := lexJobs()
+	// "data" is common in titles, so a company called Data is not read
+	// into every "data engineer" query.
+	for i := 0; i < commonTitleDF+1; i++ {
+		jobs = append(jobs, Job{EventID: "d" + string(rune('a'+i)), Title: "Data Analyst"})
+	}
+	lx := NewLexicon(jobs)
+	for _, c := range []struct {
+		q, shown, company, city, country string
+		remote                           bool
+		terms                            string
+	}{
+		{q: "ai engeineer", shown: "ai engineer", terms: "ai engineer"},
+		{q: "machne learning engineers", shown: "machine learning engineers", terms: "machine learning engineer"},
+		{q: "acme frontend", company: "Acme", terms: "frontend"},
+		{q: "jane street engineer remote", company: "Jane Street", remote: true, terms: "engineer"},
+		{q: "data engineer uk", country: "GB", terms: "data engineer"},
+		{q: "ai engineer london", city: "london", terms: "ai engineer"},
+		// Short words and words the archive knows are never "corrected".
+		{q: "go engineer", terms: "go engineer"},
+	} {
+		p := lx.Read(c.q)
+		if p.Shown != c.shown || p.Company != c.company || p.City != c.city || p.Country != c.country || p.Remote != c.remote || join(p.Terms) != c.terms {
+			t.Errorf("%q read as %+v", c.q, p)
+		}
+	}
+	if p := lx.Read("data engineer"); p.Company != "" {
+		t.Fatalf("common word read as a company: %+v", p)
+	}
+}
+
+func join(ws []string) string {
+	s := ""
+	for i, w := range ws {
+		if i > 0 {
+			s += " "
+		}
+		s += w
+	}
+	return s
+}
+
+func TestEditDistance(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		d    int
+	}{{"engeineer", "engineer", 1}, {"fronted", "frontend", 1}, {"enigneer", "engineer", 1}, {"softwre", "software", 1}, {"cat", "dog", 3}} {
+		if got := editDistance(c.a, c.b, 3); got != c.d {
+			t.Errorf("%s/%s = %d, want %d", c.a, c.b, got, c.d)
+		}
+	}
+}
+
+// Search ranks by what was typed: a misspelt query embeds the corrected
+// words and says so; a company it names filters; the dials only break
+// ties, so steering hard does not reorder a clear query.
+func TestSearchLetsTheQueryLead(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	q := testutil.RandUnit(42)
+	e.Embed.Vectors["ai engineer"] = q
+	// The misspelt text embeds far from every AI job: only reading it as
+	// "ai engineer" finds them.
+	e.Embed.Vectors["ai engeineer"] = testutil.RandUnit(99)
+	a := newArchive(e)
+	for _, j := range []Job{
+		{EventID: "ai", Title: "AI Engineer", Company: Company{Name: "Acme"}, Vector: testutil.Toward(q, 0.9, 5)},
+		{EventID: "ai2", Title: "Applied AI Engineer", Company: Company{Name: "Globex"}, Vector: testutil.Toward(q, 0.85, 6)},
+		{EventID: "sys", Title: "Systems Engineer", Company: Company{Name: "Initech"}, Vector: testutil.RandUnit(7)},
+		{EventID: "bake", Title: "Baker", Company: Company{Name: "Acme"}, Vector: testutil.Toward(testutil.RandUnit(99), 0.95, 8)},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	res, err := s.Search(ctx, "alice", Query{Text: "ai engeineer", All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Read == nil || res.Read.Shown != "ai engineer" || len(res.Results) < 2 ||
+		res.Results[0].EventID != "ai" || res.Results[1].EventID != "ai2" {
+		t.Fatalf("typo: read %+v results %v", res.Read, ids2(res.Results))
+	}
+	res, err = s.Search(ctx, "alice", Query{Text: "acme ai engineer", All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Read.Company != "Acme" || len(res.Results) != 2 || res.Results[0].EventID != "ai" {
+		t.Fatalf("company: read %+v results %v", res.Read, ids2(res.Results))
+	}
+	plain, _ := s.Search(ctx, "alice", Query{Text: "ai engineer", All: true})
+	steered, err := s.Search(ctx, "alice", Query{Text: "ai engineer", All: true, Weights: map[string]float64{"practical": 0.5, "security": 0.5}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first2(plain.Results) != first2(steered.Results) || first2(plain.Results) != "ai ai2" {
+		t.Fatalf("dials reordered the query: %v vs %v", ids2(plain.Results), ids2(steered.Results))
+	}
+}
+
+func first2(rs []Result) string {
+	if len(rs) < 2 {
+		return ids2(rs)
+	}
+	return rs[0].EventID + " " + rs[1].EventID
+}
+
+func ids2(rs []Result) string {
+	s := ""
+	for _, r := range rs {
+		s += r.EventID + " "
+	}
+	return s
+}

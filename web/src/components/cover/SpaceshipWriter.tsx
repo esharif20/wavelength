@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials } from "../../lib/cover";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter } from "../../lib/spaceship/writer";
+import { checkedLine } from "./CoverWriter";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
 
@@ -170,7 +171,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
       {error && <p className="t-meta m-0 text-fault" role="alert">{error}</p>}
-      {checked !== null && <p className="t-meta m-0 px-4" role="status">{checked === 0 ? "Checked: every sentence has something behind it in your CV or the ad." : `Checked: ${checked} ${checked === 1 ? "sentence has" : "sentences have"} nothing behind it in your CV or the ad.`}</p>}
+      {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
       {flagged.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">
           {flagged.map(([i, why]) => <li key={i} className="t-meta"><span className="text-fault">Sentence {i + 1}:</span> {why}</li>)}

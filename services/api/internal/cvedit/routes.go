@@ -75,6 +75,16 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 			rt.warm(w)
 		}
 	})
+	m.HandleFunc("GET /profile/cv/pdf/cached", func(w http.ResponseWriter, r *http.Request) {
+		if uid, ok := owner(w, r); ok {
+			rt.cachedPDF(w, r, uid)
+		}
+	})
+	m.HandleFunc("POST /profile/cv/pdf/fresh", func(w http.ResponseWriter, r *http.Request) {
+		if uid, ok := owner(w, r); ok {
+			rt.freshPDF(w, r, uid)
+		}
+	})
 	m.HandleFunc("GET /profile/cv/versions", func(w http.ResponseWriter, r *http.Request) {
 		if uid, ok := owner(w, r); ok {
 			rt.list(w, r, uid)
@@ -234,6 +244,7 @@ func (rt *Routes) save(w http.ResponseWriter, r *http.Request, uid string) {
 		writeErr(w, r, err)
 		return
 	}
+	rt.cacheInBackground(uid, body.Tex)
 	writeJSON(w, 200, map[string]any{"version": v, "created": created, "profile": p})
 }
 
@@ -265,6 +276,7 @@ func (rt *Routes) restore(w http.ResponseWriter, r *http.Request, uid, id string
 		writeErr(w, r, err)
 		return
 	}
+	rt.cacheInBackground(uid, tex)
 	writeJSON(w, 200, map[string]any{"active": id, "profile": p})
 }
 
