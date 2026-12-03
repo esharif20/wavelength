@@ -311,7 +311,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
               paper
-                ? <div className="h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
+                ? <div className="grid h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
                 : <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
             ) : (
               <Paper bullets={bullets} shown={shown} />

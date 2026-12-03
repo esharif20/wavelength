@@ -1016,19 +1016,41 @@ describe("Apply queue", () => {
 });
 
 describe("JR-42 CV as it prints", () => {
-  it("shows the compiled PDF by default, with What we read for the bullets", async () => {
+  const pdfBytes = () => new TextEncoder().encode("%PDF-1.5 cv").buffer as ArrayBuffer;
+  const cvRoutes = (cached: "fresh" | "stale" | null, fresh: "ok" | "refused" = "ok") => server.use(
+    http.get(`${API}/profile/cv/pdf/cached`, () => { log.push({ m: "GET", path: "/profile/cv/pdf/cached" }); return cached ? new HttpResponse(pdfBytes(), { headers: { "Content-Type": "application/pdf", "X-Cv-Pdf": cached } }) : HttpResponse.json({ code: "not_found", message: "no compiled PDF yet" }, { status: 404 }); }),
+    http.post(`${API}/profile/cv/pdf/fresh`, () => { log.push({ m: "POST", path: "/profile/cv/pdf/fresh" }); return fresh === "ok" ? new HttpResponse(pdfBytes(), { headers: { "Content-Type": "application/pdf", "X-Cv-Pdf": "fresh" } }) : HttpResponse.json({ code: "invalid", message: "did not compile", line: 3, errors: ["! Undefined control sequence."] }, { status: 400 }); }),
+    http.post(`${API}/profile/cv/warm`, () => { log.push({ m: "POST", path: "/profile/cv/warm" }); return HttpResponse.json({ ok: true }, { status: 202 }); }),
+  );
+  it("shows the cached PDF at once and compiles nothing, with What we read for the bullets", async () => {
+    await at("#/profile", async () => { cvRoutes("fresh"); });
+    expect(await screen.findByRole("img", { name: "Your CV as it prints" })).toBeInTheDocument();
+    await waitFor(() => expect(sent("POST", "/profile/cv/warm")).toHaveLength(1));
+    expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(0);
+    expect(sent("POST", "/profile/cv/pdf")).toHaveLength(0);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
+    expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Your CV as it prints" })).toBeNull();
+  });
+  it("shows the last compiled paper while the changed source compiles", async () => {
+    await at("#/profile", async () => { cvRoutes("stale"); });
+    expect(await screen.findByRole("img", { name: "Your CV as it prints" })).toBeInTheDocument();
+    await waitFor(() => expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(1));
+  });
+  it("compiles when nothing is cached", async () => {
+    await at("#/profile", async () => { cvRoutes(null); });
+    expect(await screen.findByRole("img", { name: "Your CV as it prints" })).toBeInTheDocument();
+    expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(1);
+  });
+  it("falls back to the bullets when the CV does not compile", async () => {
+    await at("#/profile", async () => { cvRoutes(null, "refused"); });
+    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
+    expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
+  });
+  it("uses the signed-URL compile when the api has no cache route", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });
     const frame = await screen.findByTitle("Your CV as it prints");
     expect(frame.getAttribute("src")).toMatch(/^https:\/\/files\.test\/cv\.pdf#toolbar=0/);
-    expect(sent("POST", "/profile/cv/pdf")).toHaveLength(1);
-    await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
-    expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
-    expect(screen.queryByTitle("Your CV as it prints")).toBeNull();
-  });
-  it("falls back to the bullets when the CV does not compile", async () => {
-    await at("#/profile", async (s) => { s.cvPdf = async () => { throw new ApiRequestError(422, "invalid", "did not compile"); }; });
-    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
-    expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
   });
 });
 
