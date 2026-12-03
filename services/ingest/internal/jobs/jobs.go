@@ -26,6 +26,9 @@ type Salary struct {
 	Min      *float64 `json:"min"`
 	Max      *float64 `json:"max"`
 	Currency *string  `json:"currency"`
+	// Period is year|month|week|day|hour when known; sources with
+	// structured pay do not say, and the ad text parse sets it.
+	Period *string `json:"period,omitempty"`
 }
 
 type ATS struct {

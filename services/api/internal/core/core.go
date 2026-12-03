@@ -23,6 +23,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // Error is a client-facing error with a contract code: not_found, forbidden,
@@ -50,6 +51,12 @@ type LabSink interface {
 }
 
 type Service struct {
+	// Mean returns the archive mean the verdict centres on (the same
+	// RecentDays mean search and fill use); nil turns the interest gate
+	// and avoid list off on the push path.
+	Mean func(ctx context.Context) ([]float64, error)
+	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
+	Hide verdict.HideKinds
 	// Skills is the tech taxonomy for pasted jobs; nil extracts no skills.
 	Skills   *skills.Taxonomy
 	Store    store.Store

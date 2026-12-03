@@ -109,7 +109,7 @@ func factsKey(f *store.Facts) string {
 // archive versions it was computed against, and every input.
 func resultsKey(uid string, subVersion int, archiveVersion uint64, q Query) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%d|%d|%s|%d|%t|", uid, subVersion, archiveVersion, normText(q.Text), q.Days, q.All)
+	fmt.Fprintf(&b, "%s|%d|%d|%s|%d|%t|%s|", uid, subVersion, archiveVersion, normText(q.Text), q.Days, q.All, q.Sort)
 	if q.RoleTypes == nil {
 		b.WriteString("rt:profile|")
 	} else {

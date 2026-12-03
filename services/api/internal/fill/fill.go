@@ -9,8 +9,10 @@ package fill
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // Days of archive replayed (by arrival day). A job is archived when first
@@ -37,6 +40,8 @@ type Filler struct {
 	Archive  *search.Archive
 	Core     *core.Service
 	Now      func() time.Time
+	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
+	Hide verdict.HideKinds
 
 	// Queued fills (POST /push/fill) run one at a time, and a message for
 	// a profile state already filled is dropped: Pub/Sub redelivers, and
@@ -57,7 +62,16 @@ func (f *Filler) stateKey(ctx context.Context, uid string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s@%d", sub.ID, sub.IndexVersion), nil
+	// The verdict's own inputs (avoid list, facts) change no index version
+	// but change what a fill picks, so they are part of the state.
+	var avoid []string
+	for _, a := range p.Avoid {
+		avoid = append(avoid, a.ID)
+	}
+	facts, _ := json.Marshal(p.Facts)
+	h := fnv.New64a()
+	h.Write(facts)
+	return fmt.Sprintf("%s@%d|%s|%x", sub.ID, sub.IndexVersion, strings.Join(avoid, ","), h.Sum64()), nil
 }
 
 // RunQueued runs a queued fill for uid unless the same profile state was
@@ -123,8 +137,7 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	if err != nil {
 		return res, err
 	}
-	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
-	rules := search.GateRules(v.Sub.Rules, gate)
+	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, f.Hide)
 	bar := v.Sub.Threshold
 	// The profile vector mixes in the target role only when there is one
 	// (core.MixBase); say so when a stretch was set with no target.
@@ -157,11 +170,15 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 			res.Stats.ByRoleType = map[string]int{}
 		}
 		res.Stats.ByRoleType[attrs["role_type"]]++
-		if search.Removed(rules, attrs) != "" {
-			continue
-		}
-		if !gate.Pass(j.Title, j.Vector) {
+		switch vd := vj.Judge(j.VerdictJob()); {
+		case vd.Show:
+		case vd.Reason == search.RuleInterest:
 			res.Stats.Gated++
+			continue
+		case vd.Reason == search.RuleAvoid:
+			res.Stats.Avoided++
+			continue
+		default:
 			continue
 		}
 		res.Stats.PassedRules++
@@ -222,7 +239,8 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		res.Picks = append(res.Picks, Pick{EventID: c.j.EventID, Title: c.j.Title, Company: c.j.Company.Name, Score: c.score})
 		if i < limit {
 			picks = append(picks, core.FillPick{EventID: c.j.EventID, Title: c.j.Title, URL: c.j.URL, PublishedAt: c.j.PublishedAt,
-				CompanyID: c.j.Company.ID, CompanyName: c.j.Company.Name, Attrs: c.attrs, Vector: c.j.Vector, Score: c.score})
+				CompanyID: c.j.Company.ID, CompanyName: c.j.Company.Name, Attrs: c.attrs, Vector: c.j.Vector, Score: c.score,
+				Skills: c.j.Skills, Stated: c.j.Stated, Salary: payJSON(c.j.Pay)})
 		}
 		i++
 	}
@@ -235,4 +253,12 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		return res, err
 	}
 	return res, f.Core.SetFillStats(ctx, uid, res.Stats)
+}
+
+func payJSON(p *search.Pay) json.RawMessage {
+	if p == nil {
+		return nil
+	}
+	b, _ := json.Marshal(p)
+	return b
 }

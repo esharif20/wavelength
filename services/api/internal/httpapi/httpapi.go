@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PUT /profile/cover", s.putCoverKit)
 	m.HandleFunc("GET /profile/facts", s.getFacts)
 	m.HandleFunc("PUT /profile/facts", s.putFacts)
+	m.HandleFunc("PUT /profile/learn", s.putLearn)
 	for _, register := range s.Extra {
 		register(s, m)
 	}
