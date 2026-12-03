@@ -13,6 +13,7 @@ import { CoverNote } from "./CoverNote";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
+import { IdleStage } from "./IdleStage";
 
 const WITHIN = { "24h": 24, "3d": 72, "7d": 168 } as const;
 type Within = keyof typeof WITHIN;
@@ -39,7 +40,7 @@ export const metCount = (it: InboxItem) => (it.requirement_fit ?? []).filter((f)
  * once kept. Details: the exact why, dials, Stretch, keep or skip. Dock: the job's trip and the event log.
  */
 export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: "fit" | "tailor" }) {
-  const { api, profile, sample, setProfile } = useJobs();
+  const { api, profile, sample, setProfile, reloadProfile } = useJobs();
   const [within, setWithin] = useState<Within>("7d");
   const [inbox, reload, setInbox] = useLoad<Inbox>((a) => a.inbox(within), api, within);
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
@@ -58,11 +59,24 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const top = useMemo(() => data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const below = useMemo(() => data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = [...top, ...below];
-  const current = all.find((x) => x.event_id === selected) ?? top[0] ?? null;
+  // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
+  // outside the window (or only below the line) still beats an empty stage.
+  const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
+  const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  const [hover, setHover] = useState<InboxItem | null>(null);
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
-  const [tab, setTab] = useState<"fit" | "tailor" | "cover">(tabArg ?? "fit");
+  const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   useEffect(() => { setTab(tabArg ?? (canTailor ? "tailor" : "fit")); }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // First run: an empty inbox right after the upload. Show the fill's counts and look again every 6 s, up to 20 times.
+  const empty = !!data && all.length === 0 && !anyTop;
+  const fill = empty ? p?.fill_stats ?? null : null;
+  const polls = useRef(0);
+  useEffect(() => {
+    if (!empty || polls.current >= 20) return;
+    const t = window.setTimeout(() => { polls.current += 1; reload(); reloadProfile(); }, 6000);
+    return () => window.clearTimeout(t);
+  }, [empty, data]); // eslint-disable-line react-hooks/exhaustive-deps
   const select = (id: string) => navigate("jobs", id);
   // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
   const known = useRef<Set<string> | null>(null);
@@ -133,7 +147,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
           {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing new {within === "24h" ? "today" : `in the last ${WITHIN_LABEL[within]}`}. Widen the window, or paste a job you found.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
-            {top.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} />)}
+            {top.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
           </ol>
           {soon.length > 0 && (
             <ul className="m-0 list-none p-0" aria-label="Likely hiring soon">
@@ -147,7 +161,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </button>
               {fold && (
                 <ol id="below-line" className="m-0 list-none p-0" aria-label="Below the line">
-                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} below />)}
+                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
                 </ol>
               )}
             </>
@@ -159,8 +173,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor" | "cover"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
-              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "tailor", label: "Tailor", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
+            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
+              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "dials", label: "Dials" }, { id: "tailor", label: "Tailor", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
@@ -169,7 +183,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             )}
           </div>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
-            {!current ? <p className="t-meta">{inbox.state === "loading" ? "Loading." : "Pick a job."}</p>
+            {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} onWeights={(w) => void patchProfile({ weights: w })} /></div>
               : tab === "cover" && canTailor ? <CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} />
               : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
@@ -182,7 +196,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         onKeep={() => current && void act(current, "shortlist")} onSkip={(r) => current && void act(current, "skipped", r)}
         onWeights={(w) => void patchProfile({ weights: w })} onStretch={(v) => void patchProfile({ stretch: v })} />
 
-      <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} />
+      <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
       {paste && <PasteDialog onClose={(added) => { setPaste(false); if (added) { setSaid({ text: `Added ${added}. It is scored like any other job.` }); reload(); } }} />}
     </div>
@@ -222,14 +236,14 @@ function SoonRow({ it, onUnwatch, busy }: { it: InboxItem; onUnwatch(): void; bu
   );
 }
 
-function JobRow({ it, on, onSelect, below }: { it: InboxItem; on: boolean; onSelect(): void; below?: boolean }) {
+function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boolean; onSelect(): void; onHover?(it: InboxItem | null): void; below?: boolean }) {
   const fits = it.requirement_fit ?? [];
   const st = it.application?.state;
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
   const fresh = freshness(it);
   return (
-    <li className="border-b" style={{ borderColor: "var(--line-soft)" }}>
-      <button type="button" aria-pressed={on} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
+    <li className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
+      <button type="button" aria-pressed={on} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex gap-2"><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
