@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -49,9 +50,13 @@ _L2T = latex2text.LatexNodes2Text(latex_context=_text_context())
 
 
 def to_text(tex: str) -> str:
-    """LaTeX fragment to plain text, whitespace collapsed (NFKC also turns ~'s no-break space into a space)."""
+    """LaTeX fragment to plain text, whitespace collapsed (NFKC also turns ~'s no-break space into a space).
+    Nesting deep enough to exhaust pylatexenc's recursion gives "" (no real bullet nests that deep)."""
     w = latexwalker.LatexWalker(tex, latex_context=_WCTX, tolerant_parsing=True)
-    out = _L2T.nodelist_to_text(w.get_latex_nodes()[0])
+    try:
+        out = _L2T.nodelist_to_text(w.get_latex_nodes()[0])
+    except RecursionError:
+        return ""
     out = _INVISIBLE.sub("", unicodedata.normalize("NFKC", out))
     return " ".join(out.split())
 
@@ -81,38 +86,73 @@ def strip_comments(tex: str) -> str:
     return "".join(out)
 
 
-def group_end(tex: str, start: int) -> int:
-    """Index just past the brace group opening at tex[start] == '{' (escaped braces skipped);
-    len(tex) if it never closes."""
-    depth, i = 0, start
-    while i < len(tex):
+# Bounds for hostile input (review JR-5 #5): a 200 KB source must parse in well under a second.
+DEADLINE_S = 3.0
+MAX_BULLETS = 200
+MAX_FOUND = 600  # candidate bullets and skill lines examined
+MAX_ARG_CHARS = 4000  # longer than any real bullet; skipped, never converted
+
+
+class ParseError(ValueError):
+    pass
+
+
+def _check(deadline: float) -> None:
+    if time.monotonic() > deadline:
+        raise ParseError("the CV is too complex to parse")
+
+
+def brace_pass(tex: str, queries: list[int] = ()) -> tuple[dict[int, int], dict[int, int]]:
+    """One linear pass. Returns close[i] for every '{' at i that closes (its matching '}'), and
+    for each query position the index of the '}' closing the innermost group around it (len(tex)
+    if that group never closes, -1 if it is not inside a group). Escaped braces are skipped."""
+    close: dict[int, int] = {}
+    stack: list[int] = []
+    pending: dict[int, list[int]] = {}  # open index -> queries waiting for its close
+    top_level: list[int] = []
+    enclosing: dict[int, int] = {}
+    qs = sorted(set(queries))
+    qi, i, n = 0, 0, len(tex)
+    while i < n:
+        while qi < len(qs) and qs[qi] <= i:
+            (pending.setdefault(stack[-1], []) if stack else top_level).append(qs[qi])
+            qi += 1
         ch = tex[i]
         if ch == "\\":
             i += 2
             continue
         if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return i + 1
+            stack.append(i)
+        elif ch == "}" and stack:
+            o = stack.pop()
+            close[o] = i
+            for q in pending.pop(o, ()):
+                enclosing[q] = i
         i += 1
-    return len(tex)
+    for q in qs[qi:]:
+        (pending.setdefault(stack[-1], []) if stack else top_level).append(q)
+    for o in stack:
+        for q in pending.pop(o, ()):
+            enclosing[q] = n
+    for q in top_level:
+        enclosing[q] = -1
+    return close, enclosing
 
 
-def macro_args(tex: str, pos: int, count: int) -> tuple[list[str], int]:
-    """Read up to `count` brace arguments starting at pos (whitespace allowed between them)."""
+def macro_args(tex: str, pos: int, count: int, close: dict[int, int]) -> tuple[list[str], int]:
+    """Up to `count` brace arguments from pos (whitespace allowed between them). An argument whose
+    group never closes ends the list: unclosed input has no argument rather than the whole rest
+    of the document as one, which is what made the old scan quadratic."""
     args = []
     i = pos
     while len(args) < count:
         j = i
         while j < len(tex) and tex[j] in " \t\n":
             j += 1
-        if j >= len(tex) or tex[j] != "{":
+        if j >= len(tex) or tex[j] != "{" or j not in close:
             break
-        end = group_end(tex, j)
-        args.append(tex[j + 1:end - 1])
-        i = end
+        args.append(tex[j + 1:close[j]])
+        i = close[j] + 1
     return args, i
 
 
@@ -122,28 +162,27 @@ _HIDDEN_COLOR = re.compile(r"\\color\s*\{\s*white\s*\}")
 
 
 def strip_hidden(tex: str) -> tuple[str, int]:
-    removed = 0
-    while (m := _HIDDEN_MACROS.search(tex)):
-        end = group_end(tex, m.end())
-        tex = tex[:m.start()] + " " + tex[end:]
+    """Removes white text and phantoms in one pass: each hidden span is replaced by a space."""
+    colors = [m.start() for m in _HIDDEN_COLOR.finditer(tex)]
+    close, enclosing = brace_pass(tex, colors)
+    spans = []
+    for m in _HIDDEN_MACROS.finditer(tex):
+        spans.append((m.start(), close[m.end()] + 1 if m.end() in close else len(tex)))
+    for p in colors:
+        # {\color{white} ...}: the rest of the enclosing group (to the end if it never closes).
+        e = enclosing[p]
+        spans.append((p, len(tex) if e < 0 else e))
+    spans.sort()
+    out, last, removed = [], 0, 0
+    for a, b in spans:
+        if a < last:
+            continue  # inside a span already removed
+        out.append(tex[last:a])
+        out.append(" ")
+        last = max(b, a)
         removed += 1
-    # {\color{white} ...}: drop the rest of the enclosing group.
-    while (m := _HIDDEN_COLOR.search(tex)):
-        depth, i = 0, m.end()
-        while i < len(tex):
-            if tex[i] == "\\":
-                i += 2
-                continue
-            if tex[i] == "{":
-                depth += 1
-            elif tex[i] == "}":
-                if depth == 0:
-                    break
-                depth -= 1
-            i += 1
-        tex = tex[:m.start()] + " " + tex[i:]
-        removed += 1
-    return tex, removed
+    out.append(tex[last:])
+    return "".join(out), removed
 
 
 @dataclass
@@ -171,12 +210,15 @@ def _body(tex: str) -> str:
     return tex[b + len("\\begin{document}"):e if e != -1 else len(tex)]
 
 
-def _sections(body: str) -> list[tuple[int, str]]:
+def _sections(body: str, close: dict[int, int], deadline: float) -> list[tuple[int, str]]:
     out = []
     for m in re.finditer(r"\\section\*?\s*(?=\{)", body):
-        args, _ = macro_args(body, m.end(), 1)
-        if args:
+        _check(deadline)
+        args, _ = macro_args(body, m.end(), 1, close)
+        if args and len(args[0]) <= 200:
             out.append((m.start(), to_text(args[0])))
+        if len(out) >= 50:
+            break
     return out
 
 
@@ -189,19 +231,26 @@ def _section_at(sections: list[tuple[int, str]], pos: int) -> str:
     return name
 
 
-def _items(body: str) -> list[tuple[int, str]]:
-    """Plain \\item texts inside itemize/enumerate, each up to the next \\item or list boundary."""
+_ITEM = re.compile(r"\\item(?![A-Za-z])")
+_ITEM_END = re.compile(r"\\item(?![A-Za-z])|\\(?:begin|end)\{(?:itemize|enumerate)\}")
+
+
+def _items(body: str, deadline: float, limit: int) -> list[tuple[int, str]]:
+    """Plain \\item texts inside itemize/enumerate, each up to the next \\item or list boundary.
+    Each search starts where the item does and stops at the next boundary, so the scan is linear."""
     out = []
-    for m in re.finditer(r"\\item(?![A-Za-z])", body):
-        start = m.end()
-        nxt = re.compile(r"\\item(?![A-Za-z])|\\(?:begin|end)\{(?:itemize|enumerate)\}").search(body, start)
-        out.append((m.start(), body[start:nxt.start() if nxt else len(body)]))
+    for m in _ITEM.finditer(body):
+        if len(out) >= limit:
+            break
+        _check(deadline)
+        nxt = _ITEM_END.search(body, m.end())
+        out.append((m.start(), body[m.end():nxt.start() if nxt else len(body)]))
     return out
 
 
 def _split_skills(text: str) -> list[str]:
     out = []
-    for line in re.split(r"\n|\\\\", text):
+    for line in re.split(r"\n|\\\\", text)[:50]:
         line = to_text(line)
         if ":" in line:
             line = line.split(":", 1)[1]
@@ -214,36 +263,62 @@ def _split_skills(text: str) -> list[str]:
 
 def parse(tex: str) -> Parsed:
     """Bullets come only from the document body, so macro definitions in the preamble
-    (\\newcommand{\\resumeSubItem}[1]{\\resumeItem{#1}}) are never mistaken for bullets."""
+    (\\newcommand{\\resumeSubItem}[1]{\\resumeItem{#1}}) are never mistaken for bullets.
+    Raises ParseError when hostile input would take longer than DEADLINE_S."""
+    deadline = time.monotonic() + DEADLINE_S
     tex = _INVISIBLE.sub("", strip_comments(tex))
     tex, hidden = strip_hidden(tex)
+    _check(deadline)
     body = _body(tex)
-    sections = _sections(body)
+    close, _ = brace_pass(body)
+    sections = _sections(body, close, deadline)
     p = Parsed(hidden_removed=hidden, sections=[t for _, t in sections])
 
     found: list[tuple[int, str, str]] = []  # (position, section, latex)
-    masked = body
+    used: list[tuple[int, int]] = []  # spans of \\resumeItem calls, masked before the \\item scan
+    last = 0
     for m in re.finditer(r"\\resumeItem(?![A-Za-z])\s*(?=\{)", body):
-        args, end = macro_args(body, m.end(), 1)
-        if args:
+        _check(deadline)
+        if m.start() < last:
+            continue  # nested in an argument already taken
+        args, end = macro_args(body, m.end(), 1, close)
+        if not args:
+            continue
+        last = end
+        used.append((m.start(), end))
+        if len(args[0]) <= MAX_ARG_CHARS:
             found.append((m.start(), _section_at(sections, m.start()), args[0]))
-            masked = masked[:m.start()] + " " * (end - m.start()) + masked[end:]
-    for pos, raw in _items(masked):
-        found.append((pos, _section_at(sections, pos), raw))
+        if len(found) >= MAX_FOUND:
+            break
+    pieces, prev = [], 0
+    for a, b in used:
+        pieces += [body[prev:a], " " * (b - a)]
+        prev = b
+    masked = "".join(pieces) + body[prev:]
+    for pos, raw in _items(masked, deadline, MAX_FOUND - len(found)):
+        if len(raw) <= MAX_ARG_CHARS:
+            found.append((pos, _section_at(sections, pos), raw))
 
+    last = 0
     for m in re.finditer(r"\\resumeSubheading(?![A-Za-z])", body):
-        args, _ = macro_args(body, m.end(), 4)
-        if len(args) == 4:
+        _check(deadline)
+        if m.start() < last or len(p.roles) >= 50:
+            continue
+        args, last = macro_args(body, m.end(), 4, close)
+        if len(args) == 4 and all(len(a) <= 300 for a in args):
             loc = to_text(args[1])
             if loc and loc not in p.locations:
                 p.locations.append(loc)
             p.roles.append(f"{to_text(args[2])} ({to_text(args[3])})")
 
     seen = set()
+    skills = set()
     for pos, section, raw in sorted(found):
+        _check(deadline)
         if _SKILL_SECTION.search(section):
             for s in _split_skills(raw):
-                if s.lower() not in {x.lower() for x in p.skills}:
+                if s.lower() not in skills and len(p.skills) < 80:
+                    skills.add(s.lower())
                     p.skills.append(s)
             continue
         text = to_text(raw)
@@ -253,4 +328,6 @@ def parse(tex: str) -> Parsed:
         if b.id not in seen:
             seen.add(b.id)
             p.bullets.append(b)
+            if len(p.bullets) >= MAX_BULLETS:
+                break
     return p
