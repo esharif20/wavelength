@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { Panel } from "../shell/Panel";
 import {
-  coverReducer, finishedCount, initialCover, sentences, toTex, toTxt, type CoverEvent, type CoverState, type Dials,
+  coverReducer, finishedCount, initialCover, samePrompt, sentences, toTex, toTxt, type CoverEvent, type CoverState, type Dials,
 } from "../../lib/cover";
 
 const SCRUBBED = { opacity: 0.4, textDecoration: "line-through" } as const;
@@ -64,7 +64,8 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
 
   function commit(next: Dials) {
     onDials(next);
-    if (DIAL_LABELS.every((d) => next[d.key] === streamed.current[d.key])) return;
+    // Same prompt bands as the open stream: the model would write the same note, so nothing is reopened.
+    if (samePrompt(next, streamed.current)) return;
     streamed.current = next;
     // Text already shown stays up to the timeline's pin, or else the last finished sentence; the writer
     // continues from there.
