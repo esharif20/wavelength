@@ -163,7 +163,7 @@ class Note:
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
         return p
 
-    def check(self, para: list[str]) -> list[dict]:
+    def check(self, para: list[str], strict: bool = False) -> list[dict]:
         """Claims in one paragraph, against the bullets and the ad. A sentence the model skips,
         or that could not be checked, is marked unsupported: never silently kept."""
         todo = [s for s in para if key(s) not in self.known]
@@ -185,6 +185,8 @@ class Note:
                 self.d.store.merge_tailoring(self.uid, doc_id(self.uid, self.event_id),
                                              {"cover_checks": fresh})
             except LLMError as e:  # budget spent or model down: mark, do not stop the note
+                if strict:
+                    raise
                 reason = "not checked: budget" if isinstance(e, BudgetExceeded) else "not checked"
                 for s in todo:
                     self.known.setdefault(key(s), {"text": s, "supported": False, "unsupported": [reason]})
@@ -193,11 +195,10 @@ class Note:
 
 def check_letter(note: Note, text: str) -> list[dict]:
     """JR-52 paste-back: a letter written elsewhere (the owner's own Claude or ChatGPT) gets the
-    same per-paragraph claim check as one written here. No generation, only the check."""
-    out: list[dict] = []
-    for para in sentences(text.replace("\r", "")):
-        out.extend(note.check(para))
-    return out
+    same claim check as one written here, in one model call for every sentence (a pasted letter
+    has no paragraph limit, so a call per paragraph could spend the day's cap). No generation.
+    A spent cap or a model error raises: nothing is marked unsupported for a check that never ran."""
+    return note.check([s for para in sentences(text.replace("\r", "")) for s in para], strict=True)
 
 
 def _sse(event: str, data: dict) -> str:
