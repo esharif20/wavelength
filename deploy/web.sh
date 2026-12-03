@@ -46,7 +46,9 @@ log "build web (api ${api:-not deployed}, briefing ${briefing:-not deployed})"
 # from a copy that sets the site. It sits next to firebase.json so the
 # relative paths in it still resolve.
 cfg=".firebase-deploy.json"
-trap 'rm -f "$cfg"' EXIT
+# firebase deploy leaves a hosting upload cache in .firebase/; it is not
+# tracked and would show up as a stray change in the checkout.
+trap 'rm -f "$cfg"; rm -rf .firebase' EXIT
 python3 -c 'import json,sys; c=json.load(open("firebase.json")); c["hosting"]["site"]=sys.argv[1]; json.dump(c,open(sys.argv[2],"w"),indent=2)' \
   "$HOSTING_SITE" "$cfg"
 
