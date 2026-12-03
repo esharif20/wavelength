@@ -1,0 +1,86 @@
+// Cover note writer state. The server (JR-24, lane profile) streams SSE frames; the api proxy is not
+// merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
+// text not yet shown and the writer continues from the last shown sentence.
+
+export interface Dials { warmth: number; technical: number; length: number }
+export const DEFAULT_DIALS: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
+
+export type CoverEvent =
+  | { type: "token"; text: string }
+  /** Drop every sentence from index `from` on (0-based); more tokens follow. */
+  | { type: "cancel"; from: number }
+  /** Claim check result for one finished sentence. */
+  | { type: "claim"; sentence: number; ok: boolean; reason?: string }
+  | { type: "done" };
+
+export interface CoverState {
+  text: string;
+  /** sentence index -> why it is unsupported. Absent means supported or not yet checked. */
+  unsupported: Record<number, string>;
+  done: boolean;
+}
+export const initialCover: CoverState = { text: "", unsupported: {}, done: false };
+
+/** Split into sentences, keeping the trailing space so joining restores the text. */
+export function sentences(text: string): string[] {
+  return text.match(/[^.!?]+(?:[.!?]+["')\]]*)?\s*/g)?.filter((s) => s.trim()) ?? [];
+}
+/** Sentences that are finished (end in terminal punctuation); the last one may still be growing. */
+export function finishedCount(state: CoverState): number {
+  const s = sentences(state.text);
+  if (!s.length) return 0;
+  return /[.!?]["')\]]*\s*$/.test(s[s.length - 1]) ? s.length : s.length - 1;
+}
+
+export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
+  switch (e.type) {
+    case "token": return { ...state, text: state.text + e.text, done: false };
+    case "cancel": {
+      const keep = sentences(state.text).slice(0, e.from);
+      const unsupported: Record<number, string> = {};
+      for (const [k, v] of Object.entries(state.unsupported)) if (Number(k) < e.from) unsupported[Number(k)] = v;
+      return { text: keep.join(""), unsupported, done: false };
+    }
+    case "claim": {
+      const unsupported = { ...state.unsupported };
+      if (e.ok) delete unsupported[e.sentence]; else unsupported[e.sentence] = e.reason ?? "Not supported by your CV or the job ad";
+      return { ...state, unsupported };
+    }
+    case "done": return { ...state, done: true };
+  }
+}
+
+const TEX_ESC: Record<string, string> = {
+  "\\": "\\textbackslash{}", "&": "\\&", "%": "\\%", "$": "\\$", "#": "\\#", "_": "\\_", "{": "\\{", "}": "\\}",
+  "~": "\\textasciitilde{}", "^": "\\textasciicircum{}",
+};
+export const texEscape = (s: string) => s.replace(/[\\&%$#_{}~^]/g, (c) => TEX_ESC[c]);
+
+/** Paragraph-ready snippet to paste into the CV's .tex; no preamble, so it never breaks the compile. */
+export function toTex(text: string): string {
+  return text.trim().split(/\n{2,}/).map(texEscape).join("\n\n") + "\n";
+}
+export const toTxt = (text: string) => text.trim() + "\n";
+
+/** A fixed note streamed in small chunks. Dials change its length so tests can see a restart. */
+export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs = 0): AsyncGenerator<CoverEvent> {
+  const all = [
+    "I am applying for the Backend Engineer role at Acme. ",
+    "At Beta I built a Go service that handled 2k requests per second. ",
+    "I would like to bring that experience to your platform team. ",
+    "I also ran a Kubernetes migration. ",
+  ];
+  const n = dials.length < 0.34 ? 2 : dials.length < 0.67 ? 3 : 4;
+  const out = all.slice(fromSentence, n);
+  for (let i = 0; i < out.length; i++) {
+    for (const w of out[i].split(/(?<= )/)) {
+      if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+      yield { type: "token", text: w };
+    }
+    const idx = fromSentence + i;
+    yield idx === 3
+      ? { type: "claim", sentence: idx, ok: false, reason: "No CV bullet mentions Kubernetes" }
+      : { type: "claim", sentence: idx, ok: true };
+  }
+  yield { type: "done" };
+}
