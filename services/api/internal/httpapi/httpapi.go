@@ -40,6 +40,10 @@ type Server struct {
 	Wake         func(ctx context.Context)
 	// Notify runs the scheduled push triggers (JR-32); nil turns the tick off.
 	Notify *notify.Notifier
+	// AfterCV runs after a successful CV upload, before the reply: the inbox
+	// fill (JR-41). Its stats go on the reply; an error is logged and the
+	// upload still succeeds (the owner can POST /profile/fill again).
+	AfterCV func(ctx context.Context, uid string) (*store.FillStats, error)
 	// Extra registers routes that live outside this file's list (lane jobs'
 	// jobs_routes.go). Each runs once, after the core routes, on the same
 	// mux, so it gets CORS and the body limit; a pattern that clashes with a

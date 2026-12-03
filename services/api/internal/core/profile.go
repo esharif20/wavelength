@@ -128,6 +128,16 @@ func MixBase(cv, target []float64, stretch float64) []float64 {
 	return u
 }
 
+// targetVec is the target role's vector, nil when there is no target role:
+// an empty role must not pull the profile anywhere, even if a vector from
+// an earlier role is still stored (JR-41).
+func (s *Service) targetVec(ctx context.Context, uid, role string) ([]float64, error) {
+	if strings.TrimSpace(role) == "" {
+		return nil, nil
+	}
+	return s.getVec(ctx, targetVecKey(uid))
+}
+
 func (s *Service) lockUser(uid string) func() {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(uid))
@@ -259,7 +269,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	if err := s.Blob.Put(ctx, cvVecKey(uid), vec.EncodeF32(cv)); err != nil {
 		return p, err
 	}
-	target, err := s.getVec(ctx, targetVecKey(uid))
+	target, err := s.targetVec(ctx, uid, p.TargetRole)
 	if err != nil {
 		return p, err
 	}
@@ -427,7 +437,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 			p.TargetVectorURI = s.Blob.URI(targetVecKey(uid))
 		}
 	}
-	target, err := s.getVec(ctx, targetVecKey(uid))
+	target, err := s.targetVec(ctx, uid, p.TargetRole)
 	if err != nil {
 		return p, 0, err
 	}

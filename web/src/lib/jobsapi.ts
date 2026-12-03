@@ -110,7 +110,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
     unwatchCompany: (id) => call("DELETE", `/companies/${enc(id)}/watch`),
     watchedCompanies: () => call<{ ids: string[] }>("GET", "/companies/watched").then((r) => r.ids, () => []),
-    watchSearch: (b) => call("POST", "/subscriptions", b),
+    // radar "job": a Job Radar search, so it receives jobs (the matcher keeps radars apart).
+    watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
     baselines: (days) => call("GET", `/baselines?days=${days}`),
   };

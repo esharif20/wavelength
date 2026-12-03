@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
+	"github.com/esharif20/wavelength/services/api/internal/fill"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 )
 
@@ -31,6 +34,11 @@ func jobsHarness(t *testing.T) (*harness, *search.Archive, *int) {
 		Market:  &market.Service{Profiles: ps, Archive: a, Store: e.Store, Embed: e.Embed},
 		Archive: a,
 		Hiring:  &hiring.Service{Store: e.Store, Now: e.Clock.Now, Watchers: watchers{"acme": {"alice"}}},
+		Fill:    &fill.Filler{Profiles: ps, Archive: a, Core: e.Core, Now: e.Clock.Now},
+	}
+	h.srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
+		res, err := j.Fill.Run(ctx, uid, true)
+		return &res.Stats, err
 	}
 	h.srv.Extra = append(h.srv.Extra, j.Register)
 	h.h = h.srv.Handler()
@@ -78,6 +86,7 @@ func TestJobsRoutesOwnerOnly(t *testing.T) {
 		{"GET", "/market", nil},
 		{"POST", "/check-now", nil},
 		{"POST", "/admin/pack-jobs", nil},
+		{"POST", "/profile/fill?dry_run=1", nil},
 	}
 	// Before a CV: not found (packing needs no profile). Sandbox:
 	// forbidden. Not signed in: 401.
@@ -163,5 +172,42 @@ func TestJobsRoutesEndToEnd(t *testing.T) {
 	h.mustJSON(h.do("POST", "/check-now", nil, creds{user: "alice"}), 202, nil)
 	if w := h.do("POST", "/check-now", nil, creds{user: "alice"}); w.Code != 429 || *ticks != 1 {
 		t.Fatalf("second check-now: %d ticks=%d", w.Code, *ticks)
+	}
+}
+
+// JR-41: a CV upload fills the inbox from the archive before it replies,
+// and POST /profile/fill?dry_run=1 lists picks without delivering.
+func TestCVUploadFillsInbox(t *testing.T) {
+	h, a, _ := jobsHarness(t)
+	cv := map[string]any{"tex": "\\documentclass{article}"}
+	h.mustJSON(h.do("POST", "/profile/cv", cv, creds{user: "alice"}), 200, nil)
+	v, err := (&search.Profiles{Store: h.e.Store, Blob: h.e.Blob, Concepts: testutil.Concepts()}).Load(context.Background(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Put(context.Background(), search.Job{EventID: "j1", Title: "Software Engineer", Company: search.Company{Name: "Acme"},
+		Lifecycle: "opened", Vector: testutil.Toward(v.Vector, 0.97, 3), Attrs: map[string]string{"seniority": "junior"}}); err != nil {
+		t.Fatal(err)
+	}
+	var dry fill.Result
+	h.mustJSON(h.do("POST", "/profile/fill?dry_run=1", nil, creds{user: "alice"}), 200, &dry)
+	if len(dry.Picks) != 1 || dry.Delivered != 0 {
+		t.Fatalf("dry %+v", dry)
+	}
+	if ds, _ := h.e.Store.ListDeliveries(context.Background(), v.Sub.ID, 10); len(ds) != 0 {
+		t.Fatalf("dry run delivered %d", len(ds))
+	}
+	var p store.Profile
+	h.mustJSON(h.do("POST", "/profile/cv", cv, creds{user: "alice"}), 200, &p)
+	if p.FillStats == nil || p.FillStats.Picked != 1 || p.FillStats.Open != 1 {
+		t.Fatalf("fill_stats %+v", p.FillStats)
+	}
+	ds, err := h.e.Store.ListDeliveries(context.Background(), p.SubID, 10)
+	if err != nil || len(ds) != 1 || ds[0].EventID != "j1" {
+		t.Fatalf("%+v %v", ds, err)
+	}
+	w := h.do("GET", "/inbox", nil, creds{user: "alice"})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"j1"`) {
+		t.Fatalf("inbox %d %s", w.Code, w.Body)
 	}
 }

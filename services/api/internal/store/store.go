@@ -39,6 +39,13 @@ type Subscription struct {
 
 const KindProfile = "profile"
 
+// KindSearch is a Job Radar search the owner chose to watch ("Watch this"):
+// it sees job Events, like the profile subscription.
+const KindSearch = "search"
+
+// JobRadar reports whether sub sees job Events (and never papers).
+func (s Subscription) JobRadar() bool { return s.Kind == KindProfile || s.Kind == KindSearch }
+
 // Rules are the hard filters the matcher applies before scoring a job Event
 // (plan "M5 shared contract"). Empty fields never filter.
 type Rules struct {

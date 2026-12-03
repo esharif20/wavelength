@@ -62,3 +62,42 @@ func TestReplaySkipsJobsForResearchSub(t *testing.T) {
 		t.Fatalf("replay after reload %+v %v", got, err)
 	}
 }
+
+// "Watch this" on Job Radar search: radar job makes a search subscription
+// whose index row is radar job and which receives job Events, not papers.
+func TestWatchedSearchIsJobRadar(t *testing.T) {
+	e := testutil.New()
+	base := testutil.RandUnit(7)
+	e.Embed.Vectors["platform engineer go"] = base
+	text := "platform engineer go"
+	sub, err := e.Core.CreateSubscription(ctx, "u1", core.Input{Radar: "job", Text: &text})
+	if err != nil || sub.Kind != store.KindSearch {
+		t.Fatalf("%+v %v", sub, err)
+	}
+	ev := testutil.Toward(base, 0.9, 5)
+	job := e.Matches("job1", ev, e.Clock.Now(), nil)
+	job.Event.JobInfo = core.JobInfo{Kind: "job", Lifecycle: "opened"}
+	if _, ok := job.Matches[0], len(job.Matches) == 1; !ok {
+		t.Fatalf("index did not match the search sub: %+v", job.Matches)
+	}
+	if err := e.Core.HandleMatches(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(sub.ID, "job1")); err != nil {
+		t.Fatalf("job not delivered to the watched search: %v", err)
+	}
+	paper := e.Matches("paper1", ev, e.Clock.Now(), nil)
+	paper.Matches = []core.Match{{SubID: sub.ID, Score: 0.9, Threshold: 0.5}}
+	if err := e.Core.HandleMatches(ctx, paper); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(sub.ID, "paper1")); err == nil {
+		t.Fatal("paper delivered to a job search")
+	}
+	if _, err := e.Core.CreateSandbox(ctx, core.Input{Radar: "job", Text: &text}); err == nil {
+		t.Fatal("sandbox job subscription allowed")
+	}
+	if _, err := e.Core.CreateSubscription(ctx, "u1", core.Input{Radar: "jobs", Text: &text}); err == nil {
+		t.Fatal("bad radar accepted")
+	}
+}

@@ -305,3 +305,10 @@ JR-52 (cover letters; api parts jobs, UI baselines) The owner's routine, their m
 - Prompt and example letter are private like the CV (profile fields, deleted with DELETE /profile, never logged).
 - Live Claude/GPT in-app (API keys) is NOT built: only after the owner compares both routes on a real job and says yes (it lifts the CV->Vertex-only rule).
 JR-50 re-aimed: the 27-inch is fine. Targets: 14-inch MacBook Pro default viewport (1512x982; judge vertical fit, Jobs stacks stage over dock) and phone (390): phone scope = inbox, why, keep/skip, add a job, mark applied; Tailor/PDF stay desktop with a clear note. Someone looks at every 390 and 1512 shot, not only axe.
+
+## Process power (owner, 2026-12-03): three loops that improve with use, one number each
+1. First to know: lag posted -> inbox, and lead vs LinkedIn (JR-37, JR-38a, then JR-39 UNPARKED). Count only jobs posted after our first sweep of that source; check each source's date is a posted date, not an updated date.
+2. Right for you: kept / shown, and wrong-level rate. Skip reasons must include wrong level, not tech, too old; they feed JR-35's labelled set; keep a held-out set.
+3. Never invents: fabrications caught and honest rewrites wrongly refused; every refusal and owner correction joins the set (owner data in private storage, never repo fixtures).
+RULE (all lanes, from now): no ranking, rule, prompt or model change ships without a replay diff in its ready line: top 20 before/after on a fixed fictional profile, plus counts.
+Priority: the api latency item moves up (the fill runs on the same single api instance that returned 429).
