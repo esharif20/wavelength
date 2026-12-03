@@ -41,7 +41,6 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
               <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
             </p>
-            {it.matched_interest && <p className="t-meta m-0">Matches your interest: <strong>{it.matched_interest}</strong></p>}
             <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
             <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
               {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (

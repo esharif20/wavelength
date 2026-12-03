@@ -151,14 +151,7 @@ export function createSampleStore(): JobsApi {
     });
   };
   const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
-  // JR-58 sample: an interest "matches" a job when every word of the phrase (or its stem) is in the title or a requirement.
-  let interests: string[] = [];
-  const stem = (w: string) => w.toLowerCase().replace(/(ing|ers|er|s)$/, "");
-  const matchOf = (j: InboxItem): string | undefined => {
-    const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase();
-    return interests.find((ph) => ph.split(/\s+/).filter((w) => w.length > 2).every((w) => hay.includes(stem(w))));
-  };
-  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), interests: [...interests] });
+  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -196,14 +189,6 @@ export function createSampleStore(): JobsApi {
       for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; a[spoke.id] ??= (((seed(j.event_id + spoke.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
       return delay({ spoke: clone(spoke), dots: subDots() });
     },
-    async setInterests(list) {
-      need();
-      const next = list.map((x) => x.trim().replace(/\s+/g, " "));
-      if (next.length > 8) throw new ApiRequestError(409, "invalid", "You can have up to 8 interests.");
-      if (next.some((x) => x.length < 2 || x.length > 60)) throw new ApiRequestError(400, "invalid", "An interest is 2 to 60 characters.");
-      interests = next.filter((x, i) => next.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
-      return delay({ profile: clone(live(need())), index_version: 3 });
-    },
     async removeSpoke(id) {
       need();
       own = own.filter((s) => s.id !== id);
@@ -224,7 +209,7 @@ export function createSampleStore(): JobsApi {
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
       // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
-      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...(matchOf(j) ? { matched_interest: matchOf(j) } : {}) });
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j) });
       return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {

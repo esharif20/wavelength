@@ -4,7 +4,6 @@ import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
-import { InterestsEditor } from "./InterestsEditor";
 import { UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
@@ -375,7 +374,6 @@ function Aim({ p }: { p: Profile }) {
   const pct = Math.round(stretch * 100);
   return (
     <div className="scroll flex flex-1 flex-col gap-5 p-4">
-      <InterestsEditor value={p.interests ?? []} onChange={async (v) => { const r = await api.setInterests(v); setProfile(r.profile); }} />
       <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }}>
         <label htmlFor="target-role" className="t-label">Target role</label>
         <div className="flex gap-2">
