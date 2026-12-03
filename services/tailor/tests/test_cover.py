@@ -283,6 +283,23 @@ def test_each_finished_sentence_names_the_cv_bullet_it_draws_on(env, bag_thresho
     assert next(i for i, (n, _) in enumerate(ev) if n == "draws") > next(i for i, (n, _) in enumerate(ev) if n == "chunk")
 
 
+def test_draws_carry_requirement_and_bullet_scores_for_the_pins_and_the_rail(env, bag_threshold):
+    """Spaceship S1/S2: each sentence's bge cosine to every job requirement (the margin pins) and its nearest CV
+    bullets (the rail), from the embedder already used; no model call."""
+    ev = run(env, StreamLLM(NOTE))
+    ds = [d for n, d in ev if n == "draws"]
+    reqs = ["Go services for card payments", "Redis read-through cache for API latency", "pytest suites and coverage"]
+    assert all(d["requirements"] == reqs for d in ds)
+    by = {s["text"]: s for d in ds for s in d["sentences"]}
+    pay = by["My service reconciled 2k card payments per second, e.g. with exactly-once writes."]
+    assert len(pay["reqs"]) == 3 and all(0 <= x <= 1 for x in pay["reqs"]) and max(pay["reqs"]) == pay["reqs"][0]
+    redis = by["I cut ledger p99 by 38% with Redis."]
+    assert max(redis["reqs"]) == redis["reqs"][1]
+    # Nearest bullets, best first, at most five, each with its score.
+    assert 1 <= len(pay["near"]) <= 5 and pay["near"][0]["bullet_id"] == pay["bullet_id"]
+    assert [n["score"] for n in pay["near"]] == sorted((n["score"] for n in pay["near"]), reverse=True)
+
+
 def test_a_slow_embedder_never_holds_up_the_text(env):
     import threading
 
@@ -326,12 +343,12 @@ def test_stored_bullet_vectors_are_used_and_a_mismatch_falls_back(env, bag_thres
     env.blob.objs[f"private/{UID}/bullets.f32"] = struct.pack(f"<{len(rows) * len(rows[0])}f", *[x for r in rows for x in r])
     note = cover.Note(env, UID, EID, {}, "")
     assert note.draws_on(["I cut ledger p99 by 38% with Redis."])[0]["bullet"].startswith("Cut p99")
-    assert calls == [1]  # only the sentence was embedded
+    assert calls == [1 + 3]  # one call: the sentence and, the first time, the job's 3 requirements
     env.blob.objs[f"private/{UID}/bullets.f32"] = b"\0" * 12
     calls.clear()
     note = cover.Note(env, UID, EID, {}, "")
     note.draws_on(["x"])
-    assert calls == [len(bullets), 1]
+    assert calls == [len(bullets), 1 + 3]
 
 
 def test_an_embedder_outage_drops_highlights_not_the_note(env):
