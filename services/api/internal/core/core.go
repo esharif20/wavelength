@@ -57,6 +57,11 @@ type Service struct {
 	Mean func(ctx context.Context) ([]float64, error)
 	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
 	Hide verdict.HideKinds
+	// Verdicts re-judges at read time (JR-59): the current verdict of
+	// every archived job for uid's profile, so an avoid phrase, facts or
+	// rule change applies to deliveries already made. Nil: the inbox uses
+	// the verdict each delivery was made with.
+	Verdicts func(ctx context.Context, uid string) (map[string]store.Verdict, error)
 	// Skills is the tech taxonomy for pasted jobs; nil extracts no skills.
 	Skills   *skills.Taxonomy
 	Store    store.Store
