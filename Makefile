@@ -35,6 +35,7 @@ web:
 
 test-deploy: ## deploy script checks with a stub gcloud
 	bash deploy/test/pubsub-paused.sh
+	bash deploy/test/smoke-private.sh
 
 test-rules: ## firestore.rules against the emulator (needs JDK 21+ and firebase-tools)
 	cd deploy/rules-test && ([ -d node_modules ] || npm ci --silent) && npm test
