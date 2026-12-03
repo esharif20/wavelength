@@ -202,23 +202,25 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
       {data.proposals.length > 0 && <p className="t-meta m-0">Your mail suggests these. Nothing changes until you confirm.</p>}
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Suggestions from your mail">
         {(more ? data.proposals : data.proposals.slice(0, SHOW_PROPOSALS)).map((p) => (
-          <li key={p.id} className="flex flex-col gap-1">
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <div className="flex min-w-[260px] flex-1 flex-col gap-0.5">
             <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
-            <span className="t-meta">“{p.sentence}”</span>
-            <span className="t-meta">{p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}</span>
+            <span className="t-meta">“{p.sentence}” {p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}{p.link && <> <a href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a></>}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
             {p.reason === "ambiguous" && (p.candidates?.length ?? 0) > 0 && (
-              <label className="t-meta flex flex-wrap items-center gap-2">Which application?
-                <select className="field w-auto" value={pick[p.id] ?? ""} onChange={(e) => setPick({ ...pick, [p.id]: e.target.value })} aria-label={`Which application is the ${p.company || "mail"} suggestion about`}>
+              <label className="t-meta flex items-center gap-2">Which application?
+                <select className="field" style={{ width: "auto", maxWidth: 280 }} value={pick[p.id] ?? ""} onChange={(e) => setPick({ ...pick, [p.id]: e.target.value })} aria-label={`Which application is the ${p.company || "mail"} suggestion about`}>
                   <option value="">Choose one</option>
                   {p.candidates!.map((c) => <option key={c.id} value={c.id}>{c.company}, {c.title} ({STATE_LABEL[c.state as AppState] ?? c.state})</option>)}
                 </select>
               </label>
             )}
-            {p.link && <a className="t-meta" href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a>}
             <span className="flex gap-2">
               <button type="button" className="btn t-tab" disabled={p.reason === "ambiguous" && !pick[p.id]} onClick={() => void act(p.id, "confirm", `Confirmed: ${p.company || p.role} is ${PROPOSAL_TEXT[p.label] ?? p.label}.`)}>Confirm</button>
               <button type="button" className="btn ghost t-tab" onClick={() => void act(p.id, "dismiss", "Dismissed.")}>Dismiss</button>
             </span>
+            </div>
           </li>
         ))}
       </ul>
