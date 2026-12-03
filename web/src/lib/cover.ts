@@ -2,6 +2,9 @@
 // merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
 // text not yet shown and the writer continues from the last shown sentence.
 
+/** A CV bullet close to a sentence (bge cosine), for the focus rail. */
+export interface Near { bullet_id: string; text?: string; score: number }
+
 export interface Dials { warmth: number; technical: number; length: number }
 export const DEFAULT_DIALS: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
 
@@ -21,7 +24,7 @@ export type CoverEvent =
   | { type: "claim"; sentence: number; ok: boolean; reason?: string }
   /** JR-68b: the CV bullet a finished sentence is closest to on our embedder, or null if none is close enough. */
   /** S1/S2: also its bge cosine to each job requirement (in `requirements` order) and its nearest CV bullets. */
-  | { type: "draws"; sentence: number; bullet: string | null; score: number; reqs?: number[]; near?: { bullet_id: string; score: number }[] }
+  | { type: "draws"; sentence: number; bullet: string | null; score: number; reqs?: number[]; near?: Near[] }
   /** The job requirements the reqs scores refer to (sent with the draws). */
   | { type: "requirements"; list: string[] }
   | { type: "done" };
@@ -40,7 +43,7 @@ export interface CoverState {
   /** sentence index -> why it is unsupported. Absent means supported or not yet checked. */
   unsupported: Record<number, string>;
   /** sentence index -> the CV bullet it draws on (null: none close enough). Absent means not looked up yet. */
-  draws?: Record<number, { bullet: string | null; score: number; reqs?: number[]; near?: { bullet_id: string; score: number }[] }>;
+  draws?: Record<number, { bullet: string | null; score: number; reqs?: number[]; near?: Near[] }>;
   /** Sentences whose claim check has come back (supported or not). */
   checked?: Record<number, true>;
   requirements?: string[];
@@ -95,6 +98,7 @@ export function toTex(text: string): string {
 }
 export const toTxt = (text: string) => text.trim() + "\n";
 
+const MOCK_NEAR = ["Built a Go service handling 2k requests per second", "Led a platform team of four", "Cut p99 latency by 40%", "Wrote the on-call runbook", "Mentored two graduates"];
 const MOCK_REQS = [[0.41, 0.38, 0.2], [0.81, 0.33, 0.21], [0.3, 0.72, 0.12], [0.22, 0.2, 0.78]];
 
 /** A fixed note streamed in small chunks. Dials change its length so tests can see a restart. */
@@ -117,7 +121,7 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
     // Only sentence 2 restates a (fictional) CV bullet; the rest draw on none. Sentence 2 addresses the Go
     // requirement, 3 the platform team, 4 Kubernetes (which the check then cannot find in the CV).
     yield { type: "draws", sentence: idx, bullet: idx === 1 ? "Built a Go service handling 2k requests per second" : null, score: idx === 1 ? 0.84 : 0.52,
-      reqs: MOCK_REQS[idx] };
+      reqs: MOCK_REQS[idx], near: MOCK_NEAR.map((t, k) => ({ bullet_id: `b${k}`, text: t, score: idx === 1 ? [0.84, 0.61, 0.55, 0.5, 0.48][k] : [0.52, 0.5, 0.47, 0.45, 0.41][k] })) };
     yield idx === 3
       ? { type: "claim", sentence: idx, ok: false, reason: "No CV bullet mentions Kubernetes" }
       : { type: "claim", sentence: idx, ok: true };

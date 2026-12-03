@@ -580,7 +580,10 @@ export function createSampleStore(): JobsApi {
         const reqs = (j?.event.requirements ?? j?.requirement_fit?.map((f) => f.requirement) ?? []).slice(0, 6);
         if (i === from && reqs.length) yield { type: "requirements" as const, list: reqs };
         yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0,
-          reqs: reqs.map((r) => (sharesWord(all[i].text, r) ? 0.74 : 0.3)) };
+          reqs: reqs.map((r) => (sharesWord(all[i].text, r) ? 0.74 : 0.3)),
+          // S1 rail: the five bullets sharing the most words with the sentence, the drawn one first.
+          near: p.bullets.map((b) => ({ bullet_id: b.id, text: b.text, score: b.id === src?.id ? 0.72 : Math.min(0.66, 0.3 + 0.06 * [...words(b.text)].filter((w) => words(all[i].text).has(w)).length) }))
+            .sort((a, b) => b.score - a.score).slice(0, 5) };
       }
       save();
       yield { type: "done" as const };

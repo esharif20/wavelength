@@ -297,6 +297,7 @@ def test_draws_carry_requirement_and_bullet_scores_for_the_pins_and_the_rail(env
     assert max(redis["reqs"]) == redis["reqs"][1]
     # Nearest bullets, best first, at most five, each with its score.
     assert 1 <= len(pay["near"]) <= 5 and pay["near"][0]["bullet_id"] == pay["bullet_id"]
+    assert pay["near"][0]["text"] == pay["bullet"]
     assert [n["score"] for n in pay["near"]] == sorted((n["score"] for n in pay["near"]), reverse=True)
 
 

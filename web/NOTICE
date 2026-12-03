@@ -3,6 +3,7 @@ Wavelength web includes code from third parties:
 Spaceship (https://github.com/chuanqisun/spaceship): web/src/lib/sound/engine.ts and sounds.ts are
 ported from src/text/sound/engine.ts and sounds.ts.
 web/src/lib/pins.ts (placeInRightMargin) is ported from src/text/margin-pins.ts.
+web/src/lib/meter.ts (litOf, withContrast) is ported from src/text/left-rail.ts.
 
 MIT License
 

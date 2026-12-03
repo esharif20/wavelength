@@ -77,7 +77,7 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         const s = list[i];
         yield { type: "draws", sentence: before + i, bullet: s.bullet ?? null, score: Number(s.score ?? 0),
           ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
-          ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), score: Number(n.score ?? 0) })) } : {}) };
+          ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
     } else if (kind === "done") {
       yield { type: "done" };

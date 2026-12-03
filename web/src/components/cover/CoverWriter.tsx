@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { pinsOf, placeInRightMargin, type Pin } from "../../lib/pins";
+import { FocusRail } from "./FocusRail";
 import { Panel } from "../shell/Panel";
 import {
   coverReducer, finishedCount, initialCover, samePrompt, sentences, toTex, toTxt, type CoverEvent, type CoverState, type Dials,
@@ -156,7 +157,7 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
           </label>
         )}
         {empty ? <p className="t-meta" aria-live="off">{source && !error ? "Writing…" : "No note yet."}</p> : (
-          <RequirementPins pins={pinsOf(state, drag)} textKey={total}>
+          <RequirementPins pins={pinsOf(state, drag)} textKey={total} draws={state.draws} requirements={state.requirements ?? []}>
             <div aria-live="off">{renderText ? renderText(parts, state) : plain}</div>
           </RequirementPins>
         )}
@@ -200,8 +201,12 @@ const PIN_SAYS: Record<Pin["state"], (n: number) => string> = {
  * unsupported it stays dashed. Scrubbing the timeline back before the sentence unpins it. Placement runs when a pin
  * or the text changes, never per frame; pins move with a CSS transform transition.
  */
-function RequirementPins({ pins, textKey, children }: { pins: Pin[]; textKey: number; children: ReactNode }) {
+function RequirementPins({ pins, textKey, draws, requirements, children }: {
+  pins: Pin[]; textKey: number; draws: CoverState["draws"]; requirements: string[]; children: ReactNode;
+}) {
   const sheet = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLElement>(null);
+  const hasRail = Object.values(draws ?? {}).some((d) => d.near?.length || d.reqs?.length);
   const [tops, setTops] = useState<Record<number, number>>({});
   const pinned = pins.filter((p) => p.sentence !== undefined);
   const key = pinned.map((p) => `${p.req}@${p.sentence}:${p.state}`).join(",");
@@ -226,7 +231,7 @@ function RequirementPins({ pins, textKey, children }: { pins: Pin[]; textKey: nu
   return (
     // One tree shape whether or not requirements have arrived: swapping it would remount the note and replay its
     // word landing.
-    <section aria-label={pins.length ? "Requirements this note covers" : undefined} className="req-sheet-wrap">
+    <section ref={wrap} aria-label={pins.length ? "Requirements this note covers" : undefined} className="req-sheet-wrap">
       {pins.length > 0 && (
         <>
           <div className="flex items-baseline justify-between gap-2">
@@ -240,6 +245,7 @@ function RequirementPins({ pins, textKey, children }: { pins: Pin[]; textKey: nu
         {children}
         <ul className="req-margin m-0 list-none p-0">{pinned.map(chip)}</ul>
       </div>
+      {hasRail && <FocusRail area={wrap} draws={draws} requirements={requirements} />}
     </section>
   );
 }
