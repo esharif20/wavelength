@@ -188,7 +188,8 @@ func main() {
 	idx.Drop = svc.SandboxExpired
 	// tailor calls Gemini to read the CV, which can take tens of seconds.
 	tailorURL := env("TAILOR_URL", "http://tailor:8005")
-	svc.Tailor = &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
+	tailorClient := &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
+	svc.Tailor, svc.Render = tailorClient, tailorClient
 	svc.Events, svc.TailorReq = psPublisher{eventsTopic}, psPublisher{tailorTopic}
 
 	// The GCS emulator may still be starting under compose.

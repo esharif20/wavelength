@@ -71,6 +71,8 @@ type Rung struct {
 	AddsFacts bool    `firestore:"adds_facts" json:"adds_facts"`
 	Guard     Guard   `firestore:"guard" json:"guard"`
 	Fit       float64 `firestore:"fit" json:"fit"`
+	// Addresses are indexes into Tailoring.Requirements this version speaks to.
+	Addresses []int `firestore:"addresses" json:"addresses"`
 }
 
 type TailoredBullet struct {
@@ -89,4 +91,13 @@ type Tailoring struct {
 	Status    string           `firestore:"status" json:"status"`
 	Bullets   []TailoredBullet `firestore:"bullets" json:"bullets"`
 	CreatedAt time.Time        `firestore:"created_at" json:"created_at"`
+	// Requirements are the job's, in the order Rung.Addresses refers to.
+	Requirements []string `firestore:"requirements" json:"requirements"`
+	// Reason says why status is failed (budget, job_missing, error).
+	Reason string `firestore:"reason,omitempty" json:"reason,omitempty"`
+	// JobFlags are what the posting guard stripped from the job text.
+	JobFlags []string `firestore:"job_flags,omitempty" json:"job_flags,omitempty"`
+	// CVHash and JobHash identify the inputs, so a repeat request is skipped.
+	CVHash  string `firestore:"cv_hash" json:"-"`
+	JobHash string `firestore:"job_hash" json:"-"`
 }
