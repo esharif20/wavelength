@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
 import { navigate } from "../../lib/route";
@@ -294,7 +294,9 @@ function PasteDialog({ opener: openedBy, onClose }: { opener: HTMLElement | null
   const [f, setF] = useState({ title: "", company: "", url: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
+  // Layout effect: focus goes back in the same commit that removes the dialog, not on a later passive flush
+  // (a test or a screen reader that looks right after the dialog closes must already see it on the opener).
+  useLayoutEffect(() => {
     first.current?.focus();
     const back = opener.current;
     return () => { (back as HTMLElement | null)?.focus?.(); };
