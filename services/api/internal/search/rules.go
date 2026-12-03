@@ -74,7 +74,9 @@ func Removed(r *store.Rules, attrs map[string]string) string {
 	if r.VisaNeeded && strings.EqualFold(attrs["sponsor"], "false") {
 		return RuleVisa
 	}
-	if f := attrs["field"]; len(r.Fields) > 0 && known(f) {
+	// Fields listed: an undecided field is removed (the matcher fails closed
+	// here too; see its rules.go).
+	if f := attrs["field"]; len(r.Fields) > 0 {
 		for _, x := range r.Fields {
 			if strings.EqualFold(x, f) {
 				return ""

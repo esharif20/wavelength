@@ -52,7 +52,7 @@ func TestActivityOutcomes(t *testing.T) {
 		e.Clock.Add(time.Minute)
 	}
 	put(search.Job{EventID: "del", Vector: testutil.Toward(v.Vector, 0.95, 1)})
-	put(search.Job{EventID: "below", Vector: testutil.RandUnit(2)})
+	put(search.Job{EventID: "below", Vector: testutil.RandUnit(2), Attrs: map[string]string{"field": "software"}})
 	put(search.Job{EventID: "senior", Vector: testutil.Toward(v.Vector, 0.95, 3), Attrs: map[string]string{"seniority": "senior"}})
 	put(search.Job{EventID: "abroad", Vector: testutil.Toward(v.Vector, 0.95, 4), Attrs: map[string]string{"country": "US"}})
 	if err := e.Store.CreateDelivery(ctx, store.Delivery{ID: store.DeliveryID(p.SubID, "del"), SubID: p.SubID, OwnerUID: "alice",

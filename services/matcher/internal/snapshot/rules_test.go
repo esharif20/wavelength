@@ -49,8 +49,11 @@ func TestRulesAllows(t *testing.T) {
 		{"fields drop non_tech", &Rules{Fields: def}, map[string]string{"field": "non_tech"}, false},
 		{"fields drop other_engineering", &Rules{Fields: def}, map[string]string{"field": "other_engineering"}, false},
 		{"fields allow-list drops a tech field not listed", &Rules{Fields: []string{"software"}}, map[string]string{"field": "data"}, false},
-		{"fields unknown passes", &Rules{Fields: def}, map[string]string{"field": "unknown"}, true},
-		{"fields absent passes", &Rules{Fields: def}, nil, true},
+		// A profile that lists fields sees only jobs shown to be in one: an
+		// undecided field let client services and consultant roles through.
+		{"fields unknown drops", &Rules{Fields: def}, map[string]string{"field": "unknown"}, false},
+		{"fields absent drops", &Rules{Fields: def}, nil, false},
+		{"no fields allows undecided", &Rules{}, nil, true},
 		{"no fields allows non_tech", &Rules{}, map[string]string{"field": "non_tech"}, true},
 	}
 	for _, tc := range tests {

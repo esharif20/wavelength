@@ -14,3 +14,24 @@ func TestSourcerIsNonTech(t *testing.T) {
 		t.Errorf("ML engineer: %q", f)
 	}
 }
+
+// Consultant and client services roles are not tech roles, even with a
+// tech word in the title (the owner's fill showed them).
+func TestConsultantAndClientServicesAreNonTech(t *testing.T) {
+	for _, title := range []string{
+		"Graduate Technology Consultant", "Digital and AI Consultants", "Graduate Data Consultant",
+		"Client Services Associate - Nordic Speaking - (Entry Level - January 2027)", "Client Success Executive",
+		"Graduate Digital Consultant", "Junior Consultancy Analyst",
+	} {
+		if f := Field(title, ""); f != FieldNonTech {
+			t.Errorf("%q: %q", title, f)
+		}
+	}
+	for title, want := range map[string]string{
+		"Graduate Software Engineer": FieldSoftware, "Data & Insights Analyst": FieldData, "Graduate Machine Learning Researcher": FieldML,
+	} {
+		if f := Field(title, ""); f != want {
+			t.Errorf("%q: %q want %q", title, f, want)
+		}
+	}
+}
