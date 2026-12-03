@@ -10,7 +10,7 @@ Seven diagrams of how Wavelength is built. Each one is an editable `.excalidraw`
 | [04 Subscription steering](04-subscription-steering.png) | A spoke drag becomes a new index version, the next Event matches against it, and the same Concept steers the Briefing writer over a WebSocket. |
 | [05 Worker failure and recovery](05-worker-failure-recovery.png) | What happens when matcher-1 is down, when both replicas of a shard are down, and when a publish fails or a message arrives twice. |
 | [06 GCP deployment](06-gcp-deployment.png) | The project as `deploy/` and the GitHub Actions workflow create it: Cloud Run settings, Pub/Sub push with OIDC, data stores, build pipeline and budget. |
-| [07 Job Radar](07-job-radar.png) | The second Radar: Scheduler tick to job Events, matching with hard rules on the shared shards, and the tailor and LaTeX path. The signal joiner is drawn as planned. |
+| [07 Job Radar](07-job-radar.png) | The second Radar: Scheduler tick to job Events, matching with hard rules on the shared shards, and the tailor and LaTeX path. The signal joiner is drawn as planned; it is now built (README, "Windowed signal join"). |
 
 ## Legend
 
