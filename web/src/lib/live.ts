@@ -76,13 +76,13 @@ function rescoreItem(it: InboxItem, b: Basis, w: Weights, stretch?: number): Inb
   return { ...it, score: r.score, contributions };
 }
 
-/** Search hits at weights `w`: new score, gap and above/below outcome (removed, closed and delivered stay as they are). */
+/** Search hits at weights `w`: new score, gap and above/below outcome (removed, closed and delivered stay as they are).
+ * The order stays the api's: what was typed decides it (hybrid search), and the dials only break ties there. */
 export function rerankHits(hits: SearchHit[], b: Basis, w: Weights): SearchHit[] {
-  return keepEvidenceOrder(hits, hits
-    .map((h) => {
-      if (!h.dots) return h;
-      const score = rescore(b.ids, b.sub, h.dots, w).score;
-      const outcome: SearchHit["outcome"] = h.outcome === "above_bar" || h.outcome === "below_bar" ? (score >= h.bar ? "above_bar" : "below_bar") : h.outcome;
-      return { ...h, score, gap: score - h.bar, outcome };
-    }));
+  return hits.map((h) => {
+    if (!h.dots) return h;
+    const score = rescore(b.ids, b.sub, h.dots, w).score;
+    const outcome: SearchHit["outcome"] = h.outcome === "above_bar" || h.outcome === "below_bar" ? (score >= h.bar ? "above_bar" : "below_bar") : h.outcome;
+    return { ...h, score, gap: score - h.bar, outcome };
+  });
 }

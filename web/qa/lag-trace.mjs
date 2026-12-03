@@ -237,6 +237,18 @@ res.aim = (await aimBox.count()) ? await measure("aim", async () => {
   await page.getByRole("list", { name: "Proposed interests" }).waitFor({ timeout: 8000 });
   await page.getByRole("list", { name: "Proposed interests" }).getByRole("button", { name: "Primary" }).first().click();
 }) : { skipped: "no aim box" };
+// 5. Live search: type a query key by key on Search; the results re-rank under the typing (one request per pause).
+await page.goto(sample ? `${site}/mock.html?as=owner&theme=light${heavy ? "&heavy=1" : ""}#/search` : site + "/#/search");
+await page.waitForTimeout(2500);
+const qBox = page.getByLabel("What are you looking for?");
+res.type = (await qBox.count()) ? await measure("type", async () => {
+  await qBox.click();
+  await qBox.fill("");
+  await page.keyboard.type("ai engeineer london", { delay: 90 });
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("data platform engineer", { delay: 60 });
+}) : { skipped: "no search box" };
 writeFileSync(`${out}/summary.json`, JSON.stringify(res, null, 2));
 console.log(JSON.stringify(res, null, 2));
 await page.unrouteAll({ behavior: "ignoreErrors" });
