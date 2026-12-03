@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Bullet, InboxItem, Market } from "../../lib/jobtypes";
 import { Check } from "../shell/Icons";
+import { fitWord } from "../../lib/scorewords";
 
 const MET = 0.6;
 
@@ -53,7 +54,7 @@ export function FitMap({ it, bullets, market }: { it: InboxItem; bullets: Bullet
   const toggle = (i: number) => setExpanded((e) => { const n = new Set(e); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   return (
     <div className="fitmap-wrap">
-      <p className="t-body m-0"><strong className="text-ink-strong">{metN} of {fits.length}</strong> requirements are met by a bullet in your CV (fit {MET.toFixed(1)} or more).</p>
+      <p className="t-body m-0"><strong className="text-ink-strong">{metN} of {fits.length}</strong> requirements have a strong match in your CV.</p>
       <div ref={box} className="fitmap" onMouseLeave={() => setHover(null)}>
         <ol className="fit-col m-0 list-none p-0" aria-label="Requirements">
           {shown.map(({ f, i }) => {
@@ -67,9 +68,9 @@ export function FitMap({ it, bullets, market }: { it: InboxItem; bullets: Bullet
                   <span data-req-text={i} className={`t-body min-w-0 ${cut ? "clamp-2" : ""}`}>{f.requirement}</span>
                 </span>
                 {/* Narrow stage: no lines; the bullet that meets it sits under the requirement instead. */}
-                <span className="fit-req-via t-meta" aria-hidden="true">{byId.get(f.bullet_id) ? <>{byId.get(f.bullet_id)!.section}: {byId.get(f.bullet_id)!.text} </> : "No bullet "}<span className="t-data">{f.score.toFixed(2)}</span></span>
+                <span className="fit-req-via t-meta" aria-hidden="true">{byId.get(f.bullet_id) ? <>{byId.get(f.bullet_id)!.section}: {byId.get(f.bullet_id)!.text} </> : "No bullet "}<span className="text-soft" title={`fit ${f.score.toFixed(2)}`}>({fitWord(f.score).toLowerCase()})</span></span>
                 {long.has(i) && <button type="button" className="linkbtn t-meta" aria-expanded={!cut} onClick={() => toggle(i)}>{cut ? "More" : "Less"}</button>}
-                <span className="sr-only">: {ok ? "met" : "not met"}, best matched by "{byId.get(f.bullet_id)?.text ?? "no bullet"}", fit {f.score.toFixed(2)}</span>
+                <span className="sr-only">: {ok ? "met" : "not met"}, best matched by "{byId.get(f.bullet_id)?.text ?? "no bullet"}", {fitWord(f.score).toLowerCase()} fit, {f.score.toFixed(2)}</span>
               </li>
             );
           })}
@@ -85,7 +86,7 @@ export function FitMap({ it, bullets, market }: { it: InboxItem; bullets: Bullet
                 {/* Labels sit at the requirement end, where every line has its own row, so they never stack
                     where several lines converge on one bullet. */}
                 <text x={l.x1 + 8} y={l.y1 - 6} textAnchor="start" paintOrder="stroke" stroke="var(--stage)" strokeWidth={5}
-                  fill={l.s >= MET ? "var(--match-text)" : "var(--ink-soft)"} style={{ font: "500 12px var(--font-data)" }}>{l.s.toFixed(2)}</text>
+                  fill={l.s >= MET ? "var(--match-text)" : "var(--ink-soft)"} style={{ font: "500 12px var(--font-text)" }}>{fitWord(l.s)}<title>{`fit ${l.s.toFixed(2)}`}</title></text>
               </g>
             );
           })}
@@ -123,7 +124,7 @@ function Gaps({ it, market }: { it: InboxItem; market: Market | null }) {
             {missing.map((f, i) => (
               <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <span className="t-body">{f.requirement}</span>
-                <span className="t-data text-soft" title="Best bullet's fit">{f.score.toFixed(2)}</span>
+                <span className="t-meta text-soft" title={`Best bullet's fit: ${f.score.toFixed(2)}`}>{fitWord(f.score)}<span className="sr-only"> fit, {f.score.toFixed(2)}</span></span>
               </li>
             ))}
           </ul>

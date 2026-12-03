@@ -568,6 +568,13 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .tripnode .t-meta { max-width: 120px; }
 .fit-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
 .fit-gaps .paper { padding: 12px 14px; }
+/* A wide stage (2560 screens): the map takes the width and the gaps and skills sit beside it, not under it. */
+@container stage (min-width: 1100px) {
+  .fitmap-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); grid-auto-rows: min-content; column-gap: 32px; row-gap: 12px; align-items: start; }
+  .fitmap-wrap > :not(.fit-gaps) { grid-column: 1; }
+  .fitmap-wrap > .fit-gaps { grid-column: 2; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+  .fitmap { grid-template-columns: minmax(0, 1fr) minmax(96px, 160px) minmax(0, 1.2fr); }
+}
 .tripline { flex-wrap: wrap; row-gap: 8px; }
 /* Line numbers on a changed line sit on the match tint; --ink-faint is too light there. */
 .texline .ln { color: var(--ink-soft); }

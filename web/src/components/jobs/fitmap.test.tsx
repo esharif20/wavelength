@@ -63,3 +63,15 @@ describe("FitMap", () => {
     expect(within(reqs()[1]).getByRole("button", { name: "Less" })).toHaveAttribute("aria-expanded", "true");
   });
 });
+
+describe("FitMap: plain words", () => {
+  it("says Strong, Partial or Weak, with the number only in a tooltip and for screen readers", () => {
+    render(<FitMap it={{ ...item, requirement_fit: [{ requirement: "Python", bullet_id: "b2", score: 0.9 }, { requirement: "Go", bullet_id: "b1", score: 0.5 }, { requirement: "Rust", bullet_id: "b2", score: 0.2 }] } as InboxItem} bullets={bullets} market={null} />);
+    expect(screen.getByText(/requirements have a strong match in your CV/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/fit 0\.6 or more/);
+    const gaps = screen.getByRole("region", { name: "Not covered by your CV" });
+    expect(within(gaps).getByText("Partial")).toHaveAttribute("title", "Best bullet's fit: 0.50");
+    expect(within(gaps).getByText("Weak")).toBeInTheDocument();
+    expect(within(gaps).getByText("Weak").querySelector(".sr-only")).toHaveTextContent("fit, 0.20");
+  });
+});
