@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/esharif20/wavelength/libs/go/jobclass"
@@ -31,6 +32,19 @@ type View struct {
 	// plus the profile's own spokes (JR-49): the dots are taken against them.
 	Base []float64
 	Set  *steer.Set
+}
+
+// BulletIDs are the ids of v.BulletVecs (the profile's bullets, in order),
+// or nil when the vectors do not line up with the bullets.
+func (v View) BulletIDs() []string {
+	if len(v.BulletVecs) == 0 || len(v.BulletVecs) != len(v.Profile.Bullets) {
+		return nil
+	}
+	ids := make([]string, len(v.Profile.Bullets))
+	for i, b := range v.Profile.Bullets {
+		ids[i] = b.ID
+	}
+	return ids
 }
 
 // Profiles loads Views. Keys mirror core's: subs/{id}/base.f32 and
@@ -123,6 +137,11 @@ type Result struct {
 	// MatchedSpoke is the own spoke adding most to the score (Why:
 	// "matches your interest"), or empty.
 	MatchedSpoke string `json:"matched_spoke,omitempty"`
+	// Evidence is the CV bullets that match the job best (Why: "your
+	// strongest evidence") and EvidenceScore their mean similarity, which
+	// orders the top core.ReorderTop (JR-67).
+	Evidence      []core.EvidenceBullet `json:"evidence,omitempty"`
+	EvidenceScore float64               `json:"evidence_score,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -180,6 +199,13 @@ type Service struct {
 	Archive  *Archive
 	Embed    Embedder
 	Concepts *steer.Set
+
+	// JR-66: answers keyed by everything they depend on, and query vectors
+	// by normalised text, so a repeated search neither rescans nor
+	// re-embeds. Made on first use.
+	cacheOnce sync.Once
+	results   *lru[Response]
+	vectors   *lru[[]float64]
 }
 
 // Query is the POST /search body. Days is the posted-date window; All
@@ -213,23 +239,69 @@ type Response struct {
 	// result's dots.ed; Dots are the query's, before steering.
 	SpokeIDs []string       `json:"spoke_ids"`
 	Dots     *steer.SubDots `json:"dots,omitempty"`
+	// IndexVersion is the archive version the answer was computed from;
+	// Cached says it came from the results cache; TookMs is the server time.
+	IndexVersion uint64 `json:"index_version"`
+	Cached       bool   `json:"cached"`
+	TookMs       int64  `json:"took_ms"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
 // that arrived in the last Days days with the owner's bar and rules.
 func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, error) {
-	if q.Text == "" {
-		return Response{}, &core.Error{Code: "invalid", Message: "text is required"}
-	}
+	t0 := time.Now()
+	s.cacheOnce.Do(func() {
+		s.results = newLRU[Response](resultsCacheSize, resultsTTL)
+		s.vectors = newLRU[[]float64](embedCacheSize, 0)
+	})
+	q.Text = strings.TrimSpace(q.Text)
+	q.Weights = roundWeights(q.Weights)
 	if q.Days == 0 {
 		q.Days = RecentDays
-	}
-	if q.Days < 1 || q.Days > RecentDays {
-		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", RecentDays)}
 	}
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
 		return Response{}, err
+	}
+	version := s.Archive.Version()
+	key := resultsKey(uid, v.Sub.IndexVersion, version, q)
+	if res, ok := s.results.get(key, t0); ok {
+		res.Cached, res.TookMs = true, time.Since(t0).Milliseconds()
+		return res, nil
+	}
+	res, err := s.search(ctx, v, q)
+	if err != nil {
+		return res, err
+	}
+	res.IndexVersion = version
+	s.results.put(key, res, t0)
+	res.TookMs = time.Since(t0).Milliseconds()
+	return res, nil
+}
+
+// embedQuery embeds text once per normalised text.
+func (s *Service) embedQuery(ctx context.Context, text string) ([]float64, error) {
+	key := normText(text)
+	if v, ok := s.vectors.get(key, time.Time{}); ok {
+		return v, nil
+	}
+	vs, err := s.Embed.Embed(ctx, []string{text})
+	if err != nil {
+		return nil, err
+	}
+	if len(vs) != 1 {
+		return nil, fmt.Errorf("embed: %d vectors", len(vs))
+	}
+	s.vectors.put(key, vs[0], time.Time{})
+	return vs[0], nil
+}
+
+func (s *Service) search(ctx context.Context, v View, q Query) (Response, error) {
+	if q.Text == "" {
+		return Response{}, &core.Error{Code: "invalid", Message: "text is required"}
+	}
+	if q.Days < 1 || q.Days > RecentDays {
+		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", RecentDays)}
 	}
 	// Own spokes are valid weights for this owner's searches too.
 	set := core.ConceptSet(s.Concepts, v.Sub)
@@ -242,14 +314,11 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 			return Response{}, &core.Error{Code: "invalid", Message: err.Error()}
 		}
 	}
-	vs, err := s.Embed.Embed(ctx, []string{q.Text})
+	qvec, err := s.embedQuery(ctx, q.Text)
 	if err != nil {
 		return Response{}, err
 	}
-	if len(vs) != 1 {
-		return Response{}, fmt.Errorf("embed: %d vectors", len(vs))
-	}
-	base, qv := vs[0], vs[0]
+	base, qv := qvec, qvec
 	if set != nil {
 		qv, _ = set.Steer(base, q.Weights)
 	}
@@ -277,15 +346,16 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		r.RoleTypes = *q.RoleTypes
 		rules = &r
 	}
+	bulletIDs := v.BulletIDs()
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{}}
 	vecs := map[string][]float64{}
 	if set != nil {
 		res.SpokeIDs = set.IDs()
 		d := set.SubDots(base)
 		res.Dots = &d
-		for _, j := range jobs {
-			vecs[j.EventID] = j.Vector
-		}
+	}
+	for _, j := range jobs {
+		vecs[j.EventID] = j.Vector
 	}
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
@@ -299,16 +369,27 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 			res.Hidden++
 			continue
 		}
-		if e := vecs[r.EventID]; len(e) == len(base) {
+		if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 			d := set.EventDots(e, base)
 			r.Dots = &d
 			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
+		}
+		if e := vecs[r.EventID]; len(e) == len(base) {
+			r.EvidenceScore, r.Evidence = core.Evidence(e, v.BulletVecs, bulletIDs)
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
 			res.Older = append(res.Older, r)
 		} else {
 			res.Results = append(res.Results, r)
 		}
+	}
+	// JR-67: the best shown jobs are ordered by evidence (removed ones,
+	// listed with all, keep their place).
+	if bulletIDs != nil {
+		shown := func(r Result) bool { return r.Outcome != OutcomeRemoved }
+		ev := func(r Result) float64 { return r.EvidenceScore }
+		core.ReorderByEvidence(res.Results, shown, ev)
+		core.ReorderByEvidence(res.Older, shown, ev)
 	}
 	return res, nil
 }

@@ -453,6 +453,14 @@ func (a *Archive) get(ctx context.Context, name string) (Job, error) {
 	return j, err
 }
 
+// Version moves whenever the archive changes (a Put); answers computed
+// from it can be cached against it. The api is the only writer.
+func (a *Archive) Version() uint64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.gen
+}
+
 // Mean is the mean vector of the open, non-junk jobs that arrived in the
 // last days days: the centre the relevance gate (core.Gate) measures from.
 // It reuses Recent's shared scan and is kept until a Put.

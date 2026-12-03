@@ -24,9 +24,21 @@ export function basisOf(ids: string[] | undefined, sub: SubDots | undefined, ite
   return Array.isArray(ids) && ids.length && sub && Array.isArray(sub.bd) && Array.isArray(sub.dd) && items.some((x) => x.dots) ? { ids, sub } : null;
 }
 
+/** JR-67: the api ranks the top 100 by CV evidence. A drag must not undo that: those 100 (the first 100 of the order the api
+ *  sent) stay sorted by evidence_score; only what is beyond them is ordered by the rescored score. */
+export const EVIDENCE_TOP = 100;
+export function keepEvidenceOrder<T extends { score: number; evidence_score?: number }>(sent: T[], rescored: T[]): T[] {
+  if (!sent.some((x) => x.evidence_score !== undefined)) return rescored.sort((a, c) => c.score - a.score);
+  const byId = new Map(sent.map((x, i) => [x, rescored[i]] as const));
+  const head = sent.slice(0, EVIDENCE_TOP).map((x) => byId.get(x)!);
+  const tail = sent.slice(EVIDENCE_TOP).map((x) => byId.get(x)!);
+  const ev = (x: T) => x.evidence_score ?? -Infinity;
+  return [...head.sort((a, c) => ev(c) - ev(a) || c.score - a.score), ...tail.sort((a, c) => c.score - a.score)];
+}
+
 /** Inbox items at weights `w`, best first. Base parts (cv, target) keep their split; each dial's part is w_i·(e·d_i)/Z. */
 export function rerankInbox(items: InboxItem[], b: Basis, w: Weights): InboxItem[] {
-  return items
+  return keepEvidenceOrder(items, items
     .map((it) => {
       if (!it.dots) return it;
       const r = rescore(b.ids, b.sub, it.dots, w);
@@ -37,18 +49,16 @@ export function rerankInbox(items: InboxItem[], b: Basis, w: Weights): InboxItem
       if (!Object.keys(contributions).length) contributions.base = r.contributions.base;
       for (const id of b.ids) if (id in r.contributions) contributions[id] = r.contributions[id];
       return { ...it, score: r.score, contributions };
-    })
-    .sort((a, c) => c.score - a.score);
+    }));
 }
 
 /** Search hits at weights `w`: new score, gap and above/below outcome (removed, closed and delivered stay as they are). */
 export function rerankHits(hits: SearchHit[], b: Basis, w: Weights): SearchHit[] {
-  return hits
+  return keepEvidenceOrder(hits, hits
     .map((h) => {
       if (!h.dots) return h;
       const score = rescore(b.ids, b.sub, h.dots, w).score;
       const outcome: SearchHit["outcome"] = h.outcome === "above_bar" || h.outcome === "below_bar" ? (score >= h.bar ? "above_bar" : "below_bar") : h.outcome;
       return { ...h, score, gap: score - h.bar, outcome };
-    })
-    .sort((a, c) => c.score - a.score);
+    }));
 }

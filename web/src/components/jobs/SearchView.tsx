@@ -15,6 +15,7 @@ import { WhatIfPanel } from "../whatif/WhatIfPanel";
 import { NextSkills } from "../whatif/NextSkills";
 import { SearchError, SearchProgress, SkeletonRows } from "./SearchProgress";
 import { RoleChips } from "./RoleChips";
+import { clock, getCached, newSince, putCached, searchKey } from "../../lib/searchcache";
 import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 import type { RoleType } from "../../lib/roletype";
 
@@ -48,7 +49,9 @@ export function SearchView() {
   const [w, setW] = useState<Weights>({});
   const wRef = useRef(w);
   wRef.current = w;
-  const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string }>({ state: "idle" });
+  const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string; refreshing?: boolean }>({ state: "idle" });
+  // Jobs the background refresh found since the last answer: ids to mark, and when that answer was made.
+  const [fresh, setFresh] = useState<{ ids: Set<string>; since: number } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [liveW, setLiveW] = useState<Weights | null>(null);
   const ticked = useRef(0);
@@ -67,13 +70,26 @@ export function SearchView() {
 
   const run = async (q = text, d = days, weights = wRef.current, everything = showAll) => {
     const n = ++seq.current;
-    setRes((r) => ({ ...r, state: "loading" }));
+    const body = { text: q, weights, days: Number(d), all: everything, ...(rolesRef.current ? { role_types: rolesRef.current } : {}) };
+    const key = searchKey(body);
+    // Stale-while-revalidate: the last answer to this question shows at once; only a cold search shows the loader.
+    const hit = getCached(key);
+    setFresh(null);
+    if (hit) { setLiveW(null); setRes({ state: "ready", data: hit.data, asked: q, refreshing: true }); setSel((s) => (hit.data.results.some((h) => h.event_id === s) ? s : hit.data.results[0]?.event_id ?? null)); }
+    else setRes((r) => ({ ...r, state: "loading", refreshing: false }));
     try {
-      const data = await api.search({ text: q, weights, days: Number(d), all: everything, ...(rolesRef.current ? { role_types: rolesRef.current } : {}) });
+      const data = await api.search(body);
       // Only the newest request may land; an older, slower one must not overwrite it.
-      if (n === seq.current) { sounds.ladderReady(innerWidth / 2); setLiveW(null); setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
+      if (n === seq.current) {
+        putCached(key, data);
+        const added = hit ? newSince(hit.data, data) : [];
+        if (added.length) { sounds.jobArrived(added[0].score, innerWidth / 2); setFresh({ ids: new Set(added.map((h) => h.event_id)), since: hit!.at }); }
+        else if (!hit) sounds.ladderReady(innerWidth / 2);
+        setLiveW(null); setRes({ state: "ready", data, asked: q });
+        setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null));
+      }
     } catch (e) {
-      if (n === seq.current) setRes({ state: "error", message: e instanceof Error ? e.message : "Search failed." });
+      if (n === seq.current) setRes(hit ? { state: "ready", data: hit.data, asked: q } : { state: "error", message: e instanceof Error ? e.message : "Search failed." });
     }
   };
   // Start from the target role, so the page has something to show. With no role set there is nothing to ask yet:
@@ -137,7 +153,7 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
             </p>
             <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
@@ -146,10 +162,13 @@ export function SearchView() {
           <div {...tabPanelProps("search", "results")} hidden={tab !== "results"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {res.state === "error" ? <SearchError message={res.message} onRetry={() => void run()} />
               : <>
-                {res.state === "loading" && <SearchProgress days={Number(days)} asked={text.trim()} />}
+                {fresh && <p role="status" className="swap-in t-body m-0 mb-2 border bg-panel px-3 py-2" style={{ borderColor: "var(--match)" }} data-testid="new-since">
+                  <span className="pill match t-label mr-2">New</span>{fresh.ids.size} new since {clock(fresh.since)}, marked below.
+                </p>}
+                {res.state === "loading" && !res.refreshing && <SearchProgress days={Number(days)} asked={text.trim()} />}
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
-                <Results hits={hits} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
+                <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
                 {older.length > 0 && (
                   <>
                     <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
@@ -195,7 +214,7 @@ export function outcomeText(h: Judged): string {
 }
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
-function Results({ hits, sel, onSelect, by, older, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Your rules to Show all to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string }) {
+function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Your rules to Show all to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string; fresh?: Set<string> }) {
   const ref = useRef<HTMLTableElement>(null);
   useFlip(ref, hits.map((h) => h.event_id).join(","));
   if (hits.length === 0) return <p className="t-body m-0 max-w-[52ch]">{empty}</p>;
@@ -205,7 +224,7 @@ function Results({ hits, sel, onSelect, by, older, empty = "No postings fit that
       <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
-          <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel}>
+          <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel} data-new={fresh?.has(h.event_id) || undefined}>
             <td className="r t-data align-top pt-3">{h.score.toFixed(2)}</td>
             <td className="t-body max-w-[560px] whitespace-normal py-2">
               <span className="flex items-start gap-2">

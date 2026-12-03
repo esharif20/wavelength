@@ -1,4 +1,4 @@
-import type { SpokePreview } from "./jobtypes";
+import type { ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
@@ -40,6 +40,10 @@ export interface JobsApi {
   cvPdf(): Promise<{ pdf_url: string; pages: number }>;
   /** JR-20: recent job events with their outcome, plus the sources' sweep status. */
   activity(): Promise<Activity>;
+  /** JR-69: today's funnel counts from the api. */
+  activitySummary(): Promise<ActivitySummary>;
+  /** JR-69: tell the api a removal was wrong (feeds the owner's labelled set). */
+  label(eventId: string, verdict: LabelVerdict): Promise<void>;
   /** JR-20: exact scores for a query over the last `days` of jobs, with outcomes. */
   search(b: SearchRequest): Promise<SearchResult>;
   /** JR-20: owner-only ingest tick, at most one per 5 minutes. */
@@ -171,6 +175,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
     cvPdf: () => call("POST", "/profile/cv/pdf"),
     activity: () => call<Activity>("GET", "/activity").then(normActivity),
+    activitySummary: () => call<ActivitySummary>("GET", "/activity/summary").then((s) => ({ ...s, removed_by_reason: s.removed_by_reason ?? {} })),
+    label: (event_id, verdict) => call("POST", "/labels", { event_id, verdict }),
     search: (b) => call<SearchResult>("POST", "/search", b).then(normSearch),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),

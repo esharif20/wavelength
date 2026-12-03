@@ -54,3 +54,19 @@ describe("items without a stored vector", () => {
     expect(out.find((x) => x.event_id === bare.event_id)!.score).toBe(0.123);
   });
 });
+
+import { keepEvidenceOrder } from "./live";
+describe("keepEvidenceOrder (JR-67)", () => {
+  it("keeps the first 100 sorted by evidence, and orders only the rest by the new score", () => {
+    const sent = Array.from({ length: 103 }, (_, i) => ({ id: i, score: 0, evidence_score: 1 - i / 200 }));
+    // A drag rescored everything, flipping the scores: the last items now score best.
+    const rescored = sent.map((x) => ({ ...x, score: x.id }));
+    const out = keepEvidenceOrder(sent, rescored);
+    expect(out.slice(0, 100).map((x) => x.id)).toEqual(Array.from({ length: 100 }, (_, i) => i));
+    expect(out.slice(100).map((x) => x.id)).toEqual([102, 101, 100]);
+  });
+  it("is a plain re-rank when the api sent no evidence", () => {
+    const sent = [{ score: 1 }, { score: 2 }];
+    expect(keepEvidenceOrder(sent, sent.map((x) => ({ score: x.score * -1 }))).map((x) => x.score)).toEqual([-1, -2]);
+  });
+});

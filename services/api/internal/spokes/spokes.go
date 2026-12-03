@@ -141,6 +141,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	// which has no gate) are hidden here when the gate refuses them.
 	// Jobs the owner captured (FromLinkedIn) are theirs and always shown.
 	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
+	bulletIDs := v.BulletIDs()
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
 	dot := func(items []core.InboxItem, filter bool) []core.InboxItem {
@@ -154,6 +155,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 				ed := v.Set.EventDots(e, v.Base)
 				it.Dots = &ed
 				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
+				it.EvidenceScore, it.Evidence = core.Evidence(e, v.BulletVecs, bulletIDs)
 			}
 			out = append(out, it)
 		}
@@ -163,6 +165,14 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	in.Below.Items = dot(in.Below.Items, true)
 	in.Older.Items = dot(in.Older.Items, true)
 	in.FromLinkedIn.Items = dot(in.FromLinkedIn.Items, false)
+	// JR-67: the best picks are ordered by evidence; the alert and
+	// captured groups keep their own order.
+	if bulletIDs != nil {
+		all := func(core.InboxItem) bool { return true }
+		ev := func(it core.InboxItem) float64 { return it.EvidenceScore }
+		core.ReorderByEvidence(in.Top, all, ev)
+		core.ReorderByEvidence(in.Older.Items, all, ev)
+	}
 	return nil
 }
 
