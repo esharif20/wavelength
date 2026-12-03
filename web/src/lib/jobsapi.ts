@@ -1,4 +1,7 @@
-import type { Call } from "./api";
+import type { Call, OpenStream } from "./api";
+import type { CoverEvent, Dials } from "./cover";
+import { coverSource } from "./coverstream";
+import type { TasteResult, WhatIfResult } from "./whatif";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
@@ -27,14 +30,26 @@ export interface JobsApi {
   watchCompany(companyId: string): Promise<void>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
   watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
+  /** JR-26: jobs that would cross the bar with one more bullet naming each skill. */
+  whatIf(skills: string[]): Promise<WhatIfResult>;
+  /** JR-26: kept vs skipped per dial, with proposed weight changes. */
+  taste(): Promise<TasteResult>;
+  /** JR-24: the cover note for a job, streamed from `fromSentence` (the shown text is kept). */
+  cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
 }
 
 const enc = encodeURIComponent;
 
-export function createJobsApi(call: Call): JobsApi {
+export function createJobsApi(call: Call, open?: OpenStream): JobsApi {
   return {
+    whatIf: (skills) => call("POST", "/whatif", { skills }),
+    taste: () => call("GET", "/taste"),
+    cover: (id, dials, shown, from, signal) => {
+      if (!open) throw new Error("No stream opener for the cover note.");
+      return coverSource(open, id, dials, shown, from, signal);
+    },
     uploadCv: (tex) => call("POST", "/profile/cv", { tex }),
     getProfile: () => call("GET", "/profile"),
     patchProfile: (b) => call("PATCH", "/profile", b),

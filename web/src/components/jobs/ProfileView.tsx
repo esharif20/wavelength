@@ -6,6 +6,7 @@ import { Arrow, Upload } from "../shell/Icons";
 import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
+import { TastePanel } from "../taste/TastePanel";
 
 export function ProfileView() {
   const { profile } = useJobs();
@@ -30,8 +31,22 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <Aim p={p} /> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><Aim p={p} /><Taste /></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
+    </div>
+  );
+}
+
+/** ui2's Taste mirror (GET /taste); accepting a proposal moves that dial on the profile. */
+function Taste() {
+  const { api, profile, setProfile } = useJobs();
+  const p = profile.state === "ready" ? profile.data : null;
+  return (
+    <div className="border-t" style={{ borderColor: "var(--line-soft)" }}>
+      <TastePanel load={() => api.taste()} accept={async (x) => {
+        const r = await api.patchProfile({ weights: { ...(p?.weights ?? {}), [x.concept]: x.to } });
+        setProfile(r.profile);
+      }} />
     </div>
   );
 }
