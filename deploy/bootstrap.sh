@@ -50,7 +50,7 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 
@@ -88,6 +88,7 @@ project_role "$(sa ingest)" roles/datastore.user
 # api publishes a shortlisted job for tailoring and a pasted job onto
 # events.raw, and POST /check-now runs the ingest-tick Scheduler job.
 topic_pub tailor.requests "$(sa api)"
+topic_pub profile.fill "$(sa api)"
 topic_pub events.raw "$(sa api)"
 project_role "$(sa api)" roles/cloudscheduler.jobRunner
 # api sends web push notifications through FCM (JR-32a).

@@ -197,17 +197,50 @@ func TestCVUploadFillsInbox(t *testing.T) {
 	if ds, _ := h.e.Store.ListDeliveries(context.Background(), v.Sub.ID, 10); len(ds) != 0 {
 		t.Fatalf("dry run delivered %d", len(ds))
 	}
+	// The upload only queues the fill; the push runs it (the api's CPU is
+	// throttled after a reply). Requirement fit is left for the inbox.
+	if err := h.e.Blob.Put(context.Background(), "archive/jobs/j1.json",
+		[]byte(`{"event_id":"j1","requirements":["Go services","Kubernetes"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	var queued [][]byte
+	h.srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
+		return nil, httpapi.QueueFill(ctx, pubFunc(func(b []byte) { queued = append(queued, b) }), uid)
+	}
 	var p store.Profile
 	h.mustJSON(h.do("POST", "/profile/cv", cv, creds{user: "alice"}), 200, &p)
-	if p.FillStats == nil || p.FillStats.Picked != 1 || p.FillStats.Open != 1 {
-		t.Fatalf("fill_stats %+v", p.FillStats)
+	if len(queued) != 1 {
+		t.Fatalf("queued %d", len(queued))
+	}
+	if ds, _ := h.e.Store.ListDeliveries(context.Background(), p.SubID, 10); len(ds) != 0 {
+		t.Fatalf("upload delivered %d before the push", len(ds))
+	}
+	for i := 0; i < 2; i++ { // a redelivery adds nothing
+		if w := h.do("POST", "/push/fill", jobPush(string(queued[0])), creds{}); w.Code != 204 {
+			t.Fatalf("push fill: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := h.do("POST", "/push/fill", jobPush(`{"uid":""}`), creds{}); w.Code != 204 {
+		t.Fatalf("malformed must be acked: %d", w.Code)
 	}
 	ds, err := h.e.Store.ListDeliveries(context.Background(), p.SubID, 10)
-	if err != nil || len(ds) != 1 || ds[0].EventID != "j1" {
+	if err != nil || len(ds) != 1 || ds[0].EventID != "j1" || len(ds[0].RequirementFit) != 0 {
 		t.Fatalf("%+v %v", ds, err)
 	}
+	got, _ := h.e.Store.GetProfile(context.Background(), "alice")
+	if got.FillStats == nil || got.FillStats.Picked != 1 {
+		t.Fatalf("fill_stats %+v", got.FillStats)
+	}
 	w := h.do("GET", "/inbox", nil, creds{user: "alice"})
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"j1"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"j1"`) || !strings.Contains(w.Body.String(), `"Kubernetes"`) {
 		t.Fatalf("inbox %d %s", w.Code, w.Body)
 	}
+	d, _ := h.e.Store.GetDelivery(context.Background(), ds[0].ID)
+	if len(d.RequirementFit) != 2 {
+		t.Fatalf("fit not stored: %+v", d.RequirementFit)
+	}
 }
+
+type pubFunc func([]byte)
+
+func (f pubFunc) Publish(_ context.Context, b []byte) error { f(b); return nil }

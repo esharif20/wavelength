@@ -1,10 +1,14 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
-	"github.com/esharif20/wavelength/services/api/internal/fill"
 	"log/slog"
 	"net/http"
+
+	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/fill"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
@@ -95,6 +99,9 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 	})
 	m.HandleFunc("POST /push/job-vectors", j.pushJobVector(s))
 	m.HandleFunc("POST /push/signals", j.pushSignals(s))
+	if j.Fill != nil {
+		m.HandleFunc("POST /push/fill", j.pushFill(s))
+	}
 	// Cloud Scheduler calls this after each ingest tick slot (as PUSH_SA,
 	// the /admin/expire check); the owner may call it too.
 	m.HandleFunc("POST /admin/pack-jobs", func(w http.ResponseWriter, r *http.Request) {
@@ -197,4 +204,55 @@ type rawJSON []byte
 func (r *rawJSON) UnmarshalJSON(b []byte) error {
 	*r = append((*r)[:0], b...)
 	return nil
+}
+
+// Publisher sends one Pub/Sub message.
+type Publisher interface {
+	Publish(ctx context.Context, data []byte) error
+}
+
+type fillRequest struct {
+	UID string `json:"uid"`
+}
+
+// QueueFill asks for uid's inbox fill (JR-41) on the profile.fill topic.
+func QueueFill(ctx context.Context, p Publisher, uid string) error {
+	b, _ := json.Marshal(fillRequest{UID: uid})
+	return p.Publish(ctx, b)
+}
+
+// pushFill runs one queued inbox fill. A malformed message or a profile
+// that is gone is acked (retrying cannot help); any other failure is 503 so
+// Pub/Sub retries, which is safe as the fill skips jobs already delivered.
+func (j *JobsRoutes) pushFill(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Push.Check(r); err != nil {
+			fail(w, "unauthenticated", "push token rejected")
+			return
+		}
+		var env struct {
+			Message struct {
+				Data      string `json:"data"`
+				MessageID string `json:"messageId"`
+			} `json:"message"`
+		}
+		var req fillRequest
+		if err := decodePush(r, &env.Message.Data, &env, &req); err != nil || req.UID == "" {
+			slog.Error("dropping malformed fill message", "message_id", env.Message.MessageID)
+			w.WriteHeader(204)
+			return
+		}
+		res, err := j.Fill.Run(r.Context(), req.UID, true)
+		var ce *core.Error
+		switch {
+		case errors.As(err, &ce) && ce.Code == "not_found":
+			w.WriteHeader(204)
+		case err != nil:
+			slog.Warn("fill failed, will retry", "message_id", env.Message.MessageID, "err", err)
+			w.WriteHeader(503)
+		default:
+			slog.Info("fill done", "open", res.Stats.Open, "passed_rules", res.Stats.PassedRules, "above_bar", res.Stats.AboveBar, "picked", res.Stats.Picked, "delivered", res.Delivered)
+			w.WriteHeader(204)
+		}
+	}
 }

@@ -123,6 +123,11 @@ func (f Firestore) SetFeedback(ctx context.Context, id string, v int) error {
 	return mapErr(err)
 }
 
+func (f Firestore) SetRequirementFit(ctx context.Context, id string, fit []RequirementFit) error {
+	_, err := f.C.Collection("deliveries").Doc(id).Update(ctx, []firestore.Update{{Path: "requirement_fit", Value: fit}})
+	return mapErr(err)
+}
+
 func (f Firestore) DeleteDeliveries(ctx context.Context, subID, owner string) (int, error) {
 	n := 0
 	bw := f.C.BulkWriter(ctx)

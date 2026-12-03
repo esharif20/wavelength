@@ -181,6 +181,8 @@ func main() {
 	defer eventsTopic.Stop()
 	tailorTopic := ps.Publisher(env("TAILOR_TOPIC", "tailor.requests"))
 	defer tailorTopic.Stop()
+	fillTopic := ps.Publisher(env("FILL_TOPIC", "profile.fill"))
+	defer fillTopic.Stop()
 
 	concepts, err := steer.Load(env("CONCEPTS_DIR", "/concepts"))
 	if err != nil {
@@ -315,12 +317,10 @@ func main() {
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now},
 		}
+		// The fill runs as its own push request (POST /push/fill), so the
+		// upload replies at once; the inbox polls until the picks land.
 		srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
-			res, err := jobs.Fill.Run(ctx, uid, true)
-			if err != nil {
-				return nil, err
-			}
-			return &res.Stats, nil
+			return nil, httpapi.QueueFill(ctx, psPublisher{fillTopic}, uid)
 		}
 		srv.Extra = append(srv.Extra, jobs.Register)
 	}

@@ -289,6 +289,7 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Score > items[j].Score })
 	n := min(p.DailyCap, len(items))
+	s.lazyFits(ctx, uid, items[:n])
 	in.Top = append(in.Top, items[:n]...)
 	in.Below.Items = append(in.Below.Items, items[n:]...)
 	in.Below.Count = len(in.Below.Items)
