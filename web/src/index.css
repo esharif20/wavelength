@@ -568,3 +568,16 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .tour-hole { position: fixed; border-radius: var(--r-struct); box-shadow: 0 0 0 2px var(--active), 0 0 0 100vmax color-mix(in oklab, var(--ink-strong) 40%, transparent); transition: left var(--d-swap) var(--ease-out), top var(--d-swap) var(--ease-out), width var(--d-swap) var(--ease-out), height var(--d-swap) var(--ease-out); }
 .tour-card { position: fixed; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); animation: enter var(--d-swap) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } .tour-card { animation: fade-in 120ms linear both; } }
+
+/* Responsive P0 (#1, #2). Phone: the dock's controls get a row of their own (nothing prints over anything), and Search leads with the
+   query, lets the results grow with the page (no box inside the page), and keeps Market last. */
+@media (max-width: 899px) {
+  .dock-head > div { margin-left: 0; width: 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .dock-head .seg { flex: 1 1 100%; }
+  .dock-head .seg [role="radio"] { white-space: nowrap; flex: 1 0 auto; }
+  .bench.search > .a-list { order: 1; }
+  .bench.search > .a-stage { order: 2; height: auto; min-height: 240px; overflow: visible; }
+  .bench.search > .a-details { order: 3; }
+  .bench.search > .a-dock { order: 4; max-height: none; }
+  .bench.search .a-stage .scroll { overflow: visible; max-height: none; flex: none; }
+}
