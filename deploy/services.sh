@@ -73,11 +73,13 @@ deploy_service() {
       # /tick polls job boards for up to TICK_BUDGET and the daily Workable
       # feed download can run past it, so the request timeout is 15 min.
       ENV_EXTRA="|EVENTS_TOPIC=events.raw|SIGNALS_TOPIC=signals|SNAPSHOT_EVENTS=/snapshot/events.jsonl|TICK_BUDGET=4m"
+      # Two instances so a Lab replay is not queued behind a tick, which
+      # pins one instance's CPU; a Firestore lease keeps one tick at a time.
       # Companies House filings are read only once its key is a secret.
       ch=()
       g secrets describe COMPANIES_HOUSE_API_KEY >/dev/null 2>&1 &&
         ch=(--set-secrets COMPANIES_HOUSE_API_KEY=COMPANIES_HOUSE_API_KEY:latest)
-      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 10 --timeout 900 \
+      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 10 --timeout 900 \
         $(gcs_mount snapshot assets/snapshot /snapshot) ${ch[@]+"${ch[@]}"}
       ;;
     latex)

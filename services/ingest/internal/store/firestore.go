@@ -259,3 +259,60 @@ func (e Events) Put(ctx context.Context, s pipeline.Stored) error {
 	}, firestore.MergeAll)
 	return err
 }
+
+// TickLease lets one tick run at a time across ingest instances. The lease
+// is ingest_runtime/tick; it lapses at until, so a crashed instance cannot
+// hold it past one tick's time limit.
+type TickLease struct{ C *firestore.Client }
+
+type leaseDoc struct {
+	Holder string    `firestore:"holder"`
+	Until  time.Time `firestore:"until"`
+}
+
+func (l TickLease) ref() *firestore.DocumentRef { return l.C.Collection("ingest_runtime").Doc("tick") }
+
+// Acquire takes the lease for holder until now+ttl unless someone else
+// holds a live one.
+func (l TickLease) Acquire(ctx context.Context, holder string, ttl time.Duration) (bool, error) {
+	got := false
+	err := l.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		got = false
+		var d leaseDoc
+		snap, err := tx.Get(l.ref())
+		switch {
+		case status.Code(err) == codes.NotFound:
+		case err != nil:
+			return err
+		default:
+			if err := snap.DataTo(&d); err != nil {
+				return err
+			}
+		}
+		now := time.Now()
+		if d.Holder != "" && d.Holder != holder && now.Before(d.Until) {
+			return nil
+		}
+		got = true
+		return tx.Set(l.ref(), leaseDoc{Holder: holder, Until: now.Add(ttl)})
+	})
+	return got, err
+}
+
+// Release ends holder's lease; a lease someone else took is left alone.
+func (l TickLease) Release(ctx context.Context, holder string) error {
+	return l.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(l.ref())
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return nil
+			}
+			return err
+		}
+		var d leaseDoc
+		if err := snap.DataTo(&d); err != nil || d.Holder != holder {
+			return err
+		}
+		return tx.Delete(l.ref())
+	})
+}
