@@ -34,6 +34,9 @@ export interface JobsApi {
   watchedCompanies(): Promise<string[]>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
   watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
+  /** JR-32a: register this browser's FCM token for push. */
+  addPushDevice(token: string): Promise<void>;
+  removePushDevice(token: string): Promise<void>;
   /** JR-27: a new secret calendar feed of my deadlines (rotates any old one). */
   calendarToken(): Promise<{ token: string; path: string }>;
   /** JR-27: turn the feed off. */
@@ -56,6 +59,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
   return {
     base,
     calendarToken: () => call("POST", "/calendar/token"),
+    addPushDevice: (fcm_token) => call("POST", "/push/devices", { fcm_token }),
+    removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
     whatIf: (skills) => call("POST", "/whatif", { skills }),
     taste: () => call("GET", "/taste"),
