@@ -110,10 +110,10 @@ func (s *Service) embedBullets(ctx context.Context, bs []store.Bullet) ([][]floa
 	return vs, cv, nil
 }
 
-// mixBase is the profile subscription's base vector:
+// MixBase is the profile subscription's base vector:
 // normalize((1−stretch)·cv + stretch·target), where cv is the normalised
 // mean of the bullet vectors. Without a target it is cv.
-func mixBase(cv, target []float64, stretch float64) []float64 {
+func MixBase(cv, target []float64, stretch float64) []float64 {
 	if target == nil {
 		stretch = 0
 	}
@@ -298,7 +298,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 		}
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
-	if _, err := s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), createSub); err != nil {
+	if _, err := s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), createSub); err != nil {
 		return p, err
 	}
 	p.Status = "ready"
@@ -455,7 +455,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	}
 	p.LastActiveAt = s.now().UTC()
 	sub.Text, sub.Weights, sub.Threshold, sub.Stretch = subText(p), p.Weights, p.Threshold, p.Stretch
-	sub, err = s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), false)
+	sub, err = s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), false)
 	if err != nil {
 		return p, 0, err
 	}

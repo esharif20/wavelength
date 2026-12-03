@@ -86,7 +86,9 @@ func (s *Service) RenderTailoring(ctx context.Context, uid, eventID string, choi
 	if err := s.Blob.Put(ctx, key, pdf); err != nil {
 		return res, err
 	}
-	if _, err := s.Store.GetProfile(ctx, uid); errors.Is(err, store.ErrNotFound) {
+	// A profile marked deleting counts as gone: its cascade may already have
+	// removed private/{uid}/, so this PDF would outlive it.
+	if p, err := s.Store.GetProfile(ctx, uid); errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
 		if derr := s.Blob.Delete(ctx, key); derr != nil {
 			return res, derr
 		}

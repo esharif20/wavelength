@@ -4,6 +4,7 @@ import math
 import re
 
 import cvparse
+from deps import LatexError
 import tailoring
 from llm import LLMError
 
@@ -34,6 +35,16 @@ class MemStore:
         for k, v in fields.items():  # Firestore's merge=True merges nested maps key by key
             doc[k] = {**doc[k], **v} if isinstance(v, dict) and isinstance(doc.get(k), dict) else v
         return True
+
+    def claim_tailoring(self, uid, doc_id, data, now, lease):
+        from deps import live_lease
+        p = self.get_profile(uid)
+        if p is None or p.get("status") == "deleting":
+            return "no_profile"
+        if live_lease(self.get_tailoring(doc_id), data, now):
+            return "leased"
+        self.docs["tailorings/" + doc_id] = {**data, "lease_until": now + lease}
+        return "ok"
 
     def set_application_state(self, doc_id, from_states, to):
         a = self.docs.get("applications/" + doc_id)
@@ -77,7 +88,15 @@ class FakeLatex:
         self.measured: list[str] = []
         self.compiled: list[str] = []
 
+    def _pdflatex(self, tex):
+        # Like pdflatex's default UTF-8 input: Latin-1 letters, quotes and dashes are fine;
+        # a symbol such as U+223C stops the run.
+        bad = [c for c in tex if ord(c) > 0x2000 and c not in "\u2013\u2014\u2018\u2019\u201c\u201d\u2026"]
+        if bad:
+            raise LatexError("compile_failed")
+
     def measure(self, tex, bullet_ids):
+        self._pdflatex(tex)
         self.measured.append(tex)
         close, _ = cvparse.brace_pass(tex)
         lines = {}
@@ -88,6 +107,7 @@ class FakeLatex:
         return {"pages": 1, "lines": {k: v for k, v in lines.items() if k in bullet_ids}, "overflow": False}
 
     def compile(self, tex):
+        self._pdflatex(tex)
         self.compiled.append(tex)
         return b"%PDF-1.5 fake"
 
@@ -111,6 +131,7 @@ class ScriptedLLM:
         self.short: dict[str, str] = {}
         self.calls: list[str] = []
         self.error: Exception | None = None
+        self.claim_reply = None
 
     def json(self, prompt, schema, system=""):
         import json as j
@@ -125,6 +146,8 @@ class ScriptedLLM:
             ] * 4} for b in data["bullets"]]}
         if system == tailoring.CLAIM_SYSTEM:
             self.calls.append("claims")
+            if self.claim_reply is not None:
+                return self.claim_reply(data)
             return {"checks": [{"key": p["key"], "supported": p["key"] not in self.fail_claims,
                                 "unsupported": ["x"] if p["key"] in self.fail_claims else []} for p in data]}
         if system == tailoring.SHORTEN_SYSTEM:

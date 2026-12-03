@@ -50,10 +50,16 @@ func TestJobsRoutesOwnerOnly(t *testing.T) {
 		{"GET", "/activity", nil},
 		{"GET", "/market", nil},
 		{"POST", "/check-now", nil},
+		{"POST", "/admin/pack-jobs", nil},
 	}
-	// Before a CV: not found. Sandbox: forbidden. Not signed in: 401.
+	// Before a CV: not found (packing needs no profile). Sandbox:
+	// forbidden. Not signed in: 401.
 	for _, rt := range routes {
-		if w := h.do(rt.method, rt.path, rt.body, creds{user: "alice"}); w.Code != 404 {
+		want := 404
+		if rt.path == "/admin/pack-jobs" {
+			want = 200
+		}
+		if w := h.do(rt.method, rt.path, rt.body, creds{user: "alice"}); w.Code != want {
 			t.Errorf("%s %s before CV: %d %s", rt.method, rt.path, w.Code, w.Body)
 		}
 		if w := h.do(rt.method, rt.path, rt.body, creds{sandbox: sbxTok}); w.Code != 403 {
@@ -115,6 +121,16 @@ func TestJobsRoutesEndToEnd(t *testing.T) {
 	}
 	if w := h.do("GET", "/market?scope=all", nil, creds{user: "alice"}); w.Code != 400 {
 		t.Fatalf("bad scope: %d", w.Code)
+	}
+
+	var packed struct{ Packed []string }
+	h.mustJSON(h.do("POST", "/admin/pack-jobs", nil, creds{user: "alice"}), 200, &packed)
+	if len(packed.Packed) != 1 {
+		t.Fatalf("packed %v", packed)
+	}
+	cold := &search.Archive{Blob: h.e.Blob, Lister: search.MemLister{Mem: h.e.Blob}, Now: h.e.Clock.Now}
+	if jobs, err := cold.Recent(context.Background(), 1); err != nil || len(jobs) != 1 {
+		t.Fatalf("after packing: %v %v", jobs, err)
 	}
 
 	h.mustJSON(h.do("POST", "/check-now", nil, creds{user: "alice"}), 202, nil)

@@ -39,6 +39,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/whatif"
 )
 
 func env(k, def string) string {
@@ -287,6 +288,15 @@ func main() {
 		srv.Extra = append(srv.Extra, jobs.Register)
 	}
 	// end JR-20
+	// JR-26 what-if and taste mirror (lane profile).
+	{
+		wi := &whatif.Service{
+			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: concepts},
+			Archive:  &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now},
+			Embed:    svc.Embed, Concepts: concepts, Store: svc.Store, Blob: st,
+		}
+		srv.Extra = append(srv.Extra, (&httpapi.WhatIfRoutes{Svc: wi}).Register)
+	}
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {

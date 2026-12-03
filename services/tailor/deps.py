@@ -18,6 +18,8 @@ class Store(Protocol):
     def put_tailoring(self, uid: str, doc_id: str, data: dict) -> bool: ...
     def set_application_state(self, doc_id: str, from_states: set[str], to: str) -> None: ...
     def merge_tailoring(self, uid: str, doc_id: str, fields: dict) -> bool: ...
+    def claim_tailoring(self, uid: str, doc_id: str, data: dict, now: dt.datetime,
+                        lease: dt.timedelta) -> str: ...
     def take_call(self, key: str, cap: int) -> bool: ...
 
 
@@ -36,6 +38,13 @@ class Latex(Protocol):
 
 class Guard(Protocol):
     def __call__(self, source_bullet: str, rewrite: str, job_text: str) -> dict: ...
+
+
+def live_lease(cur: dict | None, data: dict, now: dt.datetime) -> bool:
+    """A pending run for the same CV and job whose lease has not expired."""
+    return bool(cur) and cur.get("status") == "pending" and cur.get("cv_hash") == data["cv_hash"] \
+        and cur.get("job_hash") == data["job_hash"] and cur.get("lease_until") is not None \
+        and cur["lease_until"] > now
 
 
 class LatexError(RuntimeError):
@@ -143,6 +152,23 @@ class FirestoreStore:
                 return False
             t.set(ref, fields, merge=True)
             return True
+
+        return txn(self.db.transaction())
+
+    def claim_tailoring(self, uid, doc_id, data, now, lease):
+        prof = self.db.collection("profiles").document(uid)
+        ref = self.db.collection("tailorings").document(doc_id)
+
+        @self._fs.transactional
+        def txn(t):
+            p = prof.get(transaction=t)
+            if not p.exists or (p.to_dict() or {}).get("status") == "deleting":
+                return "no_profile"
+            cur = ref.get(transaction=t)
+            if live_lease(cur.to_dict() if cur.exists else None, data, now):
+                return "leased"
+            t.set(ref, {**data, "lease_until": now + lease})
+            return "ok"
 
         return txn(self.db.transaction())
 

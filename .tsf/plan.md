@@ -144,8 +144,8 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 # M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
-lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29 JR-26 JR-27
-lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24
+lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29
+lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24 JR-26 JR-27
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23
 lane ui2: JR-28 JR-25 JR-30
 skills ui2: frontend motion
@@ -221,3 +221,7 @@ JR-27 (jobs) Deadlines ICS: GET /calendar/{token}.ics (owner's secret token) wit
 JR-28 (ui, after JR-25) What-if and Taste Mirror panels (Market tab: add skills, see +N roles; Profile: proposed dial changes with add/drop preview, accept). Verify: vitest + build.
 JR-29 (jobs) POST /companies/{id}/watch and DELETE /companies/{id}/watch (owner): add/remove uid in companies.watched_by; the next tick polls that company's board. Search "Watch this" uses the existing POST /subscriptions {text, weights, threshold}.
 JR-30 (ui2; owns README.md, docs/results.md, docs/architecture/** for this issue) Docs for Job Radar: README leads with Job Radar (what it does in 3 lines, a 30-second demo path, the live link, screenshots of the job workbench/tailor editor/search/market taken from the mock build in light and dark), keeps Research Radar as the second radar; an architecture section that explains each distributed piece plainly (Pub/Sub topics and their consumers, semantic matching, shards + replicas + bounded-load placement, hedging/failover, idempotent delivery, index versions, scheduler ticks, windowed signal join, scale to zero) with measured numbers only (say "not measured" otherwise); docs/results.md gains the calibration summary (aggregate numbers only, no CV or job titles), steering spike verdict, LLM-judge failure, tick CPU; a new Excalidraw diagram docs/architecture/07-job-radar.excalidraw + .svg in the existing style (see docs/architecture/README.md and src/). Never include the owner's CV text, name, phone or email. Verify: links resolve (`grep -o '](docs[^)]*)' README.md` files exist), images render.
+
+- 2026-12-03: JR-26 and JR-27 moved jobs -> profile (profile lane free, jobs lane longest). Profile owns their new api packages and may add their route lines to jobs_routes.go.
+
+- JR-22 decisions (Lead, 2026-12-03): kind signal {signal{type,source,evidence_url,at}, company{id,name}} and kind hiring_soon {signals[], company}; hiring_soon goes straight to the companies watchers (companies.watched_by), as a Delivery with no score on their profile sub, reason "hiring_soon"; keep/shortlist of a job auto-watches its company. Jobs owns a small api package plus a push handler in jobs_routes.go. Companies House: fixtures until the owner gives a key.
