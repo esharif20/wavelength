@@ -102,5 +102,6 @@ test("dry run logs what it would send and sends and labels nothing", () => {
 
 test("refuses to run without an https api and a token", () => {
   assert.throws(() => load({ props: { WAVELENGTH_TOKEN: TOKEN, WAVELENGTH_API: "http://x" } }).ctx.run(), /WAVELENGTH_API/);
-  assert.throws(() => load({ props: { WAVELENGTH_API: "https://x" } }).ctx.run(), /WAVELENGTH_TOKEN/);
+  // No token and no identity token (the fake has no getIdentityToken): keyless setup is not done.
+  assert.throws(() => load({ props: { WAVELENGTH_API: "https://x" } }).ctx.run(), /Allow/);
 });

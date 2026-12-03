@@ -20,7 +20,11 @@ type Mem struct {
 	evs   map[string]Event
 	runs  map[string]Run
 	profs map[string]Profile
-	apps  map[string]Application
+	// addrs is email_addresses: Gmail address -> the uid that claimed it.
+	addrs map[string]EmailClaim
+	// ReleaseFails makes the next n ReleaseEmailAddress calls fail (tests).
+	ReleaseFails int
+	apps         map[string]Application
 	// companies maps company id to the uids watching it.
 	companies    map[string]map[string]bool
 	devices      map[string]map[string]string // uid -> device id -> token

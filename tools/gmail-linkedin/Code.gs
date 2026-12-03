@@ -2,7 +2,9 @@
  * Wavelength: Gmail into Job Radar (JR-34 LinkedIn alerts, JR-70 recruiting mail).
  *
  * Runs in your own Gmail on a 15-minute time trigger, one copy per Gmail
- * account, each with its own token. Two jobs:
+ * account. No key to copy: each call carries the script's Google ID token
+ * (ScriptApp.getIdentityToken), which names the Gmail account it runs in,
+ * and Job Radar matches it to the address you added under Connections.
  *
  * 1. LinkedIn job alerts: mail from LinkedIn's two alert senders is POSTed as
  *    HTML to /jobs/email and labelled wavelength/sent.
@@ -25,15 +27,15 @@
  *
  * Scopes (pinned in appsscript.json): gmail.modify (read, add labels),
  * script.external_request (the POSTs), script.scriptapp (setup makes the
- * trigger), calendar (the Wavelength calendar). The token lives in Script
- * Properties.
+ * trigger), calendar (the Wavelength calendar), openid and userinfo.email
+ * (the ID token and the address in it).
  *
- * Setup: paste the token Job Radar shows into SETUP_TOKEN below, select
- * setup and press Run once. Then delete the token from this line again.
+ * Setup: open setup, press Run, then Allow. That is all.
  *
- * Script Properties (setup writes the first two):
- *   WAVELENGTH_TOKEN  this account's token from Connections > Add a Gmail account
+ * Script Properties (setup writes WAVELENGTH_API and MAIL_MODE):
  *   WAVELENGTH_API    the api base URL
+ *   WAVELENGTH_TOKEN  only for a script set up before keyless setup (a token
+ *                     from Connections); while it is set, it is sent instead
  *   DRY_RUN           "1" to log the alerts that would be sent and send nothing
  *   MAIL_MODE         dry | live | off (default dry)
  */
@@ -164,20 +166,70 @@ var MAIL_EXCLUDE_SENDERS = [
   'hello@tryexponent.com',
 ];
 
-/** Run once after pasting the token: stores it and makes the 15-minute trigger. */
+/** Open setup, Run, Allow: makes the 15-minute trigger and runs once. */
 function setup() {
   var token = String(SETUP_TOKEN || '').trim();
   var props = PropertiesService.getScriptProperties();
-  if (token.length < 40 && (props.getProperty('WAVELENGTH_TOKEN') || '').length < 40) {
-    throw new Error('Paste the token from Job Radar into SETUP_TOKEN at the top of this file, then Run setup again');
-  }
+  // A token pasted here is the old setup, kept working for one release.
   if (token.length >= 40) props.setProperty('WAVELENGTH_TOKEN', token);
   if (!props.getProperty('WAVELENGTH_API')) props.setProperty('WAVELENGTH_API', DEFAULT_API);
   if (!props.getProperty('MAIL_MODE')) props.setProperty('MAIL_MODE', 'dry');
   var have = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'run'; });
   if (!have) ScriptApp.newTrigger('run').timeBased().everyMinutes(15).create();
-  Logger.log('wavelength: set up. Now delete the token from the SETUP_TOKEN line and Save. Mail mode: %s', props.getProperty('MAIL_MODE'));
-  return run();
+  var cfg = config_();
+  if (cfg.token.length >= 40) {
+    Logger.log('wavelength: set up. Mail mode: %s', cfg.mailMode);
+    return run();
+  }
+  // Keyless: ask Wavelength to connect this copy. The owner types the code
+  // below in Connections; until then every call is refused. Only the code
+  // is logged, never the sign-in token.
+  return pair_(cfg);
+}
+
+/** Sends a new pair code with this script's Google sign-in; logs the code. */
+function pair_(cfg) {
+  checkConfig_(cfg);
+  var code = pairCode_();
+  var res = UrlFetchApp.fetch(cfg.api + '/email-ingest/pair', {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify({ code: code }),
+    headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
+  });
+  var st = res.getResponseCode();
+  if (st === 429) throw new Error('Too many pair requests: wait 15 minutes, then run setup again');
+  if (st === 409) throw new Error('This Gmail account is already connected to a script: press Re-pair in Connections, then run setup again');
+  if (st === 401 || st === 403) throw new Error('Wavelength does not know this Gmail address: add it in Connections, then run setup again');
+  if (st !== 202) throw new Error('Pairing failed (HTTP ' + st + '): run setup again shortly');
+  Logger.log('Pair code %s · script fingerprint %s: approve it in Wavelength (Connections) within 15 minutes', code, fingerprint_());
+  return { pair: code };
+}
+
+/**
+ * Names this copy by the aud of its sign-in token (its Cloud project's OAuth
+ * client): the first 8 base32 characters of sha256(aud), as XXXX-XXXX. The
+ * api shows the same beside the pending request, so the owner approves only
+ * the script they just ran. Logs no part of the token.
+ */
+function fingerprint_() {
+  var part = ScriptApp.getIdentityToken().split('.')[1] || '';
+  while (part.length % 4) part += '=';
+  var aud = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(part)).getDataAsString('UTF-8')).aud;
+  if (Array.isArray(aud)) aud = aud[0];
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(aud || ''), Utilities.Charset.UTF_8);
+  var abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', out = '', bits = 0, n = 0;
+  for (var i = 0; i < bytes.length && out.length < 8; i++) {
+    n = (n << 8) | (bytes[i] & 255);
+    bits += 8;
+    while (bits >= 5 && out.length < 8) { bits -= 5; out += abc[(n >> bits) & 31]; }
+    n &= (1 << bits) - 1;
+  }
+  return out.slice(0, 4) + '-' + out.slice(4);
+}
+
+/** Six digits from a random UUID (Apps Script has no other secure source). */
+function pairCode_() {
+  var hex = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+  return String(parseInt(hex, 16) % 1000000 + 1000000).slice(1);
 }
 
 /** The trigger's entry point: alerts, recruiting mail, then calendar events. */
@@ -207,7 +259,27 @@ function config_() {
 
 function checkConfig_(cfg) {
   if (!/^https:\/\//.test(cfg.api)) throw new Error('Set WAVELENGTH_API (https://...) in Script Properties');
-  if (cfg.token.length < 40) throw new Error('Set WAVELENGTH_TOKEN: paste the token into SETUP_TOKEN and Run setup');
+  auth_(cfg);
+}
+
+/**
+ * The headers that say which account is calling: the Google ID token as
+ * Bearer, or, for a script set up with a token before keyless setup, that
+ * token. Neither is ever logged.
+ */
+function auth_(cfg) {
+  if (cfg.token.length >= 40) return { 'X-Wavelength-Token': cfg.token };
+  var id = '';
+  try { id = ScriptApp.getIdentityToken() || ''; } catch (e) { id = ''; }
+  if (!id) throw new Error('No Google sign-in for this script yet: open setup, press Run, then Allow');
+  return { Authorization: 'Bearer ' + id };
+}
+
+/** auth_ plus extra headers. */
+function headers_(cfg, extra) {
+  var h = auth_(cfg);
+  for (var k in extra || {}) h[k] = extra[k];
+  return h;
 }
 
 function sendAlerts_(cfg) {
@@ -236,7 +308,7 @@ function sendAlerts_(cfg) {
       payload: html,
       // When Gmail received the alert: the baseline time Wavelength's lead is
       // measured against.
-      headers: { 'X-Wavelength-Token': cfg.token, 'X-Wavelength-From': from, 'X-Wavelength-Date': receivedAt_(msg) },
+      headers: headers_(cfg, { 'X-Wavelength-From': from, 'X-Wavelength-Date': receivedAt_(msg) }),
       muteHttpExceptions: true,
       followRedirects: false,
     });
@@ -376,7 +448,7 @@ function sendMail_(cfg) {
       date: receivedAt_(msg),
       text: plainText_(msg.payload).slice(0, MAIL_MAX_TEXT),
     };
-    var headers = { 'X-Wavelength-Token': cfg.token };
+    var headers = headers_(cfg);
     if (mode === 'dry') headers['X-Wavelength-Dry-Run'] = '1';
     var res = UrlFetchApp.fetch(cfg.api + '/mail/events', {
       method: 'post',
@@ -413,7 +485,7 @@ function sendMail_(cfg) {
 function resendMail_(cfg, summary, done) {
   summary.resent = 0;
   var res = UrlFetchApp.fetch(cfg.api + '/mail/retry', {
-    method: 'get', headers: { 'X-Wavelength-Token': cfg.token }, muteHttpExceptions: true, followRedirects: false,
+    method: 'get', headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
   });
   if (res.getResponseCode() !== 200) return;
   var ids = (JSON.parse(res.getContentText()).message_ids || []).filter(function (id) { return done.indexOf(id) < 0; });
@@ -428,7 +500,7 @@ function resendMail_(cfg, summary, done) {
     var r = UrlFetchApp.fetch(cfg.api + '/mail/events', {
       method: 'post', contentType: 'application/json',
       payload: JSON.stringify({ message_id: id, from: from, subject: subject, date: receivedAt_(msg), text: plainText_(msg.payload).slice(0, MAIL_MAX_TEXT) }),
-      headers: { 'X-Wavelength-Token': cfg.token }, muteHttpExceptions: true, followRedirects: false,
+      headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
     });
     if (r.getResponseCode() >= 200 && r.getResponseCode() < 300) summary.resent++;
   });
@@ -471,7 +543,7 @@ function syncCalendar_(cfg) {
   checkConfig_(cfg);
   var summary = { writer: false, written: 0, deleted: 0, failed: 0 };
   var res = UrlFetchApp.fetch(cfg.api + '/mail/calendar', {
-    method: 'get', headers: { 'X-Wavelength-Token': cfg.token }, muteHttpExceptions: true, followRedirects: false,
+    method: 'get', headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
   });
   if (res.getResponseCode() !== 200) {
     Logger.log('calendar: HTTP %s', res.getResponseCode());
@@ -535,7 +607,7 @@ function findEvent_(cal, e) {
 function ackCalendar_(cfg, body) {
   var res = UrlFetchApp.fetch(cfg.api + '/mail/calendar/ack', {
     method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
-    headers: { 'X-Wavelength-Token': cfg.token }, muteHttpExceptions: true, followRedirects: false,
+    headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
   });
   if (res.getResponseCode() !== 204) throw { name: 'ack HTTP ' + res.getResponseCode() };
 }

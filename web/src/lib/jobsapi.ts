@@ -76,7 +76,10 @@ export interface JobsApi {
   confirmProposal(id: string, application_id?: string): Promise<void>;
   dismissProposal(id: string): Promise<void>;
   emailAccounts(): Promise<EmailAccounts>;
-  addEmailAccount(label: string): Promise<{ account: EmailAccount; token: string }>;
+  /** With an address the account is keyless: no token comes back. Without, the old token flow. */
+  addEmailAccount(label: string, address?: string): Promise<{ account: EmailAccount; token?: string }>;
+  /** The six digits the waiting script logged. 400 wrong code, 409 limit (5 wrong), 404 nothing waiting or expired. */
+  pairEmailAccount(id: string, code: string): Promise<EmailAccount>;
   editEmailAccount(id: string, b: { label?: string; calendar?: boolean }): Promise<EmailAccount>;
   deleteEmailAccount(id: string): Promise<void>;
   rotateEmailAccountToken(id: string): Promise<{ token: string }>;
@@ -189,7 +192,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     confirmProposal: (id, application_id) => call("POST", `/mail/proposals/${enc(id)}/confirm`, application_id ? { application_id } : undefined),
     dismissProposal: (id) => call("POST", `/mail/proposals/${enc(id)}/dismiss`),
     emailAccounts: () => call<EmailAccounts>("GET", "/email-ingest/accounts").then((r) => ({ max: r.max ?? 3, accounts: (r.accounts ?? []).map((x) => ({ ...x, last_received_at: x.last_received_at ?? null, dry_run: x.dry_run ? { ...x.dry_run, by_label: x.dry_run.by_label ?? {} } : null })) })),
-    addEmailAccount: (label) => call("POST", "/email-ingest/accounts", { label }),
+    addEmailAccount: (label, address) => call("POST", "/email-ingest/accounts", address ? { label, address } : { label }),
+    pairEmailAccount: (id, code) => call("POST", `/email-ingest/accounts/${enc(id)}/pair`, { code }),
     editEmailAccount: (id, b) => call("PATCH", `/email-ingest/accounts/${enc(id)}`, b),
     deleteEmailAccount: (id) => call("DELETE", `/email-ingest/accounts/${enc(id)}`),
     rotateEmailAccountToken: (id) => call("POST", `/email-ingest/accounts/${enc(id)}/token`),

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/esharif20/wavelength/libs/go/skills"
+	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"hash/fnv"
 	"math"
 	"strconv"
@@ -50,7 +51,15 @@ type LabSink interface {
 	Record(ctx context.Context, m Matches) error
 }
 
+// IDTokenVerifier checks a Google ID token (googleid.Verifier).
+type IDTokenVerifier interface {
+	Verify(ctx context.Context, raw string) (googleid.Claims, error)
+}
+
 type Service struct {
+	// IDTokens verifies the Google ID tokens a keyless Gmail script sends as
+	// Bearer; nil refuses every Bearer (no script client id configured).
+	IDTokens IDTokenVerifier
 	// MailDelete removes the owner's mail records (JR-70) in the profile
 	// cascade; nil when mail is not wired.
 	MailDelete func(ctx context.Context, uid string) error

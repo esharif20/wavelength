@@ -1,6 +1,7 @@
 // Recruiting mail (JR-70) and setup, against fake Gmail, UrlFetchApp,
 // ScriptApp and Script Properties. All mail here is synthetic.
 // node --test tools/gmail-linkedin/mail.test.mjs
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,8 +11,8 @@ const source = readFileSync(new URL("./Code.gs", import.meta.url), "utf8");
 const TOKEN = "t".repeat(43);
 const b64 = (s) => Buffer.from(s).toString("base64url");
 
-function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [], retry = [] } = {}) {
-  const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [], acks: [], calendars: [], deleted: [] };
+function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [], retry = [], idToken = "", pairStatus = 202 } = {}) {
+  const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [], acks: [], calendars: [], deleted: [], all: [], pairs: [] };
   const mkEvent = (title, start, end, o) => {
     const ev = { id: "cal" + (events.length + 1), title, start, end, description: o?.description, tags: {}, reminders: [] };
     ev.getId = () => ev.id;
@@ -37,6 +38,7 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
     ScriptApp: {
       getProjectTriggers: () => calls.triggers.map((f) => ({ getHandlerFunction: () => f.split("/")[0] })),
       newTrigger: (f) => ({ timeBased: () => ({ everyMinutes: (n) => ({ create: () => calls.triggers.push(f + "/" + n) }) }) }),
+      getIdentityToken: () => idToken,
     },
     Gmail: {
       Users: {
@@ -57,8 +59,10 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
     },
     UrlFetchApp: {
       fetch: (url, o) => {
+        calls.all.push({ url, headers: { ...(o.headers || {}) } });
         if (url.endsWith("/mail/calendar")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify(calendar) };
         if (url.endsWith("/mail/retry")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ message_ids: retry }) };
+        if (url.endsWith("/email-ingest/pair")) { calls.pairs.push(JSON.parse(o.payload)); return { getResponseCode: () => pairStatus, getContentText: () => '{"expires_at":"2026-12-03T10:15:00Z"}' }; }
         if (url.endsWith("/mail/calendar/ack")) { calls.acks.push(JSON.parse(o.payload)); return { getResponseCode: () => 204, getContentText: () => "" }; }
         calls.fetch.push({ url, o, body: JSON.parse(o.payload) });
         return { getResponseCode: () => status, getContentText: () => answer };
@@ -70,6 +74,11 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
     },
     Utilities: {
       base64DecodeWebSafe: (s) => Buffer.from(s, "base64url"),
+      getUuid: () => "9f1c2b7e-0d4a-4c3e-8b1f-6a2d5e7c9b10",
+      // Apps Script gives signed bytes.
+      computeDigest: (_alg, text) => Array.from(createHash("sha256").update(text, "utf8").digest(), (b) => (b > 127 ? b - 256 : b)),
+      DigestAlgorithm: { SHA_256: "SHA_256" },
+      Charset: { UTF_8: "UTF-8" },
       newBlob: (b) => ({ getDataAsString: () => Buffer.from(b).toString("utf8") }),
     },
     Logger: { log: (f, ...a) => calls.logs.push(a.reduce((s, x) => s.replace("%s", String(x)), f)) },
@@ -159,7 +168,6 @@ test("setup stores the pasted token, sets dry mode, makes one trigger and runs",
   assert.deepEqual(calls.triggers, ["run/15"], "a second setup makes no second trigger");
   assert.equal(calls.fetch.length >= 1, true);
   assert.ok(!calls.logs.join("\n").includes(TOKEN));
-  assert.throws(() => load({}).ctx.setup(), /SETUP_TOKEN/);
 });
 
 const upsert = (over = {}) => ({ key: "alice__ev-globex:assessment", application_id: "alice__ev-globex", kind: "assessment", action: "upsert",
@@ -229,4 +237,67 @@ test("live mode resends the mails the api lists as not read yet", () => {
   assert.equal(r.calls.fetch[1].o.headers["X-Wavelength-Dry-Run"], undefined);
   ctx.run();
   assert.deepEqual(calls.fetch.map((f) => f.body.message_id).sort(), ["a", "b"], "b is not sent twice in one run");
+});
+
+// Option A, keyless: the script proves which Gmail account it runs in with
+// its Google ID token; there is no token to paste.
+// An ID token whose aud the api fingerprints as VLHJ-LDTB (api test TestPendingPairingShowsTheScriptFingerprint).
+const ID = "eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6Im93bmVyQGdtYWlsLmNvbSIsImF1ZCI6ImNvcHktYS5hcHBzLmdvb2dsZXVzZXJjb250ZW50LmNvbSJ9.c2ln";
+const keyless = { WAVELENGTH_API: "https://api.example.invalid", MAIL_MODE: "live" };
+
+test("keyless: every call sends the Google ID token as Bearer and no token header", () => {
+  const { ctx, calls } = load({ props: keyless, mail: { a: mail.a }, idToken: ID, calendar: { writer: true, events: [upsert()] }, events: [] });
+  ctx.run();
+  const urls = calls.all.map((c) => c.url.replace("https://api.example.invalid", ""));
+  for (const want of ["/mail/events", "/mail/retry", "/mail/calendar", "/mail/calendar/ack"]) assert.ok(urls.includes(want), want);
+  for (const c of calls.all) {
+    assert.equal(c.headers.Authorization, "Bearer " + ID, c.url);
+    assert.equal(c.headers["X-Wavelength-Token"], undefined, c.url);
+  }
+  assert.ok(!calls.logs.join("\n").includes(ID), "the ID token is never logged");
+});
+
+test("keyless setup asks to pair: logs only a 6-digit code and sends it with the ID token", () => {
+  const { ctx, calls, store } = load({ props: {}, mail: { a: mail.a }, idToken: ID });
+  ctx.setup();
+  assert.equal(store.WAVELENGTH_TOKEN, undefined);
+  assert.equal(store.MAIL_MODE, "dry");
+  assert.deepEqual(calls.triggers, ["run/15"]);
+  assert.equal(calls.pairs.length, 1);
+  const code = calls.pairs[0].code;
+  assert.match(code, /^[0-9]{6}$/);
+  // The fingerprint lets the owner tell this script's request from a phish.
+  assert.deepEqual(calls.logs, ["Pair code " + code + " · script fingerprint VLHJ-LDTB: approve it in Wavelength (Connections) within 15 minutes"]);
+  // Only the pair request: nothing is read or sent before the owner approves.
+  assert.equal(calls.all.length, 1);
+  assert.match(calls.all[0].url, /\/email-ingest\/pair$/);
+  assert.equal(calls.all[0].headers.Authorization, "Bearer " + ID);
+  assert.equal(calls.all[0].headers["X-Wavelength-Token"], undefined);
+  assert.equal(calls.queries.length, 0);
+});
+
+test("pair refused: setup says to add the address in Connections first", () => {
+  assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 401 }).ctx.setup(), /Connections/);
+  assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 429 }).ctx.setup(), /15 minutes/);
+  assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 409 }).ctx.setup(), /Re-pair/);
+});
+
+test("a token setup still runs at once and does not pair", () => {
+  const { ctx, calls } = load({ props: { ...props }, mail: { a: mail.a }, idToken: ID });
+  ctx.setup();
+  assert.equal(calls.pairs.length, 0);
+  assert.ok(calls.all.length > 0);
+});
+
+test("a script set up with a token keeps sending it (fallback for one release)", () => {
+  const { ctx, calls } = load({ props: { ...props, MAIL_MODE: "live" }, mail: { a: mail.a }, idToken: ID });
+  ctx.run();
+  for (const c of calls.all) {
+    assert.equal(c.headers["X-Wavelength-Token"], TOKEN, c.url);
+    assert.equal(c.headers.Authorization, undefined, c.url);
+  }
+});
+
+test("no token and no identity token: an error that says what to allow", () => {
+  assert.throws(() => load({ props: keyless, mail: { a: mail.a } }).ctx.run(), /Allow/);
 });

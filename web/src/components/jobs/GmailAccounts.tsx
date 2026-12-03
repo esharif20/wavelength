@@ -21,19 +21,25 @@ export function GmailAccounts() {
   const [token, setToken] = useState<{ id: string; label: string; token: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
+  const [address, setAddress] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pairing, setPairing] = useState<string | null>(null);
   const reload = useCallback(() => api.emailAccounts().then(setList, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't load your accounts." })), [api]);
   useEffect(() => { void reload(); }, [reload]);
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setMsg(null);
+  const waiting = !!list?.accounts.some((a) => a.pairing);
+  useEffect(() => { if (!waiting) return; const t = window.setInterval(() => void reload(), 10000); return () => window.clearInterval(t); }, [waiting, reload]);
+  const run = async (f: () => Promise<void>, pairId?: string) => {
+    setBusy(true); setMsg(null); setPairing(pairId ?? null);
     try { await f(); await reload(); } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "That didn't work." }); } finally { setBusy(false); }
   };
   const add = () => run(async () => {
-    const l = label.trim();
-    if (!l) throw new Error("Give the account a label, like “Personal” or “University”.");
-    const r = await api.addEmailAccount(l);
-    setToken({ id: r.account.id, label: r.account.label, token: r.token }); setLabel(""); setAdding(false);
+    const a = address.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)) throw new Error("Type the Gmail address exactly as Google shows it, like name@gmail.com.");
+    const r = await api.addEmailAccount(label.trim(), a);
+    if (r.token) setToken({ id: r.account.id, label: r.account.label, token: r.token });
+    setLabel(""); setAddress(""); setAdding(false);
+    setMsg({ ok: true, text: `Added ${r.account.address ?? r.account.label}. Now make its copy of the script (steps above).` });
   });
   const copy = async (t: string) => { try { await navigator.clipboard?.writeText(t); setMsg({ ok: true, text: "Token copied." }); } catch { setMsg({ ok: false, text: "Couldn't copy. Select the token and copy it." }); } };
   const full = !!list && list.accounts.length >= list.max;
@@ -47,15 +53,17 @@ export function GmailAccounts() {
         {(list?.accounts ?? []).map((a) => (
           <li key={a.id} className="flex flex-col gap-1">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="t-body font-semibold">{a.label}</span>
+              <span className="t-body font-semibold">{a.label}{a.address && a.address !== a.label && <span className="t-meta font-normal"> · {a.address}</span>}</span>
               <span className="t-meta" role="status">last mail: {ago(a.last_received_at)}{a.calendar ? (a.last_written_at ? `; calendar last written ${ago(a.last_written_at)}` : "; no calendar events written yet") : ""}</span>
             </div>
+            {a.address && a.pairing && <PairBox account={a} busy={busy} error={msg && !msg.ok && pairing === a.id ? msg.text : null} onPair={(code) => void run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); }, a.id)} />}
+            {a.address && !a.pairing && !a.paired_at && <p className="t-meta m-0">Not connected yet: make a copy of the script, open it, press Run on <code>setup</code>, and Allow. A box for the code appears here.</p>}
             {a.dry_run && a.dry_run.received > 0 ? (
               <p className="t-meta m-0" data-testid={`dry-${a.id}`}>Dry run: {a.dry_run.received} found, {a.dry_run.by_rules} read by rules, {a.dry_run.needs_model} need the model{Object.keys(a.dry_run.by_label).length ? ` (${Object.entries(a.dry_run.by_label).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}. Nothing is kept from a dry run.</p>
             ) : <p className="t-meta m-0">No dry run counted yet.</p>}
             <div className="flex flex-wrap items-center gap-2">
               <label className="t-meta flex items-center gap-2"><input type="checkbox" checked={a.calendar} disabled={busy} onChange={(e) => void run(async () => { await api.editEmailAccount(a.id, { calendar: e.target.checked }); })} />Writes the calendar</label>
-              <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(async () => { const r = await api.rotateEmailAccountToken(a.id); setToken({ id: a.id, label: a.label, token: r.token }); })}>New token</button>
+              {!a.address && <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(async () => { const r = await api.rotateEmailAccountToken(a.id); setToken({ id: a.id, label: a.label, token: r.token }); })}>New token</button>}
               {a.dry_run && <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(() => api.resetDryRun(a.id))}>Reset count</button>}
               <button type="button" className="btn ghost t-tab" disabled={busy} aria-label={`Remove ${a.label}`} onClick={() => void run(async () => { await api.deleteEmailAccount(a.id); setToken((t) => (t?.id === a.id ? null : t)); })}>Remove</button>
             </div>
@@ -77,17 +85,37 @@ export function GmailAccounts() {
       ) : (
         <div className="flex flex-col gap-2">
           <ol className="m-0 flex list-decimal flex-col gap-1 pl-5" aria-label="Add a Gmail account">
-            <li className="t-meta">Name it, then copy the token it shows. <form className="mt-1 flex gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-              <label htmlFor="gm-label" className="sr-only">Account label</label>
-              <input id="gm-label" className="field min-w-0 flex-1" value={label} maxLength={40} placeholder="e.g. Personal" onChange={(e) => setLabel(e.target.value)} />
-              <button type="submit" className="btn t-tab" disabled={busy}>Make token</button>
+            <li className="t-meta">Type the Gmail address exactly as Google shows it. <form className="mt-1 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+              <label htmlFor="gm-address" className="sr-only">Gmail address</label>
+              <input id="gm-address" type="email" autoComplete="off" className="field min-w-0 flex-1" style={{ minWidth: 200 }} value={address} placeholder="name@gmail.com" onChange={(e) => setAddress(e.target.value)} />
+              <label htmlFor="gm-label" className="sr-only">Account label (optional)</label>
+              <input id="gm-label" className="field min-w-0" style={{ width: 160 }} value={label} maxLength={40} placeholder="Label (optional)" onChange={(e) => setLabel(e.target.value)} />
+              <button type="submit" className="btn t-tab" disabled={busy}>Add account</button>
               <button type="button" className="btn ghost t-tab" onClick={() => setAdding(false)}>Cancel</button></form></li>
-            <li className="t-meta"><a href={SCRIPT_SETUP_URL} target="_blank" rel="noreferrer">Open setup</a> while signed in to that Gmail account, make a copy, and paste the token between the quotes on the <code>SETUP_TOKEN</code> line.</li>
-            <li className="t-meta">Choose <code>setup</code> and press Run, then allow the access Google asks for. It starts in dry-run mode: it counts what it finds and keeps nothing. Then delete the token from the script and save.</li>
+            <li className="t-meta">Signed in to that Gmail account, make a copy of the script, then <a href={SCRIPT_SETUP_URL} target="_blank" rel="noreferrer">Open setup</a>. Nothing to paste: it signs in as that address.</li>
+            <li className="t-meta">Choose <code>setup</code>, press Run, then Allow the access Google asks for. It logs a six-digit code: type it into the box that appears on this account\u2019s row. It starts in dry-run mode: it counts what it finds and keeps nothing.</li>
           </ol>
         </div>
       )}
-      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
+      {waiting && <button type="button" className="linkbtn t-meta self-start" onClick={() => void reload()}>Refresh</button>}
+      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg && !(pairing && !msg.ok) ? msg.text : null}</p>
     </div>
+  );
+}
+
+/** A script for this address is waiting: the owner types the six digits it logged. The api says how many tries are left. */
+function PairBox({ account, busy, error, onPair }: { account: EmailAccount; busy: boolean; error: string | null; onPair(code: string): void }) {
+  const [code, setCode] = useState("");
+  const ok = /^\d{6}$/.test(code);
+  return (
+    <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (ok) onPair(code); }}>
+      <label htmlFor={`pair-${account.id}`} className="t-meta">A script for {account.address} wants to connect. Check the code in its log:</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id={`pair-${account.id}`} className="field t-data" style={{ width: 120 }} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+        <button type="submit" className="btn t-tab" disabled={!ok || busy}>Connect</button>
+        <span className="t-meta">{account.paired_at ? "It would replace the connected copy. " : ""}Waits until {new Date(account.pairing!.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.</span>
+      </div>
+      {error && <p role="alert" className="t-meta m-0 text-fault">{error}</p>}
+    </form>
   );
 }

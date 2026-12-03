@@ -66,3 +66,37 @@ Live: https://wavelength-es01.web.app (demo1-ff0f7, europe-west1). All services 
 | JR-51 | Role types allow-list through ingest, router, matcher, inbox, fill and search | go test + dry-run counts per type |
 | JR-52 | Cover letters via the owner's own Claude or ChatGPT: packet, paste-back claim check (one Gemini call), Docs copy; prompt and example private, deleted with the profile; review fixes | go test + pytest + vitest (60 KB clipboard) |
 | JR-54 | Market "What to learn next" from near-miss jobs | go test + market replay diff |
+
+## 2026-12-03 (second push: live e2e, eligibility, mail, review)
+
+### Shipped
+- **Eligibility.** Each job carries a band (eligible, have a chance, blocked, not checked) with the sentence that decided it; "About you" facts form (private) and the optional "Hide jobs I can't apply to" fold. Sample and live both checked: saving About you works on the live site after the CORS fix for PUT.
+- **What you want.** Role types, interest phrases, an avoid list, skills to learn (the Market's "I want this"), Sort by pay with "pay not stated"; skip one-taps for wrong industry and pay too low.
+- **Mail tracking.** Gmail accounts (up to three, one calendar writer, dry-run counts), mail suggestions in the Queue with an assessment column, ambiguous suggestions ask which application, and a keyless setup that signs in as the address and pairs by a six-digit code instead of a pasted token.
+- **Live e2e fixes (web).** The upload stage says "Reading your CV..." instead of "No CV yet"; the tour opens only after 1.5 s of quiet and never swallows a click; Show anyway adds the job to today's list at once; unknown posting dates no longer print as "17758864 h"; numbers carry thousands separators ("14,895 seniority"); a new account no longer fires a burst of 404s; counts never render as a dash while rolling.
+- **Impeccable re-check.** Critique 27 to 30 of 40, audit 14 to 16 of 20. Fixed since: the Queue's mail block is compact (board starts about y=500 at 1512 instead of 655), the fault red moved from 3.9:1 to 5.0:1 on white.
+
+### Measured (live, fictional test account)
+- Upload of a CV: 47.8 s for `POST /profile/cv`, first job row 30 s after that (found before the stage text fix; the text now says what is happening, the time is unchanged).
+- `GET /activity/summary` p50 7.2 s, max 15.6 s over 42 calls in 23 minutes; `GET /inbox` p50 4.4 s, max 19.5 s; `GET /market` max 9.8 s; adding an interest 2.9 to 4.1 s for the preview and 4.6 to 5.6 s to save.
+- Model budget used by one full live walk: 4 Gemini calls (one tailoring of 5 bullets) and 15 cover calls (5 streams), about USD 0.024 of the monthly ceiling. Render PDF failed 20 of 20 calls (a nil map marshalled as null) before the fix.
+- Local owner-path run: 5,170 open jobs in the archive after one tick (all Workable at that point); the dial ids for Infra and ML and AI were being dropped until the ids were fixed.
+
+### Incident: Workable re-key (2026-12-03)
+- A change that trimmed the Workable ref and company, which are inputs to the job's key, made every Workable job look new. One forced poll published 15,706 events (about 7.9k opened under new ids, about 7.9k closed for the old ones) and none refreshed.
+- The embedder was paused at a backlog of about 13.4k. Before the pause 3,610 duplicate objects reached the archive, 33 old ones were marked closed, and the owner got 11 duplicate deliveries (one real card wrongly closed). No applications or pushes were affected.
+- Fix: ingest keys on the raw ref again; the api treats an "opened" whose URL is already live as a refresh and ignores a "closed" whose posting is still open under another id. Recovery order and the pending data repair (about 15.8k Firestore writes, then removing the duplicates) are in `.tsf/research/workable-rekey.md`. Lesson: never normalise a key input without a migration, and count a forced republish before resuming the queue.
+
+### Reviews
+- JR-70 (email tracking): no privacy P0; P1s on delete racing queued mail, an unevidenced event start, high-confidence model answers acting without confirmation, and ambiguous proposals; the ambiguous one is fixed (confirm needs a chosen application).
+- Keyless Gmail: an address could be claimed without proof of ownership, and two profiles could claim the same address at once; the pairing code closes the first. See `.tsf/review/keyless-gmail.md`.
+
+### Budgets in force
+Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve the worst case, settle the actual).
+
+### Open
+- Workable repair and duplicate cleanup (needs approval; order matters).
+- Render PDF and slow reads (`/activity/summary`, `/inbox`) from the live e2e, and the funnel line that read "0 above your bar, 9 picked", are with their lanes.
+- Pair-by-code UI and the script's real "make a copy" link (the Open setup link still points at the tools folder).
+- Pale "Cap" label contrast (vendored component) and the 2560 stage height.
+- Web Push certificate (console only) and the optional Companies House key.

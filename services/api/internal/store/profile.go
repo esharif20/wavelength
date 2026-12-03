@@ -53,6 +53,9 @@ type Profile struct {
 	// EmailIngestTokenHashes mirrors EmailAccounts[].TokenHash so a token
 	// is found with one array-contains query.
 	EmailIngestTokenHashes []string `firestore:"email_ingest_token_hashes,omitempty" json:"-"`
+	// EmailIngestAddresses mirrors EmailAccounts[].Address (lower case) so
+	// a keyless script's verified email finds its profile in one query.
+	EmailIngestAddresses []string `firestore:"email_ingest_addresses,omitempty" json:"-"`
 	// EmailIngestOn is set while any account holds a token: Firestore cannot
 	// query "array is not empty", and AlertOwners needs exactly that.
 	EmailIngestOn bool `firestore:"email_ingest_on,omitempty" json:"-"`
@@ -289,9 +292,12 @@ const MaxEmailAccounts = 3
 // EmailAccount is one connected Gmail account. The label is the owner's own
 // name for it ("uni", "personal"); we never learn the address.
 type EmailAccount struct {
-	ID             string     `firestore:"id" json:"id"`
-	Label          string     `firestore:"label" json:"label"`
-	TokenHash      string     `firestore:"token_hash" json:"-"`
+	ID        string `firestore:"id" json:"id"`
+	Label     string `firestore:"label" json:"label"`
+	TokenHash string `firestore:"token_hash" json:"-"`
+	// Address is the Gmail address of a keyless account: the script's Google
+	// ID token must carry it, verified. Empty for a token account.
+	Address        string     `firestore:"address,omitempty" json:"address,omitempty"`
 	CreatedAt      time.Time  `firestore:"created_at" json:"created_at"`
 	LastReceivedAt *time.Time `firestore:"last_received_at,omitempty" json:"last_received_at"`
 	// Calendar marks the one account whose script creates calendar events.
@@ -301,6 +307,39 @@ type EmailAccount struct {
 	// DryRun counts what the rules made of mail posted with the dry-run
 	// header: nothing else is kept from those posts.
 	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`
+	// BoundAud is the OAuth client (the ID token's aud) of the one script
+	// copy the owner approved for a keyless account; empty until paired.
+	// Never sent to the page.
+	BoundAud string `firestore:"bound_aud,omitempty" json:"-"`
+	// PairedAt is when the owner approved that script.
+	PairedAt *time.Time `firestore:"paired_at,omitempty" json:"paired_at,omitempty"`
+	// RepairUntil: a paired account takes a new pair ask only before this,
+	// a window the owner opens with Re-pair.
+	RepairUntil *time.Time `firestore:"repair_until,omitempty" json:"repair_until,omitempty"`
+	// Pairing is a script waiting for the owner to enter its code.
+	Pairing *Pairing `firestore:"pairing,omitempty" json:"pairing,omitempty"`
+	// PairAsks counts pair requests since PairWindow (at most 5 per 15 min).
+	PairAsks   int       `firestore:"pair_asks,omitempty" json:"-"`
+	PairWindow time.Time `firestore:"pair_window,omitempty" json:"-"`
+}
+
+// EmailClaim is email_addresses/{address}: the one profile that may use the
+// address, since At.
+type EmailClaim struct {
+	UID string    `firestore:"uid"`
+	At  time.Time `firestore:"at"`
+}
+
+// Pairing is a pending script: its aud and a hash of the code it logged.
+// The page sees only when it expires.
+type Pairing struct {
+	Aud       string    `firestore:"aud" json:"-"`
+	CodeHash  string    `firestore:"code_hash" json:"-"`
+	ExpiresAt time.Time `firestore:"expires_at" json:"expires_at"`
+	// Fingerprint names the asking script (googleid.Fingerprint of its
+	// aud); its setup log shows the same, so the owner can tell it is theirs.
+	Fingerprint string `firestore:"fingerprint" json:"fingerprint"`
+	Tries       int    `firestore:"tries" json:"-"`
 }
 
 // MailCounts tallies recruiting mail by how it was (or would be) settled.

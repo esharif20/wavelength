@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,80 @@ func (m *Mem) ProfileByEmailIngestToken(_ context.Context, hash string) (Profile
 		}
 		return p.EmailIngestTokenHash
 	}, hash)
+}
+
+func (m *Mem) ProfilesByEmailAddress(_ context.Context, address string) ([]Profile, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	var out []Profile
+	for uid, p := range m.profs {
+		for _, a := range p.EmailIngestAddresses {
+			if address != "" && a == address && len(out) < 2 {
+				q := cp(p)
+				q.UID = uid
+				out = append(out, q)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *Mem) ClaimEmailAddress(_ context.Context, address, uid string, at time.Time) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	if m.addrs == nil {
+		m.addrs = map[string]EmailClaim{}
+	}
+	if c, ok := m.addrs[address]; ok {
+		if c.UID != uid {
+			return ErrExists
+		}
+		return nil
+	}
+	m.addrs[address] = EmailClaim{UID: uid, At: at}
+	return nil
+}
+
+func (m *Mem) ReleaseEmailAddress(_ context.Context, address, uid string) error {
+	defer m.lock()()
+	if m.ReleaseFails > 0 {
+		m.ReleaseFails--
+		return errors.New("store: release failed (test)")
+	}
+	if m.addrs[address].UID == uid {
+		delete(m.addrs, address)
+	}
+	return nil
+}
+
+func (m *Mem) EmailAddressOwner(ctx context.Context, address string) (string, error) {
+	c, err := m.EmailAddressClaim(ctx, address)
+	return c.UID, err
+}
+
+func (m *Mem) EmailAddressClaim(_ context.Context, address string) (EmailClaim, error) {
+	defer m.lock()()
+	if c, ok := m.addrs[address]; ok {
+		return c, nil
+	}
+	return EmailClaim{}, ErrNotFound
+}
+
+func (m *Mem) ProfilesWithEmailAccounts(_ context.Context) ([]Profile, error) {
+	defer m.lock()()
+	var out []Profile
+	for uid, p := range m.profs {
+		if len(p.EmailAccounts) > 0 {
+			q := cp(p)
+			q.UID = uid
+			out = append(out, q)
+		}
+	}
+	return out, nil
 }
 
 func (m *Mem) AlertOwners(_ context.Context) ([]Profile, error) {

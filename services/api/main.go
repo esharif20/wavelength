@@ -39,6 +39,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/index"
@@ -227,6 +228,23 @@ func main() {
 		// Captured ATS links are read through public APIs only (JR-45).
 		Capture: capture.NewClient()}
 	idx.Drop = svc.SandboxExpired
+	// Keyless Gmail scripts send ScriptApp.getIdentityToken() as Bearer.
+	// Each copy's aud differs, so the owner approves one by its pair code
+	// and that aud is bound to the account. MAIL_SCRIPT_CLIENT_IDS is an
+	// optional extra allowlist of auds (comma-separated); unset, any aud
+	// may ask to pair.
+	svc.IDTokens = &googleid.Verifier{Audiences: splitList(os.Getenv("MAIL_SCRIPT_CLIENT_IDS")), HTTP: &http.Client{Timeout: 10 * time.Second}}
+	// Gmail addresses added before email_addresses claims existed get one,
+	// so add's uniqueness check covers them. Off the start-up path.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if n, err := svc.BackfillEmailClaims(ctx); err != nil {
+			slog.Warn("mail address claim backfill failed; next start retries", "err", err)
+		} else if n > 0 {
+			slog.Info("mail address claims backfilled", "count", n)
+		}
+	}()
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
 	if tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {
@@ -459,6 +477,17 @@ func cachedMean(a *search.Archive, ttl time.Duration) func(context.Context) ([]f
 }
 
 // envInt reads a positive integer from the environment, else def.
+// splitList is a comma-separated env value, trimmed, empties dropped.
+func splitList(v string) []string {
+	var out []string
+	for _, x := range strings.Split(v, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func envInt(k string, def int) int {
 	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
 		return n

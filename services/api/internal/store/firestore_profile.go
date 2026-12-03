@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -23,10 +24,117 @@ func (f Firestore) ProfileByCalendarToken(ctx context.Context, hash string) (Pro
 }
 
 func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (Profile, error) {
-	if hash == "" {
+	p, err := f.profileByMember(ctx, "email_ingest_token_hashes", hash)
+	if errors.Is(err, ErrNotFound) && hash != "" {
+		// A JR-34 token not yet folded into an account.
+		return f.profileBy(ctx, "email_ingest_token_hash", hash)
+	}
+	return p, err
+}
+
+func (f Firestore) ProfilesByEmailAddress(ctx context.Context, address string) ([]Profile, error) {
+	if address == "" {
+		return nil, nil
+	}
+	docs, err := f.C.Collection("profiles").Where("email_ingest_addresses", "array-contains", address).Limit(2).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, claimErr(err)
+	}
+	out := make([]Profile, 0, len(docs))
+	for _, d := range docs {
+		var p Profile
+		if err := d.DataTo(&p); err != nil {
+			return nil, err
+		}
+		p.UID = d.Ref.ID
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// claimErr maps a claim's error to the store's sentinels or to its gRPC
+// code alone: Firestore's text names the document, whose id is the address.
+func claimErr(err error) error {
+	switch err := mapErr(err); {
+	case err == nil, errors.Is(err, ErrExists), errors.Is(err, ErrNotFound):
+		return err
+	default:
+		return fmt.Errorf("store: email address claim: %s", status.Code(err))
+	}
+}
+
+func (f Firestore) ClaimEmailAddress(ctx context.Context, address, uid string, at time.Time) error {
+	ref := f.C.Collection("email_addresses").Doc(address)
+	return claimErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(ref)
+		if err == nil {
+			var a EmailClaim
+			if err := snap.DataTo(&a); err != nil {
+				return err
+			}
+			if a.UID != uid {
+				return ErrExists
+			}
+			return nil
+		}
+		if status.Code(err) != codes.NotFound {
+			return err
+		}
+		return tx.Create(ref, EmailClaim{UID: uid, At: at})
+	}))
+}
+
+func (f Firestore) ReleaseEmailAddress(ctx context.Context, address, uid string) error {
+	ref := f.C.Collection("email_addresses").Doc(address)
+	return claimErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(ref)
+		if status.Code(err) == codes.NotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var a EmailClaim
+		if err := snap.DataTo(&a); err != nil || a.UID != uid {
+			return err
+		}
+		return tx.Delete(ref)
+	}))
+}
+
+func (f Firestore) EmailAddressOwner(ctx context.Context, address string) (string, error) {
+	a, err := f.EmailAddressClaim(ctx, address)
+	return a.UID, err
+}
+
+func (f Firestore) EmailAddressClaim(ctx context.Context, address string) (EmailClaim, error) {
+	a, err := get[EmailClaim](ctx, f.C.Collection("email_addresses").Doc(address))
+	return a, claimErr(err)
+}
+
+func (f Firestore) ProfilesWithEmailAccounts(ctx context.Context) ([]Profile, error) {
+	docs, err := f.C.Collection("profiles").Where("email_ingest_on", "==", true).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Profile, 0, len(docs))
+	for _, d := range docs {
+		var p Profile
+		if err := d.DataTo(&p); err != nil {
+			return nil, err
+		}
+		p.UID = d.Ref.ID
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// profileByMember is the one profile whose array field holds v.
+func (f Firestore) profileByMember(ctx context.Context, field, v string) (Profile, error) {
+	if v == "" {
 		return Profile{}, ErrNotFound
 	}
-	docs, err := f.C.Collection("profiles").Where("email_ingest_token_hashes", "array-contains", hash).Limit(1).Documents(ctx).GetAll()
+	docs, err := f.C.Collection("profiles").Where(field, "array-contains", v).Limit(1).Documents(ctx).GetAll()
 	if err != nil {
 		return Profile{}, err
 	}
@@ -38,8 +146,7 @@ func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (
 		p.UID = docs[0].Ref.ID
 		return p, nil
 	}
-	// A JR-34 token not yet folded into an account.
-	return f.profileBy(ctx, "email_ingest_token_hash", hash)
+	return Profile{}, ErrNotFound
 }
 
 func (f Firestore) AlertOwners(ctx context.Context) ([]Profile, error) {
