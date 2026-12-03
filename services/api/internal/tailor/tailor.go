@@ -34,6 +34,8 @@ type Parsed struct {
 	Seniority  string         `json:"seniority"`
 	Locations  []string       `json:"locations"`
 	VisaNeeded *bool          `json:"visa_needed"`
+	// TargetRole is a title from the CV's role lines (JR-43); nil if none.
+	TargetRole *string `json:"target_role"`
 }
 
 type Client struct {
