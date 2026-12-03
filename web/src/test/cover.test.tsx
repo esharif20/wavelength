@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useMemo, useState } from "react";
 import { CoverWriter } from "../components/cover/CoverWriter";
-import { coverReducer, DEFAULT_DIALS, finishedCount, initialCover, mockCoverSource, sentences, toTex, type CoverEvent, type Dials } from "../lib/cover";
+import { coverReducer, DEFAULT_DIALS, finishedCount, initialCover, mockCoverSource, samePrompt, sentences, toTex, type CoverEvent, type Dials } from "../lib/cover";
 
 describe("cover reducer", () => {
   it("cancels from a sentence and drops its marks", () => {
@@ -58,6 +58,21 @@ describe("CoverWriter", () => {
     expect(log).toHaveLength(1);
     expect(log[0][0]).toBe(4);
     expect(log[0][1].length).toBeCloseTo(0.95);
+  });
+  it("band snap: a warmth or technical release inside the same prompt band reopens nothing; crossing a band does", async () => {
+    const log: [number, Dials][] = [];
+    render(<Harness log={log} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    const warmth = screen.getByLabelText(/Warmth/);
+    // 0.5 and 0.6 are both "friendly but professional" (services/tailor cover._style): the same prompt, no new stream.
+    fireEvent.change(warmth, { target: { value: "0.6" } });
+    fireEvent.keyUp(warmth, { key: "ArrowRight" });
+    expect(log).toHaveLength(0);
+    expect(samePrompt({ ...DEFAULT_DIALS, technical: 0.1 }, { ...DEFAULT_DIALS, technical: 0.3 })).toBe(true);
+    expect(samePrompt(DEFAULT_DIALS, { ...DEFAULT_DIALS, length: 0.51 })).toBe(false);
+    fireEvent.change(warmth, { target: { value: "0.7" } });
+    fireEvent.keyUp(warmth, { key: "ArrowRight" });
+    expect(log).toHaveLength(1);
   });
   it("scrubs back: dragging only dims, release rewrites from that sentence, and a same-place release does nothing (JR-68a)", async () => {
     const log: [number, Dials][] = [];

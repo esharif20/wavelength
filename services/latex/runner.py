@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,10 +39,16 @@ PREAMBLE = r"""
 """
 
 
+PREAMBLE_LINES = PREAMBLE.count("\n")
+
+
 class LatexError(Exception):
-    def __init__(self, code: str, message: str, status: int):
+    def __init__(self, code: str, message: str, status: int, line: int | None = None,
+                 errors: list[str] | None = None):
         super().__init__(message)
         self.code, self.message, self.status = code, message, status
+        # Where the owner's source broke and TeX's "!" lines, for the live editor's status chip.
+        self.line, self.errors = line, errors or []
 
 
 @dataclass
@@ -49,6 +56,7 @@ class Result:
     pdf: bytes
     pages: int
     lines: dict[str, int] = field(default_factory=dict)
+    compile_ms: int = 0
 
 
 def pdflatex_bin() -> str:
@@ -83,6 +91,26 @@ def _error_lines(text: str) -> list[str]:
     return [ln[:200] for ln in text.splitlines() if ln.startswith("!")][:5]
 
 
+_LINE = re.compile(r"^l\.(\d+)")
+
+
+def _source_line(text: str, tex: str) -> int | None:
+    """The source line of the first error, in the caller's numbering: lines after \\documentclass
+    moved down by the injected preamble, so they move back up by the same amount."""
+    rows = text.splitlines()
+    first = next((i for i, ln in enumerate(rows) if ln.startswith("!")), None)
+    if first is None:
+        return None
+    for ln in rows[first:first + 40]:
+        m = _LINE.match(ln)
+        if m:
+            n = int(m.group(1))
+            d = _DOCCLASS.search(tex)
+            doc_line = tex[: d.end()].count("\n") + 1 if d else 0
+            return n - PREAMBLE_LINES if n > doc_line + PREAMBLE_LINES else min(n, doc_line)
+    return None
+
+
 def _limit_files() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, MAX_FILE_BYTES))
 
@@ -109,8 +137,26 @@ def _parse_lines(path: Path) -> dict[str, int]:
 
 
 def run(tex: str, want_lines: bool = False) -> Result:
+    """Compiles and logs one timing line. The line carries sizes and durations only: CV text is
+    private and never reaches the log."""
+    t0 = time.monotonic()
+    waited = [0.0]
+    ok, pages = False, 0
+    try:
+        res = _run(tex, want_lines, t0, waited)
+        ok, pages = True, res.pages
+        res.compile_ms = int((time.monotonic() - t0) * 1000)
+        return res
+    finally:
+        logger.info("compile ms=%d wait_ms=%d bytes=%d pages=%d lines=%d ok=%d",
+                    int((time.monotonic() - t0) * 1000), int(waited[0] * 1000), len(tex), pages,
+                    int(want_lines), int(ok))
+
+
+def _run(tex: str, want_lines: bool, t0: float, waited: list[float]) -> Result:
     full = inject(tex)
     with _slots, tempfile.TemporaryDirectory(prefix="latex-") as tmp:
+        waited[0] = time.monotonic() - t0
         Path(tmp, "var").mkdir()
         Path(tmp, "cache").mkdir()
         Path(tmp, "job.tex").write_text(full, encoding="utf-8")
@@ -134,7 +180,9 @@ def run(tex: str, want_lines: bool = False) -> Result:
             # Callers get a fixed message and a reference to the server log line.
             ref = secrets.token_hex(4)
             logger.warning("tex error ref=%s %s", ref, " | ".join(_error_lines(text)))
-            raise LatexError("invalid", f"the TeX source did not compile (ref {ref})", 400)
+            raise LatexError("invalid", f"the TeX source did not compile (ref {ref})", 400,
+                             line=_source_line(text, tex),
+                             errors=[e for e in _error_lines(text) if "==> Fatal error" not in e][:3])
         if pdf_path.stat().st_size > MAX_PDF_BYTES:
             raise LatexError("too_large", f"output is over {MAX_PDF_BYTES // (1024 * 1024)} MB", 400)
         pdf = pdf_path.read_bytes()

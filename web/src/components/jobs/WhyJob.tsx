@@ -18,7 +18,9 @@ import { Dial } from "./Dial";
 const BASE = ["cv", "target", "base"];
 
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
-export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, stretchPending, steering, tailoring }: {
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, onLiveStretch, stretchPending, steering, tailoring }: {
+  /** Each Stretch move, so the list re-ranks during the drag (InboxView). */
+  onLiveStretch?(v: number): void;
   it: InboxItem | null; profile: Profile | null; busy: boolean;
   onKeep(): void; onSkip(r: SkipReason | ExtraSkip): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
   /** Stretch was released and the api's list has not landed yet. */
@@ -154,7 +156,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               {(profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
             </div>
             <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
-            <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch} pending={stretchPending}
+            <Dial id="job-stretch" label="Stretch" value={stretch} onChange={(v) => { setStretch(v); onLiveStretch?.(v); }} onCommit={onStretch} pending={stretchPending}
               left="Interests as set" right="Interests ×2" valueText={stretchText(stretch, aimOf(profile).length > 0)} />
           </div>
         )}

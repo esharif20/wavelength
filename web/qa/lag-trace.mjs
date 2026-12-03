@@ -72,14 +72,16 @@ await page.route(/\/inbox(\?|$)/, async (route) => {
 // HEAVY=1 (sample only): the dense fictional profile and jobs (src/mock/heavy.ts).
 const heavy = sample && process.env.HEAVY === "1";
 await page.goto(sample ? `${site}/mock.html?as=owner&theme=light${heavy ? "&heavy=1" : ""}#/jobs` : site + "/#/jobs");
-// The inbox, not the radar: the stage may open on another tab (the heavy sample opens on Tailor); each step picks its tab.
-await page.waitForSelector("button.delivery-row", { timeout: 30000 });
+// The page may open on Tailor (a kept job), where the dials step aside: wait for the stage, skip the tour, open Why it fits.
+await page.getByRole("tab", { name: "Why it fits" }).waitFor({ timeout: 60000 });
 await page.waitForTimeout(2500);
 // The first-visit tour covers the page: skip it if it shows.
 for (let i = 0; i < 3 && await page.locator(".tour-root").count(); i++) {
   await page.locator(".tour-root").getByRole("button", { name: "Skip" }).click().catch(() => page.keyboard.press("Escape"));
   await page.waitForTimeout(400);
 }
+await page.getByRole("tab", { name: "Why it fits" }).click();
+await page.waitForSelector('[aria-label="Concept weights"] [role="slider"]', { timeout: 30000 });
 const cdp = await ctx.newCDPSession(page);
 if (throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
 
@@ -202,8 +204,8 @@ await page.waitForTimeout(2000);
 const whySel = '.a-details [aria-label="Concept weights"] [role="slider"]';
 res.why = (await page.locator(whySel).count()) ? await drag("why-spider", whySel, "inward") : { skipped: "no Why spider (fewer than 3 own spokes, or no job)" };
 // 3. Stretch: across the dial's track.
-res.stretch = (await page.locator("#job-stretch-label ~ .dial-track").count())
-  ? await drag("stretch", "#job-stretch-label ~ .dial-track", (f) => [-60 + f * 160, 0], '[role="slider"][aria-labelledby="job-stretch-label"]')
+res.stretch = (await page.locator(".dial-track:has([aria-labelledby=\"job-stretch-label\"])").count())
+  ? await drag("stretch", ".dial-track:has([aria-labelledby=\"job-stretch-label\"])", (f) => [-60 + f * 160, 0], '[role="slider"][aria-labelledby="job-stretch-label"]')
   : { skipped: "no Stretch dial" };
 // 4. The aim box (Profile): type a sentence key by key, propose, then press a tier on the first chip. Frames are
 // timed from the first key to 1.5 s after the tier press; the proposals render inside that window.

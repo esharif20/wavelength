@@ -34,10 +34,10 @@ describe("BaselinesPanel", () => {
   it("follows a missed company, and disables the one with no id", async () => {
     const a = api();
     render(<BaselinesPanel api={a} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Follow Nova Labs" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Follow this company: Nova Labs" }));
     await waitFor(() => expect(a.follow).toHaveBeenCalledWith("nova-labs"));
     expect(await screen.findByText("Following")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Follow Brightwave" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Follow this company: Brightwave" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("says so when the call fails, and when there is nothing yet", async () => {

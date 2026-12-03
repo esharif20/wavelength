@@ -166,18 +166,21 @@ export function createSampleStore(): JobsApi {
   let own: OwnSpoke[] = [];
   const ids = () => [...DIALS, ...own.map((s) => s.id)];
   // A zero matrix: the sample's score is linear, so Z = 1 and the browser's maths gives the same numbers.
-  const subDots = () => ({ bb: 1, bd: ids().map(() => 0), dd: ids().map(() => ids().map(() => 0)) });
+  // Own spokes are additive and count w(1+stretch) (services/api core OwnScale), as on the api.
+  const isOwn = (d: string) => own.some((s) => s.id === d);
+  const scale = (d: string) => (isOwn(d) ? 1 + Math.max(profile?.stretch ?? 0, 0) : 1);
+  const subDots = () => ({ bb: 1, bd: ids().map(() => 0), dd: ids().map(() => ids().map(() => 0)), add: ids().map(isOwn) });
   const aff = new Map(jobs.map((j) => [j.event_id, affinities(j, SAMPLE_PROFILE.weights)]));
   const rescore = (w: Record<string, number>) => {
     jobs = jobs.map((j) => {
       const a = aff.get(j.event_id) ?? affinities(j, w);
       const parts: Record<string, number> = { cv: j.contributions.cv ?? 0, target: j.contributions.target ?? 0 };
-      for (const d of ids()) if (Math.abs(w[d] ?? 0) > 1e-9) parts[d] = +((w[d] ?? 0) * (a[d] ?? 0)).toFixed(6);
+      for (const d of ids()) if (Math.abs(w[d] ?? 0) > 1e-9) parts[d] = +((w[d] ?? 0) * (a[d] ?? 0) * scale(d)).toFixed(6);
       const score = +Object.values(parts).reduce((x, y) => x + y, 0).toFixed(6);
       return { ...j, contributions: parts, score };
     });
   };
-  const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
+  const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => ((aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) * scale(d)) });
   let calendarOn = false;
   // Connections B in sample mode: a fake client id makes lib/gis answer without Google.
   let google: GoogleConnection[] = [];
@@ -212,7 +215,7 @@ export function createSampleStore(): JobsApi {
     async patchProfile(b) {
       const next: Profile = { ...need(), ...b, rules: { ...need().rules, ...b.rules } };
       profile = next;
-      if (b.weights) rescore(next.weights);
+      if (b.weights || b.stretch !== undefined) rescore(next.weights);
       return delay({ profile: clone(live(next)), index_version: 2 });
     },
     async proposeAim(text) {
@@ -294,7 +297,7 @@ export function createSampleStore(): JobsApi {
         return { evidence: sc };
       };
       const dots = (j: InboxItem): InboxItem => ({ ...j, eligibility: elig(j.event.title), verdict: verdictOf(j, elig(j.event.title)), dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
-      return delay(clone({ hidden_by, top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
+      return delay(clone({ hidden_by, top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots(), mix: { stretch: Math.max(need().stretch ?? 0, 0) } }));
     },
     async paste(b) {
       // The api keys pasted jobs "paste:<hash>" (core/jobs.go); the views tell them apart by it.

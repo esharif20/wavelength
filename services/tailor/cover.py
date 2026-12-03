@@ -7,7 +7,7 @@ stream: the client closes this one, which stops generation of text it never show
 the text it did show as `prefix`; the note continues from there.
 
 Events: chunk {text, para} (1-2 whole sentences, written ahead of display), draws {para,
-start, sentences[{text, bullet_id, bullet, score}]} for those sentences once embedded, check
+start, sentences[{text, bullet_id, bullet, score, reqs[], near[]}], requirements[]} for those sentences once embedded, check
 {para, sentences[]} after each paragraph, then one of done {text, dials, checks, model} or
 error {code, message}.
 
@@ -37,6 +37,7 @@ MAX_PREFIX = 4000
 MAX_LETTER = 8000  # a pasted-back letter (JR-52)
 MAX_KIT = 12000  # saved prompt and example letter, as the api caps them
 MAX_BULLETS = 40
+NEAR = 5  # nearest CV bullets sent per sentence, for the focus rail
 MAX_OUTPUT_TOKENS = 1024  # ~700 words, over twice the longest note the dial asks for
 
 SYSTEM = (
@@ -154,6 +155,7 @@ class Note:
         self.known: dict[str, dict] = dict(t.get("cover_checks") or {})
         self._profile_bullets = [b for b in profile.get("bullets") or []]
         self._vecs: list[tuple[str, str, list[float]]] | None = None
+        self._req_vecs: list[list[float]] | None = None  # self.reqs embedded, on first use
 
     def bullet_vectors(self) -> list[tuple[str, str, list[float]]]:
         """(id, text, vector) per CV bullet: the vectors the api stored at upload
@@ -174,14 +176,26 @@ class Note:
         return self._vecs
 
     def draws_on(self, sents: list[str]) -> list[dict]:
-        """The CV bullet each sentence is closest to, if close enough to say it draws on it."""
+        """The CV bullet each sentence is closest to, if close enough to say it draws on it; plus, for the
+        writer's margin pins and focus rail (Spaceship S1/S2), the sentence's cosine to every job
+        requirement (in self.reqs order) and its nearest bullets. The requirements are embedded once,
+        in the same embedder call as the first sentences."""
         bv = self.bullet_vectors()
+        if not bv or not sents:
+            return []
+        first = self._req_vecs is None
+        vecs = self.d.embedder.embed(sents + (self.reqs if first else []))
+        if first:
+            self._req_vecs = vecs[len(sents):]
         out = []
-        for s, v in zip(sents, self.d.embedder.embed(sents) if bv and sents else []):
-            i, text, score = max(((i, t, _cos(v, w)) for i, t, w in bv), key=lambda x: x[2])
+        for s, v in zip(sents, vecs[:len(sents)]):
+            scored = sorted(((i, t, _cos(v, w)) for i, t, w in bv), key=lambda x: x[2], reverse=True)
+            i, text, score = scored[0]
             hit = score >= DRAWS_THRESHOLD
             out.append({"text": s, "bullet_id": i if hit else None, "bullet": text if hit else None,
-                        "score": round(score, 3)})
+                        "score": round(score, 3),
+                        "reqs": [round(max(0.0, _cos(v, r)), 3) for r in self._req_vecs],
+                        "near": [{"bullet_id": b, "score": round(c, 3)} for b, _, c in scored[:NEAR]]})
         return out
 
     def _data(self) -> dict:
@@ -271,7 +285,7 @@ def stream(note: Note) -> Iterator[str]:
                 log.warning("cover draws %s__%s: %s", note.uid, note.event_id, type(e).__name__)
                 continue
             if got:
-                yield _sse("draws", {"para": p, "start": start, "sentences": got})
+                yield _sse("draws", {"para": p, "start": start, "sentences": got, "requirements": note.reqs})
     try:
         # Paragraphs from the prefix whose check an earlier, cancelled stream never got to.
         for i, p in enumerate(finished):

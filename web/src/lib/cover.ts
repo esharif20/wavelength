@@ -5,6 +5,14 @@
 export interface Dials { warmth: number; technical: number; length: number }
 export const DEFAULT_DIALS: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
 
+/** The prompt band of warmth or technical, as services/tailor cover._style reads it (<0.34, middle, >0.66). */
+const band = (v: number) => (v < 0.34 ? 0 : v > 0.66 ? 2 : 1);
+/** The word count the length dial asks for (cover._style: 80 + 220·length, after the 2-decimal round we send). */
+const words = (v: number) => Math.floor(80 + 220 * (Math.round(v * 100) / 100));
+/** Two dial settings that make the identical prompt: a release between them would spend 2 to 4 model calls on the
+ *  same note, so it opens no stream (spaceship-reuse §0, the band snap). */
+export const samePrompt = (a: Dials, b: Dials) => band(a.warmth) === band(b.warmth) && band(a.technical) === band(b.technical) && words(a.length) === words(b.length);
+
 export type CoverEvent =
   | { type: "token"; text: string }
   /** Drop every sentence from index `from` on (0-based); more tokens follow. */

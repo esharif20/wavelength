@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { aimOf, stretchText } from "../../lib/aim";
 import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
@@ -316,16 +316,23 @@ function EmptyStage({ loading, stage }: { loading: boolean; stage: UploadStage |
   );
 }
 
+// CodeMirror and PDF.js load only when the owner opens the editor.
+const CvEditor = lazy(() => import("../editor/CvEditor"));
+
 type PdfState = { state: "loading" } | { state: "ready"; url: string; pages: number } | { state: "error"; message: string };
 
 /** The CV as it prints (the compiled PDF of the owner's own .tex) by default; "What we read" shows the bullets we matched on. */
 function CvStage({ p }: { p: Profile }) {
-  const { api, sample } = useJobs();
-  const [view, setView] = useState<"pdf" | "read">(sample ? "read" : "pdf");
+  const { api, sample, setProfile } = useJobs();
+  type View = "pdf" | "read" | "edit";
+  const [view, setView] = useState<View>(sample ? "read" : "pdf");
   const [pdf, setPdf] = useState<PdfState>({ state: "loading" });
   const cv = p.bullets.map((b) => b.id).join(",");
+  const editor = api.cvEditor;
   useEffect(() => {
     if (sample) { setPdf({ state: "error", message: "The sample CV has no PDF." }); return; }
+    // The editor draws its own live preview; the signed-URL PDF is only for the read-only view.
+    if (view === "edit") return;
     let live = true;
     setPdf({ state: "loading" });
     api.cvPdf().then(
@@ -333,22 +340,28 @@ function CvStage({ p }: { p: Profile }) {
       (e: unknown) => live && setPdf({ state: "error", message: e instanceof Error ? e.message : "It did not compile." }),
     );
     return () => { live = false; };
-  }, [api, sample, cv]);
+  }, [api, sample, cv, view === "edit"]); // eslint-disable-line react-hooks/exhaustive-deps
   // A CV that will not compile still has its bullets: fall back to them rather than an empty stage.
   const showPdf = view === "pdf" && pdf.state !== "error";
+  const tab: View = view === "edit" ? "edit" : showPdf ? "pdf" : "read";
   return (
     <div className="flex h-full min-h-[420px] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         {/* The same filled tabs as every other view switch (impeccable #18). */}
-        <Tabs<"pdf" | "read"> idPrefix="cvview" label="CV view" value={showPdf ? "pdf" : "read"} onChange={setView}
-          tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" }]} />
-        <p className="t-meta m-0" role="status">
+        <Tabs<View> idPrefix="cvview" label="CV view" value={tab} onChange={setView}
+          tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" },
+            { id: "edit", label: "Edit source", disabled: sample || !editor }]} />
+        {tab !== "edit" && <p className="t-meta m-0" role="status">
           {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.` : ""}
           {pdf.state === "error" && <span className={sample ? "" : "text-fault"}>{sample ? "The sample has no PDF. " : `No PDF: ${pdf.message} `}Showing what we read.</span>}
-        </p>
+        </p>}
       </div>
-      <div {...tabPanelProps("cvview", showPdf ? "pdf" : "read")} className="flex min-h-0 flex-1 flex-col">
-      {showPdf ? (
+      <div {...tabPanelProps("cvview", tab)} className="flex min-h-0 flex-1 flex-col">
+      {tab === "edit" && editor ? (
+        <Suspense fallback={<p className="t-meta m-0" role="status">Loading the editor.</p>}>
+          <CvEditor api={editor} onProfile={setProfile} />
+        </Suspense>
+      ) : showPdf ? (
         pdf.state === "ready"
           ? <PdfSheet title="Your CV as it prints" url={pdf.url} pages={pdf.pages} />
           : <p className="t-meta m-0">Compiling your CV.</p>

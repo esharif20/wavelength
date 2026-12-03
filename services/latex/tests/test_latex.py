@@ -232,3 +232,38 @@ def test_tailor_symbol_mapping_passes_guard_and_compiles():
     tex = "\\documentclass{article}\\begin{document}Cut latency by %s 40\\%%.\\end{document}" % SYMBOLS
     guard.check(tex)
     assert runner.run(tex).pages == 1
+
+
+# Live editor: the owner sees which source line broke and TeX's own "!" message, never the l.NN
+# context (which echoes the source). Line numbers are the caller's, not shifted by the preamble.
+def test_tex_error_names_the_source_line_and_bang_lines():
+    src = ("\\documentclass{article}\n\\begin{document}\nok\n"
+           "\\begin{itemize} SECRETMARKER7781 \\end{center}\n\\end{document}\n")
+    r = client.post("/compile", json={"tex": src})
+    assert r.status_code == 400
+    body = r.json()
+    assert body["line"] == 4
+    assert body["errors"] == ["! LaTeX Error: Something's wrong--perhaps a missing \\item."]
+    assert "SECRETMARKER7781" not in r.text
+
+
+def test_guard_rejection_names_the_line_too():
+    r = client.post("/compile", json={"tex": "\\documentclass{article}\n\\begin{document}\n\\undefinedmacro\n\\end{document}"})
+    assert r.status_code == 400 and r.json()["line"] == 3
+
+
+def test_compile_reports_its_time_and_logs_no_source(caplog):
+    caplog.set_level("INFO", logger="latex")
+    marker = "TIMINGMARKER5521"
+    r = client.post("/compile", json={"tex": mini(marker)})
+    assert r.status_code == 200
+    assert int(r.headers["x-compile-ms"]) >= 0
+    timing = [rec.getMessage() for rec in caplog.records if rec.getMessage().startswith("compile ")]
+    assert timing and "ms=" in timing[-1] and "ok=1" in timing[-1]
+    assert marker not in caplog.text
+
+
+def test_failed_compile_is_timed_too(caplog):
+    caplog.set_level("INFO", logger="latex")
+    client.post("/compile", json={"tex": mini("\\begin{itemize}\\end{center}")})
+    assert any(rec.getMessage().startswith("compile ") and "ok=0" in rec.getMessage() for rec in caplog.records)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_DIALS, finishedCount, initialCover, savedEvents, type CoverEvent, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, finishedCount, initialCover, samePrompt, savedEvents, type CoverEvent, type Dials } from "../../lib/cover";
 import { sameDials, toneDials } from "../cover/handoff";
 import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
 import { StreamText } from "../stream";
@@ -106,6 +106,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         const next = toneDials(w);
         if (sameDials(next, dials)) return;
         setDials(next);
+        // Inside the same prompt bands the note would come back the same: show the dials, spend nothing.
+        if (samePrompt(next, dials)) return;
         if (source) open(Math.min(pin.current ?? Infinity, finishedCount({ ...initialCover, text: shown.current })), next);
       }} />}
     </div>
