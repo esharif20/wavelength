@@ -99,3 +99,36 @@ func TestWatchCompanyChecksAndDeleteUnwatches(t *testing.T) {
 		t.Fatalf("DELETE /profile left the uid in watched_by: %v", w)
 	}
 }
+
+// Live deploy: companies outside the seeded list (Workable, HN) 404ed on
+// watch. A company on one of the owner's own jobs is created on watch,
+// named from that job; an id the owner has never seen stays not_found.
+func TestWatchCreatesACompanyFromTheOwnersJob(t *testing.T) {
+	e := testutil.New()
+	_, c := profileFor(t, e)
+	deliverJob(t, e, "j1", testutil.Toward(c, 0.9, 80), withCompany(job("junior"), "wk-newco"))
+	deliverJob(t, e, "j2", testutil.Toward(c, 0.9, 81), withCompany(job("junior"), "hn-other"))
+	if err := e.Core.WatchCompany(ctx, "alice", "wk-newco", true); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.Store.Watchers("wk-newco"); !slices.Equal(w, []string{"alice"}) || e.Store.CompanyName("wk-newco") != "Acme" {
+		t.Fatalf("watchers %v name %q", w, e.Store.CompanyName("wk-newco"))
+	}
+	if err := e.Core.WatchCompany(ctx, "alice", "made-up", true); code(err) != "not_found" {
+		t.Fatalf("an id from no job of hers: %v", err)
+	}
+	if err := e.Core.WatchCompany(ctx, "bob", "wk-newco", true); code(err) != "not_found" {
+		t.Fatalf("bob has no profile: %v", err)
+	}
+	// Auto-watch on shortlist creates it too.
+	if _, err := e.Core.SetApplication(ctx, "alice", "j2", "shortlist", nil); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.Store.Watchers("hn-other"); !slices.Equal(w, []string{"alice"}) {
+		t.Fatalf("auto-watch: %v", w)
+	}
+	// Unwatching a company with no doc is a no-op.
+	if err := e.Core.WatchCompany(ctx, "alice", "made-up", false); err != nil {
+		t.Fatal(err)
+	}
+}

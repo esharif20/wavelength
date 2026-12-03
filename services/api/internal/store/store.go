@@ -234,9 +234,16 @@ type Store interface {
 	GetProfile(ctx context.Context, uid string) (Profile, error)
 	// ProfileByCalendarToken finds the profile whose calendar_token_hash is hash.
 	ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error)
-	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by;
-	// ErrNotFound if the company is unknown.
-	WatchCompany(ctx context.Context, companyID, uid string, on bool) error
+	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by.
+	// With a name, a watch creates a company ingest never seeded (name,
+	// watched_by, watched_at); an existing company keeps its own fields.
+	// Without one, ErrNotFound if the company is unknown. Unwatching a
+	// missing company is a no-op.
+	WatchCompany(ctx context.Context, companyID, name, uid string, on bool) error
+	// CompanyOnOwnersJob returns the company name on one of uid's
+	// applications, or a delivery on subID, whose company id is companyID;
+	// ErrNotFound if none.
+	CompanyOnOwnersJob(ctx context.Context, uid, subID, companyID string) (string, error)
 	// PutDevice stores an FCM token at profiles/{uid}/devices/{DeviceID};
 	// ListDevices returns the tokens; DeleteDevice and DeleteDevices remove.
 	PutDevice(ctx context.Context, uid, token string, at time.Time) error

@@ -275,14 +275,21 @@ func (m *Mem) Watchers(id string) []string {
 	return out
 }
 
-func (m *Mem) WatchCompany(_ context.Context, companyID, uid string, on bool) error {
+func (m *Mem) WatchCompany(_ context.Context, companyID, name, uid string, on bool) error {
 	defer m.lock()()
 	if m.Fail != nil {
 		return m.Fail
 	}
 	w, ok := m.companies[companyID]
-	if !ok {
+	switch {
+	case !ok && !on:
+		return nil
+	case !ok && name == "":
 		return ErrNotFound
+	case !ok:
+		w = map[string]bool{}
+		m.companies[companyID] = w
+		m.companyNames[companyID] = name
 	}
 	if on {
 		w[uid] = true
@@ -415,4 +422,28 @@ func (m *Mem) ListApplicationsInState(_ context.Context, state string) ([]Applic
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].ID < out[k].ID })
 	return out, nil
+}
+
+func (m *Mem) CompanyOnOwnersJob(_ context.Context, uid, subID, companyID string) (string, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return "", m.Fail
+	}
+	for _, a := range m.apps {
+		if a.UID == uid && a.Event.CompanyID == companyID {
+			return a.Event.Company, nil
+		}
+	}
+	for _, d := range m.dels {
+		if subID != "" && d.SubID == subID && d.Event.CompanyID == companyID {
+			return d.Event.Company, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+// CompanyName is the name a watch created a company with (tests).
+func (m *Mem) CompanyName(id string) string {
+	defer m.lock()()
+	return m.companyNames[id]
 }

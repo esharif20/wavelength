@@ -177,7 +177,8 @@ func (f Firestore) TouchProfile(ctx context.Context, uid string, at time.Time) e
 // WatchCompany edits only watched_by (ArrayUnion/ArrayRemove), so it never
 // races ingest's writes to the rest of the company doc; Update fails on a
 // missing company rather than creating a stub.
-func (f Firestore) WatchCompany(ctx context.Context, companyID, uid string, on bool) error {
+func (f Firestore) WatchCompany(ctx context.Context, companyID, name, uid string, on bool) error {
+	ref := f.C.Collection("companies").Doc(companyID)
 	ups := []firestore.Update{{Path: "watched_by", Value: firestore.ArrayRemove(uid)}}
 	if on {
 		// watched_at in the same write: ingest polls a company's board on
@@ -185,8 +186,41 @@ func (f Firestore) WatchCompany(ctx context.Context, companyID, uid string, on b
 		ups = []firestore.Update{{Path: "watched_by", Value: firestore.ArrayUnion(uid)},
 			{Path: "watched_at", Value: firestore.ServerTimestamp}}
 	}
-	_, err := f.C.Collection("companies").Doc(companyID).Update(ctx, ups)
+	// Update first, so a seeded company keeps its own name and fields.
+	_, err := ref.Update(ctx, ups)
+	err = mapErr(err)
+	switch {
+	case !errors.Is(err, ErrNotFound):
+		return err
+	case !on:
+		return nil // nothing to unwatch
+	case name == "":
+		return ErrNotFound
+	}
+	// Not seeded (a Workable or HN company): create it. MergeAll, so a
+	// concurrent watch or seed write is merged, not replaced.
+	_, err = ref.Set(ctx, map[string]any{"name": name, "watched_by": firestore.ArrayUnion(uid),
+		"watched_at": firestore.ServerTimestamp}, firestore.MergeAll)
 	return mapErr(err)
+}
+
+func (f Firestore) CompanyOnOwnersJob(ctx context.Context, uid, subID, companyID string) (string, error) {
+	qs := []firestore.Query{f.C.Collection("applications").Where("uid", "==", uid).Where("event.company_id", "==", companyID)}
+	if subID != "" {
+		qs = append(qs, f.C.Collection("deliveries").Where("sub_id", "==", subID).Where("event.company_id", "==", companyID))
+	}
+	for _, q := range qs {
+		docs, err := q.Select("event.company").Limit(1).Documents(ctx).GetAll()
+		if err != nil {
+			return "", err
+		}
+		if len(docs) > 0 {
+			name, _ := docs[0].DataAt("event.company")
+			s, _ := name.(string)
+			return s, nil
+		}
+	}
+	return "", ErrNotFound
 }
 
 func (f Firestore) UnwatchAll(ctx context.Context, uid string) error {
