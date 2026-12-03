@@ -59,7 +59,8 @@ services:
   api:
     depends_on: {gcs-init: {condition: service_completed_successfully}}
     build: {context: ., dockerfile: services/api/Dockerfile}
-    environment: {<<: *gcp-env, EMBEDDER_URL: "http://embedder:8001", MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000"}
+    environment: {<<: *gcp-env, EMBEDDER_URL: "http://embedder:8001", MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000",
+      TAILOR_URL: "http://tailor:8005", LATEX_URL: "http://latex:8006", INGEST_URL: "http://ingest:8003"}
     volumes: ["./concepts:/concepts:ro", "./lab/out:/lab-out:ro"]
     ports: ["8000:8000"]
     mem_limit: 512m
@@ -69,3 +70,19 @@ services:
     volumes: ["./snapshot:/snapshot:ro"]
     ports: ["8003:8003"]
     mem_limit: 256m
+  # The CV services sit behind the cv profile (`docker compose --profile cv
+  # up`): the latex image is about 4 GB, and tailor calls Gemini on Vertex
+  # AI, which needs real credentials. Without them /profile/cv fails and
+  # the rest of the stack works.
+  tailor:
+    profiles: [cv]
+    build: services/tailor
+    environment: {<<: *gcp-env, LATEX_URL: "http://latex:8006", VERTEX_LOCATION: europe-west1}
+    ports: ["8005:8005"]
+    mem_limit: 512m
+  latex:
+    profiles: [cv]
+    build: services/latex
+    # Untrusted TeX: no network at all locally.
+    network_mode: none
+    mem_limit: 1g

@@ -2,6 +2,13 @@
 
   python e2e.py setup   wait for health, load the fixture index, round 1
   python e2e.py killed  round 2 with matcher-1 stopped: no lost matches
+  python e2e.py jobs    Job Radar: a CV makes a profile, a job Event on
+                        events.raw becomes a profile Delivery, a senior one
+                        is removed by the seniority rule, and /activity
+                        and /search report both
+  python e2e.py tailor-stub
+                        serve tailor's POST /parse with a fixed CV (no
+                        Gemini locally); the api's TAILOR_URL points here
 
 Uses only the standard library. Adapts to the services that are up
 (SERVICES env, space-separated):
@@ -187,6 +194,13 @@ def put(name, data):
         fail(f"gcs upload {name}: {code} {r!r}")
 
 
+def index_placement():
+    code, meta = http("GET", f"{GCS}/storage/v1/b/{BUCKET}/o/{urllib.parse.quote('index/meta.json', safe='')}?alt=media")
+    if code != 200 or not isinstance(meta, dict):
+        fail(f"read index/meta.json: {code} {meta!r}")
+    return meta["placement"]
+
+
 def create_via_api(subs):
     """Returns [(api sub id, fixture name, threshold)]."""
     out = []
@@ -282,8 +296,14 @@ def check_round(round_no, msgs, subs, events, killed):
             fail(f"event {eid}: route {route}")
         if route.get("degraded"):
             fail(f"event {eid}: route degraded")
-        if killed and not any(c["worker"] == "matcher-1" and c["status"] in ("unavailable", "timeout") for c in calls):
-            fail(f"event {eid}: matcher-1 is stopped but no failed call to it was recorded")
+        # A stopped container's address may drop connects silently, so the
+        # hedge can answer first and matcher-1's call is still in flight
+        # ("cancelled"); that counts only if a hedge or failover answered.
+        m1_failed = any(c["worker"] == "matcher-1" and c["status"] in ("unavailable", "timeout") for c in calls)
+        m1_covered = any(c["worker"] == "matcher-1" and c["status"] == "cancelled" for c in calls) and \
+            any(c["status"] in ("hedged", "failover") for c in calls)
+        if killed and not (m1_failed or m1_covered):
+            fail(f"event {eid}: matcher-1 is stopped but no failed or covered call to it was recorded")
     if lost:
         fail(f"round {round_no}: {lost} matches lost")
     log(f"round {round_no}: every expected match found, none degraded")
@@ -341,7 +361,10 @@ def setup():
     else:
         version = write_index(subs)
         log(f"wrote fixture index v{version} ({len(subs)} subscriptions) to fake-gcs")
-    on_m1 = [sid for sid, *_ in subs if "matcher-1" in placement()[str(fnv1a64(sid) % SHARDS)]]
+    # The placement the router uses is the one in the index: the api's
+    # bounded-load placement differs from plain rendezvous.
+    live = index_placement()
+    on_m1 = [sid for sid, *_ in subs if "matcher-1" in live[str(fnv1a64(sid) % SHARDS)]]
     log(f"{len(on_m1)} subscriptions have a replica on matcher-1")
     if not on_m1:
         fail("no subscription is placed on matcher-1; the kill check would prove nothing")
@@ -368,6 +391,122 @@ def killed():
         check_deliveries(msgs, st["api_ids"])
 
 
+# ---------- Job Radar ----------
+
+USER = {"X-Dev-User": "e2e-owner"}
+CV_BULLET = ("Built a Go service on Kubernetes that streams payment events through Kafka "
+             "and serves fraud scores in under ten milliseconds")
+# The stub tailor's parse of any CV: a graduate in London, so the profile
+# rules are country GB and seniority at most junior.
+PARSED = {"bullets": [{"id": "b1", "section": "Experience", "text": CV_BULLET}],
+          "skills": ["Go", "Kubernetes", "Kafka"], "seniority": "grad",
+          "locations": ["London, UK"], "visa_needed": False}
+
+
+def tailor_stub():
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def reply(self, code, body):
+            b = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            self.reply(200, {"ok": True})
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.reply(200, PARSED) if self.path == "/parse" else self.reply(404, {})
+
+    HTTPServer(("0.0.0.0", 8005), H).serve_forever()
+
+
+def job_event(key, title, seniority):
+    source_id = f"e2e-job-{key}-{int(time.time())}"
+    event_id = hashlib.sha256(f"job:greenhouse:e2e:{source_id}".encode()).hexdigest()[:16]
+    text = CV_BULLET
+    return {
+        "event_id": event_id, "kind": "job", "lifecycle": "opened",
+        "source": "greenhouse", "source_id": source_id, "url": f"https://example.com/jobs/{source_id}",
+        "title": title, "text": text, "published_at": now(),
+        "content_hash": hashlib.sha256(f"{title}\n{text}".encode()).hexdigest(),
+        "company": {"id": "e2e-co", "name": "E2E Co"},
+        "location": {"raw": "London", "country": "GB", "city": "London"},
+        "seniority": seniority, "remote": "unknown", "field": "software", "skills": ["Go", "Kafka"],
+        "run": None, "trace": {"published_at": now()},
+    }
+
+
+def jobs():
+    if not {"api", "embedder"} <= SERVICES:
+        log("jobs: skipped, needs the api and the embedder")
+        return
+    wait("tailor-stub", "http://tailor-stub:8005/healthz")
+    for w in WORKERS:
+        wait(w, HEALTH[w])
+    code, p = http("POST", "http://api:8000/profile/cv", {"tex": "\\documentclass{article}"}, headers=USER, timeout=90)
+    if code != 200:
+        fail(f"POST /profile/cv: {code} {p!r}")
+    rules = p.get("rules") or {}
+    log(f"profile sub {p['sub_id']} rules country={rules.get('country')} seniority_max={rules.get('seniority_max')}")
+
+    fit = job_event("fit", "Backend engineer, payments", "junior")
+    senior = job_event("senior", "Senior backend engineer, payments", "senior")
+    code, r = http("POST", f"{PUBSUB}/topics/events.raw:publish", {"messages": [
+        {"data": base64.b64encode(json.dumps(e).encode()).decode()} for e in (fit, senior)]})
+    if code != 200:
+        fail(f"publish jobs to events.raw: {code} {r!r}")
+    log(f"published job Events fit={fit['event_id']} senior={senior['event_id']}")
+
+    doc = f"{p['sub_id']}__{fit['event_id']}"
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        code, d = http("GET", f"{FIRESTORE}/deliveries/{doc}", headers={"Authorization": "Bearer owner"})
+        if code == 200:
+            break
+        time.sleep(1)
+    else:
+        fail(f"no profile Delivery {doc} within 90s")
+    log(f"profile Delivery {doc} written")
+
+    # The archive is fed by its own push from events.embedded, so poll.
+    deadline = time.time() + 60
+    outcomes = {}
+    while time.time() < deadline:
+        code, a = http("GET", "http://api:8000/activity", headers=USER)
+        if code != 200:
+            fail(f"GET /activity: {code} {a!r}")
+        outcomes = {e["event_id"]: e for e in a["events"]}
+        if fit["event_id"] in outcomes and senior["event_id"] in outcomes:
+            break
+        time.sleep(1)
+    else:
+        fail(f"/activity lacks the job Events after 60s: {sorted(outcomes)}")
+    f, s = outcomes[fit["event_id"]], outcomes[senior["event_id"]]
+    if f["outcome"] != "delivered" or not f.get("index_version"):
+        fail(f"/activity fit job: {f}")
+    if s["outcome"] != "removed" or s.get("rule") != "seniority":
+        fail(f"/activity senior job: {s}")
+    log(f"/activity: fit delivered (score {f['score']}), senior removed by {s['rule']}")
+    code, sr = http("GET", f"{FIRESTORE}/deliveries/{p['sub_id']}__{senior['event_id']}", headers={"Authorization": "Bearer owner"})
+    if code == 200:
+        fail("the senior job was delivered despite the seniority rule")
+
+    code, res = http("POST", "http://api:8000/search", {"text": "Go payments backend"}, headers=USER)
+    if code != 200:
+        fail(f"POST /search: {code} {res!r}")
+    ids = [x["event_id"] for x in res["results"]]
+    if fit["event_id"] not in ids:
+        fail(f"/search lacks the fit job: {res}")
+    log(f"/search: {len(ids)} results, fit job included")
+
+
 if __name__ == "__main__":
-    {"setup": setup, "killed": killed}[sys.argv[1]]()
+    if sys.argv[1] == "tailor-stub":
+        tailor_stub()
+    {"setup": setup, "killed": killed, "jobs": jobs}[sys.argv[1]]()
     log("PASS", sys.argv[1])
