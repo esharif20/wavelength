@@ -8,7 +8,7 @@ Two Radars on one distributed matching engine. **Job Radar** is the first: it wa
 - **Shows why.** Each match in the inbox carries its score, the exact contribution of each dial (your CV, your target role, each job Concept), which of the job's requirements your CV bullets cover, and how long the posting took to reach you.
 - **Tailors, safely.** Shortlist a job and Gemini (on Vertex AI) writes a five-step Me ↔ Job ladder for your top bullets in the background. A truth guard rejects new numbers, tools and names, and the PDF is compiled from your own `.tex` by an isolated LaTeX service. Your CV is private and deletable.
 
-Live: the deployed site at https://wavelength-es01.web.app serves Research Radar today; Job Radar is not deployed to it yet (cloud deploy waits on a measured cold search, see [docs/results.md](docs/results.md#not-measured-yet)). Everything below runs locally.
+Live: https://wavelength-es01.web.app serves both Radars. Services scale to zero, so the first visit after a quiet spell wakes them (the page sends one wake ping a minute at most). Job Radar is for allowlisted accounts; the public site shows made-up sample data.
 
 ### One path, and what the 2026-12-03 push added
 
@@ -25,6 +25,43 @@ Live: the deployed site at https://wavelength-es01.web.app serves Research Radar
 - *Never invents:* fabrications caught and honest rewrites wrongly refused; every refusal and correction joins the set (kept in private storage, never in repo fixtures).
 
 **Replay-diff rule.** No ranking, rule, prompt or model change ships without a replay diff in its hand-off: the top 20 before and after on a fixed fictional profile, plus counts. UI-only changes are exempt.
+
+## Using Job Radar
+
+Everything here is what you see once you are signed in. The first time, a short tour offers itself after a moment of quiet; "Take the tour" in the top bar replays it.
+
+**Jobs.** The left list is today's matches, best first, at most as many a day as you set. Each card says when the job was posted (or "date unknown") and a band for whether you can apply: eligible, have a chance, blocked or not checked. "Filters" folds away the controls: how many days, role types, and how picky the bar is (drag to see how many jobs would show; nothing is sent until you let go). Below the list, "Today's radar" counts what happened to today's postings: scanned, passed your rules, above your bar, picked. Tap a rule to see the jobs it removed; "Show anyway" puts one into your list at once and teaches the rules. "Hide jobs I can't apply to" is off until you turn it on, and then folds blocked jobs into a counted "Can't apply" fold, each with the sentence that blocked it.
+
+**Why.** Select a job and the right panel says why it scored what it did: your CV, your target role, each interest, your strongest evidence, and what can stop you applying (with the quoted sentence from the ad). Skip, or keep, from here; skip reasons teach the rules.
+
+**Steer.** One spider moves the dials (Startup, Research, Infra and so on). Each dial has a plain name, and the bar shows live how many of today's jobs would remain. Your own interests can be added as extra spokes.
+
+**Tailor.** For a kept job, Tailor CV shows your compiled PDF in the middle. Each bullet has a five-step slider from your original wording toward the ad's, checked by a truth guard that refuses invented numbers, tools or names. Accept a step or keep your original, then Render PDF, Download PDF or .tex, and Mark applied. Moving the slider never calls a model.
+
+**Cover.** Cover note writes a note for the job in your own words and dials, streamed, and checks each sentence against your CV. You can also copy a packet to paste into your own Claude or ChatGPT and paste the answer back for the same check.
+
+**Search.** Search everything recent, not just what reached you: results say which rule or bar gap stopped each job. Sort by newest, best match or pay (jobs without a stated pay say so). The Market panel ranks skills by how many near-miss jobs would clear your bar if your CV named them, and "I want this" adds one to the skills you want to learn.
+
+**Queue.** Kept jobs move left to right: shortlist, ready, applied, assessment, interview, skipped. Drag a card or use the arrow keys. Cards that close soon are flagged. "From your mail" lists changes your Gmail suggests (an offer, a rejection, a test link, an interview); nothing changes until you Confirm, and a suggestion that could be about two applications asks which one.
+
+**Profile.** Your CV (upload a .tex file; the page says what it is doing while it reads), "About you" (degree, subject, class, graduation year, right to work, languages: private, used only to check eligibility), "What you want" (role types, interests, an avoid list, skills to learn), and "Delete my data", which removes everything.
+
+**Connections.** Calendar and mail. The deadlines calendar is a secret link you add to Google Calendar once; rotate it if you ever share it. "Gmail accounts" connects up to three Gmail accounts so Wavelength can read recruiting mail and fill the Queue for you.
+
+### Connecting a Gmail account
+
+1. In Connections, press "Add a Gmail account", type the address exactly as Google shows it, and give it a label if you like.
+2. Signed in to that Gmail account, make a copy of the setup script and open it.
+3. Choose `setup`, press Run, and Allow the access Google asks for. It starts in dry-run mode: it counts what it finds and keeps nothing.
+4. The script logs a six-digit code. Type it into the box that appears on that account's row in Connections. Five wrong codes lock it; run setup again for a new one. A prompt waits fifteen minutes.
+
+Nothing is pasted and no secret is stored in the script: it signs in as the address you added. The row shows when mail last arrived and what the dry run counted. Remove an account on its row at any time.
+
+**Calendar writer.** One connected account at a time writes assessments and interviews to its own Google Calendar. Switching the writer does not copy old events, and sharing that calendar with another account is done by hand in Google Calendar.
+
+### What it costs, and the limits
+
+Model calls are capped so a bad day cannot run up a bill. Gemini calls (tailoring ladders, cover notes) stop at 40 a day; reading mail with the model stops at 20 a day (rules read most mail without it); and a monthly ceiling of USD 5 stops all of them for the month. When a limit is hit the page says so and the call is not made; mail not yet read is kept as a count and sent again when the budget resets. Searching, steering, sliders and the claim checks that run in the browser use no model.
 
 ### 30-second demo (mock data, no backend)
 

@@ -24,10 +24,13 @@ export function GmailAccounts() {
   const [address, setAddress] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pairing, setPairing] = useState<string | null>(null);
   const reload = useCallback(() => api.emailAccounts().then(setList, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't load your accounts." })), [api]);
   useEffect(() => { void reload(); }, [reload]);
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setMsg(null);
+  const waiting = !!list?.accounts.some((a) => a.pairing);
+  useEffect(() => { if (!waiting) return; const t = window.setInterval(() => void reload(), 10000); return () => window.clearInterval(t); }, [waiting, reload]);
+  const run = async (f: () => Promise<void>, pairId?: string) => {
+    setBusy(true); setMsg(null); setPairing(pairId ?? null);
     try { await f(); await reload(); } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "That didn't work." }); } finally { setBusy(false); }
   };
   const add = () => run(async () => {
@@ -53,6 +56,8 @@ export function GmailAccounts() {
               <span className="t-body font-semibold">{a.label}{a.address && a.address !== a.label && <span className="t-meta font-normal"> · {a.address}</span>}</span>
               <span className="t-meta" role="status">last mail: {ago(a.last_received_at)}{a.calendar ? (a.last_written_at ? `; calendar last written ${ago(a.last_written_at)}` : "; no calendar events written yet") : ""}</span>
             </div>
+            {a.address && a.pairing && <PairBox account={a} busy={busy} error={msg && !msg.ok && pairing === a.id ? msg.text : null} onPair={(code) => void run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); }, a.id)} />}
+            {a.address && !a.pairing && !a.paired_at && <p className="t-meta m-0">Not connected yet: make a copy of the script, open it, press Run on <code>setup</code>, and Allow. A box for the code appears here.</p>}
             {a.dry_run && a.dry_run.received > 0 ? (
               <p className="t-meta m-0" data-testid={`dry-${a.id}`}>Dry run: {a.dry_run.received} found, {a.dry_run.by_rules} read by rules, {a.dry_run.needs_model} need the model{Object.keys(a.dry_run.by_label).length ? ` (${Object.entries(a.dry_run.by_label).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}. Nothing is kept from a dry run.</p>
             ) : <p className="t-meta m-0">No dry run counted yet.</p>}
@@ -88,11 +93,29 @@ export function GmailAccounts() {
               <button type="submit" className="btn t-tab" disabled={busy}>Add account</button>
               <button type="button" className="btn ghost t-tab" onClick={() => setAdding(false)}>Cancel</button></form></li>
             <li className="t-meta">Signed in to that Gmail account, make a copy of the script, then <a href={SCRIPT_SETUP_URL} target="_blank" rel="noreferrer">Open setup</a>. Nothing to paste: it signs in as that address.</li>
-            <li className="t-meta">Choose <code>setup</code>, press Run, then Allow the access Google asks for. It starts in dry-run mode: it counts what it finds and keeps nothing.</li>
+            <li className="t-meta">Choose <code>setup</code>, press Run, then Allow the access Google asks for. It logs a six-digit code: type it into the box that appears on this account\u2019s row. It starts in dry-run mode: it counts what it finds and keeps nothing.</li>
           </ol>
         </div>
       )}
-      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
+      {waiting && <button type="button" className="linkbtn t-meta self-start" onClick={() => void reload()}>Refresh</button>}
+      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg && !(pairing && !msg.ok) ? msg.text : null}</p>
     </div>
+  );
+}
+
+/** A script for this address is waiting: the owner types the six digits it logged. The api says how many tries are left. */
+function PairBox({ account, busy, error, onPair }: { account: EmailAccount; busy: boolean; error: string | null; onPair(code: string): void }) {
+  const [code, setCode] = useState("");
+  const ok = /^\d{6}$/.test(code);
+  return (
+    <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (ok) onPair(code); }}>
+      <label htmlFor={`pair-${account.id}`} className="t-meta">A script for {account.address} wants to connect. Check the code in its log:</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id={`pair-${account.id}`} className="field t-data" style={{ width: 120 }} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+        <button type="submit" className="btn t-tab" disabled={!ok || busy}>Connect</button>
+        <span className="t-meta">{account.paired_at ? "It would replace the connected copy. " : ""}Waits until {new Date(account.pairing!.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.</span>
+      </div>
+      {error && <p role="alert" className="t-meta m-0 text-fault">{error}</p>}
+    </form>
   );
 }
