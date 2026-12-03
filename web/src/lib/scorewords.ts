@@ -21,7 +21,7 @@ export function reasons(contributions: Record<string, number>, own: OwnSpoke[]):
   for (const [k, v] of Object.entries(contributions)) {
     if (k === "cv" || k === "base" || k === "target" || Math.abs(v) < 0.02) continue;
     const spoke = own.find((s) => s.id === k);
-    const name = spoke ? spoke.label : partName(k).toLowerCase();
+    const name = spoke ? spoke.label : partName(k);
     out.push({ w: Math.abs(v), sign: v >= 0 ? "+" : "−", text: spoke ? (v >= 0 ? `Matches your interest: ${name}` : `Far from your interest: ${name}`) : v >= 0 ? `Leans ${name}, which you turned up` : `${name}-heavy, which you turned down` });
   }
   return out.sort((a, b) => b.w - a.w).slice(0, 5).map(({ sign, text }) => ({ sign, text }));

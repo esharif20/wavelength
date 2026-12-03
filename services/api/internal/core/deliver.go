@@ -98,6 +98,11 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 		if err := s.putJobText(ctx, m.EventID, m.Event.Title, company, m.Event.Text, m.Event.Requirements); err != nil {
 			return err
 		}
+		if m.Event.Lifecycle == LifecycleRefreshed {
+			// Same ad, card fixed (e2e F9): fix the cards the owner has and
+			// deliver nothing, so it is never new to a search, push or alert.
+			return s.Store.RefreshEvent(ctx, m.EventID, m.Event.PublishedAt, company)
+		}
 	}
 	delivered := s.now().UTC().Format(time.RFC3339Nano)
 	for _, mt := range m.Matches {
@@ -192,6 +197,10 @@ func (s *Service) newDelivery(m Matches, mt Match, c cached, delivered string) s
 	}
 	return d
 }
+
+// LifecycleRefreshed is a job republished with the same ad and a fixed
+// card (posted date, company name); see ingest's cardFixed.
+const LifecycleRefreshed = "refreshed"
 
 // AlertSource is the Event source of a job read from a LinkedIn alert email.
 const AlertSource = "linkedin_alert"

@@ -2,12 +2,16 @@ package search
 
 import (
 	"container/list"
+	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
 // lru is a small fixed-size least-recently-used map, safe for concurrent
@@ -87,6 +91,18 @@ func roundWeights(w map[string]float64) map[string]float64 {
 		out[k] = math.Round(x*20) / 20
 	}
 	return out
+}
+
+// factsKey keys a cached answer to the owner's eligibility facts, which
+// change the bands, as a hash so the facts never sit in a key.
+func factsKey(f *store.Facts) string {
+	if f == nil {
+		return ""
+	}
+	b, _ := json.Marshal(f)
+	h := fnv.New64a()
+	h.Write(b)
+	return fmt.Sprintf("|f:%x", h.Sum64())
 }
 
 // resultsKey identifies one search answer: who asked, the profile and

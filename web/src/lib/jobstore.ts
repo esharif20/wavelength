@@ -95,7 +95,7 @@ function sampleNote(j: InboxItem | undefined, p: Profile): { text: string; unsup
   const fit = [...(j?.requirement_fit ?? [])].sort((a, b) => b.score - a.score);
   const bullet = (k: number) => p.bullets.find((b) => b.id === fit[k]?.bullet_id)?.text ?? p.bullets[k]?.text ?? "";
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, "");
-  const gap = fit.length ? fit[fit.length - 1].requirement : "the stack you use";
+  const gap = (fit.length ? fit[fit.length - 1].requirement : "the stack you use").replace(/\s+in production$/i, "");
   return [
     { text: `I am applying for the ${title} role at ${co}. ` },
     { text: `In my last role I ${lower(bullet(0))}. ` },
@@ -437,6 +437,9 @@ export function createSampleStore(): JobsApi {
       for (let i = from; i < Math.min(n, all.length); i++) {
         for (const w of all[i].text.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
         yield all[i].unsupported ? { type: "claim" as const, sentence: i, ok: false, reason: all[i].unsupported } : { type: "claim" as const, sentence: i, ok: true };
+        // JR-68b: which CV bullet the sentence draws on (the two it was written from); the others draw on none.
+        const src = i === 1 ? p.bullets[0] : i === 2 ? p.bullets[1] : undefined;
+        yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0 };
       }
       yield { type: "done" as const };
     },

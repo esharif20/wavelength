@@ -574,3 +574,19 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 
 /* A scroller with more below its fold fades its bottom edge (useScrollCue). */
 .scroll-cue[data-more="1"] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+
+/* Responsive P0 (#1, #2). Phone: the dock's controls get a row of their own (nothing prints over anything), and Search leads with the
+   query, lets the results grow with the page (no box inside the page), and keeps Market last. */
+@media (max-width: 899px) {
+  .dock-head > div { margin-left: 0; width: 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .dock-head .seg { flex: 1 1 100%; }
+  .dock-head .seg [role="radio"] { white-space: nowrap; flex: 1 0 auto; }
+  .bench.search > .a-list { order: 1; }
+  .bench.search > .a-stage { order: 2; height: auto; min-height: 240px; overflow: visible; }
+  .bench.search > .a-details { order: 3; }
+  .bench.search > .a-dock { order: 4; max-height: none; }
+  .bench.search .a-stage .scroll { overflow: visible; max-height: none; flex: none; }
+}
+
+/* Copy (#34): no one-word last lines in body copy. */
+.t-meta, .t-body { text-wrap: pretty; }

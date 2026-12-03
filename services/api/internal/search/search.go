@@ -19,6 +19,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // View is the owner's profile as the matcher sees it: the steered profile
@@ -158,6 +159,9 @@ type Result struct {
 	// orders the top core.ReorderTop (JR-67).
 	Evidence      []core.EvidenceBullet `json:"evidence,omitempty"`
 	EvidenceScore float64               `json:"evidence_score,omitempty"`
+	// Eligibility is the ad's stated must-haves against the owner's facts
+	// (JR-60): a band, each check and its quoted sentence.
+	Eligibility *verdict.Eligibility `json:"eligibility,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -267,6 +271,10 @@ type Response struct {
 	// SearchID names this search's recent-search subscription: GET
 	// /search/{id}/new lists jobs that arrived for it since last looked.
 	SearchID string `json:"search_id,omitempty"`
+	// Blocked counts shown jobs whose ad states a must-have the owner's
+	// facts contradict (JR-60); they stay listed until that kind's hiding
+	// is switched on.
+	Blocked int `json:"blocked"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -287,7 +295,7 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		return Response{}, err
 	}
 	version := s.Archive.Version()
-	key := resultsKey(uid, v.Sub.IndexVersion, version, q)
+	key := resultsKey(uid, v.Sub.IndexVersion, version, q) + factsKey(v.Profile.Facts)
 	if res, ok := s.results.get(key, t0); ok {
 		res.Cached, res.TookMs = true, time.Since(t0).Milliseconds()
 		return res, nil
@@ -387,8 +395,12 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		d := set.SubDots(base)
 		res.Dots = &d
 	}
+	stated := map[string]Job{}
 	for _, j := range jobs {
 		vecs[j.EventID] = j.Vector
+		if len(j.Stated) > 0 {
+			stated[j.EventID] = j
+		}
 	}
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
@@ -409,6 +421,11 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		}
 		if e := vecs[r.EventID]; len(e) == len(base) {
 			r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
+		}
+		el := verdict.Assess(stated[r.EventID].Stated, v.Profile.Facts, stated[r.EventID].Attrs["country"])
+		r.Eligibility = &el
+		if el.Band == verdict.Blocked && r.Outcome != OutcomeRemoved {
+			res.Blocked++
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
 			res.Older = append(res.Older, r)
