@@ -250,13 +250,17 @@ func (e Events) SharingBand(ctx context.Context, bands []string) ([]pipeline.Sto
 }
 
 func (e Events) Put(ctx context.Context, s pipeline.Stored) error {
-	_, err := e.col().Doc(s.EventID).Set(ctx, map[string]any{
+	doc := map[string]any{
 		"kind": s.Kind, "source": s.Source, "source_id": s.SourceID, "url": s.URL, "title": s.Title,
 		"published_at": s.PublishedAt, "content_hash": s.ContentHash, "canonical_key": s.CanonicalKey,
 		"lifecycle": s.Lifecycle, "ingest_scope": s.Scope, "simhash": s.SimHash, "simhash_bands": s.Bands,
 		"company": map[string]any{"id": s.Company.ID, "name": s.Company.Name},
 		"remote":  s.Remote, "seniority": s.Seniority, "field": s.Field, "ingest_at": s.IngestAt,
-	}, firestore.MergeAll)
+	}
+	if !s.FirstSeen.IsZero() {
+		doc["first_seen"] = s.FirstSeen
+	}
+	_, err := e.col().Doc(s.EventID).Set(ctx, doc, firestore.MergeAll)
 	return err
 }
 

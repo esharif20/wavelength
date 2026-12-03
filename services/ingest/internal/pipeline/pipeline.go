@@ -165,6 +165,10 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		e := b.e
 		present[e.EventID] = true
 		prev, ok := stored[e.EventID]
+		var before *Stored
+		if ok {
+			before = &prev
+		}
 		switch {
 		case !ok:
 			other, dup, err := dedupe(ctx, pl.Store, e, src.ID, b.h)
@@ -178,6 +182,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 				// store it under this listing so the board's edits and closing
 				// follow it.
 				e.EventID = other.EventID
+				before = &other
 				present[e.EventID] = true
 				if other.CanonicalKey == e.CanonicalKey && open(other) && other.ContentHash == e.ContentHash {
 					continue
@@ -214,6 +219,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 		st := storedFrom(e, src.ID, b.h)
 		st.IngestAt = pl.Now().UTC()
+		st.FirstSeen = firstSeen(before, st.IngestAt)
 		if err := pl.Store.Put(ctx, st); err != nil {
 			return n, err
 		}
