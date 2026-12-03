@@ -1,6 +1,7 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PdfSheet } from "./ProfileView";
 import { PdfView } from "../editor/PdfView";
+import { isNetworkError } from "../editor/client";
 import { Help } from "../bits/Help";
 import { dragged } from "./FirstRun";
 import { useGhost } from "./IdleStage";
@@ -94,7 +95,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
     }, (e: { code?: string; message?: string }) => {
       if (off) return;
       if (e.code === "not_found") { waited.current = true; timer = window.setTimeout(load, 3000); setT(null); }
-      else setErr(e.message ?? "Couldn't load the tailoring.");
+      else setErr(isNetworkError(e.message ?? "") ? "Couldn't reach Wavelength to load the tailoring. Check your connection, then open Tailor CV again." : e.message ?? "Couldn't load the tailoring.");
     });
     load();
     return () => { off = true; window.clearTimeout(timer); };
@@ -119,7 +120,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   }, [ready, chosenKey, sample]);
 
   const tb = t?.bullets ?? [];
-  const spokes: Concept[] = requirements.slice(0, SPIDER_MAX).map((r, i) => ({ id: spokeId(i), name: r.length > 28 ? `${r.slice(0, 26)}…` : r, description: r, max_weight: 1 }));
+  const spokes: Concept[] = requirements.slice(0, SPIDER_MAX).map((r, i) => ({ id: spokeId(i), name: r.length > 40 ? `${r.slice(0, 38).trimEnd()}…` : r, description: r, max_weight: 1 }));
   const cur: TailoredBullet | undefined = tb[sel];
   const p = cur ? pos[cur.bullet_id] ?? 0 : 0;
   // The step shown before this one, for the same bullet: only the words that differ from it land.
@@ -195,7 +196,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const markApplied = async () => {
     setApplied({ busy: true, done: false });
     try { await api.setApplication(eventId, { state: "applied" }); setApplied({ busy: false, done: true }); onApplied?.(); }
-    catch (e) { setApplied({ busy: false, done: false, err: e instanceof Error ? e.message : "That didn't save." }); }
+    catch (e) { setApplied({ busy: false, done: false, err: e instanceof Error && isNetworkError(e.message) ? "Not marked: couldn't reach Wavelength. Check your connection and press Mark applied again." : e instanceof Error ? e.message : "That didn't save." }); }
   };
   const texOut = source.map((l) => l.text).join("\n");
 
@@ -240,16 +241,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                 <button type="button" className="btn ghost t-tab" aria-label="Next version" onClick={() => cycle(1)}>›</button>
               </div>
             )}
-            {requirements.length > 0 && step.addresses && (
-              <div className="mt-2 flex flex-wrap items-center gap-1">
-                <span className="t-meta">Addresses {step.addresses.length} of {requirements.length}:</span>
-                {step.addresses.length === 0 ? <span className="t-meta">none of the job's requirements</span> : (
-                  <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Requirements this version addresses">
-                    {step.addresses.filter((i) => requirements[i]).map((i) => <li key={i} className="pill match pill-wrap t-data">{requirements[i]}</li>)}
-                  </ul>
-                )}
-              </div>
-            )}
+            {requirements.length > 0 && step.addresses && <Addresses ids={step.addresses} requirements={requirements} />}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {/* "to", not an arrow: no bundled font subset has U+2192, and the first one Chrome met made it search
                   the system fonts inside layout (about 160 ms on a 6x-throttled CPU) on the first drag. */}
@@ -319,7 +311,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
               paper
-                ? <div className="h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
+                ? <div className="grid h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
                 : <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
             ) : (
               <Paper bullets={bullets} shown={shown} />
@@ -367,6 +359,31 @@ function LadderDial({ value, onMove, ghost, onGhostDone, marks }: {
       // that relaid the whole stage (165 ms on a 6x-throttled CPU) in the middle of the drag.
       onCommit={() => { dragging.current = false; dragged(); }} ghost={ghost} onGhostDone={onGhostDone}
       left="Me" right="Job" valueText={`Step ${live + 1} of 5, ${STEP_NAMES[live].toLowerCase()}`} marks={marks} />
+  );
+}
+
+/**
+ * The requirements a version answers: three in body type, the rest behind "N more". Full-width monospace chips
+ * for all 8 of 14 pushed the PDF actions out of the pane at 1280 (final-live).
+ */
+function Addresses({ ids, requirements }: { ids: number[]; requirements: string[] }) {
+  const [all, setAll] = useState(false);
+  const hit = ids.filter((i) => requirements[i]);
+  const shown = all ? hit : hit.slice(0, 3);
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      <span className="t-meta">Addresses {ids.length} of {requirements.length}:</span>
+      {hit.length === 0 ? <span className="t-meta">none of the job's requirements</span> : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Requirements this version addresses">
+          {shown.map((i) => <li key={i} className="t-meta border-l-2 pl-2 text-ink" style={{ borderColor: "var(--match)" }}>{requirements[i]}</li>)}
+        </ul>
+      )}
+      {hit.length > 3 && (
+        <button type="button" className="linkbtn t-meta self-start" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `${hit.length - 3} more`}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -424,6 +441,7 @@ const ChangedText = memo(function ChangedText({ text }: { text: string }) {
 export function renderWhy(msg: string): string {
   const reason = msg.replace(/^tailor:\s*/i, "").replace(/^invalid cv:\s*/i, "").trim();
   const head = "Couldn't make the PDF";
+  if (isNetworkError(reason)) return `${head}: couldn't reach Wavelength. Check your connection, then press Render PDF again; your choices are kept.`;
   if (/not found|404/i.test(reason)) return `${head}: this tailoring is gone. Open Tailor CV again to rewrite it.`;
   if (/unavailable|503|502|timeout/i.test(reason)) return `${head}: the PDF service is busy. Try again in a minute; your choices are kept.`;
   return reason ? `${head} (${reason}). Try again; your choices are kept.` : `${head}. Try again; your choices are kept.`;

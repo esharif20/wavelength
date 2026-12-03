@@ -15,7 +15,7 @@ export function AccountBar() {
   }
   return (
     <div className="flex items-center gap-3">
-      <span className="t-meta">
+      <span className="t-meta whitespace-nowrap">
         {user.email ?? user.uid} · {role === "owner" ? "allowlisted" : notAllowlisted ? "not on the allowlist, sandbox only" : "sandbox"}
       </span>
       {config.authMode === "firebase" && (

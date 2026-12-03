@@ -146,14 +146,18 @@ class CoverIn(BaseModel):
     event_id: str
     dials: dict[str, float] = {}
     prefix: str = ""
+    mode: str = "note"
+    after: str = ""
 
 
 @app.post("/cover/stream")
 def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     if len(body.prefix) > cover.MAX_PREFIX or any(not 0 <= v <= 1 for v in body.dials.values()):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
+    if body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or (body.mode == "restore" and not body.prefix.strip()):
+        return error(400, "invalid", "mode is note, prefetch, sentence or restore (restore needs the text)")
     try:
-        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix)
+        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)

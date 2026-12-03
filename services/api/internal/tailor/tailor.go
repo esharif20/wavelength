@@ -54,6 +54,10 @@ type CoverRequest struct {
 	EventID string           `json:"event_id"`
 	Dials   store.CoverDials `json:"dials"`
 	Prefix  string           `json:"prefix"`
+	// Mode is note (default), prefetch, sentence (rewrite one sentence between Prefix and After) or
+	// restore (store Prefix as the note, no model call).
+	Mode  string `json:"mode,omitempty"`
+	After string `json:"after,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The

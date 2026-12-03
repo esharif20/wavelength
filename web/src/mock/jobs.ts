@@ -48,7 +48,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
     // POST with the dials and from in the body, as the api takes it (e2e-live #9).
     http.post(`${base}/cover/:id/stream`, async ({ request, params }) => {
-      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string };
+      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string };
       log?.("POST", `/cover/${params.id}/stream`, b);
       const dials = { warmth: b.warmth ?? 0.5, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
       const kept = b.from ?? "";
@@ -61,7 +61,12 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
           let reqs: string[] = [];
-          for await (const e of store().cover(String(params.id), dials, kept, from, request.signal)) {
+          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" ? b.mode : null;
+          // A sentence rewrite is numbered from its own sentence 0, like the tailor service sends it.
+          if (mode === "sentence") current = "";
+          const events = mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
+            : store().cover(String(params.id), dials, kept, from, request.signal);
+          for await (const e of events) {
             if (request.signal.aborted) break;
             if (e.type === "token") { current += e.text; c.enqueue(frame("chunk", { text: e.text, para: 0 })); }
             else if (e.type === "claim") {
@@ -71,7 +76,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             } else if (e.type === "requirements") reqs = e.list;
             // As the tailor service sends them: positions within the paragraph, the requirements alongside.
             else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) }] }));
-            else if (e.type === "done") c.enqueue(frame("done", {}));
+            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap }));
           }
           c.close();
         },

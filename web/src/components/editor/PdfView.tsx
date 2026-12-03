@@ -20,8 +20,15 @@ const loadPdfJs = () => (lib ??= Promise.all([
 ]).then(([pdfjs, url, renderer]) => {
   pdfjs.GlobalWorkerOptions.workerSrc = url.default;
   pdfjs.GlobalWorkerOptions.rendererSrc = renderer.default;
-  return { pdfjs, worker: new pdfjs.PDFWorker() };
+  const worker = new pdfjs.PDFWorker();
+  // A worker that cannot start (no Worker support, a blocked script) rejects its ready promise with no reader;
+  // each getDocument on it fails and is handled where the paper is drawn.
+  worker.promise.catch(() => undefined);
+  return { pdfjs, worker };
 }));
+
+/** Starts loading PDF.js (and its workers) ahead of the first paper, e.g. as Profile opens. */
+export const preloadPdfJs = () => { void loadPdfJs().catch(() => { lib = null; }); };
 
 export const pdfjsRenderer: PageRenderer = async (pdf, into, width, signal) => {
   const { pdfjs, worker } = await loadPdfJs();
@@ -43,6 +50,7 @@ export const pdfjsRenderer: PageRenderer = async (pdf, into, width, signal) => {
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       canvas.style.aspectRatio = `${base.width} / ${base.height}`;
+      canvas.style.width = `${width}px`;
       canvas.setAttribute("aria-hidden", "true");
       const r = page.render({ canvas, viewport });
       signal.addEventListener("abort", () => r.cancel());
@@ -69,6 +77,20 @@ interface Props {
  * trade places, in one animation frame, so the paper never blanks or flickers. The scroll position is kept
  * across the swap. A failed draw leaves the previous paper up.
  */
+/** Letter's width over its height; an A4 page is a little taller and scrolls a few pixels. */
+const PAGE_RATIO = 8.5 / 11;
+/** Narrower than this, 11 pt body text drops under about 10 px, so the paper fits the width and scrolls instead. */
+const READABLE_W = 560;
+/**
+ * The paper's width: the whole first page in the pane's height when that is still readable, else the pane's
+ * width. At 1512 with both rails open it was 360 px wide and half the pane stood empty (final-live P1).
+ */
+export function paperWidth(paneW: number, paneH: number): number {
+  const byW = paneW - 32;
+  const byH = (paneH - 32) * PAGE_RATIO;
+  return Math.round(Math.min(MAX_W, Math.max(200, byH >= READABLE_W ? Math.min(byW, byH) : byW)));
+}
+
 export const PdfView = memo(function PdfView({ pdf, label, renderer = pdfjsRenderer, onDrawn }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const layers = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
@@ -82,7 +104,7 @@ export const PdfView = memo(function PdfView({ pdf, label, renderer = pdfjsRende
     const sc = scroller.current;
     const back = layers.current[1 - front.current];
     if (!sc || !back) return;
-    const width = Math.min(MAX_W, Math.max(200, sc.clientWidth - 32));
+    const width = paperWidth(sc.clientWidth, sc.clientHeight);
     job.current?.abort();
     const ac = new AbortController();
     job.current = ac;
@@ -118,7 +140,7 @@ export const PdfView = memo(function PdfView({ pdf, label, renderer = pdfjsRende
     const ro = new ResizeObserver(() => {
       clearTimeout(t);
       t = setTimeout(() => {
-        const w = Math.min(MAX_W, Math.max(200, sc.clientWidth - 32));
+        const w = paperWidth(sc.clientWidth, sc.clientHeight);
         if (drawn.current.pdf && Math.abs(w - drawn.current.width) > 4) draw(drawn.current.pdf);
       }, 150);
     });

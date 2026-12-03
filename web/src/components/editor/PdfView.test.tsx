@@ -1,6 +1,6 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { PdfView, type PageRenderer } from "./PdfView";
+import { paperWidth, PdfView, type PageRenderer } from "./PdfView";
 
 const enc = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
 
@@ -51,5 +51,18 @@ describe("PdfView double buffer", () => {
     act(() => g.gates[3]());
     await new Promise((r) => setTimeout(r, 30));
     expect(front()).toBe("three");
+  });
+});
+
+describe("paperWidth", () => {
+  it("fits the whole page to a tall pane when that stays readable", () => {
+    // 900 px tall: (900 - 32) x 8.5/11 = 671 px, narrower than the 800 px pane.
+    expect(paperWidth(800, 900)).toBe(671);
+  });
+  it("fits the width and scrolls when the height fit would be too small to read", () => {
+    expect(paperWidth(700, 600)).toBe(668);
+  });
+  it("never draws wider than the page at 100 %", () => {
+    expect(paperWidth(2000, 2000)).toBe(816);
   });
 });

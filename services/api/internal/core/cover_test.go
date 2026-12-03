@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
@@ -152,5 +153,52 @@ func TestStreamCoverValidation(t *testing.T) {
 	}
 	if err := e.Core.StreamCover(ctx, "carol", "ev1", store.CoverDials{}, "", nil); code(err) != "not_found" {
 		t.Fatalf("no profile: %v", err)
+	}
+}
+
+func TestStreamCoverEditForwardsModeAndAfter(t *testing.T) {
+	e := coverEnv(t)
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{Warmth: 0.9}, core.CoverEdit{Prefix: "Hi. ", After: " Bye.", Mode: "sentence"},
+		func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Cover.Calls[0]; c.Mode != "sentence" || c.After != " Bye." || c.Prefix != "Hi. " {
+		t.Fatalf("request %+v", c)
+	}
+	// A rewrite's done event is the note now: it is stored like any other.
+	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover == nil {
+		t.Fatal("sentence rewrite not stored")
+	}
+}
+
+func TestStreamCoverPrefetchIsNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	var names []string
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{Warmth: 0.9}, core.CoverEdit{Mode: "prefetch"},
+		func(n string, _ []byte) error { names = append(names, n); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(names, ",") != "chunk,check,done" {
+		t.Fatalf("events %v", names)
+	}
+	// A dwell pre-write the owner may never pick must not replace the saved note.
+	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
+		t.Fatalf("prefetch stored: %+v", tl.Cover)
+	}
+}
+
+func TestStreamCoverEditRejectsBadModes(t *testing.T) {
+	e := coverEnv(t)
+	for _, ed := range []core.CoverEdit{{Mode: "everything"}, {Mode: "restore"}, {Mode: "sentence", After: strings.Repeat("x", 4001)}} {
+		err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, ed, func(string, []byte) error { return nil })
+		var ce *core.Error
+		if !errors.As(err, &ce) || ce.Code != "invalid" {
+			t.Fatalf("%+v: %v", ed, err)
+		}
+	}
+	if len(e.Cover.Calls) != 0 {
+		t.Fatal("tailor called for an invalid edit")
 	}
 }

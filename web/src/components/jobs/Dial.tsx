@@ -20,6 +20,9 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
   const st = steps ? (max - min) / (steps - 1) : step;
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round((v - min) / st) * st + min));
   const frac = (value - min) / (max - min);
+  // One reading per dial (final-live): a value text that already carries a number ("Interests ×1.85") is the
+  // reading, so the numeral readout and the scale's numbers would only disagree with it.
+  const numeric = /\d/.test(valueText);
   const set = (v: number) => { const c = +clamp(v).toFixed(4); if (c !== value) onChange(c); return c; };
 
   const drag = (e: React.PointerEvent) => {
@@ -59,8 +62,8 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
       <span><span id={`${id}-label`} className="t-label">{label}</span>{help}</span>
       {/* One line: wrapping as the value text grows mid-drag moved the track under the pointer (lag trace). */}
       <span className="flex items-baseline gap-2" aria-hidden="true">
-        <span className="t-body min-w-0 flex-1 truncate font-semibold text-ink-strong" title={valueText}>{valueText}</span>
-        <span className="dial-readout t-data flex-none" data-live={live || undefined}>{numeralOf(value)}</span>
+        <span className={`t-body min-w-0 flex-1 truncate font-semibold ${numeric ? "dial-value" : "text-ink-strong"}`} title={valueText} data-live={(numeric && live) || undefined}>{valueText}</span>
+        {!numeric && <span className="dial-readout t-data flex-none" data-live={live || undefined}>{numeralOf(value)}</span>}
       </span>
       {/* Thumb and fill move by --p alone (translate / scale, in the track's container units): a drag restyles, it
           never lays out. */}
@@ -74,7 +77,7 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
           aria-valuetext={valueText} aria-disabled={disabled || undefined} onKeyDown={key} aria-busy={pending || undefined}
           className={`dial-thumb ${pending ? "is-pending" : ""} ${ghost ? "ghost-nudge" : ""}`} onAnimationEnd={ghost ? onGhostDone : undefined} />
       </div>
-      {!steps && <Numerals min={min} max={max} />}
+      {!steps && !numeric && <Numerals min={min} max={max} />}
       {/* The short end keeps one line; a long end (a target role) wraps flush right instead of squeezing both. */}
       <div className="flex justify-between gap-4 t-meta" aria-hidden="true"><span className="shrink-0">{left}</span><span className="text-right">{right}</span></div>
     </div>

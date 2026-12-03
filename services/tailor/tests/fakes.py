@@ -54,6 +54,9 @@ class MemStore:
         if a and a.get("state") in from_states:
             a["state"] = to
 
+    def calls_today(self, day_key):
+        return self.calls.get(day_key, 0)
+
     def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
         m = self.months.get(month_key, {"micro_usd": 0, "pending": {}})
         if self.calls.get(day_key, 0) >= cap:

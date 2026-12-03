@@ -97,6 +97,23 @@ describe("Profile onboarding", () => {
     await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ stretch: 0.35 }));
   });
 
+  it("S4: the Add a dial popover ranks dials by how many of the top 10 each would move, with no model call", async () => {
+    await at("#/jobs");
+    // The dials live under the stage's Steer tab once a job is picked.
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    fireEvent.click(await within(stage).findByRole("tab", { name: "Steer" }, { timeout: 6000 }));
+    const add = await within(stage).findByRole("button", { name: /Add a dial/ });
+    if (add.getAttribute("aria-expanded") === "false") fireEvent.click(add);
+    const box = await screen.findByRole("region", { name: "Dials that would change your top 10" }, { timeout: 6000 });
+    const rows = await within(box).findAllByRole("listitem", {}, { timeout: 6000 });
+    const n = rows.map((r) => Number(r.textContent!.match(/moves (\d+) of 10/)![1]));
+    expect(n.length).toBeGreaterThan(0);
+    expect(n.every((x) => x > 0 && x <= 10)).toBe(true);
+    expect([...n].sort((a, b) => b - a)).toEqual(n);
+    // Measured from the inbox's dots: nothing but reads was sent for it.
+    expect(log.filter((c) => c.m !== "GET" && /inbox|spokes|cover|tailor/.test(c.path))).toEqual([]);
+  });
+
   it("proposes interests from a sentence and saves one only when it is added", async () => {
     await at("#/profile");
     const u = userEvent.setup();
@@ -696,7 +713,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const written = within(stage).getByTestId("cover-text").textContent;
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream")).length;
     expect(streams()).toBe(1);
@@ -716,14 +733,14 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     const text = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
     expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
     // e2e-live #20: what the check couldn't find is said on the page, not only in a hover title.
     const flagged = within(stage).getByRole("list", { name: "Claims the check couldn't find" });
     expect(within(flagged).getAllByRole("listitem")).toHaveLength(1);
-    expect(flagged).toHaveTextContent(/^Sentence 4: Not in your CV or the job ad: .*kubernetes/i);
+    expect(flagged).toHaveTextContent(/^Sentence 4: No CV bullet or line in the ad shows .*kubernetes/i);
     const first = log.find((c) => c.path.startsWith("/cover/"))!;
     expect(first).toMatchObject({ m: "POST", path: expect.stringMatching(/\/stream$/), body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     // A dial change reopens with from = the sentences already shown.
@@ -747,7 +764,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const first = within(stage).getByTestId("cover-text").textContent!.match(/^[^.]+\.\s*/)![0];
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
     const handle = within(stage).getByRole("slider", { name: "Rewrite from sentence" });
@@ -758,7 +775,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await waitFor(() => expect(streams()).toHaveLength(2));
     expect((streams()[1].body as { from?: string }).from).toBe(first);
     expect(streams().every((c) => !c.path.includes("?"))).toBe(true);
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     fireEvent.pointerUp(handle);
     await new Promise((r) => setTimeout(r, 300));
     expect(streams()).toHaveLength(2);
@@ -770,7 +787,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 8000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 8000 });
     expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
   }, 15000);
 
@@ -780,7 +797,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
     expect(streams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));
@@ -1016,19 +1033,41 @@ describe("Apply queue", () => {
 });
 
 describe("JR-42 CV as it prints", () => {
-  it("shows the compiled PDF by default, with What we read for the bullets", async () => {
+  const pdfBytes = () => new TextEncoder().encode("%PDF-1.5 cv").buffer as ArrayBuffer;
+  const cvRoutes = (cached: "fresh" | "stale" | null, fresh: "ok" | "refused" = "ok") => server.use(
+    http.get(`${API}/profile/cv/pdf/cached`, () => { log.push({ m: "GET", path: "/profile/cv/pdf/cached" }); return cached ? new HttpResponse(pdfBytes(), { headers: { "Content-Type": "application/pdf", "X-Cv-Pdf": cached } }) : HttpResponse.json({ code: "not_found", message: "no compiled PDF yet" }, { status: 404 }); }),
+    http.post(`${API}/profile/cv/pdf/fresh`, () => { log.push({ m: "POST", path: "/profile/cv/pdf/fresh" }); return fresh === "ok" ? new HttpResponse(pdfBytes(), { headers: { "Content-Type": "application/pdf", "X-Cv-Pdf": "fresh" } }) : HttpResponse.json({ code: "invalid", message: "did not compile", line: 3, errors: ["! Undefined control sequence."] }, { status: 400 }); }),
+    http.post(`${API}/profile/cv/warm`, () => { log.push({ m: "POST", path: "/profile/cv/warm" }); return HttpResponse.json({ ok: true }, { status: 202 }); }),
+  );
+  it("shows the cached PDF at once and compiles nothing, with What we read for the bullets", async () => {
+    await at("#/profile", async () => { cvRoutes("fresh"); });
+    expect(await screen.findByRole("img", { name: "Your CV as it prints" })).toBeInTheDocument();
+    await waitFor(() => expect(sent("POST", "/profile/cv/warm")).toHaveLength(1));
+    expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(0);
+    expect(sent("POST", "/profile/cv/pdf")).toHaveLength(0);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
+    expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Your CV as it prints" })).toBeNull();
+  });
+  it("shows the last compiled paper while the changed source compiles", async () => {
+    await at("#/profile", async () => { cvRoutes("stale"); });
+    expect(await screen.findByRole("img", { name: "Your CV as it prints" })).toBeInTheDocument();
+    await waitFor(() => expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(1));
+  });
+  it("compiles when nothing is cached", async () => {
+    await at("#/profile", async () => { cvRoutes(null); });
+    expect(await screen.findByRole("img", { name: "Your CV as it prints" })).toBeInTheDocument();
+    expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(1);
+  });
+  it("falls back to the bullets when the CV does not compile", async () => {
+    await at("#/profile", async () => { cvRoutes(null, "refused"); });
+    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
+    expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
+  });
+  it("uses the signed-URL compile when the api has no cache route", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });
     const frame = await screen.findByTitle("Your CV as it prints");
     expect(frame.getAttribute("src")).toMatch(/^https:\/\/files\.test\/cv\.pdf#toolbar=0/);
-    expect(sent("POST", "/profile/cv/pdf")).toHaveLength(1);
-    await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
-    expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
-    expect(screen.queryByTitle("Your CV as it prints")).toBeNull();
-  });
-  it("falls back to the bullets when the CV does not compile", async () => {
-    await at("#/profile", async (s) => { s.cvPdf = async () => { throw new ApiRequestError(422, "invalid", "did not compile"); }; });
-    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
-    expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
   });
 });
 

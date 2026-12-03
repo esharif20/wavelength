@@ -5,6 +5,9 @@
 /** A CV bullet close to a sentence (bge cosine), for the focus rail. */
 export interface Near { bullet_id: string; text?: string; score: number }
 
+/** The cover writer's calls left today. */
+export interface Cap { left: number; limit: number }
+
 export interface Dials { warmth: number; technical: number; length: number }
 export const DEFAULT_DIALS: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
 
@@ -14,7 +17,12 @@ const band = (v: number) => (v < 0.34 ? 0 : v > 0.66 ? 2 : 1);
 const words = (v: number) => Math.floor(80 + 220 * (Math.round(v * 100) / 100));
 /** Two dial settings that make the identical prompt: a release between them would spend 2 to 4 model calls on the
  *  same note, so it opens no stream (spaceship-reuse §0, the band snap). */
-export const samePrompt = (a: Dials, b: Dials) => band(a.warmth) === band(b.warmth) && band(a.technical) === band(b.technical) && words(a.length) === words(b.length);
+export const samePrompt = (a: Dials, b: Dials) => promptKey(a) === promptKey(b);
+/** The prompt a set of dials makes, as a key (the dwell prefetch caches by it). */
+export const promptKey = (d: Dials) => `${band(d.warmth)}|${band(d.technical)}|${words(d.length)}`;
+/** The middle of each prompt band, where a prefetch for that band is written. */
+export const BAND_MIDS = [0.17, 0.5, 0.83] as const;
+export { band as promptBand };
 
 export type CoverEvent =
   | { type: "token"; text: string }
@@ -27,13 +35,16 @@ export type CoverEvent =
   | { type: "draws"; sentence: number; bullet: string | null; score: number; reqs?: number[]; near?: Near[] }
   /** The job requirements the reqs scores refer to (sent with the draws). */
   | { type: "requirements"; list: string[] }
-  | { type: "done" };
+  /** Swaps one sentence's text (a rewrite landing, or its Undo), dropping its old marks. */
+  | { type: "replace"; sentence: number; text: string }
+  /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
+  | { type: "done"; text?: string; cap?: Cap };
 
 /** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
 export function savedEvents(saved: { text: string; checks: { supported: boolean; unsupported: string[] }[] }): CoverEvent[] {
   const n = sentences(saved.text).length;
   const out: CoverEvent[] = [{ type: "token", text: saved.text }];
-  saved.checks.slice(0, n).forEach((c, i) => out.push(c.supported ? { type: "claim", sentence: i, ok: true } : { type: "claim", sentence: i, ok: false, reason: c.unsupported.join(", ") || "Not in your CV or the job ad" }));
+  saved.checks.slice(0, n).forEach((c, i) => out.push(c.supported ? { type: "claim", sentence: i, ok: true } : { type: "claim", sentence: i, ok: false, reason: c.unsupported.join(", ") || "No CV bullet or line in the ad shows this claim." }));
   out.push({ type: "done" });
   return out;
 }
@@ -47,6 +58,7 @@ export interface CoverState {
   /** Sentences whose claim check has come back (supported or not). */
   checked?: Record<number, true>;
   requirements?: string[];
+  cap?: Cap;
   done: boolean;
 }
 export const initialCover: CoverState = { text: "", unsupported: {}, draws: {}, checked: {}, requirements: [], done: false };
@@ -82,7 +94,16 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       if (e.ok) delete unsupported[e.sentence]; else unsupported[e.sentence] = e.reason ?? "Not supported by your CV or the job ad";
       return { ...state, unsupported, checked: { ...state.checked, [e.sentence]: true } };
     }
-    case "done": return { ...state, done: true };
+    case "done": return { ...state, done: true, ...(e.cap ? { cap: e.cap } : {}) };
+    case "replace": {
+      const list = sentences(state.text);
+      if (e.sentence < 0 || e.sentence >= list.length) return state;
+      // The sentence's own trailing space or paragraph break stays, so the note keeps its shape.
+      const tail = list[e.sentence].match(/\s*$/)![0];
+      list[e.sentence] = e.text.trim() + tail;
+      const drop = <T,>(r: Record<number, T> | undefined) => { const o = { ...r }; delete o[e.sentence]; return o; };
+      return { ...state, text: list.join(""), unsupported: drop(state.unsupported), draws: drop(state.draws), checked: drop(state.checked) };
+    }
   }
 }
 
@@ -102,7 +123,7 @@ const MOCK_NEAR = ["Built a Go service handling 2k requests per second", "Led a 
 const MOCK_REQS = [[0.41, 0.38, 0.2], [0.81, 0.33, 0.21], [0.3, 0.72, 0.12], [0.22, 0.2, 0.78]];
 
 /** A fixed note streamed in small chunks. Dials change its length so tests can see a restart. */
-export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs = 0): AsyncGenerator<CoverEvent> {
+export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs = 0, cap: Cap = { left: 14, limit: 16 }): AsyncGenerator<CoverEvent> {
   const all = [
     "I am applying for the Backend Engineer role at Acme. ",
     "At Beta I built a Go service that handled 2k requests per second. ",
@@ -126,5 +147,5 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
       ? { type: "claim", sentence: idx, ok: false, reason: "No CV bullet mentions Kubernetes" }
       : { type: "claim", sentence: idx, ok: true };
   }
-  yield { type: "done" };
+  yield { type: "done", cap };
 }

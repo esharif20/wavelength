@@ -13,6 +13,18 @@ export class CompileFailure extends Error {
   }
 }
 
+/**
+ * The browser's own words for a dropped request ("Failed to fetch" in Chrome, "NetworkError..." in Firefox,
+ * "Load failed" in Safari) say nothing a person can act on (final-live P1), so callers check this first.
+ */
+export const isNetworkError = (msg: string) => /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
+
+/** An error's message in plain words: a dropped request becomes "couldn't reach Wavelength", the rest pass through. */
+export const plainError = (e: unknown, fallback = "try again") => {
+  const m = e instanceof Error ? e.message : "";
+  return isNetworkError(m) ? "couldn't reach Wavelength; check your connection" : m || fallback;
+};
+
 export interface Preview { pdf: ArrayBuffer; latexMs: number; ms: number }
 
 /** The live editor's endpoints (api internal/cvedit). Owner only, like the rest of /profile. */
@@ -26,6 +38,13 @@ export interface CvEditorApi {
   /** Re-parses like an upload, so scoring follows the saved source. */
   save(tex: string, name?: string): Promise<{ version: CvVersion; created: boolean; profile?: Profile }>;
   restore(id: string): Promise<{ active: string; profile: Profile }>;
+  /**
+   * Profile's paper at once: the cached PDF of the scored source (fresh), or of the last source compiled
+   * (stale: call freshPdf and swap), or null when nothing was ever compiled.
+   */
+  cachedPdf(signal?: AbortSignal): Promise<{ pdf: ArrayBuffer; fresh: boolean } | null>;
+  /** Compiles the scored source and caches it; throws CompileFailure when TeX refuses it. */
+  freshPdf(signal?: AbortSignal): Promise<ArrayBuffer>;
   /** The bytes of the last render of a tailoring (GET /tailorings/{id}/pdf), for Tailor's in-place paper. */
   tailoredPdf(eventId: string, signal?: AbortSignal): Promise<ArrayBuffer>;
 }
@@ -47,7 +66,7 @@ export function createEditorApi(getIdentity: () => Identity | Promise<Identity>,
     if (!res.ok) {
       let err: { code?: string; message?: string; line?: number | null; errors?: string[] } = {};
       try { err = await res.json(); } catch { /* non-JSON error body */ }
-      if (path === "/profile/cv/preview" && (res.status === 400 || res.status === 422)) {
+      if ((path === "/profile/cv/preview" || path === "/profile/cv/pdf/fresh") && (res.status === 400 || res.status === 422)) {
         throw new CompileFailure(res.status, err.code ?? "invalid", err.message ?? "It did not compile.", err.line ?? null, err.errors ?? []);
       }
       throw new ApiRequestError(res.status, (err.code ?? "invalid") as never, err.message ?? res.statusText);
@@ -63,6 +82,16 @@ export function createEditorApi(getIdentity: () => Identity | Promise<Identity>,
       const pdf = await res.arrayBuffer();
       return { pdf, latexMs: Number(res.headers.get("X-Compile-Ms")) || 0, ms: Math.round(performance.now() - t0) };
     },
+    async cachedPdf(signal) {
+      try {
+        const res = await req("GET", "/profile/cv/pdf/cached", undefined, signal);
+        return { pdf: await res.arrayBuffer(), fresh: res.headers.get("X-Cv-Pdf") === "fresh" };
+      } catch (e) {
+        if (e instanceof ApiRequestError && e.status === 404) return null;
+        throw e;
+      }
+    },
+    freshPdf: (signal) => req("POST", "/profile/cv/pdf/fresh", undefined, signal).then((r) => r.arrayBuffer()),
     warm: () => req("POST", "/profile/cv/warm").then(() => undefined, () => undefined),
     versions: () => json<CvVersions>("GET", "/profile/cv/versions").then((r) => ({ active: r.active ?? "", versions: r.versions ?? [] })),
     version: (id) => json("GET", `/profile/cv/versions/${encodeURIComponent(id)}`),

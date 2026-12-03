@@ -4,7 +4,8 @@
 .cv-editor-actions { display: flex; align-items: center; gap: var(--s2); }
 .cv-name { width: 16rem; max-width: 40vw; }
 .cv-editor-split {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4);
+  /* The paper gets the larger share: it is what the edit is for, and the source wraps its long lines. */
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s4);
   height: clamp(480px, calc(100dvh - 260px), 1100px);
 }
 @container (max-width: 760px) {
@@ -22,7 +23,8 @@
 /* The back layer draws off screen-time: laid out (so canvases get their size) but never painted. */
 .cv-layer:not([data-front]) { position: absolute; inset: 0 0 auto 0; visibility: hidden; pointer-events: none; }
 .cv-pages canvas {
-  display: block; width: 100%; max-width: 816px; height: auto; margin: 0 auto var(--s4); background: #fff;
+  /* The renderer sets each canvas's width from paperWidth() (fit to the pane's height when readable). */
+  display: block; max-width: 100%; height: auto; margin: 0 auto var(--s4); background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 12px 32px -12px rgb(0 20 80 / .35);
 }
 :root[data-theme="dark"] .cv-pages canvas { box-shadow: 0 1px 2px rgb(0 0 0 / .5), 0 16px 40px -12px rgb(0 0 0 / .7); }

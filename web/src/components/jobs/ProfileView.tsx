@@ -6,6 +6,8 @@ import { Mark, Scrub } from "../bits";
 import { Fold, Help } from "../bits/Help";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
+import { CompileFailure, isNetworkError } from "../editor/client";
+import { PdfView, preloadPdfJs } from "../editor/PdfView";
 import { STAGES, UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
@@ -24,9 +26,20 @@ export function ProfileView() {
   const p = profile.state === "ready" ? profile.data : null;
   // The stage beside the upload says what the upload is doing, not "No CV yet" (e2e-live #5).
   const [uploading, setUploading] = useState<UploadStage | null>(null);
+  // Edit source folds both rails to a labelled strip: with them open the paper was about 360 px wide at 1512
+  // and stacked under the source at 1280, too small to read (final-live P1). Either rail opens again on demand.
+  const [editing, setEditing] = useState(false);
+  const [unfold, setUnfold] = useState({ cv: false, aim: false });
+  const foldCv = editing && !unfold.cv;
+  const foldAim = editing && !unfold.aim;
+  const foldBtn = (side: "cv" | "aim") => editing
+    ? <button type="button" className="btn ghost t-tab" onClick={() => setUnfold({ ...unfold, [side]: false })}>Fold</button>
+    : undefined;
   return (
-    <div className="bench no-dock jobs">
-      <Panel area="a-list" title="Your CV" titleId="cv-title">
+    <div className="bench no-dock jobs"
+      style={editing ? { gridTemplateColumns: `${foldCv ? "2.75rem" : "var(--list-w)"} minmax(0, 1fr) ${foldAim ? "2.75rem" : "var(--details-w)"}` } : undefined}>
+      {foldCv && <RailTab area="a-list" label="Your CV" onOpen={() => setUnfold({ ...unfold, cv: true })} />}
+      <Panel area="a-list" title="Your CV" titleId="cv-title" className={foldCv ? "hidden!" : ""} actions={foldBtn("cv")}>
         <SampleLine />
         <div className="scroll flex flex-1 flex-col gap-4 p-4">
           <p className="t-meta m-0" data-testid="profile-help">Every job is scored against this CV.<Help label="your CV">It is read in your browser, and you can replace or delete it any time.</Help></p>
@@ -49,14 +62,25 @@ export function ProfileView() {
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="scroll relative z-[1] flex-1 p-4">
-            {p ? <CvStage p={p} /> : <EmptyStage loading={profile.state === "loading"} stage={uploading} />}
+            {p ? <CvStage p={p} onEditing={setEditing} /> : <EmptyStage loading={profile.state === "loading"} stage={uploading} />}
           </div>
         </div>
       </section>
-      <Panel area="a-details" title="Aim" titleId="aim-title">
+      {foldAim && <RailTab area="a-details" label="Aim" onOpen={() => setUnfold({ ...unfold, aim: true })} />}
+      <Panel area="a-details" title="Aim" titleId="aim-title" className={foldAim ? "hidden!" : ""} actions={foldBtn("aim")}>
         {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on.<Help label="Aim">It tilts which jobs rise to the top: the role you aim for, how far to stretch toward it, and how many jobs a day.</Help></p><Aim p={p} /><div className="flex flex-col gap-4 px-4 pb-4"><WhatYouWant /><Fold label="About you" summary="private, for eligibility checks"><AboutYou /></Fold><More label="More: taste"><Taste /></More></div></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
+  );
+}
+
+/** A folded rail: one narrow button, its label read top to bottom, that opens the rail again. */
+function RailTab({ area, label, onOpen }: { area: string; label: string; onOpen(): void }) {
+  return (
+    <button type="button" className={`panel ${area} t-tab items-center justify-start px-0 py-4 [writing-mode:vertical-rl]`} aria-expanded={false}
+      aria-label={`Show ${label}`} title={`Show ${label}`} onClick={onOpen}>
+      {label}
+    </button>
   );
 }
 
@@ -319,31 +343,53 @@ function EmptyStage({ loading, stage }: { loading: boolean; stage: UploadStage |
 // CodeMirror and PDF.js load only when the owner opens the editor.
 const CvEditor = lazy(() => import("../editor/CvEditor"));
 
-type PdfState = { state: "loading" } | { state: "ready"; url: string; pages: number } | { state: "error"; message: string };
+type PdfState = { state: "loading" } | { state: "ready"; url: string; pages: number } | { state: "error"; message: string }
+  | { state: "paper"; bytes: ArrayBuffer; fresh: boolean };
 
 /** The CV as it prints (the compiled PDF of the owner's own .tex) by default; "What we read" shows the bullets we matched on. */
-function CvStage({ p }: { p: Profile }) {
+function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }) {
   const { api, sample, setProfile } = useJobs();
   type View = "pdf" | "read" | "edit";
   const [view, setView] = useState<View>(sample ? "read" : "pdf");
   const [pdf, setPdf] = useState<PdfState>({ state: "loading" });
+  const [pages, setPages] = useState(0);
   const cv = p.bullets.map((b) => b.id).join(",");
   const editor = api.cvEditor;
+  const [retry, setRetry] = useState(0);
+  // Profile opening starts latex and PDF.js at once, so a compile or an edit later on does not wait for either.
+  useEffect(() => { if (!sample && editor) { void editor.warm(); preloadPdfJs(); } }, [sample, editor]);
   useEffect(() => {
     if (sample) { setPdf({ state: "error", message: "The sample CV has no PDF." }); return; }
-    // The editor draws its own live preview; the signed-URL PDF is only for the read-only view.
+    // The editor draws its own live preview.
     if (view === "edit") return;
     let live = true;
+    const fail = (e: unknown) => live && setPdf((was) => was.state === "paper" ? was : { state: "error", message: e instanceof Error ? e.message : "It did not compile." });
+    if (editor) {
+      // The cached paper of this source shows at once (it compiled every open before: about 2 s warm, 6 s cold).
+      // A stale one (the last source compiled) shows while a fresh compile runs, then the fresh one swaps in.
+      const ac = new AbortController();
+      editor.cachedPdf(ac.signal).then((c) => {
+        if (!live) return;
+        if (c) setPdf({ state: "paper", bytes: c.pdf, fresh: c.fresh });
+        if (c?.fresh) return;
+        if (!c) setPdf({ state: "loading" });
+        return editor.freshPdf(ac.signal).then((b) => live && setPdf({ state: "paper", bytes: b, fresh: true }));
+      }).catch((e: unknown) => {
+        // TeX refused the source: say so. Anything else (an api without the cache, the mock site) falls back to
+        // the signed-URL compile this view used before.
+        if (!live || e instanceof CompileFailure) return fail(e);
+        return api.cvPdf().then((r) => live && setPdf((was) => was.state === "paper" ? was : { state: "ready", url: r.pdf_url, pages: r.pages }), fail);
+      });
+      return () => { live = false; ac.abort(); };
+    }
     setPdf({ state: "loading" });
-    api.cvPdf().then(
-      (r) => live && setPdf({ state: "ready", url: r.pdf_url, pages: r.pages }),
-      (e: unknown) => live && setPdf({ state: "error", message: e instanceof Error ? e.message : "It did not compile." }),
-    );
+    api.cvPdf().then((r) => live && setPdf({ state: "ready", url: r.pdf_url, pages: r.pages }), fail);
     return () => { live = false; };
-  }, [api, sample, cv, view === "edit"]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, sample, cv, view === "edit", retry]); // eslint-disable-line react-hooks/exhaustive-deps
   // A CV that will not compile still has its bullets: fall back to them rather than an empty stage.
   const showPdf = view === "pdf" && pdf.state !== "error";
   const tab: View = view === "edit" ? "edit" : showPdf ? "pdf" : "read";
+  useEffect(() => { onEditing?.(tab === "edit"); return () => onEditing?.(false); }, [tab === "edit"]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex h-full min-h-[420px] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -352,8 +398,16 @@ function CvStage({ p }: { p: Profile }) {
           tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" },
             { id: "edit", label: "Edit source", disabled: sample || !editor }]} />
         {tab !== "edit" && <p className="t-meta m-0" role="status">
-          {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.` : ""}
-          {pdf.state === "error" && <span className={sample ? "" : "text-fault"}>{sample ? "The sample has no PDF. " : `No PDF: ${pdf.message} `}Showing what we read.</span>}
+          {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.`
+            : pdf.state === "paper" && showPdf ? (pdf.fresh ? (pages ? `${pages} page${pages === 1 ? "" : "s"}, compiled from your .tex.` : "") : "Your last compiled CV; compiling the current one.") : ""}
+          {pdf.state === "error" && (sample ? <span>The sample has no PDF. Showing what we read.</span> : (
+            // A dropped request said "No PDF: Failed to fetch Showing what we read." (final-live P1): plain words,
+            // full stops, and the one action that helps.
+            <span className="text-fault">
+              {isNetworkError(pdf.message) ? "No PDF: couldn't reach Wavelength." : `No PDF: ${pdf.message.replace(/\.?$/, ".")}`} Showing what we read.{" "}
+              <button type="button" className="linkbtn" onClick={() => setRetry((n) => n + 1)}>Try again</button>
+            </span>
+          ))}
         </p>}
       </div>
       <div {...tabPanelProps("cvview", tab)} className="flex min-h-0 flex-1 flex-col">
@@ -362,7 +416,9 @@ function CvStage({ p }: { p: Profile }) {
           <CvEditor api={editor} onProfile={setProfile} />
         </Suspense>
       ) : showPdf ? (
-        pdf.state === "ready"
+        pdf.state === "paper"
+          ? <div className="grid min-h-[480px] flex-1"><PdfView pdf={pdf.bytes} label="Your CV as it prints" onDrawn={(n) => setPages(n)} /></div>
+          : pdf.state === "ready"
           ? <PdfSheet title="Your CV as it prints" url={pdf.url} pages={pdf.pages} />
           : <p className="t-meta m-0">Compiling your CV.</p>
       ) : <Bullets p={p} />}
@@ -439,7 +495,7 @@ function Aim({ p }: { p: Profile }) {
       {/* What the aim above is working against right now. */}
       <dl className="facts" aria-label="Where you stand">
         <dt>Your bar</dt><dd>{p.threshold.toFixed(2)}</dd>
-        {p.fill_stats && <><dt>Open jobs</dt><dd>{p.fill_stats.open}, {p.fill_stats.passed_rules} pass your rules</dd>
+        {p.fill_stats && <><dt>Open jobs</dt><dd>{p.fill_stats.open.toLocaleString()}, {p.fill_stats.passed_rules.toLocaleString()} pass your rules</dd>
         <dt>Above your bar</dt><dd>{p.fill_stats.above_bar === 0 ? "none yet" : `${p.fill_stats.above_bar} open ${p.fill_stats.above_bar === 1 ? "job" : "jobs"}`}; {p.fill_stats.picked === 0 ? "none picked for today" : `${p.fill_stats.picked} picked for today`}</dd></>}
         {p.index_version !== undefined && <><dt>Index</dt><dd>v{p.index_version}</dd></>}
       </dl>

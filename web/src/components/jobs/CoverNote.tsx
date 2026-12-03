@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_DIALS, finishedCount, initialCover, samePrompt, savedEvents, type CoverEvent, type Dials } from "../../lib/cover";
 import { sameDials, toneDials } from "../cover/handoff";
-import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
+import { sentenceClass, CoverWriter, type SentenceProps } from "../cover/CoverWriter";
 import { StreamText } from "../stream";
 import { SampleNote } from "../shell/Panel";
 import { useJobs } from "./JobRadar";
@@ -66,7 +66,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   }, [api, eventId]);
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
+    <div className="flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Move a dial or drag back to rewrite it.</p>}
       {!source ? (
@@ -76,6 +76,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         </div>
       ) : (
         <CoverWriter source={source} dials={dials} onDials={setDials} filename={`cover-${eventId}`}
+          noteId={eventId} onEdit={(d, e, signal) => api.coverEdit(eventId, d, e, signal)}
           onRestart={(n, d) => open(n, d)} onPin={(k) => { pin.current = k; }}
           renderText={(parts: SentenceProps[], state) => {
             shown.current = state.text;
@@ -88,8 +89,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
                 {parts.map((p) => {
                   const body = <StreamText text={p.text} landOnMount={p.index >= settled.current} className="whitespace-pre-wrap" />;
                   return p.reason
-                    ? <u key={p.index} data-sentence={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{body}</u>
-                    : <span key={p.index} data-sentence={p.index} style={p.scrubbed ? { opacity: 0.4, textDecoration: "line-through" } : undefined}>{body}</span>;
+                    ? <u key={p.index} data-sentence={p.index} className={`cover-unsupported ${sentenceClass(p) ?? ""}`} title={p.reason}>{body}</u>
+                    : <span key={p.index} data-sentence={p.index} className={sentenceClass(p)} style={p.scrubbed ? { opacity: 0.4, textDecoration: "line-through" } : undefined}>{body}</span>;
                 })}
               </p>
               {flagged.length > 0 && (

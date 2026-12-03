@@ -365,3 +365,61 @@ def test_an_embedder_outage_drops_highlights_not_the_note(env):
 def test_cover_cap_counts_per_uid(env):
     run(env, StreamLLM(NOTE))
     assert env.store.calls and all(k.startswith(f"cover_{UID}_") for k in env.store.calls)
+
+
+def run_mode(env, llm, mode, prefix="", after="", cap=100, dials=None):
+    env.cover_llm = deps.Budgeted(llm, env.store, cap, name="cover")
+    out = []
+    for raw in cover.stream(cover.Note(env, UID, EID, dials or {}, prefix, mode=mode, after=after)):
+        name, data = raw.split("\n", 1)
+        out.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return out
+
+
+def test_sentence_rewrite_writes_one_sentence_between_its_neighbours_and_checks_only_it(env):
+    before, after = "I build payment systems in Go. ", " I would welcome a chat."
+    # The model runs on past one sentence: only the first is kept, and the stream is closed there.
+    llm = StreamLLM(["My ser", "vice reconciled 2k card ", "payments per second at Google. And", " more text. Even more."], false={"Google"})
+    ev = run_mode(env, llm, "sentence", prefix=before, after=after, dials={"warmth": 0.9})
+    assert len(llm.prompts) == 1 and llm.closed and llm.pulled < 4
+    p = llm.prompts[0]
+    assert json.dumps({"before": before, "after": after}) in p and "exactly one sentence" in p and "warm and personal" in p
+    assert "paragraph(s)" not in p  # the note's length dial does not apply to one sentence
+    new = "My service reconciled 2k card payments per second at Google."
+    assert "".join(d["text"] for n, d in ev if n == "chunk") == new
+    assert llm.checks == [[new]]  # one check call, on the new sentence only
+    check = next(d for n, d in ev if n == "check")
+    assert check["sentences"][0]["supported"] is False and check["sentences"][0]["unsupported"] == ["Google"]
+    name, done = ev[-1]
+    assert name == "done" and done["text"] == before + new + after
+    assert done["cap"] == {"left": 98, "limit": 100}
+
+
+def test_restore_stores_a_known_text_with_no_model_call(env):
+    first = run(env, StreamLLM(NOTE))
+    text = first[-1][1]["text"]
+    llm = StreamLLM(["never"])
+    ev = run_mode(env, llm, "restore", prefix=text)
+    assert llm.prompts == [] and llm.checks == []
+    assert [n for n, _ in ev] == ["done"]
+    assert ev[0][1]["text"] == text and all(c["supported"] for c in ev[0][1]["checks"])
+
+
+def test_done_reports_the_days_cover_calls_left(env):
+    ev = run(env, StreamLLM(NOTE), cap=10)
+    assert ev[-1][1]["cap"] == {"left": 7, "limit": 10}  # one write, two paragraph checks
+
+
+def test_endpoint_takes_the_modes_and_rejects_others(env):
+    env.cover_llm = deps.Budgeted(StreamLLM(["Fine."]), env.store, 100, name="cover")
+    c = TestClient(appmod.app)
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        bad = c.post("/cover/stream", json={"uid": UID, "event_id": EID, "mode": "everything"})
+        assert bad.status_code == 400
+        empty = c.post("/cover/stream", json={"uid": UID, "event_id": EID, "mode": "restore", "prefix": ""})
+        assert empty.status_code == 400
+        ok = c.post("/cover/stream", json={"uid": UID, "event_id": EID, "mode": "sentence", "prefix": "Hi. ", "after": ""})
+        assert ok.status_code == 200 and "event: done" in ok.text
+    finally:
+        appmod.app.dependency_overrides.clear()

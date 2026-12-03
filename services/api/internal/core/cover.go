@@ -29,6 +29,31 @@ const (
 // can read the note back. An emit error means the client is gone: the body
 // is closed so tailor stops generating.
 func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials store.CoverDials, prefix string, emit func(event string, data []byte) error) error {
+	return s.StreamCoverEdit(ctx, uid, eventID, dials, CoverEdit{Prefix: prefix}, emit)
+}
+
+// CoverEdit is what a cover stream writes: the note from Prefix (Mode "" or note), a dwell pre-write that is
+// never stored (prefetch), one sentence between Prefix and After (sentence), or Prefix itself, stored with no
+// model call (restore: an Undo, or a swap to a pre-written band).
+type CoverEdit struct {
+	Prefix, After, Mode string
+}
+
+// StreamCoverEdit is StreamCover for any CoverEdit.
+func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dials store.CoverDials, ed CoverEdit, emit func(event string, data []byte) error) error {
+	prefix := ed.Prefix
+	switch ed.Mode {
+	case "", "note", "prefetch", "sentence":
+	case "restore":
+		if strings.TrimSpace(prefix) == "" {
+			return errf("invalid", "restore needs the note text")
+		}
+	default:
+		return errf("invalid", "mode is note, prefetch, sentence or restore")
+	}
+	if len(ed.After) > maxCoverPrefix {
+		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
+	}
 	for _, d := range []float64{dials.Warmth, dials.Technical, dials.Length} {
 		if !(d >= 0 && d <= 1) {
 			return errf("invalid", "dials must each be between 0 and 1")
@@ -42,7 +67,7 @@ func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials st
 	}
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
-	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix})
+	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -71,7 +96,8 @@ func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials st
 			payload := []byte(strings.Join(data, "\n"))
 			name := event
 			event, data = "", nil
-			if name == "done" {
+			// A prefetch is a guess at a band the owner may never pick: the saved note stays as it was.
+			if name == "done" && ed.Mode != "prefetch" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}
