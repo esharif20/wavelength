@@ -18,6 +18,15 @@
       "type": "string",
       "description": "first 16 hex chars of sha256(source + ':' + source_id); jobs: first 16 hex of sha256('job:' + canonical_key)"
     },
+    "stated": {
+      "type": "array",
+      "description": "jobs only, optional: requirements the ad states, tagged at ingest",
+      "items": {"type": "object", "properties": {"kind": {"enum": ["years", "degree", "degree_class", "grad_window", "right_to_work", "sponsorship", "clearance", "nationality", "language"]}, "value": {"type": "string"}, "subject": {"type": "string"}, "essential": {"type": "boolean"}, "quote": {"type": "string"}}, "required": ["kind", "essential", "quote"]}
+    },
+    "full_text": {
+      "type": "string",
+      "description": "jobs only, optional: full ad text, at most 40k runes; never in day packs"
+    },
     "role_type": {
       "enum": ["internship", "placement", "graduate", "junior", "unstated", "experienced"],
       "description": "jobs only, optional: jobclass.RoleType(title, seniority), set by ingest"
