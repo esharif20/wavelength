@@ -33,6 +33,7 @@ func TestAuthProfileRoutesAreOwnerOnly(t *testing.T) {
 		{"POST", "/admin/expire", nil, 200},
 		{"GET", "/tailorings/ev1", nil, 200},
 		{"POST", "/tailorings/ev1/render", map[string]any{"choices": map[string]int{"b1": 2}}, 200},
+		{"GET", "/cover/ev1/stream", nil, 200},
 		{"DELETE", "/profile", nil, 204}, // last: it removes the profile
 	}
 	for _, rt := range routes {

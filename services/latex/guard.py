@@ -28,6 +28,7 @@ pagestyle thispagestyle fancyhf fancyhead fancyfoot fancypagestyle headrulewidth
 titleformat titlespacing titlerule
 color textcolor definecolor colorbox
 LaTeX TeX today ldots dots textbullet bullet textendash textemdash textbar textasciitilde
+sim approx rightarrow leftarrow Rightarrow times leq geq pm cdot mu infty
 textbackslash textless textgreater
 setlist setitemize setenumerate
 oddsidemargin evensidemargin topmargin textwidth textheight

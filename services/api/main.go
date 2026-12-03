@@ -194,7 +194,9 @@ func main() {
 	// tailor calls Gemini to read the CV, which can take tens of seconds.
 	tailorURL := env("TAILOR_URL", "http://tailor:8005")
 	tailorClient := &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
-	svc.Tailor, svc.Render = tailorClient, tailorClient
+	// Streaming has no whole-request timeout; core bounds it with the context.
+	tailorClient.Stream = client(ctx, tailorURL, 0)
+	svc.Tailor, svc.Render, svc.Cover = tailorClient, tailorClient, tailorClient
 	svc.Events, svc.TailorReq = psPublisher{eventsTopic}, psPublisher{tailorTopic}
 
 	// The GCS emulator may still be starting under compose.
