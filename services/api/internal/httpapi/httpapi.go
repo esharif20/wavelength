@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/auth"
@@ -145,9 +146,18 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		fail(w, "unauthenticated", err.Error())
 	default:
-		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		slog.Error("request failed", "method", r.Method, "path", logPath(r.URL.Path), "err", err)
 		fail(w, "internal", "internal error")
 	}
+}
+
+// logPath hides the calendar feed token, which is the feed's only
+// credential (only its sha256 is stored).
+func logPath(p string) string {
+	if strings.HasPrefix(p, "/calendar/") && p != "/calendar/token" {
+		return "/calendar/{token}"
+	}
+	return p
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {

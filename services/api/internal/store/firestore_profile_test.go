@@ -213,6 +213,17 @@ func TestFirestoreEmulatorWatchCompany(t *testing.T) {
 func TestFirestoreEmulatorPushState(t *testing.T) {
 	ctx, f := emulator(t)
 	now := time.Now().UTC()
+	if err := f.PutProfile(ctx, Profile{UID: "pu1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.PutProfile(ctx, Profile{UID: "pu-del", Status: ProfileDeleting}); err != nil {
+		t.Fatal(err)
+	}
+	for _, uid := range []string{"pu-del", "pu-none"} {
+		if err := f.CreatePushMarker(ctx, uid, "closing__e1", now); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: %v", uid, err)
+		}
+	}
 	for _, tok := range []string{"p-tok-a", "p-tok-b"} {
 		if err := f.PutDevice(ctx, "pu1", tok, now); err != nil {
 			t.Fatal(err)
@@ -245,18 +256,10 @@ func TestFirestoreEmulatorPushState(t *testing.T) {
 	if toks, _ := f.ListDevices(ctx, "pu2"); len(toks) != 1 {
 		t.Fatalf("other user's device removed: %v", toks)
 	}
-	if err := f.CreatePushMarker(ctx, "pu1", "closing__e1", now); err != nil {
-		t.Fatalf("marker after cascade: %v", err)
-	}
-	in := func(h int) *time.Time { x := now.Add(time.Duration(h) * time.Hour); return &x }
-	for id, c := range map[string]*time.Time{"pc-soon": in(5), "pc-late": in(30)} {
-		if err := f.PutApplication(ctx, Application{ID: UserDocID("pu1", id), UID: "pu1", EventID: id, State: "push-test-ready", ClosesAt: c}); err != nil {
+	for _, id := range []string{"pc-soon", "pc-late"} {
+		if err := f.PutApplication(ctx, Application{ID: UserDocID("pu1", id), UID: "pu1", EventID: id, State: "push-test-ready"}); err != nil {
 			t.Fatal(err)
 		}
-	}
-	got, err := f.ListApplicationsClosing(ctx, now, now.Add(24*time.Hour))
-	if err != nil || len(got) != 1 || got[0].EventID != "pc-soon" {
-		t.Fatalf("closing %+v %v", got, err)
 	}
 	if got, err := f.ListApplicationsInState(ctx, "push-test-ready"); err != nil || len(got) != 2 {
 		t.Fatalf("in state %+v %v", got, err)

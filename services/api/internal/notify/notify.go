@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/services/api/internal/calendar"
 	"io"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -50,8 +52,23 @@ type FCM struct {
 	Endpoint string
 }
 
+// MaxTitle and MaxBody bound the notification text in runes: job titles come
+// from ads, and a payload FCM rejects would fail every device.
+const (
+	MaxTitle = 100
+	MaxBody  = 200
+)
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
 func (f FCM) Send(ctx context.Context, token string, m Message) error {
-	web := map[string]any{"notification": map[string]string{"title": m.Title, "body": m.Body}}
+	web := map[string]any{"notification": map[string]string{"title": clip(m.Title, MaxTitle), "body": clip(m.Body, MaxBody)}}
 	if strings.HasPrefix(f.AppURL, "https://") {
 		web["fcm_options"] = map[string]string{"link": strings.TrimRight(f.AppURL, "/") + m.Link}
 	}
@@ -81,6 +98,7 @@ func (f FCM) Send(ctx context.Context, token string, m Message) error {
 	var e struct {
 		Error struct {
 			Status  string `json:"status"`
+			Message string `json:"message"`
 			Details []struct {
 				ErrorCode string `json:"errorCode"`
 			} `json:"details"`
@@ -92,8 +110,9 @@ func (f FCM) Send(ctx context.Context, token string, m Message) error {
 			return ErrUnregistered
 		}
 	}
-	// A malformed token is as dead as an unregistered one.
-	if resp.StatusCode == 404 || (resp.StatusCode == 400 && e.Error.Status == "INVALID_ARGUMENT") {
+	// 404 and a 400 that names the token mean the token is dead. Any other
+	// INVALID_ARGUMENT is about our payload, and must not cost a device.
+	if resp.StatusCode == 404 || (resp.StatusCode == 400 && strings.Contains(e.Error.Message, "registration token")) {
 		return ErrUnregistered
 	}
 	return fmt.Errorf("fcm: HTTP %d %s", resp.StatusCode, e.Error.Status)
@@ -232,18 +251,12 @@ func (n *Notifier) Ladder(ctx context.Context) (int, error) {
 	return sent, nil
 }
 
-// mark creates the sent marker; false if it already existed. A user being
-// deleted gets no marker, so the cascade cannot miss one written after it.
+// mark creates the sent marker; false if it already existed or the user is
+// gone or being deleted. The store checks the profile in the same
+// transaction as the write, so no marker outlives the DELETE cascade.
 func (n *Notifier) mark(ctx context.Context, uid, key string, now time.Time) (bool, error) {
-	p, err := n.Store.GetProfile(ctx, uid)
-	if errors.Is(err, store.ErrNotFound) || err == nil && p.Status == store.ProfileDeleting {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
 	switch err := n.Store.CreatePushMarker(ctx, uid, key, now); {
-	case errors.Is(err, store.ErrExists):
+	case errors.Is(err, store.ErrExists), errors.Is(err, store.ErrNotFound):
 		return false, nil
 	case err != nil:
 		return false, err
@@ -260,29 +273,39 @@ func (n *Notifier) Tick(ctx context.Context) (ladder, closing int, err error) {
 	return
 }
 
-// Closing buzzes once per kept, open job whose closes_at falls in the next
-// 24 hours. Run it from a scheduler tick; returns how many it sent for.
+// Closing buzzes once per kept, open job whose closing time (the
+// application's, else the job card's, as the calendar feed reads it) falls
+// in the next 24 hours. Run it from a scheduler tick; returns how many it
+// sent for.
 func (n *Notifier) Closing(ctx context.Context) (int, error) {
 	now := n.now().UTC()
-	apps, err := n.Store.ListApplicationsClosing(ctx, now, now.Add(24*time.Hour))
-	if err != nil {
-		return 0, err
+	states := make([]string, 0, len(KeptStates))
+	for st := range KeptStates {
+		states = append(states, st)
 	}
+	sort.Strings(states)
 	sent := 0
-	for _, a := range apps {
-		if !KeptStates[a.State] || a.ClosedAt != nil || a.UID == "" {
-			continue
-		}
-		ok, err := n.mark(ctx, a.UID, "closing__"+a.EventID, now)
+	for _, st := range states {
+		apps, err := n.Store.ListApplicationsInState(ctx, st)
 		if err != nil {
 			return sent, err
 		}
-		if !ok {
-			continue
+		for _, a := range apps {
+			t, ok := calendar.ClosesAt(a)
+			if !ok || t.Before(now) || !t.Before(now.Add(24*time.Hour)) || a.ClosedAt != nil || a.UID == "" {
+				continue
+			}
+			ok, err := n.mark(ctx, a.UID, "closing__"+a.EventID, now)
+			if err != nil {
+				return sent, err
+			}
+			if !ok {
+				continue
+			}
+			n.send(ctx, a.UID, Message{Title: "Closes within 24 h", Body: label(a.Event.Title, a.Event.Company),
+				Link: "/#/tailor/" + a.EventID, Kind: "closing", EventID: a.EventID})
+			sent++
 		}
-		n.send(ctx, a.UID, Message{Title: "Closes within 24 h", Body: label(a.Event.Title, a.Event.Company),
-			Link: "/#/tailor/" + a.EventID, Kind: "closing", EventID: a.EventID})
-		sent++
 	}
 	return sent, nil
 }

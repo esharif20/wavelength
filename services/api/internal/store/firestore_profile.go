@@ -8,6 +8,8 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"google.golang.org/api/iterator"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func (f Firestore) GetProfile(ctx context.Context, uid string) (Profile, error) {
@@ -252,18 +254,39 @@ func (f Firestore) DeleteDevices(ctx context.Context, uid string) error {
 	return f.deleteAll(ctx, f.devices(uid).Query)
 }
 
+// CreatePushMarker reads the profile in the same transaction: DELETE
+// /profile writes status deleting before it removes the markers, so a
+// marker either commits before that write (and the cascade removes it) or
+// sees it and is refused.
 func (f Firestore) CreatePushMarker(ctx context.Context, uid, key string, at time.Time) error {
-	_, err := f.C.Collection("push_sent").Doc(uid+"__"+key).Create(ctx, map[string]any{"at": at})
+	prof := f.C.Collection("profiles").Doc(uid)
+	ref := f.C.Collection("push_sent").Doc(uid + "__" + key)
+	err := f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		s, err := tx.Get(prof)
+		if status.Code(err) == codes.NotFound {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if st, _ := s.Data()["status"].(string); st == ProfileDeleting {
+			return ErrNotFound
+		}
+		if _, err := tx.Get(ref); err == nil {
+			return ErrExists
+		} else if status.Code(err) != codes.NotFound {
+			return err
+		}
+		return tx.Create(ref, map[string]any{"at": at})
+	})
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrExists) {
+		return err
+	}
 	return mapErr(err)
 }
 
 func (f Firestore) DeletePushMarkers(ctx context.Context, uid string) error {
 	return f.deleteAll(ctx, f.byUID("push_sent", uid))
-}
-
-func (f Firestore) ListApplicationsClosing(ctx context.Context, from, to time.Time) ([]Application, error) {
-	it := f.C.Collection("applications").Where("closes_at", ">=", from).Where("closes_at", "<", to).Documents(ctx)
-	return all(it, func(a *Application, id string) { a.ID = id })
 }
 
 // ListApplicationsInState uses the automatic single-field index on state.
