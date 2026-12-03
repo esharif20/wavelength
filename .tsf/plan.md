@@ -147,7 +147,7 @@ Research to read only when an issue points at it: .tsf/research/job-sources.md, 
 lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29b
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24 JR-26 JR-27 JR-29a JR-31 JR-32a
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23 JR-22ui JR-32b
-lane ui2: JR-28 JR-25 JR-30
+lane ui2: JR-28 JR-25 JR-30 (done, lane closed)
 skills ui2: frontend motion
 seat ui2: lane-builder-standard (panels and a writer screen inside an established design system)
 review: JR-5 JR-8 JR-9
