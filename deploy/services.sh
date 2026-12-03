@@ -109,6 +109,8 @@ deploy_service() {
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
+      # Push notifications link back to the web app (JR-32a).
+      ENV_EXTRA+="|APP_URL=https://${HOSTING_SITE}.web.app"
       # One instance: the api's in-process lock is the index writer lock
       # (GH-9 review); a second instance could write a conflicting version.
       # The cover note route streams for up to a few minutes (JR-24).

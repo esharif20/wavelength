@@ -23,7 +23,8 @@ g services enable \
   iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
   cloudresourcemanager.googleapis.com cloudbilling.googleapis.com billingbudgets.googleapis.com \
   firebase.googleapis.com firebasehosting.googleapis.com firebaserules.googleapis.com \
-  identitytoolkit.googleapis.com aiplatform.googleapis.com cloudscheduler.googleapis.com
+  identitytoolkit.googleapis.com aiplatform.googleapis.com cloudscheduler.googleapis.com \
+  cloudbuild.googleapis.com fcm.googleapis.com
 
 log "Artifact Registry ${AR_REPO}"
 g artifacts repositories describe "$AR_REPO" --location "$REGION" >/dev/null 2>&1 ||
@@ -89,6 +90,8 @@ project_role "$(sa ingest)" roles/datastore.user
 topic_pub tailor.requests "$(sa api)"
 topic_pub events.raw "$(sa api)"
 project_role "$(sa api)" roles/cloudscheduler.jobRunner
+# api sends web push notifications through FCM (JR-32a).
+project_role "$(sa api)" roles/firebasecloudmessaging.admin
 # tailor reads the profile and job, writes tailorings, reads the user's
 # private CV objects and archived jobs, and calls Gemini on Vertex AI (no
 # API keys). Its bucket read is limited to those prefixes; the earlier

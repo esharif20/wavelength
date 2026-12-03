@@ -3,6 +3,7 @@
 #   ingest-tick:    ingest /tick every 15 min, as wl-scheduler (the Job Radar poll)
 #   profile-expire: api /admin/expire daily, as the push identity
 #   jobs-pack:      api /admin/pack-jobs every 15 min, as the push identity
+#   push-tick:      api /admin/push-tick every 10 min, as the push identity
 #   PROJECT_ID=... bash deploy/scheduler.sh
 # Run after deploy/services.sh: the targets are the deployed URLs.
 set -euo pipefail
@@ -55,4 +56,10 @@ else
   job jobs-pack --schedule "10,25,40,55 * * * *" --uri "${api}/admin/pack-jobs" \
     --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
     --attempt-deadline 300s --max-retry-attempts 1
+  # Sends due push notifications (JR-32a). A missed tick is picked up by
+  # the next, so no retries.
+  log "scheduler push-tick -> ${api}/admin/push-tick"
+  job push-tick --schedule "*/10 * * * *" --uri "${api}/admin/push-tick" \
+    --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
+    --attempt-deadline 120s --max-retry-attempts 0
 fi
