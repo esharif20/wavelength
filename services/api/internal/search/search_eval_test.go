@@ -1,0 +1,278 @@
+package search
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"cloud.google.com/go/storage"
+
+	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// evalQuery is one query of testdata/search_eval.json: a relevance rule,
+// never a list of results, so the set outlives any archive.
+type evalQuery struct {
+	Q       string   `json:"q"`
+	Kind    string   `json:"kind"`
+	Title   []string `json:"title"`
+	Company string   `json:"company"`
+	Country string   `json:"country"`
+	Remote  string   `json:"remote"`
+	Exact   string   `json:"exact"`
+	title   []*regexp.Regexp
+}
+
+func loadEval(t *testing.T) []evalQuery {
+	t.Helper()
+	b, err := os.ReadFile("testdata/search_eval.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct{ Queries []evalQuery }
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	for i := range f.Queries {
+		for _, p := range f.Queries[i].Title {
+			re, err := regexp.Compile("(?i)" + p)
+			if err != nil {
+				t.Fatalf("%q: %v", f.Queries[i].Q, err)
+			}
+			f.Queries[i].title = append(f.Queries[i].title, re)
+		}
+	}
+	return f.Queries
+}
+
+func collapse(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+
+// relevant is the query's rule applied to one job.
+func (q evalQuery) relevant(j Job) bool {
+	if q.Exact != "" {
+		return collapse(j.Title) == collapse(q.Exact)
+	}
+	for _, re := range q.title {
+		if !re.MatchString(j.Title) {
+			return false
+		}
+	}
+	if q.Company != "" && collapse(j.Company.Name) != collapse(q.Company) {
+		return false
+	}
+	if q.Country != "" && j.Attrs["country"] != q.Country {
+		return false
+	}
+	if q.Remote != "" && j.Attrs["remote"] != q.Remote {
+		return false
+	}
+	return true
+}
+
+// evalMetrics scores one ranking: precision and nDCG over the first 10
+// (binary gains, ideal = min(10, relevant in the archive)) and the
+// reciprocal rank of the first relevant job.
+func evalMetrics(q evalQuery, ranked []Job, inArchive int) (p10, ndcg, mrr float64) {
+	var dcg, ideal float64
+	for i := 0; i < 10 && i < len(ranked); i++ {
+		if q.relevant(ranked[i]) {
+			p10++
+			dcg += 1 / math.Log2(float64(i+2))
+		}
+	}
+	for i := 0; i < 10 && i < inArchive; i++ {
+		ideal += 1 / math.Log2(float64(i+2))
+	}
+	for i, j := range ranked {
+		if q.relevant(j) {
+			mrr = 1 / float64(i+1)
+			break
+		}
+	}
+	if ideal > 0 {
+		ndcg = dcg / ideal
+	}
+	return p10 / 10, ndcg, mrr
+}
+
+// The set covers what the owner types: plain roles, typos, role + place,
+// role + company, a company alone and exact titles.
+func TestSearchEvalSetIsWellFormed(t *testing.T) {
+	qs := loadEval(t)
+	if len(qs) < 25 {
+		t.Fatalf("%d queries, want at least 25", len(qs))
+	}
+	kinds := map[string]int{}
+	seen := map[string]bool{}
+	for _, q := range qs {
+		kinds[q.Kind]++
+		if seen[q.Q] {
+			t.Errorf("duplicate %q", q.Q)
+		}
+		seen[q.Q] = true
+		if q.Exact == "" && len(q.title) == 0 && q.Company == "" {
+			t.Errorf("%q has no rule", q.Q)
+		}
+	}
+	for _, k := range []string{"role", "typo", "role+place", "role+company", "exact"} {
+		if kinds[k] < 2 {
+			t.Errorf("kind %s: %d queries", k, kinds[k])
+		}
+	}
+	// The rule itself: a matching job is relevant, a near miss is not.
+	ai := qs[0]
+	if !ai.relevant(Job{Title: "Applied AI Engineer"}) || ai.relevant(Job{Title: "Systems Engineer"}) {
+		t.Fatal("ai engineer rule")
+	}
+}
+
+// evalRankers are the rankings the live eval compares; each orders the
+// eval corpus for a query (text and its embedding).
+var evalRankers = []struct {
+	name string
+	rank func(jobs []Job, text string, q []float64) []Job
+}{
+	// What Search ranks by today: the query embedding alone (no dials,
+	// no rules, so only relevance is measured).
+	{"vector", func(jobs []Job, _ string, q []float64) []Job {
+		out := append([]Job(nil), jobs...)
+		s := make(map[string]float64, len(out))
+		for _, j := range out {
+			s[j.EventID] = vec.Dot(j.Vector, q)
+		}
+		sort.SliceStable(out, func(i, k int) bool { return s[out[i].EventID] > s[out[k].EventID] })
+		return out
+	}},
+}
+
+// TestSearchEvalLive runs the eval on the live archive, read-only:
+// SEARCH_EVAL_BUCKET, SEARCH_EVAL_EMBED (the embedder URL) and
+// SEARCH_EVAL_TOKEN (an identity token for it). SEARCH_EVAL_SHOW lists
+// queries whose top 10 are printed. Titles and companies only.
+func TestSearchEvalLive(t *testing.T) {
+	bucket := os.Getenv("SEARCH_EVAL_BUCKET")
+	if bucket == "" {
+		t.Skip("SEARCH_EVAL_BUCKET not set")
+	}
+	ctx := context.Background()
+	gc, err := storage.NewClient(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := gc.Bucket(bucket)
+	a := &Archive{Blob: blob.GCS{Bucket: b, Name: bucket}, Lister: GCSLister{Bucket: b}, Now: time.Now}
+	all, err := a.Recent(ctx, RecentDays)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobs []Job
+	for _, j := range all {
+		if j.Lifecycle != "closed" && len(j.Vector) == vec.Dim && !JunkTitle(j.Title) {
+			jobs = append(jobs, j)
+		}
+	}
+	qs := loadEval(t)
+	texts := make([]string, len(qs))
+	for i, q := range qs {
+		texts[i] = q.Q
+	}
+	ec := &embed.Client{URL: os.Getenv("SEARCH_EVAL_EMBED"), HTTP: &http.Client{Timeout: 120 * time.Second, Transport: bearer{os.Getenv("SEARCH_EVAL_TOKEN")}}}
+	vs, err := ec.Embed(ctx, texts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	show := map[string]bool{}
+	for _, s := range strings.Split(os.Getenv("SEARCH_EVAL_SHOW"), ",") {
+		show[strings.TrimSpace(s)] = true
+	}
+	t.Logf("corpus: %d open jobs", len(jobs))
+	rankers := append([]struct {
+		name string
+		rank func(jobs []Job, text string, q []float64) []Job
+	}(nil), evalRankers...)
+	// Search as it runs live steers the query with the dials the page
+	// sends: here a fictional profile's mid weights on the curated concepts.
+	if set, err := steer.LoadRadar("../../../../radars/tech.json", "../../../../radars/vectors/tech"); err == nil {
+		dials := map[string]float64{"startup": 0.1, "research": 0.2, "platform": 0.3, "ml_ai": 0.3, "security": 0.1, "frontend": 0.2, "data": 0.3}
+		vector := evalRankers[0].rank
+		rankers = append(rankers, struct {
+			name string
+			rank func(jobs []Job, text string, q []float64) []Job
+		}{"steered", func(jobs []Job, text string, q []float64) []Job {
+			sq, _ := set.Steer(q, dials)
+			return vector(jobs, text, sq)
+		}})
+	} else {
+		t.Logf("no radar, steered ranker skipped: %v", err)
+	}
+	type agg struct{ p, n, m float64 }
+	for _, r := range rankers {
+		byKind := map[string]*agg{}
+		var tot agg
+		for i, q := range qs {
+			in := 0
+			for _, j := range jobs {
+				if q.relevant(j) {
+					in++
+				}
+			}
+			qv, _ := vec.Normalize(vs[i])
+			ranked := r.rank(jobs, q.Q, qv)
+			p, n, m := evalMetrics(q, ranked, in)
+			t.Logf("%-7s %-13s P@10 %.1f nDCG %.2f MRR %.2f rel %4d  %s", r.name, q.Kind, p, n, m, in, q.Q)
+			if byKind[q.Kind] == nil {
+				byKind[q.Kind] = &agg{}
+			}
+			k := byKind[q.Kind]
+			k.p, k.n, k.m = k.p+p, k.n+n, k.m+m
+			tot.p, tot.n, tot.m = tot.p+p, tot.n+n, tot.m+m
+			if show[q.Q] {
+				var lines []string
+				for x := 0; x < 10 && x < len(ranked); x++ {
+					mark := " "
+					if q.relevant(ranked[x]) {
+						mark = "+"
+					}
+					lines = append(lines, fmt.Sprintf("  %s %2d %s | %s", mark, x+1, strings.Join(strings.Fields(ranked[x].Title), " "), strings.Join(strings.Fields(ranked[x].Company.Name), " ")))
+				}
+				t.Logf("%s top 10 for %q:\n%s", r.name, q.Q, strings.Join(lines, "\n"))
+			}
+		}
+		kinds := make([]string, 0, len(byKind))
+		for k := range byKind {
+			kinds = append(kinds, k)
+		}
+		sort.Strings(kinds)
+		for _, k := range kinds {
+			n := 0.0
+			for _, q := range qs {
+				if q.Kind == k {
+					n++
+				}
+			}
+			a := byKind[k]
+			t.Logf("%-7s kind %-13s P@10 %.2f nDCG %.2f MRR %.2f (%d queries)", r.name, k, a.p/n, a.n/n, a.m/n, int(n))
+		}
+		n := float64(len(qs))
+		t.Logf("%-7s ALL P@10 %.2f nDCG %.2f MRR %.2f", r.name, tot.p/n, tot.n/n, tot.m/n)
+	}
+}
+
+type bearer struct{ tok string }
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.tok)
+	return http.DefaultTransport.RoundTrip(r)
+}
