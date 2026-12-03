@@ -27,7 +27,22 @@ def test_no_tailoring_for_a_missing_or_deleting_profile(fs):
 
 def test_daily_cap_counts_and_stops(fs):
     s, day = fs
-    assert [s.take_call(day, 2) for _ in range(3)] == [True, True, False]
+    month = "m_" + day
+    assert [s.reserve(day, 2, month, 1, 10**9, f"c{i}") for i in range(3)] == ["ok", "ok", "daily"]
+
+
+def test_month_reserve_settle_and_ceiling(fs):
+    s, key = fs
+    day, month = "d_" + key, "gemini_month_" + key
+    ref = s.db.collection("usage").document(month)
+    assert s.reserve(day, 10, month, 5000, 9000, "c1") == "ok"
+    assert ref.get().to_dict() == {"micro_usd": 5000, "pending": {"c1": 5000}}
+    assert s.reserve(day, 10, month, 5000, 9000, "c2") == "month"  # 5000 reserved + 5000 > 9000
+    s.settle(month, "c1", 1200)
+    s.settle(month, "c1", 1200)  # retried: counted once
+    assert ref.get().to_dict() == {"micro_usd": 1200, "pending": {}}
+    assert s.reserve(day, 10, month, 5000, 9000, "c2") == "ok"
+    assert s.db.collection("usage").document(day).get().to_dict() == {"calls": 2}
 
 
 def test_application_state_moves_only_from_allowed_states(fs):

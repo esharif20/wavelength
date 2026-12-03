@@ -4,12 +4,18 @@ the truth guard. Each is a small protocol so tests pass in-memory fakes (tests/f
 from __future__ import annotations
 
 import datetime as dt
+import json as _json
+import logging
 import os
+import uuid
 from typing import Protocol
 
 import httpx
 
+import llm as llmmod
 from llm import LLM, LLMError
+
+log = logging.getLogger("tailor")
 
 
 class Store(Protocol):
@@ -20,7 +26,9 @@ class Store(Protocol):
     def merge_tailoring(self, uid: str, doc_id: str, fields: dict) -> bool: ...
     def claim_tailoring(self, uid: str, doc_id: str, data: dict, now: dt.datetime,
                         lease: dt.timedelta) -> str: ...
-    def take_call(self, key: str, cap: int) -> bool: ...
+    def reserve(self, day_key: str, cap: int, month_key: str, worst: int, ceiling: int,
+                call_id: str) -> str: ...
+    def settle(self, month_key: str, call_id: str, actual: int) -> None: ...
 
 
 class Blob(Protocol):
@@ -63,27 +71,93 @@ class BudgetExceeded(LLMError):
     pass
 
 
+class MonthlyBudgetExceeded(BudgetExceeded):
+    """The month's Gemini spend would pass GEMINI_MONTHLY_MICRO_USD."""
+
+
 class Budgeted:
-    """Counts every Gemini call against a daily cap (UTC day) before making it, and fails
-    closed when the count is spent: the money rule outranks a tailoring or a note. `name`
-    keeps separate caps apart (tailoring and /parse share "gemini"; cover notes have "cover")."""
+    """Guards every Gemini call with two limits, both fail closed: a daily call count per
+    `name` (tailoring and /parse share "gemini"; cover notes have "cover"), and one monthly
+    spend ceiling shared by all of them.
+
+    Before the call, one transaction counts the daily call and reserves the call's worst case
+    on usage/gemini_month_{YYYY-MM}.micro_usd; it refuses if that would pass the ceiling, so
+    concurrent calls can never overshoot it together. After the call the reservation is
+    settled to the actual cost from the response's usage metadata. A call that fails, or a
+    stream closed before its usage arrived, keeps the worst case: Vertex may have billed it."""
 
     def __init__(self, llm: LLM, store: Store, cap: int, now=lambda: dt.datetime.now(dt.UTC),
-                 name: str = "gemini"):
+                 name: str = "gemini", ceiling: int | None = None):
         self.llm, self.store, self.cap, self.now, self.name = llm, store, cap, now, name
+        self.ceiling = monthly_ceiling() if ceiling is None else ceiling
         self.model = llm.model
 
-    def _take(self):
-        if not self.store.take_call(f"{self.name}_{self.now().strftime('%Y-%m-%d')}", self.cap):
+    def worst_case(self, prompt: str, system: str, schema: dict | None, max_output: int) -> int:
+        """An upper bound on the call's cost. Gemini tokens are at least one byte, so the
+        prompt, system text and schema in UTF-8 bytes bound the input tokens; the output
+        (thinking included) is capped by max_output_tokens."""
+        n_in = len(prompt.encode()) + len(system.encode())
+        if schema is not None:
+            n_in += len(_json.dumps(schema).encode())
+        return llmmod.cost_micro_usd(self.model, n_in, max_output)
+
+    def _reserve(self, worst: int) -> tuple[str, str]:
+        now = self.now()
+        call_id = uuid.uuid4().hex
+        month = f"gemini_month_{now.strftime('%Y-%m')}"
+        got = self.store.reserve(f"{self.name}_{now.strftime('%Y-%m-%d')}", self.cap, month, worst,
+                                 self.ceiling, call_id)
+        if got == "month":
+            raise MonthlyBudgetExceeded("monthly gemini budget spent")
+        if got != "ok":
             raise BudgetExceeded(f"daily {self.name} call budget spent")
+        return month, call_id
+
+    def _settle(self, month: str, call_id: str, worst: int, usage: dict):
+        actual = worst
+        if "in" in usage and "out" in usage:
+            actual = llmmod.cost_micro_usd(self.model, usage["in"], usage["out"])
+        try:
+            self.store.settle(month, call_id, actual)
+        except Exception as e:  # the worst case stays charged: over-counting is the safe side
+            log.warning("gemini usage settle failed: %s", type(e).__name__)
+
+    def _priced(self):
+        if self.model not in llmmod.PRICES:
+            raise BudgetExceeded(f"no price for model {self.model}")
+
+    def _kw(self, usage: dict) -> dict:
+        return {"usage": usage} if getattr(self.llm, "reports_usage", False) else {}
 
     def json(self, prompt: str, schema: dict, system: str = "") -> dict:
-        self._take()
-        return self.llm.json(prompt, schema, system)
+        self._priced()
+        worst = self.worst_case(prompt, system, schema,
+                                getattr(self.llm, "max_output", llmmod.MAX_OUTPUT_TOKENS))
+        month, call_id = self._reserve(worst)
+        usage: dict = {}
+        try:
+            return self.llm.json(prompt, schema, system, **self._kw(usage))
+        finally:
+            self._settle(month, call_id, worst, usage)
 
     def stream(self, prompt: str, system: str = "", max_output: int = 1024):
-        self._take()  # before the generator exists, so a spent cap fails before any output
-        return self.llm.stream(prompt, system, max_output)
+        # Checked before the generator exists, so a spent cap fails before any output.
+        self._priced()
+        worst = self.worst_case(prompt, system, None, max_output)
+        month, call_id = self._reserve(worst)
+        usage: dict = {}
+        try:
+            it = self.llm.stream(prompt, system, max_output, **self._kw(usage))
+        except BaseException:
+            self._settle(month, call_id, worst, usage)
+            raise
+
+        def gen():
+            try:
+                yield from it
+            finally:
+                self._settle(month, call_id, worst, usage)
+        return gen()
 
 
 # A full day at the cap must cost at most £0.10 (README.md has the arithmetic): 14 calls of the
@@ -97,6 +171,14 @@ DEFAULT_COVER_CALLS = 16
 
 def cover_cap() -> int:
     return int(os.environ.get("COVER_DAILY_CALLS", str(DEFAULT_COVER_CALLS)))
+
+
+# USD 5 (about GBP 4) a month across every Gemini call, cover notes included.
+DEFAULT_MONTHLY_MICRO_USD = 5_000_000
+
+
+def monthly_ceiling() -> int:
+    return int(os.environ.get("GEMINI_MONTHLY_MICRO_USD", str(DEFAULT_MONTHLY_MICRO_USD)))
 
 
 def daily_cap() -> int:
@@ -181,19 +263,41 @@ class FirestoreStore:
 
         return txn(self.db.transaction())
 
-    def take_call(self, key, cap):
-        ref = self.db.collection("usage").document(key)
+    def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
+        day = self.db.collection("usage").document(day_key)
+        month = self.db.collection("usage").document(month_key)
 
         @self._fs.transactional
         def txn(t):
-            s = ref.get(transaction=t)
-            n = (s.to_dict() or {}).get("calls", 0) if s.exists else 0
+            # Both reads before any write (a Firestore transaction rule); a retried
+            # transaction rereads, so the count and the reservation land exactly once.
+            d, m = day.get(transaction=t), month.get(transaction=t)
+            n = (d.to_dict() or {}).get("calls", 0) if d.exists else 0
+            spent = (m.to_dict() or {}).get("micro_usd", 0) if m.exists else 0
             if n >= cap:
-                return False
-            t.set(ref, {"calls": n + 1})
-            return True
+                return "daily"
+            if spent + worst > ceiling:
+                return "month"
+            t.set(day, {"calls": n + 1})
+            t.set(month, {"micro_usd": spent + worst, "pending": {call_id: worst}}, merge=True)
+            return "ok"
 
         return txn(self.db.transaction())
+
+    def settle(self, month_key, call_id, actual):
+        month = self.db.collection("usage").document(month_key)
+
+        @self._fs.transactional
+        def txn(t):
+            m = month.get(transaction=t)
+            doc = (m.to_dict() or {}) if m.exists else {}
+            worst = (doc.get("pending") or {}).get(call_id)
+            if worst is None:
+                return  # already settled: a retry adds nothing
+            t.update(month, {"micro_usd": doc.get("micro_usd", 0) - worst + actual,
+                             f"pending.{call_id}": self._fs.DELETE_FIELD})
+
+        txn(self.db.transaction())
 
 
 class GCSBlob:

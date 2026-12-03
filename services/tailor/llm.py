@@ -7,6 +7,7 @@ inputs): CV text is personal data.
 from __future__ import annotations
 
 import json
+import math
 import os
 from typing import Iterator, Protocol
 
@@ -23,18 +24,47 @@ class LLMError(RuntimeError):
     pass
 
 
+# Vertex prices in micro-USD per token, which is the same number as USD per 1M tokens:
+# (input, output), thinking billed as output. Non-global (eu) rates from the README table,
+# read 2026-12-03; update both together. A model missing here is refused (deps.Budgeted), so
+# a GEMINI_MODEL change cannot run unpriced against the monthly ceiling.
+DEFAULT_MODEL = "gemini-3.1-flash-lite"
+PRICES: dict[str, tuple[float, float]] = {
+    "gemini-3.1-flash-lite": (0.275, 1.65),
+    "gemini-3.5-flash-lite": (0.33, 2.75),
+    "gemini-3.5-flash": (1.65, 9.90),
+}
+
+
+def cost_micro_usd(model: str, tokens_in: int, tokens_out: int) -> int:
+    """What a call cost, rounded up. KeyError for an unpriced model."""
+    p_in, p_out = PRICES[model]
+    return math.ceil(tokens_in * p_in + tokens_out * p_out)
+
+
 # Output (thinking included) bills at about 6x input, so this caps the cost of any one call;
 # the largest prompt (8 ladders of 4 versions) needs about 2.5k.
 MAX_OUTPUT_TOKENS = 4096
 
 
+def _usage(u) -> dict:
+    """Billed tokens from a response's usage metadata: thinking bills as output."""
+    if not u:
+        return {}
+    return {"in": u.prompt_token_count or 0,
+            "out": (u.candidates_token_count or 0) + (getattr(u, "thoughts_token_count", 0) or 0)}
+
+
 class Gemini:
+    # Budgeted passes a usage dict to fill, so the monthly ceiling sees the actual cost.
+    reports_usage = True
+
     def __init__(self, project: str | None = None, location: str | None = None, model: str | None = None):
         from google import genai  # imported here so tests never need the SDK configured
 
         # Cheapest current model on Vertex; prices, retirement date and the cap they set are in
         # README.md. gemini-2.5-flash retired on 2026-10-20.
-        self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
+        self.model = model or os.environ.get("GEMINI_MODEL", DEFAULT_MODEL)
         self.thinking = os.environ.get("GEMINI_THINKING", "LOW")
         # Streamed prose waits on thinking before the first token, so it thinks least.
         self.stream_thinking = os.environ.get("GEMINI_STREAM_THINKING", "MINIMAL")
@@ -45,7 +75,7 @@ class Gemini:
             location=location or os.environ.get("VERTEX_LOCATION", "eu"),
         )
 
-    def json(self, prompt: str, schema: dict, system: str = "") -> dict:
+    def json(self, prompt: str, schema: dict, system: str = "", usage: dict | None = None) -> dict:
         from google.genai import types
 
         try:
@@ -61,16 +91,17 @@ class Gemini:
                     thinking_config=types.ThinkingConfig(thinking_level=self.thinking),
                 ),
             )
-            u = r.usage_metadata
-            # Token counts only, for the cost estimate in the README and the live test.
-            self.last_usage = {"in": u.prompt_token_count or 0, "out": (u.candidates_token_count or 0)
-                               + (getattr(u, "thoughts_token_count", 0) or 0)} if u else {}
+            # Token counts only, for the monthly ceiling, the README estimate and the live test.
+            self.last_usage = _usage(r.usage_metadata)
+            if usage is not None:
+                usage.update(self.last_usage)
             return json.loads(r.text)
         except Exception as e:  # the SDK raises many types; callers only need "it failed"
             # Never include the prompt: it holds CV text.
             raise LLMError(f"gemini call failed: {type(e).__name__}") from None
 
-    def stream(self, prompt: str, system: str = "", max_output: int = 1024) -> Iterator[str]:
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024,
+               usage: dict | None = None) -> Iterator[str]:
         """Text pieces as Gemini writes them. Closing the generator (the client went away or a
         dial changed) closes the HTTP stream, so Vertex stops generating."""
         from google.genai import types
@@ -88,6 +119,9 @@ class Gemini:
                 ),
             )
             for chunk in it:
+                # Each chunk carries the running totals; the last one is the bill.
+                if usage is not None and getattr(chunk, "usage_metadata", None):
+                    usage.update(_usage(chunk.usage_metadata))
                 if chunk.text:
                     yield chunk.text
         except Exception as e:
