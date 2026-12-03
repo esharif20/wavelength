@@ -181,54 +181,18 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 			res.Deferred = len(list) - i
 			break
 		}
-		polled := t.Now()
-		st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
-			NextDueAt:   polled.Add(interval(d.src.Kind, fast[d.src.ID])),
-			CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold}
-		fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
+		st, out := t.poll(ctx, d, fast[d.src.ID])
+		res.Published += out.published
 		switch {
-		case errors.Is(err, fetch.ErrNotModified):
+		case out.notModified:
 			res.NotModified++
-		case err != nil:
-			st.Error, st.Outcome = err.Error(), "error"
-			res.Errors = append(res.Errors, d.src.ID+": "+err.Error())
+		case out.err != nil:
+			res.Errors = append(res.Errors, d.src.ID+": "+out.err.Error())
+			if out.polled {
+				res.Polled++
+			}
 		default:
 			res.Polled++
-			fr.FirstPoll = d.state.PolledAt.IsZero()
-			fr.CloseLimit = closeLimit(d.state)
-			rep := &sources.PollReport{}
-			fr.Report = rep
-			st.ReleaseHold = false // used by this poll
-			n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
-			res.Published += n
-			st.Opened, st.Closed, st.Edited, st.Refreshed, st.Held = rep.Opened, rep.Closed, rep.Edited, rep.Refreshed, rep.Held
-			if st.Published = n; n > 0 {
-				st.Outcome = "published"
-			}
-			var held *pipeline.HeldError
-			if errors.As(perr, &held) {
-				// Nothing was published or stored; the old validators make
-				// the next poll fetch the listing again (and hold again
-				// until it looks normal or a human sets release_hold).
-				st.Error, st.Outcome, st.Held = perr.Error(), "held", held.Closes
-				res.Errors = append(res.Errors, d.src.ID+": "+perr.Error())
-				slog.Error("source held by the close breaker", "source", d.src.ID, "closes", held.Closes, "open", held.Open, "limit", held.Limit)
-				break
-			}
-			if perr == nil && fr.Complete && rep.Open > 0 {
-				st.CloseShares = append(st.CloseShares, float64(rep.Closes)/float64(rep.Open))
-				if len(st.CloseShares) > closeHistory {
-					st.CloseShares = st.CloseShares[len(st.CloseShares)-closeHistory:]
-				}
-			}
-			if perr != nil {
-				// Keep the old validators so the next poll fetches the
-				// listing again instead of getting a 304 for it.
-				st.Error, st.Outcome = perr.Error(), "error"
-				res.Errors = append(res.Errors, d.src.ID+": "+perr.Error())
-				break
-			}
-			st.Validators = fr.Validators
 		}
 		// Saved even past the request deadline: a source whose poll ran out
 		// of time must still be marked polled, or it stays oldest and goes
@@ -241,6 +205,100 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// pollOut is one source's poll as the tick counts it.
+type pollOut struct {
+	polled, notModified bool
+	published, roles    int
+	err                 error
+}
+
+// poll fetches one source and hands it to the pipeline, behind the close
+// breaker, and returns the state to store. It does not store it.
+func (t *Ticker) poll(ctx context.Context, d due, fast bool) (SourceState, pollOut) {
+	var out pollOut
+	polled := t.Now()
+	st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
+		NextDueAt:   polled.Add(interval(d.src.Kind, fast)),
+		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold}
+	fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
+	switch {
+	case errors.Is(err, fetch.ErrNotModified):
+		out.notModified = true
+	case err != nil:
+		st.Error, st.Outcome = err.Error(), "error"
+		out.err = err
+	default:
+		out.polled = true
+		out.roles = len(fr.Postings)
+		fr.FirstPoll = d.state.PolledAt.IsZero()
+		fr.CloseLimit = closeLimit(d.state)
+		rep := &sources.PollReport{}
+		fr.Report = rep
+		st.ReleaseHold = false // used by this poll
+		n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
+		out.published = n
+		st.Opened, st.Closed, st.Edited, st.Refreshed, st.Held = rep.Opened, rep.Closed, rep.Edited, rep.Refreshed, rep.Held
+		if st.Published = n; n > 0 {
+			st.Outcome = "published"
+		}
+		var held *pipeline.HeldError
+		if errors.As(perr, &held) {
+			// Nothing was published or stored; the old validators make
+			// the next poll fetch the listing again (and hold again
+			// until it looks normal or a human sets release_hold).
+			st.Error, st.Outcome, st.Held = perr.Error(), "held", held.Closes
+			out.err = perr
+			slog.Error("source held by the close breaker", "source", d.src.ID, "closes", held.Closes, "open", held.Open, "limit", held.Limit)
+			return st, out
+		}
+		if perr == nil && fr.Complete && rep.Open > 0 {
+			st.CloseShares = append(st.CloseShares, float64(rep.Closes)/float64(rep.Open))
+			if len(st.CloseShares) > closeHistory {
+				st.CloseShares = st.CloseShares[len(st.CloseShares)-closeHistory:]
+			}
+		}
+		if perr != nil {
+			// Keep the old validators so the next poll fetches the
+			// listing again instead of getting a 304 for it.
+			st.Error, st.Outcome = perr.Error(), "error"
+			out.err = perr
+			return st, out
+		}
+		st.Validators = fr.Validators
+	}
+	return st, out
+}
+
+// Polled is one board polled at once (PollOne).
+type Polled struct {
+	// Roles is how many open postings the board listed; Published how many
+	// events the poll sent (all of them on a board new to the radar).
+	Roles     int    `json:"roles"`
+	Published int    `json:"published"`
+	Outcome   string `json:"outcome"`
+}
+
+// PollOne polls one company's board now, through the same fetch, pipeline
+// and breaker as a tick, and stores its state so the next tick sees it as
+// just polled. For a board found by discovery: its jobs reach search
+// without waiting for the next tick. Workable boards arrive through the
+// feed, so they are not polled here.
+func (t *Ticker) PollOne(ctx context.Context, c CompanyRow) (Polled, error) {
+	if _, ok := Intervals[c.ATSType]; !ok || c.ATSType == sources.Workable || c.ATSSlug == "" {
+		return Polled{Outcome: "not_polled"}, nil
+	}
+	src := sources.Board(c.ATSType, c.ATSSlug, jobs.Company{ID: c.ID, Name: c.Name})
+	states, err := t.Store.SourceStates(ctx, []string{src.ID})
+	if err != nil {
+		return Polled{}, err
+	}
+	st, out := t.poll(ctx, due{src: src, state: states[src.ID], sponsor: c.Sponsor}, c.Fast)
+	if err := t.Store.PutSourceState(context.WithoutCancel(ctx), src.ID, st); err != nil {
+		slog.Error("put source state", "source", src.ID, "err", err)
+	}
+	return Polled{Roles: out.roles, Published: out.published, Outcome: st.Outcome}, out.err
 }
 
 func (t *Ticker) sources(ctx context.Context) ([]sources.Source, map[string]*bool, map[string]bool, error) {

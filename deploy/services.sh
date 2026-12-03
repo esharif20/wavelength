@@ -139,6 +139,9 @@ deploy_service() {
         secrets+=",GOOGLE_OAUTH_CLIENT_ID=GOOGLE_OAUTH_CLIENT_ID:latest,GOOGLE_OAUTH_CLIENT_SECRET=GOOGLE_OAUTH_CLIENT_SECRET:latest"
         ENV_EXTRA+="|OAUTH_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/wavelength/cryptoKeys/oauth-tokens"
       fi
+      # Coverage: POST /discover asks ingest to find a company's public board
+      # (ingest POST /discover/names); the api is ingest's invoker below.
+      ENV_EXTRA+="|INGEST_URL=$(url ingest)"
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
@@ -154,7 +157,7 @@ deploy_service() {
         --set-secrets "$secrets" \
         $(gcs_mount concepts assets/concepts /concepts) \
         $(gcs_mount labout assets/lab-out /lab-out)
-      for w in embedder router $MATCHERS_LIST; do invoker "$w" "$(sa api)"; done
+      for w in embedder router ingest $MATCHERS_LIST; do invoker "$w" "$(sa api)"; done
       ;;
     jobs-packer)
       # The api image with ROLE=packer: only POST /admin/pack-jobs. Packing
