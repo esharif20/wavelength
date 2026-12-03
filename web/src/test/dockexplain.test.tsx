@@ -18,8 +18,32 @@ describe("RouteDock (JR-57)", () => {
   it("says so when there is no live delivery to show", async () => {
     const [live] = await items();
     const fill = { ...live, replayed: true, route: { ...(live as unknown as { route: object }).route, calls: [] } } as unknown as InboxItem;
-    render(<RouteDock it={fill} latest={null} />);
+    render(<RouteDock it={fill} latest={null} idle={<p>counters</p>} />);
     expect(screen.getByRole("note")).toHaveTextContent("No live delivery has arrived yet");
+    expect(screen.getByText(/Your next live match will draw its route here/)).toBeInTheDocument();
     expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("counters")).toBeInTheDocument();
+  });
+});
+
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import { FirstRun } from "../components/jobs/FirstRun";
+
+describe("FirstRun (JR-57)", () => {
+  it("opens the tab each hint names and stays dismissed", async () => {
+    localStorage.clear();
+    const open = vi.fn();
+    const u = userEvent.setup();
+    const { unmount } = render(<FirstRun canTailor onOpen={open} />);
+    await u.click(screen.getByRole("button", { name: /add a spoke/ }));
+    await u.click(screen.getByRole("button", { name: /open Tailor/ }));
+    await u.click(screen.getByRole("button", { name: /Cover: write or copy/ }));
+    expect(open.mock.calls.map((c) => c[0])).toEqual(["dials", "tailor", "cover"]);
+    await u.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("region", { name: "First run" })).toBeNull();
+    unmount();
+    render(<FirstRun canTailor onOpen={open} />);
+    expect(screen.queryByRole("region", { name: "First run" })).toBeNull();
   });
 });

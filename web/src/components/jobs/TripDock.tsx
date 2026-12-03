@@ -54,7 +54,7 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
         ]} />
       </div>
       <div className="tripdock min-h-0 flex-1">
-        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} latest={latestLive} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
+        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} latest={latestLive} idle={<IdleTrip activity={act} hint={false} />} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>
@@ -156,7 +156,7 @@ const HOP_NODE: Record<Hop, { node: string; via?: { kind: "pubsub" | "grpc" | "h
 };
 
 /** No job open: the same boxes with how many events reached each hop, and a pulse on the hop the newest log line names. */
-function IdleTrip({ activity }: { activity: Activity | null }) {
+function IdleTrip({ activity, hint = true }: { activity: Activity | null; hint?: boolean }) {
   const counts = hopCounts(activity);
   const lines = activity ? logOf(activity.events) : [];
   const last = lines[lines.length - 1];
@@ -171,7 +171,7 @@ function IdleTrip({ activity }: { activity: Activity | null }) {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="trip scroll p-3">
-      <p className="t-meta m-0 mb-2">Pick a job to see its own trip. These are the jobs in the log, by hop.</p>
+      {hint && <p className="t-meta m-0 mb-2">Pick a job to see its own trip. These are the jobs in the log, by hop.</p>}
       <ol className="tripline m-0 list-none p-0" aria-label="Pipeline hops with counts">
         {HOPS.map((h) => (
           <li key={h} className="tripstep is-lit" data-pulse={pulse === h ? "on" : undefined}>

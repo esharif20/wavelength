@@ -10,6 +10,7 @@ import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { CoverNote } from "./CoverNote";
+import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
@@ -256,6 +257,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <section aria-label="Job stage" className="panel a-stage relative overflow-hidden">
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
+          <FirstRun canTailor={canTailor} onOpen={(t) => { chose.current = true; if (t === "dials" || canTailor) setTab(t); else if (current) void act(current, "shortlist").then(() => setTab(t)); }} />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
             <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => { chose.current = true; setTab(t); }}
               tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
