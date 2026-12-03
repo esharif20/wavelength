@@ -31,6 +31,8 @@ class Store(Protocol):
                 call_id: str) -> str: ...
     def settle(self, month_key: str, call_id: str, actual: int) -> None: ...
     def calls_today(self, day_key: str) -> int: ...
+    def get_research(self, key: str) -> dict | None: ...
+    def put_research(self, key: str, data: dict) -> None: ...
 
 
 class Blob(Protocol):
@@ -139,6 +141,7 @@ class Budgeted:
         actual = worst
         if "in" in usage and "out" in usage:
             actual = llmmod.cost_micro_usd(self.model, usage["in"], usage["out"])
+            actual += int(usage.get("queries", 0)) * llmmod.SEARCH_MICRO_USD
         try:
             self.store.settle(month, call_id, actual)
         except Exception as e:  # the worst case stays charged: over-counting is the safe side
@@ -159,6 +162,19 @@ class Budgeted:
         usage: dict = {}
         try:
             return self.llm.json(prompt, schema, system, **self._kw(usage))
+        finally:
+            self._settle(month, call_id, worst, usage)
+
+    def research(self, prompt: str, system: str = "") -> dict:
+        """A search-grounded call (Cover v2 part 3), counted as one call; its worst case includes the most searches
+        it may run, settled to the searches it did."""
+        self._priced()
+        worst = (self.worst_case(prompt, system, None, llmmod.RESEARCH_MAX_OUTPUT)
+                 + llmmod.RESEARCH_MAX_QUERIES * llmmod.SEARCH_MICRO_USD)
+        month, call_id = self._reserve(worst)
+        usage: dict = {}
+        try:
+            return self.llm.research(prompt, system, **self._kw(usage))
         finally:
             self._settle(month, call_id, worst, usage)
 
@@ -284,6 +300,13 @@ class FirestoreStore:
             return "ok"
 
         return txn(self.db.transaction())
+
+    def get_research(self, key):
+        s = self.db.collection("company_research").document(key).get()
+        return s.to_dict() if s.exists else None
+
+    def put_research(self, key, data):
+        self.db.collection("company_research").document(key).set(data)
 
     def calls_today(self, day_key):
         s = self.db.collection("usage").document(day_key).get()

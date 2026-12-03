@@ -181,6 +181,9 @@ export interface Tailoring {
   cover?: SavedCover | null;
 }
 
+/** Cover v2 part 3: a fact about the company from a web search, with the pages that state it. */
+export interface CompanyFact { text: string; sources: { title: string; url: string }[] }
+
 /** Cover v2: the letter around the body, made without a model (the header is the owner's, from their CV source). */
 export interface CoverLetterFrame {
   header: string[];
@@ -190,6 +193,8 @@ export interface CoverLetterFrame {
   lint: string[];
   /** Each body paragraph against the owner's word range (absent when their own prompt sets the structure). */
   lengths?: { para: number; name: string; words: number; min: number; max: number; ok: boolean }[];
+  /** The company facts the letter could use, listed after it with their sources. */
+  facts?: CompanyFact[];
 }
 
 export interface SavedCover {

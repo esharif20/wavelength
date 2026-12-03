@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 import cover
+import fast as fastmod
 import cvparse
 import cvprofile
 import deps
@@ -42,11 +43,17 @@ def get_llm() -> LLM:
     return _gemini()
 
 
+def _fast():
+    """The Cerebras gate when its key is set (one per process: its per-minute window is in memory)."""
+    return fastmod.from_env(_store())
+
+
 @lru_cache(maxsize=1)
 def _deps() -> tailoring.Deps:
     return tailoring.Deps(store=_store(), blob=deps.GCSBlob(), embedder=deps.HTTPEmbedder(),
                           latex=deps.HTTPLatex(), llm=_gemini(), guard=deps.truth_guard,
-                          cover_llm=deps.Budgeted(Gemini(), _store(), deps.cover_cap(), name="cover"))
+                          cover_llm=deps.Budgeted(Gemini(), _store(), deps.cover_cap(), name="cover"),
+                          fast=_fast())
 
 
 def get_deps() -> tailoring.Deps:

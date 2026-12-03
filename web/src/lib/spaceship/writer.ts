@@ -12,7 +12,7 @@ import { makeDraggable } from "./drag"
 import { createFutureKnobs } from "./futureknobs"
 import { onPressAndHold } from "./hold"
 import { layoutLines, layoutNextLine, prepare, type Prepared } from "./layout"
-import { box } from "./boxes"
+import { box, clearBoxes } from "./boxes"
 import { centeredAt, type Point } from "./point"
 import { createPointer, type Aim, type PointerTarget, type SelectionPreview, type Zone } from "./pointer"
 import { wordSpans, type Span } from "./segments"
@@ -47,6 +47,8 @@ export type WriterElements = {
   template: HTMLTemplateElement
   cursor: HTMLElement
   status: HTMLElement
+  /** Wavelength's: the fact-check reader's layer (focus boxes around checked sentences), inside `root`. */
+  boxes?: HTMLElement
 }
 
 export type WriterOptions = {
@@ -58,6 +60,8 @@ export type WriterOptions = {
   onText?(full: string, shown: number): void
   /** Sentence spans (in the full text) to mark as unsupported by the claim check. */
   unsupported?: () => Span[]
+  /** Sentence spans the claim check found support for. */
+  backed?: () => Span[]
   calls?: () => string | undefined
 }
 
@@ -110,6 +114,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let disposed = false
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
+  /** The fact-check reader's pending frame (drawBoxes). */
+  let boxFrame = 0
+  /** The knob is moving: the boxes wait for it to rest. */
+  let boxesHeld = false
 
   const stream = createTextStream(opts.source, render)
   const futureKnobs = createFutureKnobs({
@@ -178,7 +186,17 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     pull: pullToward,
   })
 
-  const resize = new ResizeObserver(() => moveTo(pointAt(caret, metricsOf())))
+  // The column changed width (a window resize, focus mode): boxes read before are stale, and the letter wraps to a
+  // different number of lines, so the page is sized again before the knob is put back on its word.
+  const resize = new ResizeObserver(() => {
+    clearBoxes()
+    if (prepared) {
+      pageLines = -1
+      sizePage(prepared.layout)
+    }
+    moveTo(pointAt(caret, metricsOf()))
+    scheduleBoxes()
+  })
   resize.observe(element)
 
   if (opts.initial) {
@@ -208,6 +226,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       pointer.dispose()
       resize.disconnect()
       futureKnobs.dispose()
+      cancelAnimationFrame(boxFrame)
       stream.truncate(countWords(stream.text)) // aborts a running generation
       for (const t of [restTimer, dwellTimer, topUpTimer]) clearTimeout(t)
     },
@@ -231,6 +250,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     caret = caretAt(point, metricsOf())
     mainAt = point
     handle.style.translate = centeredAt(toLayer(point), KNOB_PX)
+    // The fact-check boxes would trail a moving knob and cost a layout per word: hidden until it rests.
+    if (!boxesHeld && el.boxes) { boxesHeld = true; el.boxes.style.visibility = "hidden" }
     render()
     restartRest()
   }
@@ -241,6 +262,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     restTimer = window.setTimeout(() => {
       restCount = shownCount ?? 0
       isRegenerationHeld = false
+      boxesHeld = false
+      scheduleBoxes()
       if (isFutureStale) return regenerateFuture()
       topUp()
     }, DWELL_MS)
@@ -526,6 +549,56 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       return [range]
     })
     CSS.highlights.set("cover-unsupported", new Highlight(...ranges))
+    scheduleBoxes()
+  }
+
+  /**
+   * The fact-check reader, after Spaceship's focus boxes: each shown sentence the claim check has ruled on gets a box
+   * around its lines, green when the CV or the ad backs it, red when not. Drawn once per frame at most, from pooled
+   * boxes moved by transform in a contained layer, so a drag lays out nothing outside it.
+   */
+  function scheduleBoxes() {
+    if (!el.boxes || boxFrame || disposed || boxesHeld) return
+    boxFrame = requestAnimationFrame(drawBoxes)
+  }
+  function drawBoxes() {
+    boxFrame = 0
+    const layer = el.boxes
+    // jsdom lays nothing out (no Range.getClientRects): no boxes there.
+    if (!layer || disposed || boxesHeld || typeof Range.prototype.getClientRects !== "function") return
+    layer.style.visibility = ""
+    const map = offsetMap(stream.text, element.textContent ?? "")
+    const origin = layer.getBoundingClientRect()
+    const rects: { kind: string; r: DOMRect }[] = []
+    for (const [kind, spans] of [["backed", opts.backed?.() ?? []], ["unbacked", opts.unsupported?.() ?? []]] as const) {
+      for (const { start, end } of spans) {
+        const a = map(start), b = map(end)
+        if (a === undefined || b === undefined || b <= a) continue
+        const range = document.createRange()
+        range.setStart(...domPointAt(element, a))
+        range.setEnd(...domPointAt(element, b))
+        // One box per line the sentence is on (the range's rects, merged by line).
+        const lines = new Map<number, DOMRect>()
+        for (const r of range.getClientRects()) {
+          if (!r.width) continue
+          const key = Math.round(r.top)
+          const had = lines.get(key)
+          lines.set(key, had ? new DOMRect(Math.min(had.left, r.left), had.top, Math.max(had.right, r.right) - Math.min(had.left, r.left), had.height) : r)
+        }
+        for (const r of lines.values()) rects.push({ kind, r })
+      }
+    }
+    while (layer.children.length < rects.length) layer.append(document.createElement("i"))
+    ;[...layer.children].forEach((node, i) => {
+      const box = node as HTMLElement
+      const it = rects[i]
+      if (!it) { box.hidden = true; return }
+      box.hidden = false
+      box.dataset.kind = it.kind
+      box.style.transform = `translate(${it.r.left - origin.left - 3}px, ${it.r.top - origin.top - 1}px)`
+      box.style.width = `${it.r.width + 6}px`
+      box.style.height = `${it.r.height + 2}px`
+    })
   }
 
   function soundWordsCrossed(before: number | undefined, point: Point) {
