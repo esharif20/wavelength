@@ -140,3 +140,29 @@ func TestNextIsCachedWarm(t *testing.T) {
 		t.Fatalf("warm call took %v", d)
 	}
 }
+
+// TestNextReplayDiff logs JR-54's replay diff on the fixed fictional profile:
+// before, the market ranked every skill the recent jobs ask for by companies
+// asking; after, only uncovered skills, by near misses lifted over the bar.
+func TestNextReplayDiff(t *testing.T) {
+	s, _ := nextFixture(t)
+	ctx := context.Background()
+	all, err := s.Archive.Recent(ctx, NextDays)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before []string
+	for _, sk := range Count(all) {
+		before = append(before, fmt.Sprintf("%s(%d companies)", sk.Skill, sk.Companies))
+	}
+	got, err := s.Next(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after []string
+	for _, sk := range got.Skills {
+		after = append(after, fmt.Sprintf("%s(+%d, asked %d, -%d)", sk.Skill, sk.Lifted, sk.Asked, sk.Dropped))
+	}
+	t.Logf("before: %v", before)
+	t.Logf("after:  %v (jobs %d, above %d, near %d)", after, got.Jobs, got.Above, got.NearMiss)
+}
