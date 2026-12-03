@@ -555,6 +555,9 @@ export function createSampleStore(): JobsApi {
       return delay({ checks }, 300);
     },
     async *cover(id, dials, _shown, from) {
+      // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
+      const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
+      const sharesWord = (a: string, b: string) => { const w = words(a); return [...words(b)].some((x) => w.has(x)); };
       const p = need();
       if (from > 0) yield { type: "cancel" as const, from };
       const j = jobs.find((x) => x.event_id === id);
@@ -573,7 +576,11 @@ export function createSampleStore(): JobsApi {
         yield all[i].unsupported ? { type: "claim" as const, sentence: i, ok: false, reason: all[i].unsupported } : { type: "claim" as const, sentence: i, ok: true };
         // JR-68b: which CV bullet the sentence draws on (the two it was written from); the others draw on none.
         const src = i === 1 ? p.bullets[0] : i === 2 ? p.bullets[1] : undefined;
-        yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0 };
+        // S2 pins: the sentence written from a bullet addresses the requirement at the same place in the job's list.
+        const reqs = (j?.event.requirements ?? j?.requirement_fit?.map((f) => f.requirement) ?? []).slice(0, 6);
+        if (i === from && reqs.length) yield { type: "requirements" as const, list: reqs };
+        yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0,
+          reqs: reqs.map((r) => (sharesWord(all[i].text, r) ? 0.74 : 0.3)) };
       }
       save();
       yield { type: "done" as const };

@@ -71,8 +71,14 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
       // Like check: positions are within the paragraph (from `start`); the writer counts across the note.
       const paras = text.split(/\n{2,}/);
       const before = paras.slice(0, Number(d.para ?? 0)).reduce((n, x) => n + sentences(x).length, 0) + Number(d.start ?? 0);
-      const list = Array.isArray(d.sentences) ? (d.sentences as { bullet?: string | null; score?: number }[]) : [];
-      for (let i = 0; i < list.length; i++) yield { type: "draws", sentence: before + i, bullet: list[i].bullet ?? null, score: Number(list[i].score ?? 0) };
+      if (Array.isArray(d.requirements)) yield { type: "requirements", list: (d.requirements as unknown[]).map(String) };
+      const list = Array.isArray(d.sentences) ? (d.sentences as { bullet?: string | null; score?: number; reqs?: unknown; near?: unknown }[]) : [];
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        yield { type: "draws", sentence: before + i, bullet: s.bullet ?? null, score: Number(s.score ?? 0),
+          ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
+          ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), score: Number(n.score ?? 0) })) } : {}) };
+      }
     } else if (kind === "done") {
       yield { type: "done" };
       return;

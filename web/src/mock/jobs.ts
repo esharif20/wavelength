@@ -57,6 +57,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
           let current = kept;
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
+          let reqs: string[] = [];
           for await (const e of store().cover(String(params.id), dials, kept, from, request.signal)) {
             if (request.signal.aborted) break;
             if (e.type === "token") { current += e.text; c.enqueue(frame("chunk", { text: e.text, para: 0 })); }
@@ -64,7 +65,10 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
               const all = sentences(current);
               if (!e.ok) bad.set(e.sentence, [(e.reason ?? "").replace(/^No CV bullet shows /, "")]);
               c.enqueue(frame("check", { para: 0, sentences: all.map((t, i) => ({ text: t, supported: !bad.has(i), unsupported: bad.get(i) ?? [] })) }));
-            } else if (e.type === "done") c.enqueue(frame("done", {}));
+            } else if (e.type === "requirements") reqs = e.list;
+            // As the tailor service sends them: positions within the paragraph, the requirements alongside.
+            else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}) }] }));
+            else if (e.type === "done") c.enqueue(frame("done", {}));
           }
           c.close();
         },
