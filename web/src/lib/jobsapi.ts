@@ -6,8 +6,8 @@ import type { SubDots } from "./rescore";
 import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
 import type { Loops } from "../components/loops/types";
-import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
-import type { Weights } from "./types";
+import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Route, Weights } from "./types";
 
 /** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
 export interface CoverKit { prompt: string; example: string; doc_template: string }
@@ -88,16 +88,46 @@ export interface JobsApi {
 
 const enc = encodeURIComponent;
 
+/** The Go api marshals a nil slice as null. `list` reads a list the views always expect; `orNone` keeps an optional
+ *  list absent when it was absent, and makes a null one empty. */
+const list = <T,>(x: T[] | null | undefined): T[] => x ?? [];
+function orNone<T extends object, K extends keyof T>(o: T, ...keys: K[]): T {
+  if (!keys.some((k) => o[k] === null)) return o;
+  const out = { ...o };
+  for (const k of keys) if (out[k] === null) (out as Record<K, unknown>)[k] = [];
+  return out;
+}
+/** Dot products are only usable as a whole: a null `ed` drops them, as if the api had sent none. */
+const withDots = <T extends { dots?: { ed: number[] } | null }>(x: T): T => (x.dots && !Array.isArray(x.dots.ed) ? { ...x, dots: undefined } : x);
+const normEvent = <E extends JobEvent>(e: E): E => (e ? orNone(e, "requirements", "responsibilities", "skills") : e);
+const normRoute = (r: Route | null | undefined): Route | null | undefined => (r && (r.calls === null || r.shards === null) ? { ...r, shards: list(r.shards), calls: list(r.calls) } : r);
+
 /** The api sends the application state flat on each inbox item (`state`, `skip_reason`); the views read it as `application`.
  *  Without this a reload forgets which jobs were kept, and the Tailor and Cover note tabs stay shut. */
 export function normInbox(inb: Inbox): Inbox {
   const one = (raw: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem => {
-    const x = { ...raw, contributions: raw.contributions ?? {} };
+    const x = withDots(orNone({ ...raw, contributions: raw.contributions ?? {}, event: normEvent(raw.event), route: normRoute(raw.route) as Route }, "requirement_fit", "signals"));
     return x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
   };
-  return { ...inb, top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) },
-    older: { count: inb.older?.count ?? 0, items: (inb.older?.items ?? []).map(one) } };
+  const linkedin = (inb as { from_linkedin?: { items?: InboxItem[] | null } | null }).from_linkedin;
+  return { ...orNone(inb, "spoke_ids"), top: list(inb.top).map(one), below: { count: inb.below?.count ?? 0, items: list(inb.below?.items).map(one) },
+    older: { count: inb.older?.count ?? 0, items: list(inb.older?.items).map(one) },
+    ...(linkedin ? { from_linkedin: { ...linkedin, items: list(linkedin.items).map(one) } } : {}) };
 }
+
+export const normSearch = (r: SearchResult): SearchResult => {
+  const hit = (h: SearchHit) => withDots(orNone(h, "skills"));
+  return { ...orNone(r, "spoke_ids"), results: list(r.results).map(hit), ...(r.older !== undefined ? { older: list(r.older).map(hit) } : {}) };
+};
+export const normActivity = (a: Activity): Activity => ({ ...orNone(a, "deliveries"), events: list(a.events), sources: list(a.sources) });
+export const normMarket = (m: Market): Market => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, event_ids: list(s.event_ids) })) });
+export const normMarketNext = (m: MarketNext): MarketNext => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, examples: list(s.examples), gained: list(s.gained) })) });
+/** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written. */
+export const normTailoring = (t: Tailoring): Tailoring => ({
+  ...t, bullets: list(t.bullets).filter((b) => b.ladder?.length).map((b) => ({ ...b, ladder: b.ladder.map((l) => ({ ...orNone(l, "addresses"), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
+});
+export const normTaste = (t: TasteResult): TasteResult => ({ ...t, proposals: list(t.proposals).map((p) => ({ ...p, add: list(p.add), drop: list(p.drop) })) });
+export const normBaselines = (b: Baselines): Baselines => ({ ...b, recent: list(b.recent), missed_companies: list(b.missed_companies) });
 
 /** The server marshals a Go nil slice as null (a profile whose upload was cut off mid-way is stored with status "pending" and no skills); the views read these as arrays. */
 export function normProfile(p: Profile): Profile {
@@ -114,8 +144,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
     emailIngestToken: () => call("POST", "/email-ingest/token"),
     deleteEmailIngestToken: () => call("DELETE", "/email-ingest/token"),
-    whatIf: (skills) => call("POST", "/whatif", { skills }),
-    taste: () => call("GET", "/taste"),
+    whatIf: (skills) => call<WhatIfResult>("POST", "/whatif", { skills }).then((r) => ({ ...r, skills: list(r.skills) })),
+    taste: () => call<TasteResult>("GET", "/taste").then(normTaste),
     cover: (id, dials, shown, from, signal) => {
       if (!open) throw new Error("No stream opener for the cover note.");
       return coverSource(open, id, dials, shown, from, signal);
@@ -129,26 +159,26 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     captureJob: (b) => call("POST", "/jobs/capture", b),
     coverKit: () => call("GET", "/profile/cover"),
     setCoverKit: (k) => call("PUT", "/profile/cover", k),
-    checkCover: (id, text) => call("POST", `/cover/${enc(id)}/check`, { text }),
+    checkCover: (id, text) => call<{ checks: SentenceCheck[] | null }>("POST", `/cover/${enc(id)}/check`, { text }).then((r) => ({ checks: list(r.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) })),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
-    applications: () => call("GET", "/applications"),
-    tailoring: (id) => call("GET", `/tailorings/${enc(id)}`),
+    applications: () => call<ApplicationRow[] | null>("GET", "/applications").then((rows) => list(rows).map((r) => ({ ...r, event: normEvent(r.event) }))),
+    tailoring: (id) => call<Tailoring>("GET", `/tailorings/${enc(id)}`).then(normTailoring),
     render: (id, choices) => call("POST", `/tailorings/${enc(id)}/render`, { choices }),
     cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
     cvPdf: () => call("POST", "/profile/cv/pdf"),
-    activity: () => call("GET", "/activity"),
-    search: (b) => call("POST", "/search", b),
+    activity: () => call<Activity>("GET", "/activity").then(normActivity),
+    search: (b) => call<SearchResult>("POST", "/search", b).then(normSearch),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
     unwatchCompany: (id) => call("DELETE", `/companies/${enc(id)}/watch`),
-    watchedCompanies: () => call<{ ids: string[] }>("GET", "/companies/watched").then((r) => r.ids, () => []),
+    watchedCompanies: () => call<{ ids: string[] | null }>("GET", "/companies/watched").then((r) => list(r.ids), () => []),
     // radar "job": a Job Radar search, so it receives jobs (the matcher keeps radars apart).
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
-    market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
-    marketNext: () => call("GET", "/market/next"),
-    baselines: (days) => call("GET", `/baselines?days=${days}`),
+    market: (scope) => call<Market>("GET", `/market?scope=${enc(scope)}`).then(normMarket),
+    marketNext: () => call<MarketNext>("GET", "/market/next").then(normMarketNext),
+    baselines: (days) => call<Baselines>("GET", `/baselines?days=${days}`).then(normBaselines),
     loops: () => call("GET", "/loops"),
-    addSpoke: (label) => call("POST", "/profile/spokes", { label }),
+    addSpoke: (label) => call<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>("POST", "/profile/spokes", { label }).then((r) => orNone(r, "spoke_ids")),
     removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
   };
 }

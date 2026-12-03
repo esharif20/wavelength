@@ -146,7 +146,7 @@ describe("Job workbench", () => {
     expect(fold).toHaveAttribute("aria-expanded", "true");
     expect(within(screen.getByRole("list", { name: "Below the line" })).getAllByRole("button")).toHaveLength(inbox.below.items.length);
     // The kept first pick opens on Tailor; the Fit tab maps each requirement to the bullet that meets it.
-    await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Fit to your CV" }));
+    await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Why it fits" }));
     expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(inbox.top[0].requirement_fit!.length);
     expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
   });
@@ -166,10 +166,10 @@ describe("Job workbench", () => {
     const job = await fresh();
     await pick(job.event.title);
     await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
-    expect(within(stage()).getByRole("tab", { name: "Tailor" })).toBeDisabled();
+    expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toBeDisabled();
     await userEvent.setup().click(within(why()).getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
-    await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Tailor" })).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true"));
     expect(await within(stage()).findByText("Writing tailored bullets for this job")).toBeInTheDocument();
     // The ladder dial is held with a ready ring until the tailoring lands.
     expect(within(stage()).getByRole("slider", { name: "Me ↔ Job" })).toHaveAttribute("aria-busy", "true");
@@ -226,8 +226,11 @@ describe("Job workbench", () => {
     expect(within(logEl).getAllByText(/below bar by 0\.\d\d/).length).toBeGreaterThan(0);
     expect(within(logEl).getAllByText(/delivered:/).length).toBeGreaterThan(0);
     expect(sent("GET", "/activity")).toHaveLength(1);
-    // The dock opens on the animated route (JR-48); the boxes are one click away.
+    // JR-57: the dock opens on the boxes; the animated route (JR-48) is one click away.
+    expect(screen.queryByRole("img", { name: /^Route of / })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Route" }));
     expect(screen.getByRole("img", { name: /^Route of / })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
   });
@@ -247,7 +250,7 @@ describe("Tailor editor", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    expect(within(stage).getByRole("tab", { name: "Tailor" })).toHaveAttribute("aria-selected", "true");
+    expect(within(stage).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true");
     await u.click(await within(stage).findByRole("button", { name: new RegExp(`Bullet ${bi + 1}$`) }));
     const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
     expect(dial).toHaveAttribute("aria-valuetext", "Step 1 of 5, closest to you");
@@ -281,6 +284,26 @@ describe("Tailor editor", () => {
 });
 
 describe("Search, sweep and market", () => {
+  it("shows progress while a search is out, then a plain error with Retry (JR-56)", async () => {
+    let release: () => void = () => {};
+    let fail = true;
+    await at("#/search");
+    await screen.findByRole("table", { name: /Search results/ });
+    server.use(http.post(`${API}/search`, async () => {
+      await new Promise<void>((r) => { release = r; });
+      return fail ? HttpResponse.json({ error: "boom" }, { status: 500 }) : HttpResponse.json({ results: [], older: [], days: 30, bar: 0.5, hidden: 0 });
+    }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("status", { name: "Search progress" })).toHaveTextContent(/embedding your query/);
+    expect(screen.getByLabelText("Search readings")).toBeInTheDocument();
+    release();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Couldn't search/);
+    fail = false;
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }));
+    release();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
   it("searches recent jobs exactly, including ones that never reached me, and watches a company", async () => {
     await at("#/search");
     const u = userEvent.setup();
@@ -679,7 +702,7 @@ describe("JR-49 own spokes", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("tab", { name: "Dials" }));
+    await u.click(await within(stage).findByRole("tab", { name: "Steer" }));
     await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));

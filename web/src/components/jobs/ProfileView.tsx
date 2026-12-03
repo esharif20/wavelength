@@ -3,6 +3,8 @@ import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Arrow, Upload } from "../shell/Icons";
+import { devTools } from "../../lib/devtools";
+import { UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
@@ -98,21 +100,43 @@ function Steps({ p }: { p: Profile | null }) {
 }
 
 function UploadBox({ has }: { has: boolean }) {
-  const { api, setProfile, sample } = useJobs();
+  const { api, setProfile, sample, profile } = useJobs();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [over, setOver] = useState(false);
+  // JR-57: the stages the upload really goes through; Retry sends the same file again.
+  const [stage, setStage] = useState<UploadStage | null>(null);
+  const [got, setGot] = useState<{ skills: number; bullets: number } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const last = useRef<File | undefined>(undefined);
+  const fill = profile.state === "ready" ? profile.data.fill_stats ?? null : null;
+  useEffect(() => {
+    if (stage !== "inbox") return;
+    const t = window.setTimeout(() => setStage("done"), fill ? 1800 : 6000);
+    return () => window.clearTimeout(t);
+  }, [stage, !!fill]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Dev only: walk the stages with made-up counts, no request, and hold on each so it can be looked at.
+  const simulate = () => {
+    setFailed(null); setMsg(null); setGot({ skills: 14, bullets: 22 }); setStage("uploading");
+    (["reading", "skills", "inbox"] as const).forEach((st, i) => window.setTimeout(() => setStage(st), (i + 1) * 4000));
+  };
   const send = async (file: File | undefined) => {
     if (!file) return;
+    last.current = file;
     if (!/\.tex$/i.test(file.name)) { setMsg({ ok: false, text: "That isn't a .tex file. Export your CV's LaTeX source and upload that." }); return; }
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setFailed(null); setGot(null); setStage("uploading");
     try {
-      const p = await api.uploadCv(await readText(file));
+      const tex = await readText(file);
+      setStage("reading");
+      const p = await api.uploadCv(tex);
+      setGot({ skills: p.skills.length, bullets: p.bullets.length });
+      setStage("skills");
       setProfile(p);
+      window.setTimeout(() => setStage((s) => (s === "skills" ? "inbox" : s)), 700);
       setMsg({ ok: true, text: `Read ${p.bullets.length} bullets from ${file.name}.` });
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : "Upload failed." });
+      setFailed(plainUploadError(e));
     } finally { setBusy(false); }
   };
   return (
@@ -122,7 +146,7 @@ function UploadBox({ has }: { has: boolean }) {
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); void send(e.dataTransfer.files[0]); }}>
         <Upload size={20} />
-        <span className="t-body">{busy ? "Reading…" : "Drop a .tex file, or choose one"}</span>
+        <span className="t-body">{busy ? "Working…" : "Drop a .tex file, or choose one"}</span>
         <input ref={input} type="file" accept=".tex,text/x-tex" className="sr-only" aria-label="CV file (.tex)" disabled={busy}
           onChange={(e) => void send(e.target.files?.[0])} />
       </label>
@@ -130,6 +154,8 @@ function UploadBox({ has }: { has: boolean }) {
         {sample ? "Read in your browser; nothing is sent. " : "Stored privately; only you and the server read it. "}
         The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.
       </p>
+      {devTools(sample) && <button type="button" className="btn ghost t-tab self-start" onClick={simulate}>Simulate upload</button>}
+      {stage && <UploadProgress stage={stage} skills={got?.skills} bullets={got?.bullets} fill={fill} error={failed} onRetry={() => void send(last.current)} />}
       {msg && <p className={`t-meta m-0 ${msg.ok ? "text-match-text" : "text-fault"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
     </div>
   );
@@ -391,4 +417,12 @@ function Aim({ p }: { p: Profile }) {
 /** FileReader rather than File.text(): the latter is missing in some engines (and jsdom). */
 function readText(f: File): Promise<string> {
   return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => fail(r.error); r.readAsText(f); });
+}
+
+/** The api's wording, or plain words for the network and size failures that have none. */
+function plainUploadError(e: unknown): string {
+  const m = e instanceof Error ? e.message : "";
+  if (!m || /failed to fetch|networkerror|load failed/i.test(m)) return "Could not reach the server. Check your connection and retry.";
+  if (/413|too large/i.test(m)) return "That file is too large. Upload just the .tex source, not a zip.";
+  return m;
 }

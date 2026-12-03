@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildTimeline } from "../../lib/timeline";
 import type { InboxItem } from "../../lib/jobtypes";
@@ -11,7 +12,27 @@ import { Play } from "../shell/Icons";
  * matchers it was sent to, and the api, each hop taking as long (on a log scale) as it was measured to take.
  * It plays once when the job opens; Replay plays it again. The Inspector's own Network drawing is reused.
  */
-export function RouteDock({ it }: { it: InboxItem }) {
+export function RouteDock({ it, latest, idle }: { it: InboxItem; latest?: InboxItem | null; idle?: ReactNode }) {
+  const hasRoute = (x: InboxItem | null | undefined) => !!x && ((x as unknown as Delivery).route?.calls?.length ?? 0) > 0;
+  if (hasRoute(it)) return <RouteStage it={it} />;
+  // First-fill jobs were matched from the archive at upload: no live route. Show the newest live one, said plainly.
+  const live = hasRoute(latest) ? latest! : null;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <p className="t-meta m-0 px-3 pt-2" role="note">
+        Matched from the archive when you uploaded your CV, so it has no live route{live ? "; here is the latest live delivery." : ". No live delivery has arrived yet."}
+      </p>
+      {live ? <div className="min-h-0 flex-1"><RouteStage key={live.event_id} it={live} /></div> : (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <p className="t-meta m-0 px-3 pt-1">Your next live match will draw its route here. Until then, how many events reached each hop:</p>
+          {idle}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RouteStage({ it }: { it: InboxItem }) {
   const d = it as unknown as Delivery;
   const { segments, totalMs } = useMemo(() => buildTimeline(d), [d]);
   const hops = useMemo(() => hopsOf(d, segments), [d, segments]);
@@ -45,13 +66,13 @@ export function RouteDock({ it }: { it: InboxItem }) {
   const measured = hops.some((h) => h.ms !== null);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-3 px-3 pt-2">
+      <div className="netwrap route-fill min-h-0 flex-1 p-2">
+      <div className="route-bar flex items-center gap-3">
         <button type="button" className="btn t-tab" onClick={() => { setStep(0); setPhase(0); setPlaying(true); setRun((n) => n + 1); }}><Play />Replay route</button>
         <span className="t-data" role="status">
-          {playing && current !== null ? `${hops[current].name}${hops[current].ms === null ? "" : `: ${Math.round(hops[current].ms!)} ms`}` : measured ? `${(totalMs / 1000).toFixed(2)} s published to delivered` : "Hop times not recorded"}
+          {playing && current !== null ? `${hops[current].name}${hops[current].ms === null ? "" : `: ${Math.round(hops[current].ms!)} ms`}` : measured && totalMs > 0 ? `${(totalMs / 1000).toFixed(2)} s published to delivered` : "Hop times not recorded"}
         </span>
       </div>
-      <div className="netwrap min-h-0 flex-1 p-2">
         <Network d={d} hops={hops} step={step} phase={phase} playing={playing} current={current} reduce={reduce} totalMs={totalMs} wide />
       </div>
     </div>
