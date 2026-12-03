@@ -386,6 +386,26 @@ func TestJR69Bundle(t *testing.T) {
 		t.Fatalf("summary %+v", sum)
 	}
 
+	// Yesterday's funnel, for the dock's day-on-day change: from the same
+	// scan, by the same rules; a job that arrived yesterday counts there only.
+	for _, j := range []search.Job{
+		{EventID: "y-up", Title: "Software Engineer", Vector: testutil.Toward(v.Vector, 0.95, 5), ArrivedAt: now.Add(-24 * time.Hour)},
+		{EventID: "y-junk", Title: "Full-time", Vector: testutil.RandUnit(6), ArrivedAt: now.Add(-24 * time.Hour)},
+		{EventID: "old", Title: "Software Engineer", Vector: testutil.Toward(v.Vector, 0.95, 7), ArrivedAt: now.Add(-49 * time.Hour)},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var both struct {
+		Scanned   int
+		Yesterday *struct{ Scanned, Passed, Above, Picked int }
+	}
+	h.mustJSON(h.do("GET", "/activity/summary", nil, creds{user: "alice"}), 200, &both)
+	if both.Scanned != 4 || both.Yesterday == nil || both.Yesterday.Scanned != 2 || both.Yesterday.Passed != 1 || both.Yesterday.Above != 1 || both.Yesterday.Picked != 0 {
+		t.Fatalf("yesterday %+v %+v", both, both.Yesterday)
+	}
+
 	// Calendar status: off, then on and read once.
 	var prof map[string]any
 	h.mustJSON(h.do("GET", "/profile", nil, creds{user: "alice"}), 200, &prof)
