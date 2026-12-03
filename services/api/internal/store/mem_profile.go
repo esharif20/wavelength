@@ -317,3 +317,116 @@ func (m *Mem) WatchedCompanies(_ context.Context, uid string) ([]string, error) 
 	sort.Strings(out)
 	return out, nil
 }
+
+func (m *Mem) PutDevice(_ context.Context, uid, token string, _ time.Time) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	if m.devices[uid] == nil {
+		m.devices[uid] = map[string]string{}
+	}
+	m.devices[uid][DeviceID(token)] = token
+	return nil
+}
+
+func (m *Mem) ListDevices(_ context.Context, uid string) ([]string, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []string{}
+	for _, t := range m.devices[uid] {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (m *Mem) DeleteDevice(_ context.Context, uid, token string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	delete(m.devices[uid], DeviceID(token))
+	return nil
+}
+
+func (m *Mem) DeleteDevices(_ context.Context, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	delete(m.devices, uid)
+	return nil
+}
+
+func (m *Mem) CreatePushMarker(_ context.Context, uid, key string, _ time.Time) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	if m.markers[uid+"__"+key] {
+		return ErrExists
+	}
+	m.markers[uid+"__"+key] = true
+	return nil
+}
+
+func (m *Mem) DeletePushMarkers(_ context.Context, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for k := range m.markers {
+		if strings.HasPrefix(k, uid+"__") {
+			delete(m.markers, k)
+		}
+	}
+	return nil
+}
+
+func (m *Mem) ListApplicationsClosing(_ context.Context, from, to time.Time) ([]Application, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []Application{}
+	for id, a := range m.apps {
+		if a.ClosesAt != nil && !a.ClosesAt.Before(from) && a.ClosesAt.Before(to) {
+			a = cp(a)
+			a.ID = id
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, k int) bool { return out[i].ID < out[k].ID })
+	return out, nil
+}
+
+// Counts of devices and markers, for cascade tests.
+func (m *Mem) PushState(uid string) (devices, markers int) {
+	defer m.lock()()
+	for k := range m.markers {
+		if strings.HasPrefix(k, uid+"__") {
+			markers++
+		}
+	}
+	return len(m.devices[uid]), markers
+}
+
+func (m *Mem) ListApplicationsInState(_ context.Context, state string) ([]Application, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []Application{}
+	for id, a := range m.apps {
+		if a.State == state {
+			a = cp(a)
+			a.ID = id
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, k int) bool { return out[i].ID < out[k].ID })
+	return out, nil
+}
