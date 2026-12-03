@@ -283,7 +283,7 @@ export const NO_FACTS: Facts = { degree_level: "", degree_subject: "", degree_cl
 
 /** JR-70: one Gmail account's script. The token is shown once, when the account is made or its token rotated. */
 export interface MailCounts { received: number; by_rules: number; needs_model: number; by_label: Record<string, number>; since?: string; latest_at?: string }
-export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; /** The calendar writer's last event write. */ last_written_at?: string | null; calendar: boolean; dry_run?: MailCounts | null }
+export interface EmailAccount { id: string; label: string; /** Keyless accounts carry the Gmail address the script runs as; token accounts do not. */ address?: string | null; created_at: string; last_received_at: string | null; /** The calendar writer's last event write. */ last_written_at?: string | null; calendar: boolean; dry_run?: MailCounts | null }
 export interface EmailAccounts { accounts: EmailAccount[]; max: number }
 
 /** JR-59. `reason` is why a job is hidden (avoid, interest, eligibility, or a rule name); `pay_stated` false reads "pay not stated". */
