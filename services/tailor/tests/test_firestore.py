@@ -54,3 +54,19 @@ def test_merge_tailoring_merges_nested_checks_and_respects_deleting(fs):
     assert set(t["cover_checks"]) == {"k1", "k2"} and t["bullets"] == [{"bullet_id": "b"}]
     s.db.collection("profiles").document(uid).set({"status": "deleting"})
     assert not s.merge_tailoring(uid, did, {"cover_checks": {"k3": {}}})
+
+
+def test_claim_tailoring_lease(fs):
+    import datetime as dt
+
+    s, uid = fs
+    did = uid + "__e"
+    now = dt.datetime.now(dt.UTC)
+    lease = dt.timedelta(seconds=300)
+    data = {"status": "pending", "cv_hash": "c", "job_hash": "j"}
+    assert s.claim_tailoring(uid, did, data, now, lease) == "no_profile"
+    s.db.collection("profiles").document(uid).set({"status": "ready"})
+    assert s.claim_tailoring(uid, did, data, now, lease) == "ok"
+    assert s.claim_tailoring(uid, did, data, now + dt.timedelta(seconds=10), lease) == "leased"
+    assert s.claim_tailoring(uid, did, {**data, "job_hash": "j2"}, now, lease) == "ok"  # new job text
+    assert s.claim_tailoring(uid, did, {**data, "job_hash": "j2"}, now + 2 * lease, lease) == "ok"  # expired

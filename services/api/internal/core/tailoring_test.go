@@ -166,3 +166,33 @@ func TestRenderTailoringDeleteRace(t *testing.T) {
 		t.Fatalf("left behind: %v", ks)
 	}
 }
+
+// Review JR-9 #5: a DELETE that has marked the profile but not yet removed
+// the doc must also make render drop its PDF, which landed after the
+// cascade's DeletePrefix.
+func TestRenderTailoringDuringDeletingDropsPDF(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	readyTailoring(t, e, "ready")
+	e.Render.During = func() {
+		p, err := e.Store.GetProfile(ctx, "alice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Status = store.ProfileDeleting
+		if err := e.Store.PutProfile(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Blob.DeletePrefix(ctx, "private/alice/"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+		t.Fatalf("got %v", err)
+	}
+	if ks := e.Blob.Keys("private/alice/"); len(ks) != 0 {
+		t.Fatalf("left behind: %v", ks)
+	}
+}

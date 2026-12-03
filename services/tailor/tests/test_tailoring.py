@@ -1,4 +1,5 @@
 import base64
+import datetime as dt
 import os
 import json
 from pathlib import Path
@@ -266,3 +267,84 @@ def test_live_claim_check_catches_the_spike_claim_only_fabrications():
     print(f"\nclaim-only caught {15 - len(missed)}/15, faithful passed {passed}/{len(faithful)}")
     assert not missed, missed
     assert passed >= 0.8 * len(faithful)
+
+
+# --- review JR-9
+
+
+def test_echo_trap_sees_requirements_past_the_job_text_cap(env):
+    """Review #2: requirements come last in the ad, so they must reach the guard untruncated."""
+    env.guard = deps.truth_guard
+    req = "experience designing distributed event driven systems at scale"
+    job = {**JOB, "text": "About us. " * 700 + "\n" + req, "requirements": [req]}
+    env.blob.objs[f"archive/jobs/{EID}.json"] = json.dumps(job).encode()
+    env.store.docs["profiles/" + UID]["bullets"].append(
+        {"id": "x", "section": "Experience", "text": "Designed event systems"})
+    got = []
+    real = env.guard
+    env.guard = lambda s, r, j: (got.append(j), real(s, r, j))[1]
+    tailoring.handle(env, UID, EID, 1)
+    assert got and all(req in j for j in got)
+
+
+def test_a_pending_tailoring_with_a_live_lease_is_not_run_again(env):
+    """Review #3: a duplicate delivery while one run is in flight must not spend Gemini calls."""
+    cv = tailoring._sha(env.blob.objs[f"private/{UID}/cv.tex"])
+    job = tailoring._sha(env.blob.objs[f"archive/jobs/{EID}.json"])
+    now = env.now()
+    env.store.docs["tailorings/" + DID] = {"status": "pending", "cv_hash": cv, "job_hash": job,
+                                           "lease_until": now + dt.timedelta(seconds=120)}
+    with pytest.raises(tailoring.Leased):
+        tailoring.handle(env, UID, EID, 2)
+    assert env.fake.calls == []
+    env.store.docs["tailorings/" + DID]["lease_until"] = now - dt.timedelta(seconds=1)
+    assert tailoring.handle(env, UID, EID, 3) == "ready"
+
+
+def test_a_failed_run_releases_its_lease_so_the_retry_runs(env):
+    env.fake.error = deps.LLMError("gemini call failed: Unavailable")
+    with pytest.raises(deps.LLMError):
+        tailoring.handle(env, UID, EID, 1)
+    env.fake.error = None
+    assert tailoring.handle(env, UID, EID, 2) == "ready"
+
+
+def test_math_symbols_are_mapped_to_tex_and_an_unrenderable_version_is_refused_alone(env):
+    """Review #4: '$\\sim$40\\%' becomes '∼40%' as plain text; it must render, and a glyph TeX
+    cannot set must refuse that version only."""
+    go = bid(env, "Built a Go")
+    orig = next(t for t, i in env.bullets.items() if i == go)
+    env.fake.steps[go] = steps(orig.replace("2k", "∼2k"), orig.replace("2k", "2k ∯"), orig, orig)
+    env.guard = lambda s, r, j: {"ok": True, "new_tokens": [], "reasons": []}
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    lad = ladder(env, go)
+    assert lad[1]["guard"]["ok"] and "∼2k" in lad[1]["text"]
+    assert lad[2]["text"] == orig and lad[2]["guard"]["reasons"] == ["unrenderable"]
+    pdf, _, _ = tailoring.render(env, UID, EID, {go: 1})
+    assert "$\\sim$2k" in env.latex.compiled[-1]
+
+
+def test_a_version_that_breaks_the_compile_is_refused_alone(env, monkeypatch):
+    go = bid(env, "Built a Go")
+    orig = next(t for t, i in env.bullets.items() if i == go)
+    env.fake.steps[go] = steps(orig + " BREAK", orig, orig, orig)
+    env.guard = lambda s, r, j: {"ok": True, "new_tokens": [], "reasons": []}
+    real = env.latex.measure
+
+    def measure(tex, ids):
+        if "BREAK" in tex:
+            raise deps.LatexError("compile_failed")
+        return real(tex, ids)
+    monkeypatch.setattr(env.latex, "measure", measure)
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    assert ladder(env, go)[1]["guard"]["reasons"] == ["latex"]
+
+
+def test_duplicate_claim_keys_keep_the_unsupported_verdict(env):
+    """Review #6: the last of two verdicts for one key must not win if the first refused."""
+    go = bid(env, "Built a Go")
+    env.fake.claim_reply = lambda data: {"checks": [c for p in data for c in (
+        {"key": p["key"], "supported": False, "unsupported": ["led team"]},
+        {"key": p["key"], "supported": True, "unsupported": []})]}
+    tailoring.handle(env, UID, EID, 1)
+    assert all(not r["guard"]["claim_ok"] for r in ladder(env, go)[1:])

@@ -10,15 +10,40 @@ import re
 
 import cvparse
 
+import unicodedata
+
 _ESCAPES = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
-            "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
-_ESCAPE_RE = re.compile(r"[\\&%$#_{}~^]")
+            "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+            # Symbols pdflatex's UTF-8 input cannot set. Converting a bullet to plain text turns
+            # $\sim$ into U+223C and so on, so a rewrite carries them back; map them to the math
+            # the owner wrote (each command is on the latex guard's allowlist).
+            "\u223c": r"$\sim$", "\u2248": r"$\approx$", "\u2192": r"$\rightarrow$",
+            "\u2190": r"$\leftarrow$", "\u21d2": r"$\Rightarrow$", "\u00d7": r"$\times$",
+            "\u2264": r"$\leq$", "\u2265": r"$\geq$", "\u00b1": r"$\pm$", "\u00b7": r"$\cdot$",
+            "\u22c5": r"$\cdot$", "\u03bc": r"$\mu$", "\u00b5": r"$\mu$", "\u221e": r"$\infty$",
+            "\u2013": "--", "\u2014": "---", "\u2026": r"\ldots{}", "\u2018": "`", "\u2019": "'",
+            "\u201c": "``", "\u201d": "''", "\u00a0": "~", "\u2022": r"\textbullet{}"}
+_ESCAPE_RE = re.compile("[" + re.escape("".join(_ESCAPES)) + "]")
+
+
+class Unrenderable(ValueError):
+    """Text holds a character pdflatex cannot set; the version using it is refused."""
+
+
+def _settable(c: str) -> str:
+    if ord(c) < 0x80 or 0xC0 <= ord(c) <= 0xFF:  # ASCII, and Latin-1 letters (UTF-8 input sets them)
+        return c
+    ascii_ = unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode()
+    if ascii_.strip():  # ligatures, full-width letters, superscript digits
+        return ascii_
+    raise Unrenderable(f"U+{ord(c):04X}")
 
 
 def escape(text: str) -> str:
     """Plain text to LaTeX. Model output is plain text, so every special character is literal:
-    nothing it writes can become a command."""
-    return _ESCAPE_RE.sub(lambda m: _ESCAPES[m.group(0)], text)
+    nothing it writes can become a command. Raises Unrenderable for a glyph TeX cannot set."""
+    out = _ESCAPE_RE.sub(lambda m: _ESCAPES[m.group(0)], text)
+    return "".join(_settable(c) for c in out)
 
 
 def locate(tex: str) -> dict[str, tuple[int, int]]:

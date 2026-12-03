@@ -221,3 +221,14 @@ def test_tex_errors_do_not_echo_the_log(caplog):
     assert marker not in r.text and "l." not in r.json()["message"]
     # Server-side the log keeps only TeX's "!" lines, never the source context.
     assert marker not in caplog.text
+
+
+# Review JR-9 #4: tailor maps symbols that plain text carries back (U+223C and so on) to these
+# math commands, so they must pass the guard and compile.
+SYMBOLS = r"$\sim$ $\approx$ $\rightarrow$ $\leftarrow$ $\Rightarrow$ $\times$ $\leq$ $\geq$ $\pm$ $\cdot$ $\mu$ $\infty$ -- --- \ldots{} `` '' \textbullet{} caf\'e"
+
+
+def test_tailor_symbol_mapping_passes_guard_and_compiles():
+    tex = "\\documentclass{article}\\begin{document}Cut latency by %s 40\\%%.\\end{document}" % SYMBOLS
+    guard.check(tex)
+    assert runner.run(tex).pages == 1
