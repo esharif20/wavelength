@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"errors"
 	"math"
 	"reflect"
@@ -387,5 +388,30 @@ func TestUploadCVFillsEmptyTargetRole(t *testing.T) {
 	}
 	if p, err = e.Core.UploadCV(ctx, "alice", cvTex); err != nil || p.TargetRole != own {
 		t.Fatalf("re-upload replaced the owner's target: %q %v", p.TargetRole, err)
+	}
+}
+
+// Connections option B: delete-my-data revokes every connected Google account (gconnect.DeleteAll) before the
+// profile goes; a revoke that fails fails the delete, so it is retried rather than leaving a live token.
+func TestDeleteProfileRevokesGoogleConnections(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	fail := errors.New("revoke failed")
+	e.Core.GoogleDelete = func(_ context.Context, uid string) error { calls = append(calls, uid); return fail }
+	if err := e.Core.DeleteProfile(ctx, "alice"); !errors.Is(err, fail) {
+		t.Fatalf("delete with a failing revoke: %v", err)
+	}
+	if _, err := e.Store.GetProfile(ctx, "alice"); err != nil {
+		t.Fatalf("profile went although the revoke failed: %v", err)
+	}
+	fail = nil
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1] != "alice" {
+		t.Fatalf("GoogleDelete calls = %v", calls)
 	}
 }

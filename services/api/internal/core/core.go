@@ -64,6 +64,9 @@ type Service struct {
 	// MailDelete removes the owner's mail records (JR-70) in the profile
 	// cascade; nil when mail is not wired.
 	MailDelete func(ctx context.Context, uid string) error
+	// GoogleDelete revokes and removes the owner's connected Google accounts
+	// (Connections, package gconnect) in the profile cascade; nil: none.
+	GoogleDelete func(ctx context.Context, uid string) error
 	// Mean returns the archive mean the verdict centres on (the same
 	// RecentDays mean search and fill use); nil turns the interest gate
 	// and avoid list off on the push path.
