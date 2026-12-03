@@ -140,3 +140,4 @@ jobs:
       - run: bash deploy/web.sh
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_GMAIL_SCRIPT_URL: ${{ vars.VITE_GMAIL_SCRIPT_URL }}
