@@ -1,0 +1,221 @@
+package search
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+
+	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// View is the owner's profile as the matcher sees it: the steered profile
+// subscription vector, its bar and rules, plus the CV bullets and their
+// vectors for skill coverage.
+type View struct {
+	Profile    store.Profile
+	Sub        store.Subscription
+	Vector     []float64
+	BulletVecs [][]float64
+}
+
+// Profiles loads Views. Keys mirror core's: subs/{id}/base.f32 and
+// private/{uid}/bullets.f32 (one row per bullet, in profile order).
+type Profiles struct {
+	Store    store.Store
+	Blob     blob.Store
+	Concepts *steer.Set
+}
+
+func notFound(msg string) error { return &core.Error{Code: "not_found", Message: msg} }
+
+func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
+	prof, err := p.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return View{}, notFound("no profile: upload a CV first")
+	}
+	if err != nil {
+		return View{}, err
+	}
+	sub, err := p.Store.GetSubscription(ctx, prof.SubID)
+	if errors.Is(err, store.ErrNotFound) {
+		return View{}, notFound("profile has no subscription: upload the CV again")
+	}
+	if err != nil {
+		return View{}, err
+	}
+	base, err := p.vectors(ctx, "subs/"+sub.ID+"/base.f32")
+	if err != nil {
+		return View{}, err
+	}
+	if len(base) != 1 {
+		return View{}, fmt.Errorf("profile base vector: %d rows", len(base))
+	}
+	v := View{Profile: prof, Sub: sub, Vector: p.steer(base[0], sub.Weights)}
+	if v.BulletVecs, err = p.vectors(ctx, "private/"+uid+"/bullets.f32"); err != nil {
+		return View{}, err
+	}
+	if len(v.BulletVecs) != len(prof.Bullets) {
+		// Bullets changed without new vectors: coverage would pair the wrong
+		// text and vector, so report none rather than wrong ones.
+		v.BulletVecs = nil
+	}
+	return v, nil
+}
+
+func (p *Profiles) steer(base []float64, w map[string]float64) []float64 {
+	if p.Concepts == nil {
+		return base
+	}
+	st, _ := p.Concepts.Steer(base, w)
+	return st
+}
+
+func (p *Profiles) vectors(ctx context.Context, key string) ([][]float64, error) {
+	b, _, err := p.Blob.Get(ctx, key)
+	if errors.Is(err, blob.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return vec.DecodeF32(b, vec.Dim)
+}
+
+// Outcomes of a job for the owner.
+const (
+	OutcomeAbove   = "above_bar" // would be delivered
+	OutcomeBelow   = "below_bar"
+	OutcomeRemoved = "removed"
+	OutcomeClosed  = "closed"
+)
+
+// Result is one job scored against a vector, with why it would or would
+// not reach the owner.
+type Result struct {
+	EventID     string   `json:"event_id"`
+	Title       string   `json:"title"`
+	Company     Company  `json:"company"`
+	URL         string   `json:"url"`
+	PublishedAt string   `json:"published_at"`
+	Skills      []string `json:"skills,omitempty"`
+	Score       float64  `json:"score"`
+	Bar         float64  `json:"bar"`
+	// Gap is score minus bar: negative below the bar.
+	Gap     float64 `json:"gap"`
+	Outcome string  `json:"outcome"`
+	Rule    string  `json:"rule,omitempty"`
+}
+
+// Judge scores one job against q with the owner's bar and rules. Rules
+// are checked first, as in the matcher, so a removed job's score is shown
+// but it is never "above".
+func Judge(j Job, q []float64, bar float64, rules *store.Rules) Result {
+	r := Result{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL,
+		PublishedAt: j.PublishedAt, Skills: j.Skills, Bar: bar}
+	if len(j.Vector) == len(q) && len(q) > 0 {
+		r.Score = round(vec.Dot(j.Vector, q))
+	}
+	r.Gap = round(r.Score - bar)
+	switch {
+	case j.Lifecycle == "closed":
+		r.Outcome = OutcomeClosed
+	case Removed(rules, j.Attrs) != "":
+		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, j.Attrs)
+	case r.Score >= bar:
+		r.Outcome = OutcomeAbove
+	default:
+		r.Outcome = OutcomeBelow
+	}
+	return r
+}
+
+func round(x float64) float64 { return math.Round(x*1e4) / 1e4 }
+
+// Embedder embeds query text (the embedder service).
+type Embedder interface {
+	Embed(ctx context.Context, texts []string) ([][]float64, error)
+}
+
+// Service answers POST /search.
+type Service struct {
+	Profiles *Profiles
+	Archive  *Archive
+	Embed    Embedder
+	Concepts *steer.Set
+}
+
+// Query is the POST /search body.
+type Query struct {
+	Text    string             `json:"text"`
+	Weights map[string]float64 `json:"weights"`
+	Days    int                `json:"days"`
+}
+
+// MaxDays bounds how far back a search reads (one object list per day).
+const MaxDays = 14
+
+// Response is the POST /search answer: every recent job ranked by score,
+// including those that never reached the owner and why.
+type Response struct {
+	Bar     float64  `json:"bar"`
+	Days    int      `json:"days"`
+	Results []Result `json:"results"`
+}
+
+// Search embeds the text, steers it with the weights and scores every job
+// that arrived in the last Days days with the owner's bar and rules.
+func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, error) {
+	if q.Text == "" {
+		return Response{}, &core.Error{Code: "invalid", Message: "text is required"}
+	}
+	if q.Days == 0 {
+		q.Days = 7
+	}
+	if q.Days < 1 || q.Days > MaxDays {
+		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", MaxDays)}
+	}
+	if s.Concepts != nil {
+		if err := s.Concepts.Validate(q.Weights); err != nil {
+			return Response{}, &core.Error{Code: "invalid", Message: err.Error()}
+		}
+	}
+	v, err := s.Profiles.Load(ctx, uid)
+	if err != nil {
+		return Response{}, err
+	}
+	vs, err := s.Embed.Embed(ctx, []string{q.Text})
+	if err != nil {
+		return Response{}, err
+	}
+	if len(vs) != 1 {
+		return Response{}, fmt.Errorf("embed: %d vectors", len(vs))
+	}
+	qv := vs[0]
+	if s.Concepts != nil {
+		qv, _ = s.Concepts.Steer(qv, q.Weights)
+	}
+	jobs, err := s.Archive.Recent(ctx, q.Days)
+	if err != nil {
+		return Response{}, err
+	}
+	return Response{Bar: v.Sub.Threshold, Days: q.Days, Results: Rank(jobs, qv, v.Sub.Threshold, v.Sub.Rules)}, nil
+}
+
+// Rank judges every job and orders them by score, highest first; closed
+// jobs are left out.
+func Rank(jobs []Job, q []float64, bar float64, rules *store.Rules) []Result {
+	out := make([]Result, 0, len(jobs))
+	for _, j := range jobs {
+		if r := Judge(j, q, bar, rules); r.Outcome != OutcomeClosed {
+			out = append(out, r)
+		}
+	}
+	sort.SliceStable(out, func(i, k int) bool { return out[i].Score > out[k].Score })
+	return out
+}

@@ -1,32 +1,50 @@
 #!/usr/bin/env bash
-# Create or update the Cloud Scheduler job that runs the Job Radar poll:
-# POST ingest /tick every 15 min with an OIDC token from wl-scheduler.
+# Create or update the Cloud Scheduler jobs, each POSTing with an OIDC token:
+#   ingest-tick:    ingest /tick every 15 min, as wl-scheduler (the Job Radar poll)
+#   profile-expire: api /admin/expire daily, as the push identity
 #   PROJECT_ID=... bash deploy/scheduler.sh
-# Run after deploy/services.sh: the target is the deployed ingest URL.
+# Run after deploy/services.sh: the targets are the deployed URLs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
 
-base="$(url ingest)"
-if [ -z "$base" ]; then
-  echo "skip ingest-tick: ingest is not deployed" >&2
-  exit 0
-fi
-g run services add-iam-policy-binding ingest --region "$REGION" \
-  --member "serviceAccount:$(sa scheduler)" --role roles/run.invoker >/dev/null
+job() { # name, then the remaining gcloud scheduler args
+  local name="$1"; shift
+  local args=(--location "$REGION" --time-zone "Etc/UTC" --http-method POST "$@")
+  if g scheduler jobs describe "$name" --location "$REGION" >/dev/null 2>&1; then
+    g scheduler jobs update http "$name" "${args[@]}" >/dev/null
+  else
+    g scheduler jobs create http "$name" "${args[@]}" >/dev/null
+  fi
+}
 
-# ingest answers 409 when a tick is still running; no retries, because the
-# next tick 15 min later picks up whatever was due. The attempt deadline
-# matches ingest's 15 min request timeout.
-args=(--location "$REGION" --schedule "*/15 * * * *" --time-zone "Etc/UTC"
-  --uri "${base}/tick" --http-method POST
-  --oidc-service-account-email "$(sa scheduler)" --oidc-token-audience "$base"
-  --attempt-deadline 900s --max-retry-attempts 0)
-log "scheduler ingest-tick -> ${base}/tick"
-if g scheduler jobs describe ingest-tick --location "$REGION" >/dev/null 2>&1; then
-  g scheduler jobs update http ingest-tick "${args[@]}" >/dev/null
+ingest="$(url ingest)"
+if [ -z "$ingest" ]; then
+  echo "skip ingest-tick: ingest is not deployed" >&2
 else
-  g scheduler jobs create http ingest-tick "${args[@]}" >/dev/null
+  g run services add-iam-policy-binding ingest --region "$REGION" \
+    --member "serviceAccount:$(sa scheduler)" --role roles/run.invoker >/dev/null
+  # ingest answers 409 when a tick is still running; no retries, because
+  # the next tick 15 min later picks up whatever was due. The attempt
+  # deadline matches ingest's 15 min request timeout. POST /check-now on
+  # the api runs this same job.
+  log "scheduler ingest-tick -> ${ingest}/tick"
+  job ingest-tick --schedule "*/15 * * * *" --uri "${ingest}/tick" \
+    --oidc-service-account-email "$(sa scheduler)" --oidc-token-audience "$ingest" \
+    --attempt-deadline 900s --max-retry-attempts 0
+fi
+
+api="$(url api)"
+if [ -z "$api" ]; then
+  echo "skip profile-expire: api is not deployed" >&2
+else
+  # The api is public, so it checks the token itself: /admin/expire takes
+  # a token for PUSH_AUDIENCE signed as PUSH_SA, the same check as the
+  # Pub/Sub pushes. Retries are safe: expiring twice deletes nothing more.
+  log "scheduler profile-expire -> ${api}/admin/expire"
+  job profile-expire --schedule "30 3 * * *" --uri "${api}/admin/expire" \
+    --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
+    --attempt-deadline 300s --max-retry-attempts 3
 fi

@@ -1,0 +1,123 @@
+package httpapi
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/esharif20/wavelength/services/api/internal/activity"
+	"github.com/esharif20/wavelength/services/api/internal/market"
+	"github.com/esharif20/wavelength/services/api/internal/search"
+)
+
+// JobsRoutes are the Job Radar read endpoints (lane jobs, JR-20). They are
+// profile-scoped and owner-only; sandbox tokens are refused.
+type JobsRoutes struct {
+	Search   *search.Service
+	Activity *activity.Service
+	Market   *market.Service
+	Archive  *search.Archive
+}
+
+// Register is appended to Server.Extra.
+func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
+	m.HandleFunc("POST /search", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		var q search.Query
+		if !decode(w, r, &q) {
+			return
+		}
+		res, err := j.Search.Search(r.Context(), uid, q)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	m.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		res, err := j.Activity.Activity(r.Context(), uid)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	m.HandleFunc("GET /market", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		res, err := j.Market.Market(r.Context(), uid, r.URL.Query().Get("scope"))
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	m.HandleFunc("POST /check-now", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		if err := j.Activity.CheckNow(r.Context(), uid); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 202, map[string]bool{"started": true})
+	})
+	m.HandleFunc("POST /push/job-vectors", j.pushJobVector(s))
+}
+
+// pushJobVector archives one events.embedded job Event. The object is
+// written before the push is acked; a failed write returns 503 so Pub/Sub
+// retries, and a redelivery overwrites the same object.
+func (j *JobsRoutes) pushJobVector(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Push.Check(r); err != nil {
+			fail(w, "unauthenticated", "push token rejected")
+			return
+		}
+		var env struct {
+			Message struct {
+				Data      string `json:"data"`
+				MessageID string `json:"messageId"`
+			} `json:"message"`
+		}
+		var raw rawJSON
+		if err := decodePush(r, &env.Message.Data, &env, &raw); err != nil {
+			slog.Error("dropping malformed job-vectors message", "message_id", env.Message.MessageID, "err", err)
+			w.WriteHeader(204)
+			return
+		}
+		job, ok, err := search.JobFromEvent(raw)
+		if err != nil {
+			slog.Error("dropping malformed job event", "message_id", env.Message.MessageID, "err", err)
+			w.WriteHeader(204)
+			return
+		}
+		if !ok {
+			w.WriteHeader(204)
+			return
+		}
+		if err := j.Archive.Put(r.Context(), job); err != nil {
+			slog.Warn("archive job vector failed, will retry", "event_id", job.EventID, "err", err)
+			fail(w, "unavailable", "archive write failed")
+			return
+		}
+		w.WriteHeader(204)
+	}
+}
+
+// rawJSON keeps the decoded push data as bytes.
+type rawJSON []byte
+
+func (r *rawJSON) UnmarshalJSON(b []byte) error {
+	*r = append((*r)[:0], b...)
+	return nil
+}

@@ -4,7 +4,10 @@
 # Brings up the compose stack with every service that has a Dockerfile,
 # loads a fixture index, publishes 3 Events, checks Matches (and Deliveries
 # when the api is up), then stops matcher-1 and checks that no match is
-# lost. Tears the stack down afterwards unless --keep is given.
+# lost. With matcher-1 back, the jobs phase uploads a CV (stub tailor) and
+# checks that a job Event becomes a profile Delivery, a senior one is
+# removed by the seniority rule, and /activity and /search agree. Tears
+# the stack down afterwards unless --keep is given.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 keep=false
@@ -50,7 +53,9 @@ cleanup() {
 trap cleanup EXIT
 
 dc down -v --remove-orphans >/dev/null 2>&1 || true
-dc up -d --build pubsub firestore gcs pubsub-init "${services[@]}"
+extra=()
+[[ " ${services[*]} " == *" api "* ]] && extra=(tailor-stub)
+dc up -d --build pubsub firestore gcs pubsub-init "${services[@]}" "${extra[@]+${extra[@]}}"
 up="${services[*]}"
 dc run --rm -e SERVICES="$up" e2e setup
 
@@ -58,4 +63,5 @@ echo "e2e: stopping matcher-1"
 dc stop matcher-1 >/dev/null
 dc run --rm -e SERVICES="$up" e2e killed
 dc start matcher-1 >/dev/null
+dc run --rm -e SERVICES="$up" e2e jobs
 echo "e2e: PASS"
