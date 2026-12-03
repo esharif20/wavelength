@@ -151,6 +151,11 @@ func (f Firestore) Known(ctx context.Context, id string) (bool, time.Time, error
 	if err != nil {
 		return false, time.Time{}, err
 	}
+	// A search's probe stores its board under the name searched, which can
+	// differ from the company's own id ("palantir", "palantir-technologies").
+	if b, _ := p.DataAt("board"); b != nil {
+		return true, time.Time{}, nil
+	}
 	at, _ := p.DataAt("probed_at")
 	t, _ := at.(time.Time)
 	return false, t, nil
@@ -176,3 +181,27 @@ func (f Firestore) Follow(ctx context.Context, t Target, b Board, at time.Time) 
 const LearnedTag = "learned"
 
 func notFound(err error) bool { return status.Code(err) == codes.NotFound }
+
+// Spend takes one probe from day's allowance, in a transaction so two
+// searches at once cannot both take the last one.
+func (f Firestore) Spend(ctx context.Context, day string, limit int) (bool, error) {
+	ref := f.C.Collection("discover_quota").Doc(day)
+	ok := false
+	err := f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		n := int64(0)
+		snap, err := tx.Get(ref)
+		if err != nil && !notFound(err) {
+			return err
+		}
+		if err == nil {
+			if v, _ := snap.DataAt("n"); v != nil {
+				n, _ = v.(int64)
+			}
+		}
+		if ok = n < int64(limit); !ok {
+			return nil
+		}
+		return tx.Set(ref, map[string]any{"n": n + 1, "day": day})
+	})
+	return ok, err
+}

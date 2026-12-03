@@ -6,7 +6,7 @@ import { Mark, Scrub } from "../bits";
 import { Fold, Help } from "../bits/Help";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
-import { CompileFailure, isNetworkError } from "../editor/client";
+import { CompileFailure, isNetworkError, plainError } from "../editor/client";
 import { PdfView, preloadPdfJs } from "../editor/PdfView";
 import { STAGES, UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
@@ -54,6 +54,7 @@ export function ProfileView() {
           <Fold label="Replace your CV" bare={!p} force={uploading !== null}><UploadBox has={!!p} onStage={setUploading} /></Fold>
           {p && <Fold label="How it's going" summary="last 30 days"><LoopsPanel /></Fold>}
           {p && <Connections />}
+          {p && <WatchCompany />}
           {p && !sample && <More><NotifyMe /><CalendarFeed /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
         </div>
@@ -292,6 +293,42 @@ function CalendarFeed() {
       )}
       <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
     </div>
+  );
+}
+
+/**
+ * Coverage: name a company and its public job board (Greenhouse, Lever, Ashby or Workable) is found, checked to be
+ * theirs, and polled from now on, its jobs fetched at once. The same lookup a search makes for a company it names.
+ */
+function WatchCompany() {
+  const { api } = useJobs();
+  const [name, setName] = useState("");
+  const [st, setSt] = useState<{ state: "idle" | "busy" | "done" | "error"; line?: string }>({ state: "idle" });
+  const go = async () => {
+    const n = name.trim();
+    if (!n) return;
+    setSt({ state: "busy" });
+    try {
+      const r = (await api.discover({ company: n })).results[0];
+      const line = !r ? "No board found"
+        : r.status === "added" ? `${r.company}: ${r.roles} ${r.roles === 1 ? "role" : "roles"} · watching`
+        : r.status === "known" ? `${r.company ?? n}: already watched`
+        : r.status === "capped" ? "Lookups used today"
+        : "No public board found";
+      setSt({ state: "done", line });
+      if (r?.status === "added") setName("");
+    } catch (e) { setSt({ state: "error", line: plainError(e, "Couldn't look it up.") }); }
+  };
+  return (
+    <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <span className="flex items-center"><label htmlFor="watch-co" className="t-label">Watch a company</label>
+        <Help label="Watch a company">We look for its public jobs board on Greenhouse, Lever, Ashby or Workable, check it is theirs, and add it as a source.</Help></span>
+      <div className="flex gap-2">
+        <input id="watch-co" className="field t-body min-w-0 flex-1" value={name} maxLength={80} placeholder="e.g. Brindlewood" onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="btn ghost t-tab" disabled={st.state === "busy" || !name.trim()}>{st.state === "busy" ? "Looking…" : "Watch"}</button>
+      </div>
+      <p className={`t-meta m-0 empty:hidden ${st.state === "error" ? "text-fault" : ""}`} role="status">{st.state === "done" || st.state === "error" ? st.line : ""}</p>
+    </form>
   );
 }
 

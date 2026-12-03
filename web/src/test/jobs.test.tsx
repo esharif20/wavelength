@@ -19,6 +19,7 @@ import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 import { clearCached } from "../lib/searchcache";
 import { replayTour } from "../components/jobs/JobsTour";
+import { resetCoverage } from "../components/jobs/CoverageLine";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let store: JobsApi;
@@ -66,6 +67,24 @@ describe("Profile onboarding", () => {
     const stage = await screen.findByTestId("reading-cv");
     expect(stage).toHaveTextContent(/Uploading your CV|Reading your CV|Finding your skills|Filling your inbox/);
     expect(screen.queryByText("No CV yet")).toBeNull();
+  });
+
+  it("Watch a company finds its public board and says what it holds", async () => {
+    await at("#/profile");
+    const u = userEvent.setup();
+    const box = await screen.findByLabelText("Watch a company");
+    const form = box.closest("form")!;
+    await u.type(box, "Brindlewood");
+    await u.click(within(form).getByRole("button", { name: "Watch" }));
+    expect(await within(form).findByText("Brindlewood: 3 roles · watching")).toBeInTheDocument();
+    expect(sent("POST", "/discover")[0].body).toEqual({ company: "Brindlewood" });
+    await u.type(box, "Brindlewood");
+    await u.click(within(form).getByRole("button", { name: "Watch" }));
+    expect(await within(form).findByText("Brindlewood: already watched")).toBeInTheDocument();
+    await u.clear(box);
+    await u.type(box, "Nowhere Works");
+    await u.click(within(form).getByRole("button", { name: "Watch" }));
+    expect(await within(form).findByText("No public board found")).toBeInTheDocument();
   });
 
   it("uploads a .tex, shows the parsed bullets, and the setup steps tick", async () => {
@@ -583,12 +602,37 @@ describe("Search, sweep and market", () => {
     release();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
+  it("coverage: a search naming a company no source covers finds its board, says what it holds, and Show anyway lists it", async () => {
+    resetCoverage();
+    await at("#/search");
+    const u = userEvent.setup();
+    await screen.findByRole("table", { name: /Search results/ });
+    const q = screen.getByLabelText("What are you looking for?");
+    await u.clear(q);
+    await u.type(q, "ai engineer brindlewood{Enter}");
+    await waitFor(() => expect(sent("POST", "/discover").map((c) => c.body)).toContainEqual({ q: "ai engineer brindlewood" }));
+    const line = await screen.findByTestId("coverage-line", undefined, { timeout: 6000 });
+    await waitFor(() => expect(line).toHaveTextContent(/^New sourceBrindlewood: 3 roles · 0 match your rules · Show anyway$/), { timeout: 6000 });
+    await u.click(within(line).getByRole("button", { name: "Show anyway" }));
+    expect(screen.getByRole("radio", { name: "Everything" })).toBeChecked();
+    const table = screen.getByRole("table", { name: /Search results/ });
+    await waitFor(() => expect(within(table).getAllByText(/Brindlewood/).length).toBe(3));
+    expect(within(line).queryByRole("button", { name: "Show anyway" })).toBeNull();
+    // The same search again does not look again.
+    await u.click(screen.getByRole("radio", { name: "Your rules" }));
+    expect(sent("POST", "/discover").filter((c) => (c.body as { q?: string }).q === "ai engineer brindlewood")).toHaveLength(1);
+    // Typing searched as it went (live search); no half-typed query was looked up.
+    expect(sent("POST", "/discover").map((c) => (c.body as { q?: string }).q).filter((q) => q !== "ai engineer brindlewood" && q !== "ML platform engineer")).toEqual([]);
+  });
+
   it("searches recent jobs exactly, including ones that never reached me, and watches a company", async () => {
     await at("#/search");
     const u = userEvent.setup();
     const table = await screen.findByRole("table", { name: /Search results/ });
     // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
-    expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
+    // The table can render from the search cache (an earlier test asked the same question) before the request that
+    // revalidates it reaches the log, so wait for the request rather than read it at once.
+    await waitFor(() => expect(sent("POST", "/search")[0]?.body).toMatchObject({ text: "ML platform engineer", days: 30, all: false }));
     expect(await screen.findByText(/\d+ filtered/)).toBeInTheDocument();
     // The bar is the query's own (response.bar), shown as a number.
     expect(screen.getAllByText(/≥ 0\.\d\d/).length).toBeGreaterThan(0);
