@@ -2,7 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JobsApi, CoverKit } from "../../lib/jobsapi";
 import type { JobEvent } from "../../lib/jobtypes";
-import { buildPacket, DEFAULT_PROMPT, docCopyUrl, heldFacts, letterHtml } from "./handoff";
+import { buildPacket, coverSpokes, DEFAULT_PROMPT, docCopyUrl, heldFacts, instructionBlock, letterHtml, sameDials, toneDials } from "./handoff";
+import { DEFAULT_DIALS } from "../../lib/cover";
 import { CoverHandoff } from "./CoverHandoff";
 
 // Fictional job and CV only.
@@ -82,5 +83,38 @@ describe("CoverHandoff (JR-52)", () => {
     await u.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     expect(setCoverKit).toHaveBeenCalledWith({ prompt: "Write in my voice.", example: "Dear team,", doc_template: "1AbCdEfGhIjKlMnOpQrStUvWxYz" });
+  });
+});
+
+describe("cover spider (JR-52)", () => {
+  it("draws the requirements then the tone spokes", () => {
+    expect(coverSpokes(job).map((c) => c.id)).toEqual(["r0", "r1", "technical", "warm", "concise"]);
+  });
+
+  it("rewrites only the instruction block, and leaves the prompt alone at rest", () => {
+    expect(instructionBlock("Write in my voice.", {}, job)).toBe("Write in my voice.");
+    const b = instructionBlock("Write in my voice.", { r1: 0.8, r0: 0.3, concise: 0.4, warm: -0.2 }, job);
+    expect(b).toBe("Write in my voice.\n\nFor this job:\n- strongly emphasise: Kubernetes\n- emphasise: Go\n- Keep it formal.\n- Keep it short: two short paragraphs.");
+    expect(buildPacket({ prompt: "Write in my voice.", example: "", cv: CV, job, weights: { r1: 0.8 } })).toContain("- strongly emphasise: Kubernetes");
+  });
+
+  it("maps tone spokes to the writer's dials; requirement spokes leave them as they are", () => {
+    expect(sameDials(toneDials({ r0: 1, r1: -1 }), DEFAULT_DIALS)).toBe(true);
+    expect(toneDials({ technical: 0.6, warm: -1, concise: 0.5 })).toEqual({ warmth: 0, technical: 0.8, length: 0.25 });
+  });
+
+  it("a keyboard step on a spoke updates the block live and reports the release, with no request", async () => {
+    const u = userEvent.setup();
+    const api = fakeApi();
+    const check = vi.spyOn(api, "checkCover"), save = vi.spyOn(api, "setCoverKit"), cv = vi.spyOn(api, "cvSource");
+    const released: unknown[] = [];
+    render(<CoverHandoff api={api} eventId="ev1" job={job} onRelease={(w) => released.push(w)} />);
+    await screen.findByRole("button", { name: "Edit prompt" });
+    await u.click(screen.getByRole("button", { name: "Steer with the spider" }));
+    screen.getByRole("slider", { name: "Kubernetes" }).focus();
+    await u.keyboard("{End}");
+    expect(screen.getByTestId("instruction-block")).toHaveTextContent("strongly emphasise: Kubernetes");
+    expect(released).toEqual([{ r1: 1 }]);
+    expect(check).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled(); expect(cv).not.toHaveBeenCalled();
   });
 });

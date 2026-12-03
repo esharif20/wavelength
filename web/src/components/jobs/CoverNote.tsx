@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_DIALS, type CoverEvent, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, finishedCount, initialCover, type CoverEvent, type Dials } from "../../lib/cover";
+import { sameDials, toneDials } from "../cover/handoff";
 import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
 import { StreamText } from "../stream";
 import { SampleNote } from "../shell/Panel";
@@ -44,7 +45,13 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   return (
     <div className="flex flex-col gap-2">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
-      {job && <CoverHandoff api={api} eventId={eventId} job={job} />}
+      {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
+        // Only the tone spokes move the writer's dials; a release that lands on the same dials costs nothing.
+        const next = toneDials(w);
+        if (sameDials(next, dials)) return;
+        setDials(next);
+        if (source) open(finishedCount({ ...initialCover, text: shown.current }), next);
+      }} />}
       {!source ? (
         <div className="tailor-bar flex flex-wrap items-center gap-3">
           <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>

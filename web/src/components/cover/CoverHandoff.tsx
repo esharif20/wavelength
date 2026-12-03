@@ -1,7 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { JobsApi, CoverKit, SentenceCheck } from "../../lib/jobsapi";
 import type { JobEvent } from "../../lib/jobtypes";
-import { buildPacket, copy, docCopyUrl, heldFacts, letterHtml } from "./handoff";
+import type { Weights } from "../../lib/types";
+import { FitRadar } from "../FitRadar";
+import { buildPacket, copy, coverSpokes, docCopyUrl, heldFacts, instructionBlock, letterHtml } from "./handoff";
 
 const MODELS = [
   { name: "Claude", url: "https://claude.ai/new" },
@@ -13,7 +15,14 @@ const MODELS = [
  * CV, the job, what we hold) and open the model in a new tab; paste the finished letter back for the claim
  * check; then open a copy of the Docs template and paste it formatted. No Google permission is asked for.
  */
-export function CoverHandoff({ api, eventId, job }: { api: JobsApi; eventId: string; job: JobEvent }) {
+export function CoverHandoff({ api, eventId, job, onRelease }: {
+  api: JobsApi; eventId: string; job: JobEvent;
+  /** Called when a spider drag ends; the in-app writer reopens only if its dials changed. */
+  onRelease?(w: Weights): void;
+}) {
+  const [weights, setWeights] = useState<Weights>({});
+  const [spider, setSpider] = useState(false);
+  const wRef = useRef<Weights>({});
   const [kit, setKit] = useState<CoverKit>({ prompt: "", example: "", doc_template: "" });
   const [draft, setDraft] = useState<CoverKit | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -32,7 +41,7 @@ export function CoverHandoff({ api, eventId, job }: { api: JobsApi; eventId: str
     const tab = window.open(url, "_blank", "noopener");
     try {
       const cv = await api.cvSource();
-      await copy(buildPacket({ prompt: kit.prompt, example: kit.example, cv, job, held: heldFacts(job) }));
+      await copy(buildPacket({ prompt: kit.prompt, example: kit.example, cv, job, held: heldFacts(job), weights }));
       setSaid(`Copied. Paste it into ${name}${tab ? " in the new tab" : ""}.`);
     } catch (e) { fail(e); }
   };
@@ -58,6 +67,19 @@ export function CoverHandoff({ api, eventId, job }: { api: JobsApi; eventId: str
           {kit.prompt ? "Edit prompt" : "Set your prompt"}
         </button>
       </div>
+      <div>
+        <button type="button" className="btn ghost t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Steer with the spider"}</button>
+      </div>
+      {spider && (
+        <div className="flex flex-col gap-2">
+          <FitRadar concepts={coverSpokes(job)} weights={weights} room={110}
+            onChange={(w) => { wRef.current = w; setWeights(w); }}
+            onDragEnd={() => onRelease?.(wRef.current)} />
+          <p className="t-label m-0">Instructions in the copy</p>
+          <pre className="t-meta m-0 whitespace-pre-wrap" aria-live="polite" data-testid="instruction-block">{instructionBlock(kit.prompt, weights, job)}</pre>
+          <div><button type="button" className="btn ghost t-tab" onClick={() => { wRef.current = {}; setWeights({}); onRelease?.({}); }}>Reset spider</button></div>
+        </div>
+      )}
       <p className="t-meta m-0">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only.</p>
       {draft && (
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
