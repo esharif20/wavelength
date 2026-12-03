@@ -198,7 +198,7 @@ func (c *CalendarRoutes) Register(m *http.ServeMux) {
 // writer resolves the token; acct is "" when the account is not the
 // calendar writer.
 func (c *CalendarRoutes) writer(w http.ResponseWriter, r *http.Request) (uid, acct string, ok bool) {
-	uid, id, err := c.Accounts.EmailIngestAccount(r.Context(), r.Header.Get(TokenHeader))
+	uid, id, err := c.Accounts.EmailIngestCaller(r.Context(), r.Header.Get("Authorization"), r.Header.Get(TokenHeader))
 	if err != nil {
 		writeErr(w, r, err)
 		return "", "", false
