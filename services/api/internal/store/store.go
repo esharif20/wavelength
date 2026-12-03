@@ -276,6 +276,9 @@ type Store interface {
 	CreateSighting(ctx context.Context, s Sighting) error
 	// EventFirstSeen is when a sweep first had events/{id} (zero if never).
 	EventFirstSeen(ctx context.Context, eventID string) (EventSeen, error)
+	// OpenTwinByURL reports an events/{id} doc other than exceptID, not
+	// closed, whose url is url: the same posting under another event_id.
+	OpenTwinByURL(ctx context.Context, url, exceptID string) (bool, error)
 	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
 	DeleteSightings(ctx context.Context, uid string) error
 	// ListSightings returns uid's baseline_sightings (inbox item sightings).

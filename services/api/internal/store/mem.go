@@ -31,6 +31,7 @@ type Mem struct {
 	tails   map[string]Tailoring
 	sights  map[string]Sighting
 	labels  map[string]Label
+	ingest  map[string][2]string // events/{id}: url, lifecycle
 	seen    map[string]EventSeen
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error

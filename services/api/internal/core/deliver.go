@@ -78,6 +78,16 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 		}
 		return s.Lab.Record(ctx, m)
 	}
+	if m.Event.Kind == "job" {
+		id, life, drop, err := s.Rekey(ctx, m.EventID, m.Event.Lifecycle, m.Event.URL)
+		if err != nil {
+			return err
+		}
+		if drop {
+			return nil
+		}
+		m.EventID, m.Event.Lifecycle = id, life
+	}
 	if m.Event.Kind == "job" && m.Event.Lifecycle == "closed" {
 		// The router publishes closed jobs with no matches: retire what the
 		// owner already has, never create anything new.

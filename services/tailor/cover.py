@@ -136,7 +136,7 @@ class Note:
         raw = d.blob.get(f"archive/jobs/{event_id}.json")
         if profile is None or profile.get("status") == "deleting" or raw is None:
             raise LookupError
-        self.d, self.uid, self.event_id = d, uid, event_id
+        self.d, self.uid, self.event_id = d.for_uid(uid), uid, event_id
         # JR-52: the owner's saved prompt and example letter steer style only. The example's facts
         # are not in _data(), so the claim check flags any that leak into the note.
         kit = profile.get("cover") or {}

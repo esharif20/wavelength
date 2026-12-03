@@ -56,8 +56,14 @@ func ParseWorkable(r io.Reader, s Source) ([]jobs.Posting, error) {
 		if err := d.DecodeElement(&j, &se); err != nil {
 			return out, err
 		}
+		// The ref and company name are the canonical key's inputs (with the
+		// slug): every archived Workable job is keyed by their raw, padded
+		// form, and trimming them gave all ~7.9k jobs a new event_id, opened
+		// anew with their old ids closed (2026-12-03 15:30). Keys stay raw.
+		rawRef, rawCompany := j.Ref, j.Company
 		// The live feed pads its CDATA fields with newlines and spaces: left
 		// as is, every company name carried them and no date parsed (e2e F9).
+		// Display fields only; never a key input.
 		for _, f := range []*string{&j.Title, &j.Date, &j.Ref, &j.URL, &j.Company, &j.City, &j.Country, &j.Remote, &j.Experience, &j.Category} {
 			*f = strings.Join(strings.Fields(*f), " ")
 		}
@@ -66,10 +72,10 @@ func ParseWorkable(r io.Reader, s Source) ([]jobs.Posting, error) {
 		}
 		seen[j.URL] = true
 		loc := jobs.Location{Raw: strings.Trim(j.City+", "+j.Country, ", "), Country: jobs.Str("GB"), City: jobs.Str(j.City)}
-		slug := Slug(j.Company)
+		slug := Slug(rawCompany)
 		out = append(out, jobs.Posting{
-			Source: Workable, SourceID: j.Ref, Scope: s.ID,
-			ATS:     &jobs.ATS{Type: Workable, Slug: slug, JobID: j.Ref},
+			Source: Workable, SourceID: rawRef, Scope: s.ID,
+			ATS:     &jobs.ATS{Type: Workable, Slug: slug, JobID: rawRef},
 			Company: jobs.Company{ID: slug, Name: j.Company},
 			Title:   j.Title, HTML: j.Description,
 			Location: loc, Remote: jobs.RemoteFrom(j.Remote), Seniority: j.Experience, Category: j.Category,
