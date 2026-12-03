@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useRef, type ReactNode } from "react";
 import { useJobsSource, useLoad, type JobsApi, type Load } from "../../lib/jobs";
 import type { Profile } from "../../lib/jobtypes";
 import { href, type View } from "../../lib/route";
@@ -29,7 +29,12 @@ export const noProfile = (p: Load<Profile>) => p.state === "error" && p.code ===
 export function JobRadar({ view, arg }: { view: View; arg?: string }) {
   const { api, sample } = useJobsSource();
   const [profile, reloadProfile, setProfile] = useLoad<Profile>((a) => a.getProfile(), api);
+  const answered = useRef(false); // only the first answer is waited for; a later reload never unmounts the view
+  if (profile.state !== "loading") answered.current = true;
   if (!api) return <EmptyBench busy />;
+  // Until the profile answers, show an empty bench: the views would otherwise ask for the inbox, activity and market at once,
+  // and a fresh account (no CV yet) would answer all of them with 404 (e2e-live #25).
+  if (profile.state === "loading" && !answered.current && view !== "profile") return <EmptyBench busy />;
   const ctx: JobsCtx = { api, sample, profile, reloadProfile, setProfile };
   let body: ReactNode;
   if (view === "profile" || noProfile(profile)) body = <ProfileView />;

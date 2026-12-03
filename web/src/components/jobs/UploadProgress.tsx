@@ -1,7 +1,7 @@
 import type { FillStats } from "../../lib/jobtypes";
 
 export type UploadStage = "uploading" | "reading" | "skills" | "inbox" | "done";
-const STAGES: { id: UploadStage; label: string }[] = [
+export const STAGES: { id: UploadStage; label: string }[] = [
   { id: "uploading", label: "Uploading your CV" },
   { id: "reading", label: "Reading your CV" },
   { id: "skills", label: "Finding your skills" },
