@@ -170,7 +170,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             const c = choice[b.bullet_id];
             return (
               <button key={b.bullet_id} type="button" aria-pressed={i === sel} onClick={() => setSel(i)} className={`chip t-tab ${i === sel ? "is-on" : ""}`}>
-                <Mark status={c === undefined ? "pending" : "done"} size={14} label={<span className="sr-only">{c === undefined ? "not decided" : c === null ? "original kept" : `step ${c + 1} accepted`}</span>} />
+                <Mark status={c === undefined ? "pending" : "done"} size={14} label={c === undefined ? undefined : <span className="sr-only">{c === null ? "original kept" : `step ${c + 1} accepted`}</span>} />
                 Bullet {i + 1}
               </button>
             );

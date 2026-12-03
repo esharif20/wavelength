@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useJobs } from "./JobRadar";
-import { funnelOf, timelineOf } from "../../lib/funnel";
+import { funnelOf, ruleName, timelineOf } from "../../lib/funnel";
+import { num } from "../../lib/jobs";
 import type { Activity, ActivitySummary, InboxItem } from "../../lib/jobtypes";
 import { Figure } from "../bits";
 import { RouteDock } from "./RouteDock";
@@ -48,12 +49,12 @@ export function TodayRadar({ activity, it, latestLive, note }: { activity: Activ
             <div className="flex flex-wrap gap-2" role="group" aria-label="Removed because">
               {f.removed.map((r) => (
                 <button key={r.rule} type="button" className="chip t-tab" aria-pressed={reason === r.rule} onClick={() => setReason(reason === r.rule ? null : r.rule)}>
-                  {r.count} {r.rule}
+                  {num(r.count)} {ruleName(r.rule)}
                 </button>
               ))}
             </div>
             {open && (
-              <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Jobs removed: ${open.rule}`}>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Jobs removed: ${ruleName(open.rule)}`}>
                 {open.events.length < open.count && <li className="t-meta">Showing {open.events.length} of {open.count} from today's list.</li>}
                 {open.events.map((e) => (
                   <li key={e.event_id} className="t-body">
