@@ -1,3 +1,4 @@
+import { shardRuns, shardsByWorker } from "../lib/placement";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildTimeline, type Segment } from "../lib/timeline";
 import { navigate } from "../lib/route";
@@ -19,9 +20,8 @@ const NODE_INFO: Record<string, { label: string; sub: string; kind: string; hue:
   ingest: { label: "Ingest", sub: "Cloud Run · Go", kind: "ingest", hue: "var(--publish)" },
   embedder: { label: "Embedder", sub: "Cloud Run · Python", kind: "embedder", hue: "var(--embed)" },
   router: { label: "Router", sub: "Cloud Run · Go", kind: "router", hue: "var(--route)" },
-  "matcher-0": { label: "Matcher 0", sub: "shards 0-3", kind: "matcher", hue: "var(--route)" },
-  "matcher-1": { label: "Matcher 1", sub: "shards 4-7", kind: "matcher", hue: "var(--route)" },
-  "matcher-2": { label: "Matcher 2", sub: "shards 8-11", kind: "matcher", hue: "var(--route)" },
+  // Shards held per matcher come from the index placement (2 replicas), never a fixed split.
+  ...Object.fromEntries(Object.entries(shardsByWorker()).map(([w, xs]) => [w, { label: `Matcher ${w.slice(-1)}`, sub: `shards ${shardRuns(xs)}`, kind: "matcher", hue: "var(--route)" }])),
   api: { label: "Api", sub: "Cloud Run · Go", kind: "api", hue: "var(--match)" },
 };
 const SPEEDS = ["0.1", "0.5", "1"] as const;

@@ -1,0 +1,237 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { age, daysLeft, useLoad } from "../../lib/jobs";
+import { partName, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
+import { navigate } from "../../lib/route";
+import type { Weights } from "../../lib/types";
+import { Segment } from "../bits";
+import { Plus } from "../shell/Icons";
+import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
+import { FitMap } from "./FitMap";
+import { ProfileError, SampleLine, useJobs } from "./JobRadar";
+import { TailorEditor } from "./TailorEditor";
+import { TripDock } from "./TripDock";
+import { WhyJob } from "./WhyJob";
+
+const WITHIN = { "24h": 24, "3d": 72, "7d": 168 } as const;
+type Within = keyof typeof WITHIN;
+const WITHIN_LABEL: Record<Within, string> = { "24h": "24 h", "3d": "3 days", "7d": "7 days" };
+const TAILORABLE = new Set(["shortlist", "tailoring", "ready", "applied", "interview"]);
+
+/** One plain line: how far over the bar, and what carried it. */
+export function whyLine(it: InboxItem): string {
+  const c = it.contributions;
+  const over = it.score - it.threshold;
+  const head = over >= 0 ? `Matched ${it.score.toFixed(2)} ≥ bar ${it.threshold.toFixed(2)}` : `${it.score.toFixed(2)}, ${Math.abs(over).toFixed(2)} under the bar`;
+  const said: Record<string, string> = { cv: "your CV", base: "your CV", target: "target role" };
+  const base = ["cv", "target", "base"].filter((k) => k in c).map((k) => `${said[k]} ${c[k].toFixed(2)}`);
+  const dial = Object.entries(c).filter(([k]) => !["cv", "target", "base"].includes(k)).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+  const tail = dial && Math.abs(dial[1]) >= 0.005 ? `; ${partName(dial[0])} ${dial[1] >= 0 ? "+" : "−"}${Math.abs(dial[1]).toFixed(2)}` : "";
+  return `${head}: ${base.join(", ")}${tail}.`;
+}
+
+/** Requirements met: those whose best CV bullet scores at least 0.6. */
+export const metCount = (it: InboxItem) => (it.requirement_fit ?? []).filter((f) => f.score >= 0.6).length;
+
+/**
+ * The Job workbench. List: today's picks and filters. Stage: the job against your CV, then the tailor editor
+ * once kept. Details: the exact why, dials, Stretch, keep or skip. Dock: the job's trip and the event log.
+ */
+export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: "fit" | "tailor" }) {
+  const { api, profile, sample, setProfile } = useJobs();
+  const [within, setWithin] = useState<Within>("7d");
+  const [inbox, reload, setInbox] = useLoad<Inbox>((a) => a.inbox(within), api, within);
+  const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
+  const [market] = useLoad<Market>((a) => a.market("seen"), api);
+  const [said, setSaid] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [paste, setPaste] = useState(false);
+  const [fold, setFold] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const cut = Date.now() - WITHIN[within] * 3600e3;
+  const inWindow = (it: InboxItem) => Date.parse(it.event.published_at) >= cut;
+  const data = inbox.state === "ready" ? inbox.data : null;
+  const top = useMemo(() => data?.top.filter(inWindow) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  const below = useMemo(() => data?.below.items.filter(inWindow) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = [...top, ...below];
+  const current = all.find((x) => x.event_id === selected) ?? top[0] ?? null;
+  const p = profile.state === "ready" ? profile.data : null;
+  const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
+  const [tab, setTab] = useState<"fit" | "tailor">(tabArg ?? "fit");
+  useEffect(() => { setTab(tabArg ?? (canTailor ? "tailor" : "fit")); }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const select = (id: string) => navigate("jobs", id);
+
+  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new", reason?: SkipReason) => {
+    if (!data) return;
+    setBusy(it.event_id); setErr(null);
+    try {
+      const a = await api.setApplication(it.event_id, { state, ...(reason ? { skip_reason: reason } : {}) });
+      const patch = (xs: InboxItem[]) => xs.map((x) => (x.event_id === it.event_id ? { ...x, application: a } : x));
+      if (state === "skipped") {
+        // Skipped jobs leave the list at once; Undo puts them back where they were.
+        setInbox({ top: data.top.filter((x) => x.event_id !== it.event_id), below: { count: data.below.count, items: data.below.items.filter((x) => x.event_id !== it.event_id) } });
+        setSaid({ text: `Skipped ${it.event.title}: ${SKIP_LABEL[reason ?? "other"]}.`, undo: () => void act(it, "new") });
+      } else if (state === "new") {
+        setSaid({ text: `${it.event.title} is back in your inbox.` });
+        reload();
+      } else {
+        setInbox({ top: patch(data.top), below: { count: data.below.count, items: patch(data.below.items) } });
+        setSaid({ text: `Kept ${it.event.title}. Tailored bullets are being written for it.` });
+        if (current?.event_id === it.event_id) setTab("tailor");
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That didn't save.");
+    } finally { setBusy(null); }
+  };
+  const patchProfile = async (b: { weights?: Weights; stretch?: number }) => {
+    try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
+    catch (e) { setErr(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
+  };
+
+  if (profile.state === "error") return <ProfileError load={profile} />;
+
+  return (
+    <div className="bench jobs">
+      <Panel area="a-list" title="Today" titleId="today-title"
+        actions={<button type="button" className="btn ghost t-tab" onClick={() => setPaste(true)}><Plus />Paste a job</button>}>
+        <SampleLine />
+        <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
+          <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
+            items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
+          {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong">{top.length}</span> picked, up to {p?.daily_cap ?? 8} a day</p>}
+        </div>
+        <p role="status" className="t-meta m-0 px-4 empty:hidden">
+          {said && <>{said.text} {said.undo && <button type="button" className="linkbtn" onClick={() => { const u = said.undo!; setSaid(null); u(); }}>Undo</button>}</>}
+        </p>
+        {err && <p role="alert" className="t-meta m-0 px-4 text-fault">{err}</p>}
+        <div className="scroll flex-1">
+          {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
+          {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
+          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing new {within === "24h" ? "today" : `in the last ${WITHIN_LABEL[within]}`}. Widen the window, or paste a job you found.</p>}
+          <ol className="m-0 list-none p-0" aria-label="Picked for you">
+            {top.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} />)}
+          </ol>
+          {below.length > 0 && (
+            <>
+              <button type="button" className="group-row-btn t-tab" aria-expanded={fold} aria-controls="below-line" onClick={() => setFold(!fold)}>
+                <span aria-hidden="true" className={`inline-block transition-transform ${fold ? "rotate-90" : ""}`}>›</span> Below the line ({below.length})
+              </button>
+              {fold && (
+                <ol id="below-line" className="m-0 list-none p-0" aria-label="Below the line">
+                  {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} below />)}
+                </ol>
+              )}
+            </>
+          )}
+        </div>
+      </Panel>
+
+      <section aria-label="Job stage" className="panel a-stage relative overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
+          <IsoGrid />
+          <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
+            <Tabs<"fit" | "tailor"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
+              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "tailor", label: "Tailor", disabled: !canTailor }]} />
+            {current && (
+              <p className="t-meta m-0 min-w-0 truncate">
+                <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
+                {" "}· {current.event.company?.name}{!canTailor && " · keep it to tailor your CV"}
+              </p>
+            )}
+          </div>
+          <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            {!current ? <p className="t-meta">{inbox.state === "loading" ? "Loading." : "Pick a job."}</p>
+              : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
+                  requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
+              : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
+          </div>
+        </div>
+      </section>
+
+      <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
+        onKeep={() => current && void act(current, "shortlist")} onSkip={(r) => current && void act(current, "skipped", r)}
+        onWeights={(w) => void patchProfile({ weights: w })} onStretch={(v) => void patchProfile({ stretch: v })} />
+
+      <TripDock it={current} activity={activity} sample={sample} />
+
+      {paste && <PasteDialog onClose={(added) => { setPaste(false); if (added) { setSaid({ text: `Added ${added}. It is scored like any other job.` }); reload(); } }} />}
+    </div>
+  );
+}
+
+/** "first seen N min ago, reached you in M" from hop times: ingest's first sight and the delivery. */
+export function freshness(it: InboxItem, now = Date.now()): string | null {
+  const seen = it.hops?.published, got = it.hops?.delivered;
+  if (!seen) return null;
+  const took = got ? Date.parse(got) - Date.parse(seen) : null;
+  const span = (ms: number) => (ms < 60e3 ? `${(ms / 1000).toFixed(1)} s` : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${Math.round(ms / 3600e3)} h`);
+  return `first seen ${age(seen, now)}${took !== null && !it.replayed ? `, reached you in ${span(took)}` : ""}`;
+}
+
+function JobRow({ it, on, onSelect, below }: { it: InboxItem; on: boolean; onSelect(): void; below?: boolean }) {
+  const fits = it.requirement_fit ?? [];
+  const st = it.application?.state;
+  const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
+  const fresh = freshness(it);
+  return (
+    <li className="border-b" style={{ borderColor: "var(--line-soft)" }}>
+      <button type="button" aria-pressed={on} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
+        <span className="t-meta flex gap-2"><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
+        {fresh && <span className="t-meta block">{fresh}</span>}
+        <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-2">
+          <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
+          {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
+          {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
+          {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}
+          {it.replayed && <span className="pill below t-label" title="Delivered by the 7-day replay after your first CV upload">Replayed</span>}
+          {below && <span className="t-meta">{it.score >= it.threshold ? "over the daily cap" : "below the bar"}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** A small modal: focus goes in, Escape and Cancel close it, focus returns to the opener. */
+function PasteDialog({ onClose }: { onClose(added?: string): void }) {
+  const { api } = useJobs();
+  const first = useRef<HTMLInputElement>(null);
+  const opener = useRef<Element | null>(document.activeElement);
+  const [f, setF] = useState({ title: "", company: "", url: "", text: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const back = opener.current;
+    return () => { (back as HTMLElement | null)?.focus?.(); };
+  }, []);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!f.title.trim() || !f.company.trim() || f.text.trim().length < 40) { setErr("Add a title, the company and the posting text (at least a few lines)."); return; }
+    setBusy(true); setErr(null);
+    try {
+      await api.paste({ title: f.title.trim(), company: f.company.trim(), text: f.text.trim(), ...(f.url.trim() ? { url: f.url.trim() } : {}) });
+      onClose(f.title.trim());
+    } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't add it."); setBusy(false); }
+  };
+  return (
+    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="paste-title" className="modal" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+        <div className="panel-head"><h2 id="paste-title" className="t-panel">Paste a job</h2></div>
+        <form className="flex flex-col gap-3 p-4" onSubmit={submit}>
+          <label className="flex flex-col gap-1"><span className="t-label">Job title</span><input ref={first} className="field" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+          <label className="flex flex-col gap-1"><span className="t-label">Company</span><input className="field" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} /></label>
+          <label className="flex flex-col gap-1"><span className="t-label">Link (optional)</span><input className="field" type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></label>
+          <label className="flex flex-col gap-1"><span className="t-label">Posting text</span>
+            <textarea className="field min-h-[160px]" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} /></label>
+          <p className="t-meta m-0">The posting is cleaned and checked for hidden text before it is scored.</p>
+          {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn ghost t-tab" onClick={() => onClose()}>Cancel</button>
+            <button type="submit" className="btn primary t-tab" disabled={busy}>{busy ? "Adding…" : "Add job"}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
