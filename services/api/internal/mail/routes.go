@@ -51,7 +51,10 @@ type Routes struct {
 	Consumer *Consumer
 	// Calendar serves the writer account's calendar events; nil: none.
 	Calendar Calendar
-	Now      func() time.Time
+	// Server is the owner's server-side calendar writer (Connections, package
+	// gconnect); nil: the script is the only writer.
+	Server ServerCalendar
+	Now    func() time.Time
 }
 
 // TokenHeader carries an account's email-ingest token (as for /jobs/email).
@@ -214,7 +217,7 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 	})
 	m.HandleFunc("POST /mail/events", s.Script(rt.events))
 	if rt.Calendar != nil {
-		(&CalendarRoutes{Accounts: rt.Accounts, Apps: rt.Calendar, Now: rt.now, Limit: s.Script}).Register(m)
+		(&CalendarRoutes{Accounts: rt.Accounts, Apps: rt.Calendar, Server: rt.Server, Now: rt.now, Limit: s.Script}).Register(m)
 	}
 	if rt.Consumer == nil {
 		return

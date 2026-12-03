@@ -102,3 +102,46 @@ func TestOnlyTheWriterAccountGetsCalendarEventsAndSwitchingDoesNotRecreate(t *te
 		t.Fatalf("deleted event sent again %+v", v.Events)
 	}
 }
+
+type serverCal struct {
+	owns   bool
+	synced []string
+}
+
+func (s *serverCal) Owns(_ context.Context, uid string) (bool, error) { return s.owns, nil }
+func (s *serverCal) SyncNow(_ context.Context, uid string) error {
+	s.synced = append(s.synced, uid)
+	return nil
+}
+
+// Connections option B: once the owner connects a Google calendar, the api writes it; the script stops writing
+// and its poll only nudges the server's sync.
+func TestScriptStopsWritingOnceTheServerOwnsTheCalendar(t *testing.T) {
+	sc := &serverCal{}
+	r := newRigWith(t, func(rt *mail.Routes) { rt.Server = sc })
+	r.putApp("Globex", "Graduate Engineer", "applied")
+	r.handle(t, msg("m1", "HackerRank <support-noreply@hackerrank.com>", "Globex invited you to a test",
+		"Globex has invited you to complete the assessment. Please complete it within 7 days. https://www.hackerrank.com/tests/abc"))
+	get := func() mail.CalendarView {
+		w := r.do("GET", "/mail/calendar", nil, map[string]string{mail.TokenHeader: r.tok})
+		var v mail.CalendarView
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+			t.Fatalf("calendar %d %s", w.Code, w.Body)
+		}
+		return v
+	}
+	if v := get(); !v.Writer || len(v.Events) != 1 || len(sc.synced) != 0 {
+		t.Fatalf("before: %+v, synced %v", v, sc.synced)
+	}
+	sc.owns = true
+	if v := get(); v.Writer || len(v.Events) != 0 {
+		t.Fatalf("script still writes: %+v", v)
+	}
+	if len(sc.synced) != 1 || sc.synced[0] != "alice" {
+		t.Fatalf("server sync not run: %v", sc.synced)
+	}
+	b, _ := json.Marshal(map[string]any{"key": "x:assessment", "calendar_event_id": "e", "version": "v"})
+	if c := r.do("POST", "/mail/calendar/ack", b, map[string]string{mail.TokenHeader: r.tok}).Code; c != 403 {
+		t.Fatalf("script ack after the server took over: %d", c)
+	}
+}

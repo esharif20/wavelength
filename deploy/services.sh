@@ -131,6 +131,14 @@ deploy_service() {
       # allowlist of script auds (OAuth client ids) narrows who may ask.
       # Empty: any copy may ask to pair.
       ENV_EXTRA+="|MAIL_SCRIPT_CLIENT_IDS=${MAIL_SCRIPT_CLIENT_IDS:-}"
+      # Connections option B (Google calendar + Docs template): on once the
+      # owner has stored the web OAuth client as two secrets and bootstrap
+      # made the KMS key (deploy/bootstrap.sh prints the steps).
+      secrets="SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest"
+      if g secrets describe GOOGLE_OAUTH_CLIENT_ID >/dev/null 2>&1 && g secrets describe GOOGLE_OAUTH_CLIENT_SECRET >/dev/null 2>&1; then
+        secrets+=",GOOGLE_OAUTH_CLIENT_ID=GOOGLE_OAUTH_CLIENT_ID:latest,GOOGLE_OAUTH_CLIENT_SECRET=GOOGLE_OAUTH_CLIENT_SECRET:latest"
+        ENV_EXTRA+="|OAUTH_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/wavelength/cryptoKeys/oauth-tokens"
+      fi
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
@@ -143,7 +151,7 @@ deploy_service() {
       # (GH-9 review); a second instance could write a conflicting version.
       # The cover note route streams for up to a few minutes (JR-24).
       deploy api --port 8000 --cpu 2 --memory 2Gi --max-instances 1 --concurrency 40 --cpu-boost --timeout 300 \
-        --set-secrets SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest \
+        --set-secrets "$secrets" \
         $(gcs_mount concepts assets/concepts /concepts) \
         $(gcs_mount labout assets/lab-out /lab-out)
       for w in embedder router $MATCHERS_LIST; do invoker "$w" "$(sa api)"; done

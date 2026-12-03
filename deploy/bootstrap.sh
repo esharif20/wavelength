@@ -155,6 +155,27 @@ if g secrets describe COMPANIES_HOUSE_API_KEY >/dev/null 2>&1; then
     --role roles/secretmanager.secretAccessor >/dev/null
 fi
 
+# Connections option B: refresh tokens for the owner's Google calendar and
+# Docs template are sealed with this key; only the api may use it. Old key
+# versions keep decrypting after a rotation.
+log "oauth token key (Cloud KMS)"
+g services enable cloudkms.googleapis.com calendar-json.googleapis.com drive.googleapis.com picker.googleapis.com
+g kms keyrings describe wavelength --location "$REGION" >/dev/null 2>&1 ||
+  g kms keyrings create wavelength --location "$REGION"
+g kms keys describe oauth-tokens --keyring wavelength --location "$REGION" >/dev/null 2>&1 ||
+  g kms keys create oauth-tokens --keyring wavelength --location "$REGION" --purpose encryption \
+    --rotation-period 90d --next-rotation-time "$(date -u -v+90d +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -d '+90 days' +%Y-%m-%dT00:00:00Z)"
+g kms keys add-iam-policy-binding oauth-tokens --keyring wavelength --location "$REGION" \
+  --member "serviceAccount:$(sa api)" --role roles/cloudkms.cryptoKeyEncrypterDecrypter >/dev/null
+# The web OAuth client is added by hand (owner step, see the end of this
+# script): printf %s "$ID" | gcloud secrets create GOOGLE_OAUTH_CLIENT_ID --data-file -
+for s in GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET; do
+  if g secrets describe "$s" >/dev/null 2>&1; then
+    g secrets add-iam-policy-binding "$s" --member "serviceAccount:$(sa api)" \
+      --role roles/secretmanager.secretAccessor >/dev/null
+  fi
+done
+
 log "deployer roles (GitHub Actions)"
 for role in roles/run.admin roles/pubsub.editor roles/firebasehosting.admin roles/firebaserules.admin \
   roles/datastore.indexAdmin roles/serviceusage.serviceUsageConsumer roles/firebase.viewer; do
@@ -245,4 +266,22 @@ Bootstrap done. Remaining manual steps:
    gh variable set GCP_DEPLOYER_SA --body '${DEPLOYER_SA}'
    gh variable set VITE_FIREBASE_API_KEY --body '${FIREBASE_API_KEY}'
 4. First deploy: PROJECT_ID=${PROJECT_ID} bash deploy/deploy.sh
+5. Connections (Google calendar and Docs template), in the Cloud console
+   for ${PROJECT_ID}, Google Auth Platform:
+   a. Branding: app name Wavelength, your support email, authorized
+      domain web.app.
+   b. Data access > Add or remove scopes: openid, .../auth/userinfo.email,
+      .../auth/calendar.app.created and .../auth/drive.file. Save.
+   c. Audience > Publish app (In production). Do not submit for
+      verification: users see "Google hasn't verified this app" (Advanced >
+      Continue), and refresh tokens no longer expire after 7 days.
+   d. Clients > "Web client (auto created by Google Service)":
+      Authorized JavaScript origins: https://${HOSTING_SITE}.web.app and
+      https://${HOSTING_SITE}.firebaseapp.com. No redirect URI is needed.
+      Copy its client id and secret into Secret Manager:
+      printf %s "\$ID" | gcloud secrets create GOOGLE_OAUTH_CLIENT_ID --project ${PROJECT_ID} --data-file -
+      printf %s "\$SECRET" | gcloud secrets create GOOGLE_OAUTH_CLIENT_SECRET --project ${PROJECT_ID} --data-file -
+   e. APIs and services > Credentials > the Browser key (Firebase's web
+      api key): if it is restricted to a list of APIs, add Google Picker API.
+   Then re-run this script (it grants the api the two secrets) and deploy.
 EOF
