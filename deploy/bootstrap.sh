@@ -137,6 +137,10 @@ topic_pub matches.dlq "$PUBSUB_AGENT"
 topic_pub tailor.dlq "$PUBSUB_AGENT"
 topic_pub profile.fill.dlq "$PUBSUB_AGENT"
 topic_pub mail.events.dlq "$PUBSUB_AGENT"
+# Acking the source subscription when forwarding to a DLQ. Granted on the
+# project, not per subscription: bootstrap runs before deploy/pubsub.sh
+# creates the subscriptions, and CI's deployer cannot change their IAM.
+project_role "$PUBSUB_AGENT" roles/pubsub.subscriber
 
 log "sandbox HMAC secret"
 if ! g secrets describe SANDBOX_HMAC_KEY >/dev/null 2>&1; then

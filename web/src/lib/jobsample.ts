@@ -374,8 +374,12 @@ const T0: TailoredBullet[] = [
     "Mentions training and inference, which the posting lists.", "Closest to the posting's feature store and pipeline wording.",
   ]),
 ];
-T0[2].ladder[4] = { ...T0[2].ladder[4], adds_facts: true, guard: { ok: false, new_tokens: ["40%"], claim_ok: true } };
-T0[1].ladder[3] = { ...T0[1].ladder[3], guard: { ok: true, new_tokens: [], claim_ok: false } };
+// Refused rungs as the tailor stores them: your original text, the reasons, and (for a claim-check refusal)
+// what the check found new. The editor shows the nearest rung that passed instead (e2e-live #8).
+T0[2].ladder[4] = { ...T0[2].ladder[4], text: T0[2].original, why: "kept your original", adds_facts: true,
+  guard: { ok: false, new_tokens: ["40%"], claim_ok: true, reasons: ["new_number:40%"] } };
+T0[1].ladder[3] = { ...T0[1].ladder[3], text: T0[1].original, why: "kept your original",
+  guard: { ok: false, new_tokens: [], claim_ok: false, reasons: ["claim_check"], unsupported: ["led the migration"] } };
 
 const T1: TailoredBullet[] = [
   ladder(0, [
@@ -464,7 +468,7 @@ const T2: TailoredBullet[] = [
 ];
 
 // The bullet says classifier; "language model" claims more than it supports, so the claim check fails.
-T2[0].ladder[4] = { ...T2[0].ladder[4], guard: { ok: true, new_tokens: [], claim_ok: false } };
+T2[0].ladder[4] = { ...T2[0].ladder[4], text: T2[0].original, why: "kept your original", guard: { ok: true, new_tokens: [], claim_ok: false, reasons: ["claim_check"] } };
 
 const mkT = (bullets: TailoredBullet[], h: number, status: Tailoring["status"] = "ready"): Tailoring => ({
   model: "gemini-2.5-flash", status, bullets, created_at: hoursAgo(h),
