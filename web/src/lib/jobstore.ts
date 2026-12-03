@@ -271,6 +271,8 @@ export function createSampleStore(): JobsApi {
       sweepStart = now;
       return delay({ started: true }, 500);
     },
+    async calendarToken() { need(); const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
+    async deleteCalendarToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
     async taste() { need(); return delay(await mockTaste(), 200); },
     async *cover(_id, dials, _shown, from) {

@@ -9,7 +9,7 @@ import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
 
 export function ProfileView() {
-  const { profile } = useJobs();
+  const { profile, sample } = useJobs();
   if (profile.state === "error" && !noProfile(profile)) return <ProfileError load={profile} />;
   const p = profile.state === "ready" ? profile.data : null;
   return (
@@ -19,6 +19,7 @@ export function ProfileView() {
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
           <Steps p={p} />
           <UploadBox has={!!p} />
+          {p && !sample && <CalendarFeed />}
           {p && <DeleteData />}
         </div>
       </Panel>
@@ -101,6 +102,48 @@ function UploadBox({ has }: { has: boolean }) {
         The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.
       </p>
       {msg && <p className={`t-meta m-0 ${msg.ok ? "text-match-text" : "text-fault"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
+    </div>
+  );
+}
+
+/** JR-27: a secret .ics feed of my closing dates and interviews, for any calendar app. Owner only. */
+function CalendarFeed() {
+  const { api } = useJobs();
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true); setMsg(null);
+    try { await f(); } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "That didn't work." }); } finally { setBusy(false); }
+  };
+  const make = (again: boolean) => run(async () => {
+    const r = await api.calendarToken();
+    setUrl(new URL(r.path, api.base ?? location.origin).toString());
+    setMsg({ ok: true, text: again ? "New link made. The old one stops working." : "Link made. Add it to your calendar app." });
+  });
+  const off = () => run(async () => { await api.deleteCalendarToken(); setUrl(null); setMsg({ ok: true, text: "Calendar feed turned off." }); });
+  const copy = async () => { await navigator.clipboard?.writeText(url!); setMsg({ ok: true, text: "Link copied." }); };
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+      <span className="t-label">Deadlines in your calendar</span>
+      {!url ? (
+        <>
+          <p className="t-meta m-0">A private link to closing dates and interviews. Anyone with the link can read it.</p>
+          <button type="button" className="btn ghost t-tab self-start" onClick={() => void make(false)} disabled={busy}>Make a calendar link</button>
+        </>
+      ) : (
+        <>
+          <label htmlFor="cal-url" className="sr-only">Calendar link</label>
+          <input id="cal-url" readOnly value={url} className="field t-data w-full" onFocus={(e) => e.currentTarget.select()} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn ghost t-tab" onClick={() => void copy()}>Copy</button>
+            <a className="btn ghost t-tab no-underline" href={url.replace(/^https?:/, "webcal:")}>Open in calendar</a>
+            <button type="button" className="btn ghost t-tab" onClick={() => void make(true)} disabled={busy}>New link</button>
+            <button type="button" className="btn ghost t-tab" onClick={() => void off()} disabled={busy}>Turn off</button>
+          </div>
+        </>
+      )}
+      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
     </div>
   );
 }

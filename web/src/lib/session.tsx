@@ -85,7 +85,7 @@ export function SessionProvider({
   );
   const api = useMemo(() => createApi(identity), [identity]);
   // Job Radar endpoints share the same identity; they are owner-only on the server.
-  const jobsApi = useMemo(() => createJobsApi(makeCall(identity), makeStream(identity)), [identity]);
+  const jobsApi = useMemo(() => createJobsApi(makeCall(identity), makeStream(identity), config.apiUrl), [identity]);
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user ?? null;
 

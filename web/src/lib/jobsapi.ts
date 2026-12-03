@@ -30,6 +30,12 @@ export interface JobsApi {
   watchCompany(companyId: string): Promise<void>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
   watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
+  /** JR-27: a new secret calendar feed of my deadlines (rotates any old one). */
+  calendarToken(): Promise<{ token: string; path: string }>;
+  /** JR-27: turn the feed off. */
+  deleteCalendarToken(): Promise<void>;
+  /** The api's base URL, for links a calendar app subscribes to. */
+  base?: string;
   /** JR-26: jobs that would cross the bar with one more bullet naming each skill. */
   whatIf(skills: string[]): Promise<WhatIfResult>;
   /** JR-26: kept vs skipped per dial, with proposed weight changes. */
@@ -42,8 +48,11 @@ export interface JobsApi {
 
 const enc = encodeURIComponent;
 
-export function createJobsApi(call: Call, open?: OpenStream): JobsApi {
+export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {
   return {
+    base,
+    calendarToken: () => call("POST", "/calendar/token"),
+    deleteCalendarToken: () => call("DELETE", "/calendar/token"),
     whatIf: (skills) => call("POST", "/whatif", { skills }),
     taste: () => call("GET", "/taste"),
     cover: (id, dials, shown, from, signal) => {
