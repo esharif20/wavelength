@@ -10,6 +10,7 @@ import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { TripDock } from "./TripDock";
+import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
 
 const WITHIN = { "24h": 24, "3d": 72, "7d": 168 } as const;
@@ -60,6 +61,14 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [tab, setTab] = useState<"fit" | "tailor">(tabArg ?? "fit");
   useEffect(() => { setTab(tabArg ?? (canTailor ? "tailor" : "fit")); }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const select = (id: string) => navigate("jobs", id);
+  // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    const ids = new Set(data.top.map((x) => x.event_id));
+    if (known.current) for (const x of data.top) if (!known.current.has(x.event_id)) { sounds.jobArrived(x.score, innerWidth / 4); break; }
+    known.current = ids;
+  }, [data]);
 
   const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new", reason?: SkipReason) => {
     if (!data) return;
@@ -152,7 +161,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         onKeep={() => current && void act(current, "shortlist")} onSkip={(r) => current && void act(current, "skipped", r)}
         onWeights={(w) => void patchProfile({ weights: w })} onStretch={(v) => void patchProfile({ stretch: v })} />
 
-      <TripDock it={current} activity={activity} sample={sample} />
+      <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} />
 
       {paste && <PasteDialog onClose={(added) => { setPaste(false); if (added) { setSaid({ text: `Added ${added}. It is scored like any other job.` }); reload(); } }} />}
     </div>

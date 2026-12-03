@@ -1,3 +1,4 @@
+import { StatusStrip } from "../stream";
 import { useEffect, useRef, useState } from "react";
 import { logOf, tripOf, type LogLine } from "../../lib/joblog";
 import type { Activity, InboxItem } from "../../lib/jobtypes";
@@ -9,10 +10,26 @@ import { Panel, SampleNote } from "../shell/Panel";
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
-export function TripDock({ it, activity, sample }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean }) {
+export function TripDock({ it, activity, sample, ready }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  const due = activity.state === "ready" ? Math.min(...activity.data.sources.map((s) => Date.parse(s.next_due)).filter(Number.isFinite)) : NaN;
+  const h = it?.hops;
+  const lastHop = h?.matched && h.delivered ? Date.parse(h.delivered) - Date.parse(h.matched) : undefined;
+  const total = h?.published && h.delivered ? Date.parse(h.delivered) - Date.parse(h.published) : undefined;
+  const secs = Number.isFinite(due) ? Math.max(0, Math.round((due - now) / 1000)) : undefined;
   return (
     <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
       actions={sample ? <SampleNote>Sample timings</SampleNote> : undefined}>
+      <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
+        <StatusStrip label="Pipeline readings" readings={[
+          { name: "index", label: "index", title: "Index version this match used", value: it ? `v${it.index_version}` : undefined },
+          { name: "hop", label: "last hop", title: "Matched to delivered, this job", value: lastHop, suffix: "ms" },
+          { name: "trip", label: "trip", title: "Published to delivered, this job", value: total === undefined ? undefined : (total / 1000).toFixed(2), suffix: "s" },
+          { name: "ready", label: "ready", title: "Applications with a tailored CV ready", value: ready },
+          { name: "sweep", label: "sweep", title: "Next source check due in", value: secs === undefined ? undefined : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` },
+        ]} />
+      </div>
       <div className="tripdock min-h-0 flex-1">
         {it ? <Trip key={it.event_id} it={it} /> : <p className="t-meta m-0 p-4">Pick a job to see its trip.</p>}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
@@ -73,7 +90,7 @@ function EventLog({ lines, focus, note }: { lines: LogLine[]; focus?: string; no
   useEffect(() => { const el = end.current; if (el) el.scrollTop = el.scrollHeight; }, [shown.length]);
   return (
     <div className="eventlog">
-      <h3 className="t-label m-0 px-3 pt-3">Event log</h3>
+      <h3 className="t-label m-0 px-3 pb-1 pt-3">Event log</h3>
       {note && <p className="t-meta m-0 px-3">{note}</p>}
       {/* role=log can't sit on a list, so lines are plain divs; tabIndex lets keyboard users scroll it. */}
       <div ref={end} role="log" aria-label="Event log" tabIndex={0} className="scroll t-data m-0 min-h-0 flex-1 p-3 pt-1">

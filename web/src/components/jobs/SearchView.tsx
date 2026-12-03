@@ -28,6 +28,13 @@ export function SearchView() {
   const [tab, setTab] = useState<StageTab>("results");
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
   const seq = useRef(0);
+  const [watching, setWatching] = useState<{ state: "idle" | "busy" | "done" | "error"; text?: string; msg?: string }>({ state: "idle" });
+  // The search, its dials and the profile's bar become a Subscription (POST /subscriptions).
+  const watchSearch = async () => {
+    setWatching({ state: "busy" });
+    try { await api.watchSearch({ text: text.trim(), weights: wRef.current, ...(p ? { threshold: p.threshold } : {}) }); setWatching({ state: "done", text: text.trim() }); }
+    catch (e) { setWatching({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
+  };
 
   const run = async (q = text, d = days, weights = wRef.current) => {
     const n = ++seq.current;
@@ -66,7 +73,13 @@ export function SearchView() {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(text, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
-            <button type="submit" className="btn primary t-tab self-start" disabled={res.state === "loading"}><SearchIcon />Search</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="submit" className="btn primary t-tab" disabled={res.state === "loading"}><SearchIcon />Search</button>
+              <button type="button" className="btn ghost t-tab" onClick={() => void watchSearch()} disabled={watching.state === "busy" || !text.trim()}><Eye />Watch this</button>
+            </div>
+            <p className="t-meta m-0" role="status" aria-label="Watch status">
+              {watching.state === "done" ? `Watching "${watching.text}": new jobs that match it reach your inbox.` : watching.state === "error" ? <span className="text-fault">{watching.msg}</span> : null}
+            </p>
           </form>
           <Sweep activity={activity} reload={reloadActivity} />
         </div>
@@ -175,8 +188,8 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {co?.id && (watch.state === "done" && watch.id === co.id
-                ? <span className="pill match t-label"><Eye size={12} />Watching</span>
-                : <button type="button" className="btn primary t-tab" onClick={() => void doWatch()} disabled={watch.state === "busy"}><Eye />Watch this</button>)}
+                ? <span className="pill match t-label"><Eye size={12} />Watching {co.name}</span>
+                : <button type="button" className="btn primary t-tab" onClick={() => void doWatch()} disabled={watch.state === "busy"}><Eye />Watch {co.name}</button>)}
               <a className="btn ghost t-tab no-underline" href={hit.url} target="_blank" rel="noreferrer">Posting <External /></a>
             </div>
             <p className="t-meta m-0" role="status">

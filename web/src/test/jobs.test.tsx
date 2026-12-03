@@ -274,9 +274,13 @@ describe("Search, sweep and market", () => {
     await u.click(within(table).getByRole("button", { name: "Staff Platform Engineer" }));
     const det = screen.getByRole("region", { name: "Result" });
     expect(within(det).getByText(/hard rule "too senior" removed it/)).toBeInTheDocument();
-    await u.click(within(det).getByRole("button", { name: "Watch this" }));
+    await u.click(within(det).getByRole("button", { name: "Watch Halden Systems" }));
     await waitFor(() => expect(sent("POST", "/companies/halden-systems/watch")).toHaveLength(1));
-    expect(await within(det).findByText(/Watching Halden Systems/)).toBeInTheDocument();
+    expect(await within(det).findByText(/Watching Halden Systems: its job board/)).toBeInTheDocument();
+    // "Watch this" saves the search itself as a Subscription.
+    await u.click(screen.getByRole("button", { name: "Watch this" }));
+    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", threshold: 0.69 }));
+    expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
   });
 
   it("shows each source's sweep and checks now at most once per 5 minutes", async () => {

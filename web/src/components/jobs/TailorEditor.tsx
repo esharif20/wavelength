@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Bullet, RenderResult, TailoredBullet, Tailoring } from "../../lib/jobtypes";
 import { bulletsAsTex, substitute } from "../../lib/tex";
 import { Mark, Working } from "../bits";
 import { Download } from "../shell/Icons";
 import { SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
+import { DiffText } from "../stream";
+import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 
 /** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
@@ -27,16 +29,22 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
   const [view, setView] = useState<"page" | "pdf">("page");
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
 
+  const root = useRef<HTMLDivElement>(null);
+  // Set when this editor watched the ladder go from pending to ready: the ready cue plays once.
+  const [justReady, setJustReady] = useState(false);
+  const waited = useRef(false);
   // The ladder is written in the background after Shortlist; poll until it is ready.
   useEffect(() => {
     let off = false, timer = 0;
     const load = () => api.tailoring(eventId).then((x) => {
       if (off) return;
+      if (x.status === "pending") waited.current = true;
+      else if (x.status === "ready" && waited.current) { waited.current = false; setJustReady(true); sounds.ladderReady(xOf(root.current)); }
       setT(x); setErr(null);
       if (x.status === "pending") timer = window.setTimeout(load, 3000);
     }, (e: { code?: string; message?: string }) => {
       if (off) return;
-      if (e.code === "not_found") { timer = window.setTimeout(load, 3000); setT(null); }
+      if (e.code === "not_found") { waited.current = true; timer = window.setTimeout(load, 3000); setT(null); }
       else setErr(e.message ?? "Couldn't load the tailoring.");
     });
     load();
@@ -51,6 +59,21 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
   const tb = t?.bullets ?? [];
   const cur: TailoredBullet | undefined = tb[sel];
   const p = cur ? pos[cur.bullet_id] ?? 0 : 0;
+  // The step shown before this one, for the same bullet: only the words that differ from it land.
+  const shownBefore = useRef<{ id?: string; text?: string; prev?: string }>({});
+  const stepText = cur?.ladder[p]?.text;
+  if (cur && stepText !== shownBefore.current.text) {
+    shownBefore.current = { id: cur.bullet_id, text: stepText, prev: shownBefore.current.id === cur.bullet_id ? shownBefore.current.text : undefined };
+  }
+  const moveTo = (v: number) => {
+    if (!cur) return;
+    const n = Math.round(v);
+    if (n === p) return;
+    setPos({ ...pos, [cur.bullet_id]: n });
+    const s = cur.ladder[n];
+    // Real events only: the dial crossed a step, and that step is one the guard rejects.
+    if (!s.guard.ok || !s.guard.claim_ok) sounds.rejected(xOf(root.current)); else sounds.step(n, 4, xOf(root.current));
+  };
 
   // What the page shows: accepted steps for every bullet, and the dial's step for the one being edited.
   const shown = useMemo(() => {
@@ -68,7 +91,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
   if (!t || t.status === "pending") {
     // The dial is drawn but held, with a ready ring, until the ladder lands; then every step is local.
     return (
-      <div className="tailor-bar">
+      <div className="tailor-bar" ref={root}>
         <Working status="working" label="Writing tailored bullets for this job" />
         <p className="t-meta">Each bullet gets five versions, from your wording to the job's. This takes under a minute.</p>
         <div className="max-w-[240px]">
@@ -94,8 +117,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
   const texOut = source.map((l) => l.text).join("\n");
 
   return (
-    <div className="tailor">
+    <div className="tailor" ref={root}>
       <div className="tailor-bar">
+        {justReady && <p className="t-meta stream m-0 mb-2" role="status"><span className="land">Ladder ready: five versions of each bullet.</span></p>}
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Bullets">
           {tb.map((b, i) => {
             const c = choice[b.bullet_id];
@@ -111,12 +135,13 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
         <p className="t-meta m-0 mt-3">Your bullet: {cur!.original}</p>
         <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
           <Dial id="ladder" label="Me ↔ Job" value={p} min={0} max={4} steps={5}
-            onChange={(v) => setPos({ ...pos, [cur!.bullet_id]: Math.round(v) })}
+            onChange={moveTo}
             left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
             marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
           <div>
             <p className="t-body m-0 text-ink-strong" aria-live="polite">
-              {step.text.split(/(\s+)/).map((w, i) => (w.trim() && !orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? <ins key={i} className="added">{w}</ins> : <span key={i}>{w}</span>))}
+              <DiffText text={step.text} prev={shownBefore.current.prev}
+                mark={(w) => (orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? w : <ins className="added">{w}</ins>)} />
             </p>
             <p className="t-meta m-0 mt-1">{step.why}</p>
             {requirements.length > 0 && step.addresses && (

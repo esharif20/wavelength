@@ -21,6 +21,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.get(`${base}/profile`, () => run("GET", "/profile", undefined, () => store().getProfile())),
     http.get(`${base}/profile/cv`, () => run("GET", "/profile/cv", undefined, async () => ({ tex: await store().cvSource() }))),
     http.post(`${base}/search`, async ({ request }) => { const b = await json(request); return run("POST", "/search", b, () => store().search(b)); }),
+    http.post(`${base}/subscriptions`, async ({ request }) => { const b = await json(request); return run("POST", "/subscriptions", b, () => store().watchSearch(b)); }),
     http.post(`${base}/check-now`, () => run("POST", "/check-now", undefined, () => store().checkNow())),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity`, () => run("GET", "/activity", undefined, () => store().activity())),
