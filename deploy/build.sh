@@ -41,6 +41,7 @@ if [ "${BUILDER:-docker}" = cloudbuild ]; then
 steps:
 - name: gcr.io/cloud-builders/docker
   args: [build, -f, $_DF, -t, $_IMG, -t, $_LATEST, .]
+  env: [DOCKER_BUILDKIT=1]
 images: [$_IMG, $_LATEST]
 options: {machineType: E2_HIGHCPU_8}
 timeout: 1800s
