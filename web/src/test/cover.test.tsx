@@ -50,6 +50,16 @@ describe("CoverWriter", () => {
     async function* bad(): AsyncGenerator<CoverEvent> { yield { type: "token", text: "Hi. " }; throw new Error("cap reached"); }
     render(<CoverWriter source={bad()} dials={DEFAULT_DIALS} onDials={() => {}} onRestart={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("cap reached");
+    // Said once, and the writer stops saying it is writing (F7).
+    expect(screen.getAllByText("cap reached")).toHaveLength(1);
+    expect(screen.queryByText("Writing…")).toBeNull();
+  });
+  it("says no note yet when the stream fails before any text", async () => {
+    async function* bad(): AsyncGenerator<CoverEvent> { throw new Error("Today's AI budget is used up"); }
+    render(<CoverWriter source={bad()} dials={DEFAULT_DIALS} onDials={() => {}} onRestart={() => {}} />);
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Writing…")).toBeNull();
+    expect(screen.getByText("No note yet.")).toBeInTheDocument();
   });
 });
 

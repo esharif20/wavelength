@@ -153,6 +153,8 @@ export interface Tailoring {
   status: "pending" | "ready" | "failed";
   bullets: TailoredBullet[];
   created_at: string;
+  /** Why a failed tailoring failed: budget, job_missing, cv_missing, bad_input, latex_*, error. */
+  reason?: string;
 }
 
 export interface RenderResult { pdf_url: string | null; pages: number; overflow_lines: number }

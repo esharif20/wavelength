@@ -17,6 +17,15 @@ type Choice = number | null | undefined;
 const STEP_NAMES = ["Closest to you", "Mostly you", "Halfway", "Mostly the job", "Closest to the job"];
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%.+#-]+/gu) ?? [];
 const linesOf = (s: string) => Math.ceil(s.length / 95);
+/** A failed tailoring's reason (tailor service `fail(...)`) in plain words. */
+export function failedWhy(reason?: string): string {
+  if (reason === "budget") return "Today's AI budget is used up; it resets at midnight UTC.";
+  if (reason === "job_missing") return "The job ad is no longer stored, so there was nothing to tailor to.";
+  if (reason === "cv_missing") return "Your CV file is missing; upload it again on the Profile page.";
+  if (reason === "bad_input") return "The job ad or your CV file couldn't be read.";
+  if (reason?.startsWith("latex")) return "Your CV didn't compile, so no bullets were rewritten.";
+  return "Tailoring failed after several tries.";
+}
 
 /** The tailor editor: a Me ↔ Job dial per bullet (instant, no network), the .tex with changes marked, and a preview. */
 export function TailorEditor({ eventId, title, bullets, requirements = [], onApplied }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[]; onApplied?(): void }) {
@@ -125,7 +134,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       </div>
     );
   }
-  if (t.status === "failed" || tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time. Your CV stays as it is.</p>;
+  if (t.status === "failed") return <p role="alert" className="t-body m-0 p-4">{failedWhy(t.reason)} Your CV stays as it is.</p>;
+  if (tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time: none of your bullets matched this job's requirements. Your CV stays as it is.</p>;
 
   const step = rungAt(cur!, p, alts);
   const nAlts = cur!.ladder[p].alternatives?.length ?? 0;

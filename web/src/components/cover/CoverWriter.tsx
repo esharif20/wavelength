@@ -106,9 +106,10 @@ export function CoverWriter({ source, dials, onDials, onRestart, renderText, fil
           ))}
         </fieldset>
         <div aria-live="off">
-          {empty ? <p className="t-meta">{source ? "Writing…" : "No note yet."}</p> : renderText ? renderText(parts, state) : plain}
+          {empty ? <p className="t-meta">{source && !error ? "Writing…" : "No note yet."}</p> : renderText ? renderText(parts, state) : plain}
         </div>
-        <p className="t-meta" role="status">{error ?? (state.done ? "Done" : source ? "Writing…" : "")}</p>
+        {/* A failure is said once, in the alert below; the status line just stops saying "Writing…". */}
+        <p className="t-meta" role="status">{error ? "" : state.done ? "Done" : source ? "Writing…" : ""}</p>
         {flagged.length > 0 && (
           <div>
             <h3 className="t-label">Unsupported sentences</h3>
