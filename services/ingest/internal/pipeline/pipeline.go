@@ -79,6 +79,18 @@ type Pipeline struct {
 	Store  Store
 	Skills *skills.Taxonomy
 	Now    func() time.Time
+	// FirstEng is told of a board's first engineering job: one opened on
+	// a board that has been polled before and had no engineering job in
+	// the events kept. Nil turns the signal off.
+	FirstEng func(ctx context.Context, e jobs.Event) error
+}
+
+// engFields are the fields counted as engineering for FirstEng.
+var engFields = map[string]bool{jobs.FieldSoftware: true, jobs.FieldData: true, jobs.FieldML: true,
+	jobs.FieldSecurity: true, jobs.FieldInfra: true}
+
+func isBoard(kind string) bool {
+	return kind == sources.Greenhouse || kind == sources.Lever || kind == sources.Ashby
 }
 
 type built struct {
@@ -117,8 +129,14 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		return 0, err
 	}
 	stored := make(map[string]Stored, len(inScope))
+	// A first-engineering-post signal needs a board seen before with no
+	// engineering job on record.
+	engChecked := pl.FirstEng == nil || res.FirstPoll || !isBoard(src.Kind)
 	for _, s := range inScope {
 		stored[s.EventID] = s
+		if engFields[s.Field] {
+			engChecked = true
+		}
 	}
 	var missing []string
 	for _, b := range batch {
@@ -166,6 +184,12 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 			return n, err
 		}
 		n++
+		if !engChecked && !ok && engFields[e.Field] {
+			engChecked = true
+			if err := pl.FirstEng(ctx, e); err != nil {
+				return n, err
+			}
+		}
 		st := storedFrom(e, src.ID, b.h)
 		st.IngestAt = pl.Now().UTC()
 		if err := pl.Store.Put(ctx, st); err != nil {

@@ -130,6 +130,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 			res.Errors = append(res.Errors, d.src.ID+": "+err.Error())
 		default:
 			res.Polled++
+			fr.FirstPoll = d.state.PolledAt.IsZero()
 			n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
 			res.Published += n
 			if st.Published = n; n > 0 {

@@ -12,13 +12,22 @@ type FirestoreWriter struct{ Client *firestore.Client }
 // Put merges the seed-owned fields only, so watched_by is preserved. A
 // nil Tags slice would clear tags; Run always sets it.
 func (w FirestoreWriter) Put(ctx context.Context, id string, c Company) error {
-	_, err := w.Client.Collection("companies").Doc(id).Set(ctx, map[string]any{
+	fields := map[string]any{
 		"name":    c.Name,
 		"domain":  c.Domain,
 		"ats":     map[string]any{"type": c.ATS.Type, "slug": c.ATS.Slug},
 		"stage":   c.Stage,
 		"sponsor": c.Sponsor,
 		"tags":    c.Tags,
-	}, firestore.MergeAll)
+	}
+	// Signal handles are written only when known, so a seed without them
+	// never clears one set some other way.
+	if c.GitHubOrg != "" {
+		fields["github_org"] = c.GitHubOrg
+	}
+	if c.CHNumber != "" {
+		fields["companies_house_number"] = c.CHNumber
+	}
+	_, err := w.Client.Collection("companies").Doc(id).Set(ctx, fields, firestore.MergeAll)
 	return err
 }

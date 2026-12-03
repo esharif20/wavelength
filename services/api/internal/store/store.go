@@ -110,24 +110,34 @@ type Hops struct {
 }
 
 type Delivery struct {
-	ID             string             `firestore:"-" json:"id"`
-	SubID          string             `firestore:"sub_id" json:"sub_id"`
-	OwnerUID       string             `firestore:"owner_uid" json:"owner_uid"`
-	EventID        string             `firestore:"event_id" json:"event_id"`
-	Event          DeliveryEvent      `firestore:"event" json:"event"`
-	Score          float64            `firestore:"score" json:"score"`
-	Threshold      float64            `firestore:"threshold" json:"threshold"`
-	Contributions  map[string]float64 `firestore:"contributions" json:"contributions"`
-	Route          Route              `firestore:"route" json:"route"`
-	Hops           Hops               `firestore:"hops" json:"hops"`
-	IndexVersion   int                `firestore:"index_version" json:"index_version"`
-	Feedback       *int               `firestore:"feedback" json:"feedback"`
-	Kind           string             `firestore:"kind,omitempty" json:"kind,omitempty"`
-	RequirementFit []RequirementFit   `firestore:"requirement_fit,omitempty" json:"requirement_fit,omitempty"`
+	ID            string             `firestore:"-" json:"id"`
+	SubID         string             `firestore:"sub_id" json:"sub_id"`
+	OwnerUID      string             `firestore:"owner_uid" json:"owner_uid"`
+	EventID       string             `firestore:"event_id" json:"event_id"`
+	Event         DeliveryEvent      `firestore:"event" json:"event"`
+	Score         float64            `firestore:"score" json:"score"`
+	Threshold     float64            `firestore:"threshold" json:"threshold"`
+	Contributions map[string]float64 `firestore:"contributions" json:"contributions"`
+	Route         Route              `firestore:"route" json:"route"`
+	Hops          Hops               `firestore:"hops" json:"hops"`
+	IndexVersion  int                `firestore:"index_version" json:"index_version"`
+	Feedback      *int               `firestore:"feedback" json:"feedback"`
+	Kind          string             `firestore:"kind,omitempty" json:"kind,omitempty"`
+	// Signals are what a kind hiring_soon Delivery lists (JR-22).
+	Signals        []DeliverySignal `firestore:"signals,omitempty" json:"signals,omitempty"`
+	RequirementFit []RequirementFit `firestore:"requirement_fit,omitempty" json:"requirement_fit,omitempty"`
 	// ClosedAt is set when ingest reports the job closed (lifecycle closed).
 	ClosedAt  *time.Time `firestore:"closed_at,omitempty" json:"closed_at,omitempty"`
 	Sandbox   bool       `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
 	ExpiresAt *time.Time `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+}
+
+// DeliverySignal is one company signal behind a hiring_soon Delivery.
+type DeliverySignal struct {
+	Type        string `firestore:"type" json:"type"`
+	Source      string `firestore:"source" json:"source"`
+	EvidenceURL string `firestore:"evidence_url,omitempty" json:"evidence_url,omitempty"`
+	At          string `firestore:"at" json:"at"`
 }
 
 // RequirementFit pairs one job requirement with the CV bullet closest to it.
