@@ -1,0 +1,168 @@
+package core_test
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
+)
+
+func code(err error) string {
+	var ce *core.Error
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return ""
+}
+
+func readyTailoring(t *testing.T, e *testutil.Env, status string) {
+	t.Helper()
+	err := e.Store.CreateTailoring(ctx, store.Tailoring{ID: store.UserDocID("alice", "ev1"), UID: "alice", EventID: "ev1",
+		Status: status, Bullets: []store.TailoredBullet{{BulletID: "b1", Original: "x"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type jobArchive struct {
+	EventID      string   `json:"event_id"`
+	Title        string   `json:"title"`
+	Company      string   `json:"company"`
+	Text         string   `json:"text"`
+	Requirements []string `json:"requirements"`
+}
+
+func TestJobMatchesWriteTextArchive(t *testing.T) {
+	e := testutil.New()
+	info := job("grad", "Go", "SQL")
+	info.Company = &struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}{"acme", "Acme"}
+	m := e.Matches("job1", testutil.RandUnit(7), e.Clock.Now(), nil)
+	m.Event.JobInfo, m.Event.Text = info, "Build things"
+	if err := e.Core.HandleMatches(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := e.Blob.Get(ctx, "archive/jobs/job1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a jobArchive
+	_ = json.Unmarshal(b, &a)
+	if a.EventID != "job1" || a.Title != m.Event.Title || a.Company != "Acme" || a.Text != "Build things" || len(a.Requirements) != 2 {
+		t.Fatalf("archive %+v", a)
+	}
+	// An edited job republishes with new text and overwrites.
+	m.Event.Text = "Build more"
+	if err := e.Core.HandleMatches(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _ = e.Blob.Get(ctx, "archive/jobs/job1.json")
+	if !strings.Contains(string(b), "Build more") {
+		t.Fatalf("not overwritten: %s", b)
+	}
+	r := e.Matches("res1", testutil.RandUnit(8), e.Clock.Now(), nil)
+	if err := e.Core.HandleMatches(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if ks := e.Blob.Keys("archive/jobs/res1"); len(ks) != 0 {
+		t.Fatalf("research event archived: %v", ks)
+	}
+}
+
+func TestPasteWritesTextArchive(t *testing.T) {
+	e := testutil.New()
+	id, err := e.Core.PasteJob(ctx, "alice", core.PasteInput{Title: "SRE", Company: "Acme", Text: "Run things."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := e.Blob.Get(ctx, "archive/jobs/"+id+".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a jobArchive
+	_ = json.Unmarshal(b, &a)
+	if a.Title != "SRE" || a.Company != "Acme" || a.Text != "SRE\nRun things." || a.Requirements == nil {
+		t.Fatalf("archive %+v", a)
+	}
+}
+
+func TestRenderTailoringValidation(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.GetTailoring(ctx, "alice", "ev1"); code(err) != "not_found" {
+		t.Fatalf("get: %v", err)
+	}
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+		t.Fatalf("render missing: %v", err)
+	}
+	readyTailoring(t, e, "pending")
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "invalid" {
+		t.Fatalf("not ready: %v", err)
+	}
+	e = testutil.New()
+	readyTailoring(t, e, "ready")
+	for _, c := range []map[string]int{{"nope": 1}, {"b1": 5}, {"b1": -1}} {
+		if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", c); code(err) != "invalid" {
+			t.Fatalf("%v: %v", c, err)
+		}
+	}
+	if len(e.Render.Calls) != 0 {
+		t.Fatal("renderer called for invalid choices")
+	}
+	e.Render.Err = tailor.ErrNotFound
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+		t.Fatalf("tailor 404: %v", err)
+	}
+	e.Render.Err = errors.Join(tailor.ErrInvalid, errors.New("bad"))
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "invalid" {
+		t.Fatalf("tailor 400: %v", err)
+	}
+}
+
+func TestRenderTailoringStoresPDFPrivately(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	readyTailoring(t, e, "ready")
+	e.Render.Pages, e.Render.Overflow, e.Render.PDF = 2, 3, []byte("%PDF-x")
+	res, err := e.Core.RenderTailoring(ctx, "alice", "ev1", map[string]int{"b1": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Pages != 2 || res.OverflowLines != 3 || !strings.HasPrefix(res.PDFURL, "mem://private/alice/tailored/ev1.pdf") {
+		t.Fatalf("%+v", res)
+	}
+	b, _, err := e.Blob.Get(ctx, "private/alice/tailored/ev1.pdf")
+	if err != nil || string(b) != "%PDF-x" {
+		t.Fatalf("pdf %q %v", b, err)
+	}
+	if c := e.Render.Calls[0]; c.UID != "alice" || c.EventID != "ev1" || c.Choices["b1"] != 2 {
+		t.Fatalf("call %+v", c)
+	}
+}
+
+func TestRenderTailoringDeleteRace(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	readyTailoring(t, e, "ready")
+	e.Render.During = func() {
+		if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+		t.Fatalf("got %v", err)
+	}
+	if ks := e.Blob.Keys("private/alice/"); len(ks) != 0 {
+		t.Fatalf("left behind: %v", ks)
+	}
+}

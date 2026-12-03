@@ -6,12 +6,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const base = process.env.BASE ?? "http://localhost:5173/mock.html";
 const out = process.env.OUT ?? "qa/out";
 mkdirSync(out, { recursive: true });
-const sizes = [[1440, 900], [1100, 800], [768, 1024], [390, 844]];
+// SIZES=1440x900,1916x1032 and ONLY=jobs,queue narrow a run.
+const sizes = (process.env.SIZES ?? "1440x900,1100x800,768x1024,390x844").split(",").map((s) => s.split("x").map(Number));
 // Views are hash routes (#/inspect, #/lab, #/briefing); "sandbox" clicks through from the public demo.
 const views = [
   ["steer", "owner", ""], ["inspect", "owner", "#/inspect"], ["lab", "owner", "#/lab"], ["briefing", "owner", "#/briefing"],
   ["public-demo", "public", ""], ["public-sandbox", "public", "sandbox"], ["public-lab", "public", "#/lab"],
-];
+  ["jobs-tailor", "owner", "#/jobs"], ["jobs-fit", "owner", "fit"], ["search", "owner", "#/search"], ["queue", "owner", "#/queue"], ["profile", "owner", "#/profile"], ["public-jobs", "public", "#/jobs"],
+].filter(([n]) => !process.env.ONLY || process.env.ONLY.split(",").includes(n));
 const themes = (process.env.THEMES ?? "light,dark").split(",");
 
 const browser = await chromium.launch({ channel: "chrome" });
@@ -25,6 +27,7 @@ for (const theme of themes) for (const [w, h] of sizes) for (const [name, as, ta
   await page.addInitScript(() => sessionStorage.setItem("wl-seen", "1"));
   await page.goto(`${base}?as=${as}&theme=${theme}${tab && tab.startsWith("#") ? tab : ""}`);
   await page.waitForSelector("header");
+  if (tab === "fit") { await page.evaluate(() => { location.hash = "#/jobs"; }); await page.waitForTimeout(900); await page.getByRole("tab", { name: "Fit to your CV" }).click(); }
   if (tab === "sandbox") { await page.getByRole("button", { name: "Start a sandbox" }).first().click(); }
   if (name === "briefing") { await page.getByRole("button", { name: "Write a briefing" }).click(); await page.waitForTimeout(1200); }
   await page.waitForTimeout(700);

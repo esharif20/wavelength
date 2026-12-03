@@ -6,7 +6,8 @@ import { Briefing } from "./components/Briefing";
 import { Lab } from "./components/Lab";
 import { Onboarding, useActiveSubscription } from "./components/Account";
 import { BottomNav, TopBar } from "./components/shell/Shell";
-import { useRoute, type View } from "./lib/route";
+import { radarOf, useRoute, type View } from "./lib/route";
+import { JobRadar } from "./components/jobs/JobRadar";
 import { DemoWorkbench, LiveWorkbench, useWorkbench } from "./lib/workbench";
 
 /** First visit only: the four panels rise in, staggered 60 ms. Later visits and reduced motion skip it. */
@@ -32,7 +33,8 @@ export function App() {
   useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); }, [route.view]);
 
   let content: ReactNode;
-  if (route.view === "lab") content = <Lab />;
+  if (radarOf(route.view) === "job") content = <JobRadar view={route.view} arg={route.arg} />;
+  else if (route.view === "lab") content = <Lab />;
   else if (active.kind === "loading") content = <LoadingBench />;
   else if (active.kind === "ready") content = <LiveWorkbench sub={active.sub}><ViewFor view={route.view} arg={route.arg} /></LiveWorkbench>;
   else if (active.kind === "none" && active.reason === "owner-empty") content = <Onboarding active={active} />;

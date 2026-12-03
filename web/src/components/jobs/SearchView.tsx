@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from "react";
+import { age, useLoad } from "../../lib/jobs";
+import { TECH_DIALS, type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
+import type { Weights } from "../../lib/types";
+import { Figure, Segment } from "../bits";
+import { FitRadar } from "../FitRadar";
+import { External, Eye, SearchIcon } from "../shell/Icons";
+import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
+import { ProfileError, SampleLine, useJobs } from "./JobRadar";
+
+const DAYS = ["3", "7", "14"] as const;
+type StageTab = "results" | "dials";
+
+/**
+ * Search: the Steer workbench pointed at jobs. A query and the dials score every recent posting exactly,
+ * including the ones that never reached you, with the bar gap or the rule that removed them.
+ */
+export function SearchView() {
+  const { api, profile, sample } = useJobs();
+  const p = profile.state === "ready" ? profile.data : null;
+  const [text, setText] = useState("");
+  const [days, setDays] = useState<(typeof DAYS)[number]>("7");
+  const [w, setW] = useState<Weights>({});
+  const wRef = useRef(w);
+  wRef.current = w;
+  const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string }>({ state: "idle" });
+  const [sel, setSel] = useState<string | null>(null);
+  const [tab, setTab] = useState<StageTab>("results");
+  const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
+  const seq = useRef(0);
+
+  const run = async (q = text, d = days, weights = wRef.current) => {
+    const n = ++seq.current;
+    setRes((r) => ({ ...r, state: "loading" }));
+    try {
+      const data = await api.search({ text: q, weights, days: Number(d) });
+      // Only the newest request may land; an older, slower one must not overwrite it.
+      if (n === seq.current) { setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
+    } catch (e) {
+      if (n === seq.current) setRes({ state: "error", message: e instanceof Error ? e.message : "Search failed." });
+    }
+  };
+  // Start from the target role, so the page has something to show.
+  useEffect(() => {
+    if (!p || res.state !== "idle") return;
+    setText(p.target_role); setW(p.weights); wRef.current = p.weights;
+    void run(p.target_role, days, p.weights);
+  }, [p]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (profile.state === "error") return <ProfileError load={profile} />;
+  const [asking, setAsking] = useState<MarketSkill | null>(null);
+  // A market skill narrows the results to the postings asking for it.
+  const all = res.data?.results ?? [];
+  const hits = asking ? all.filter((h) => asking.event_ids.includes(h.event_id)) : all;
+  const current = hits.find((h) => h.event_id === sel) ?? null;
+  const missed = hits.filter((h) => h.outcome !== "above_bar").length;
+
+  return (
+    <div className="bench">
+      <Panel area="a-list" title="Search jobs" titleId="search-title">
+        <SampleLine />
+        <div className="scroll flex flex-1 flex-col">
+          <form className="flex flex-col gap-3 p-4" role="search" aria-label="Search jobs" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+            <label htmlFor="job-q" className="t-label">What are you looking for?</label>
+            <textarea id="job-q" rows={3} value={text} onChange={(e) => setText(e.target.value)} className="field t-body resize-none"
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
+            <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(text, v as typeof days); }}
+              items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
+            <button type="submit" className="btn primary t-tab self-start" disabled={res.state === "loading"}><SearchIcon />Search</button>
+          </form>
+          <Sweep activity={activity} reload={reloadActivity} />
+        </div>
+      </Panel>
+
+      <section aria-label="Search stage" className="panel a-stage relative overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
+          <IsoGrid />
+          <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
+            <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={setTab}
+              tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }]} />
+            <p className="t-meta m-0" aria-live="polite">
+              {res.state === "loading" ? "Scoring." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}</> : null}
+            </p>
+            {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
+          </div>
+          <div {...tabPanelProps("search", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            {tab === "dials" ? (
+              <div className="mx-auto max-w-[560px]">
+                <FitRadar concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => void run(text, days, wRef.current)} />
+                <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
+              </div>
+            ) : res.state === "error" ? <p role="alert" className="t-body text-fault">Couldn't search: {res.message}</p>
+              : <Results hits={hits} sel={sel} onSelect={setSel} />}
+          </div>
+        </div>
+      </section>
+
+      <SearchDetails hit={current} />
+      <MarketDock onSkill={(m) => { setAsking(m); setTab("results"); }} sample={sample} />
+    </div>
+  );
+}
+
+export function outcomeText(h: Judged): string {
+  if (h.outcome === "delivered") return "Reached you";
+  if (h.outcome === "above_bar") return "Above your bar";
+  if (h.outcome === "below_bar") return `Below bar by ${Math.abs(h.gap).toFixed(2)}`;
+  if (h.outcome === "closed") return "Closed";
+  return `Removed: ${h.rule ?? "rule"}`;
+}
+const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
+
+function Results({ hits, sel, onSelect }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void }) {
+  if (hits.length === 0) return <p className="t-meta">No postings in that window.</p>;
+  return (
+    <table className="dtable bg-panel">
+      <caption className="sr-only">Search results, best score first</caption>
+      <thead><tr><th scope="col" className="r">Score</th><th scope="col">Job</th><th scope="col">What happened</th></tr></thead>
+      <tbody>
+        {hits.map((h) => (
+          <tr key={h.event_id} data-selected={h.event_id === sel}>
+            <td className="r t-data">{h.score.toFixed(2)}</td>
+            <td className="t-body whitespace-normal">
+              <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
+                <span className="font-semibold text-ink-strong">{h.title}</span>
+              </button>
+              <span className="t-meta"> · {h.company.name} · {age(h.published_at)}</span>
+            </td>
+            <td><span className={`pill t-label ${outcomePill(h)}`}>{outcomeText(h)}</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function SearchDetails({ hit }: { hit: SearchHit | null }) {
+  const { api, sample } = useJobs();
+  const [watch, setWatch] = useState<{ id?: string; state: "idle" | "busy" | "done" | "error"; msg?: string }>({ state: "idle" });
+  useEffect(() => setWatch({ state: "idle" }), [hit?.event_id]);
+  const co = hit?.company;
+  const doWatch = async () => {
+    if (!co) return;
+    setWatch({ state: "busy" });
+    try { await api.watchCompany(co.id); setWatch({ id: co.id, state: "done" }); }
+    catch (e) { setWatch({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
+  };
+  return (
+    <Panel area="a-details" title="Result" titleId="result-title">
+      <div className="scroll flex flex-1 flex-col gap-3 p-4">
+        {!hit ? <p className="t-meta m-0">Pick a result to see its score.</p> : (
+          <div key={hit.event_id} className="swap-in flex flex-col gap-3">
+            <h3 className="t-body m-0 font-semibold text-ink-strong">{hit.title}<span className="t-meta font-normal"> · {co?.name}</span></h3>
+            <p className="t-data m-0 text-ink-strong" aria-label={`Score ${hit.score.toFixed(3)}, bar ${hit.bar.toFixed(2)}`}>
+              <Figure value={hit.score} decimals={3} className="text-[22px]" />
+              <span className="t-meta"> bar {hit.bar.toFixed(2)} · {hit.gap >= 0 ? "+" : "−"}{Math.abs(hit.gap).toFixed(3)}</span>
+            </p>
+            <span className="relative block h-[6px] bg-tint" aria-hidden="true">
+              <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, hit.score)) * 100}%`, background: hit.gap >= 0 ? "var(--match)" : "var(--ink-faint)" }} />
+              <span className="absolute -top-1 block h-[14px] w-[2px] bg-ink-strong" style={{ left: `${hit.bar * 100}%` }} />
+            </span>
+            {hit.skills && hit.skills.length > 0 && (
+              <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Skills asked">
+                {hit.skills.map((k) => <li key={k} className="pill below t-data">{k}</li>)}
+              </ul>
+            )}
+            <div className="border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+              <span className={`pill t-label ${outcomePill(hit)}`}>{outcomeText(hit)}</span>
+              <p className="t-meta m-0 mt-2">
+                {hit.outcome === "above_bar" ? "This search scores it over your bar."
+                  : hit.outcome === "below_bar" ? `This search scores it under your bar of ${hit.bar.toFixed(2)}.`
+                  : hit.outcome === "closed" ? "The posting has closed."
+                  : `The router's hard rule "${hit.rule}" removed it before scoring, so it never reached you.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {co?.id && (watch.state === "done" && watch.id === co.id
+                ? <span className="pill match t-label"><Eye size={12} />Watching</span>
+                : <button type="button" className="btn primary t-tab" onClick={() => void doWatch()} disabled={watch.state === "busy"}><Eye />Watch this</button>)}
+              <a className="btn ghost t-tab no-underline" href={hit.url} target="_blank" rel="noreferrer">Posting <External /></a>
+            </div>
+            <p className="t-meta m-0" role="status">
+              {watch.state === "done" ? `Watching ${co?.name}: its job board is now checked on every sweep.` : watch.state === "error" ? <span className="text-fault">{watch.msg}</span> : null}
+            </p>
+            {sample && <SampleNote>Sample scores</SampleNote>}
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/** Ingest's sweep: when each source was last checked, what it found, and a countdown to the next check. */
+export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoad<Activity>>[0]; reload(): void }) {
+  const { api, sample } = useJobs();
+  const [now, setNow] = useState(Date.now());
+  const [check, setCheck] = useState<{ state: "idle" | "busy" | "done" | "error"; msg?: string; until?: number }>({ state: "idle" });
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  const sources = activity.state === "ready" ? activity.data.sources : [];
+  const next = sources.map((s) => (s.next_due ? Date.parse(s.next_due) : Infinity)).reduce((a, b) => Math.min(a, b), Infinity);
+  const cooling = check.until !== undefined && check.until > now;
+  const doCheck = async () => {
+    setCheck({ state: "busy" });
+    // The api allows one check per 5 minutes; the button counts that down rather than asking again.
+    try { await api.checkNow(); setCheck({ state: "done", until: Date.now() + 5 * 60e3 }); reload(); }
+    catch (e) { setCheck({ state: "error", msg: e instanceof Error ? e.message : "Check failed." }); }
+  };
+  return (
+    <section aria-labelledby="sweep-title" className="mt-auto border-t" style={{ borderColor: "var(--line-soft)" }}>
+      <div className="flex items-center gap-2 px-4 pb-1 pt-3">
+        <h3 id="sweep-title" className="t-label m-0 text-ink-strong">Sweep</h3>
+        {Number.isFinite(next) && <span className="t-meta" aria-label="Next check">next in <span className="t-num">{countdown(next - now)}</span></span>}
+        {!sample && (
+          <button type="button" className="btn ghost t-tab ml-auto" onClick={() => void doCheck()} disabled={check.state === "busy" || cooling}>
+            {check.state === "busy" ? "Checking…" : "Check now"}
+          </button>
+        )}
+      </div>
+      <p className="t-meta m-0 px-4" role="status">
+        {check.state === "done" ? (cooling ? `Checked. Again in ${countdown(check.until! - now)}.` : "Checked.") : check.state === "error" ? <span className="text-fault">{check.msg}</span> : null}
+      </p>
+      {activity.state === "error" && <p className="t-meta m-0 px-4 text-fault">Sweep status unavailable: {activity.message}</p>}
+      <table className="dtable">
+        <caption className="sr-only">Job sources</caption>
+        <thead><tr><th scope="col">Source</th><th scope="col">Checked</th><th scope="col" className="r">Found</th></tr></thead>
+        <tbody>
+          {sources.map((s) => (
+            <tr key={s.id}>
+              <td className="t-meta max-w-[140px] truncate text-ink" title={s.id}>{sourceName(s.id)}</td>
+              <td className="t-meta">{s.last_check ? age(s.last_check, now) : "never"}</td>
+              <td className="r t-data">{s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "published" ? <span className="text-match-text">{s.published} new</span> : <span className="text-soft">same</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+const ATS: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", hn: "HN" };
+/** "greenhouse:ferrous-labs" reads as "Greenhouse · ferrous-labs". */
+const sourceName = (id: string) => { const [a, ...b] = id.split(":"); return b.length ? `${ATS[a] ?? a} · ${b.join(":")}` : ATS[a] ?? a; };
+
+const countdown = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** Skills the market asks for: by companies asking, repeats, and whether your CV covers each. */
+function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sample: boolean }) {
+  const { api } = useJobs();
+  const [scope, setScope] = useState<MarketScope>("seen");
+  const [market] = useLoad<Market>((a) => a.market(scope), api, scope);
+  const skills = market.state === "ready" ? market.data.skills : [];
+  const top = Math.max(1, ...skills.map((s) => s.companies));
+  return (
+    <Panel area="a-dock" title="Market" titleId="market-title"
+      actions={<>
+        {sample && <SampleNote>Sample jobs</SampleNote>}
+        <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
+          items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
+      </>}>
+      <div className="scroll flex-1" tabIndex={0} aria-label="Skills table">
+        {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
+        {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
+        {skills.length > 0 && (
+          <table className="dtable">
+            <caption className="sr-only">Skills by companies asking. Pick one to search for the jobs asking.</caption>
+            <thead><tr><th scope="col">Skill</th><th scope="col">Companies asking</th><th scope="col" className="r">Postings</th><th scope="col">Your CV</th></tr></thead>
+            <tbody>
+              {skills.map((s) => (
+                <tr key={s.skill}>
+                  <td><button type="button" className="linkbtn t-body font-semibold" onClick={() => onSkill(s)} aria-label={`Show the ${s.jobs} jobs asking for ${s.skill}`}>{s.skill}</button></td>
+                  <td className="w-[40%]">
+                    <span className="flex items-center gap-2">
+                      <span className="block h-[6px] flex-1 bg-tint" aria-hidden="true"><span className="block h-full" style={{ width: `${(s.companies / top) * 100}%`, background: s.covered ? "var(--match)" : "var(--primary)" }} /></span>
+                      <span className="t-data w-6 text-right">{s.companies}</span>
+                    </span>
+                  </td>
+                  <td className="r t-data">{s.jobs}{s.repeat && <span className="pill below t-label ml-2" title="Asked by two or more companies">repeat</span>}</td>
+                  <td><span className={`pill t-label ${s.covered ? "match" : "below"}`}>{s.covered ? "Covered" : "Not covered"}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </Panel>
+  );
+}

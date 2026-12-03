@@ -1,0 +1,54 @@
+import type { Call } from "./api";
+import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Weights } from "./types";
+
+/** The Job Radar REST surface from the M5 contract. The sample store implements the same interface. */
+export interface JobsApi {
+  uploadCv(tex: string): Promise<Profile>;
+  getProfile(): Promise<Profile>;
+  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
+  deleteProfile(): Promise<void>;
+  /** `within` (24h|3d|7d) is asked of the Lead; the contract's inbox covers 24 h, and the UI filters what comes back. */
+  inbox(within?: string): Promise<Inbox>;
+  paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
+  setApplication(eventId: string, b: { state: AppState; skip_reason?: SkipReason }): Promise<Application>;
+  applications(): Promise<ApplicationRow[]>;
+  tailoring(eventId: string): Promise<Tailoring>;
+  render(eventId: string, choices: Record<string, number>): Promise<RenderResult>;
+  /** GET /profile/cv (lane profile): the stored .tex, for the editor's source view. */
+  cvSource(): Promise<string>;
+  /** JR-20: recent job events with their outcome, plus the sources' sweep status. */
+  activity(): Promise<Activity>;
+  /** JR-20: exact scores for a query over the last `days` of jobs, with outcomes. */
+  search(b: SearchRequest): Promise<SearchResult>;
+  /** JR-20: owner-only ingest tick, at most one per 5 minutes. */
+  checkNow(): Promise<CheckNow>;
+  /** Not in the contract yet (asked of the Lead): add a company to the ones ingest polls for me. */
+  watchCompany(companyId: string): Promise<void>;
+  /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
+  market(scope: MarketScope): Promise<Market>;
+}
+
+const enc = encodeURIComponent;
+
+export function createJobsApi(call: Call): JobsApi {
+  return {
+    uploadCv: (tex) => call("POST", "/profile/cv", { tex }),
+    getProfile: () => call("GET", "/profile"),
+    patchProfile: (b) => call("PATCH", "/profile", b),
+    deleteProfile: () => call("DELETE", "/profile"),
+    inbox: (within) => call("GET", within ? `/inbox?within=${enc(within)}` : "/inbox"),
+    paste: (b) => call("POST", "/jobs/paste", b),
+    setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
+    applications: () => call("GET", "/applications"),
+    tailoring: (id) => call("GET", `/tailorings/${enc(id)}`),
+    render: (id, choices) => call("POST", `/tailorings/${enc(id)}/render`, { choices }),
+    cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
+    activity: () => call("GET", "/activity"),
+    search: (b) => call("POST", "/search", b),
+    checkNow: () => call("POST", "/check-now"),
+    watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
+    market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
+  };
+}
+

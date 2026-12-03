@@ -50,8 +50,11 @@ export interface Api {
   getRun(id: string): Promise<Run>;
 }
 
-export function createApi(getIdentity: () => Identity | Promise<Identity>, base = config.apiUrl): Api {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export type Call = <T>(method: string, path: string, body?: unknown) => Promise<T>;
+
+/** One authenticated JSON request; errors become ApiRequestError with the contract's code. Shared by every client. */
+export function makeCall(getIdentity: () => Identity | Promise<Identity>, base = config.apiUrl): Call {
+  return async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const identity = await getIdentity();
     let res: Response;
     try {
@@ -73,7 +76,11 @@ export function createApi(getIdentity: () => Identity | Promise<Identity>, base 
       throw new ApiRequestError(res.status, err.code ?? "invalid", err.message ?? res.statusText);
     }
     return (await res.json()) as T;
-  }
+  };
+}
+
+export function createApi(getIdentity: () => Identity | Promise<Identity>, base = config.apiUrl): Api {
+  const call = makeCall(getIdentity, base);
 
   return {
     wake: () => call("POST", "/wake"),

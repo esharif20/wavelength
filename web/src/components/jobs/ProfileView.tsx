@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from "react";
+import type { Profile } from "../../lib/jobtypes";
+import { href } from "../../lib/route";
+import { Mark, Scrub } from "../bits";
+import { Arrow, Upload } from "../shell/Icons";
+import { IsoGrid, Panel } from "../shell/Panel";
+import { Dial } from "./Dial";
+import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
+
+export function ProfileView() {
+  const { profile } = useJobs();
+  if (profile.state === "error" && !noProfile(profile)) return <ProfileError load={profile} />;
+  const p = profile.state === "ready" ? profile.data : null;
+  return (
+    <div className="bench no-dock jobs">
+      <Panel area="a-list" title="Your CV" titleId="cv-title">
+        <SampleLine />
+        <div className="scroll flex flex-1 flex-col gap-5 p-4">
+          <Steps p={p} />
+          <UploadBox has={!!p} />
+          {p && <DeleteData />}
+        </div>
+      </Panel>
+      <section aria-label="What we read from your CV" className="panel a-stage relative overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
+          <IsoGrid />
+          <div className="scroll relative z-[1] flex-1 p-4">
+            {p ? <Bullets p={p} /> : <EmptyStage loading={profile.state === "loading"} />}
+          </div>
+        </div>
+      </section>
+      <Panel area="a-details" title="Aim" titleId="aim-title">
+        {p ? <Aim p={p} /> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+      </Panel>
+    </div>
+  );
+}
+
+function Steps({ p }: { p: Profile | null }) {
+  const steps = [
+    ["Upload your CV", !!p],
+    ["Check what we read", !!p && p.bullets.length > 0],
+    ["Set the role you want", !!p && !!p.target_role],
+  ] as const;
+  return (
+    <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Setup">
+      {steps.map(([t, done]) => (
+        <li key={t} className="flex items-center gap-2"><Mark status={done ? "done" : "pending"} size={16} /><span className="t-body">{t}</span></li>
+      ))}
+      {p && <li className="mt-1"><a className="btn primary t-tab no-underline" href={href("jobs")}>Open your inbox <Arrow /></a></li>}
+    </ol>
+  );
+}
+
+function UploadBox({ has }: { has: boolean }) {
+  const { api, setProfile, sample } = useJobs();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [over, setOver] = useState(false);
+  const send = async (file: File | undefined) => {
+    if (!file) return;
+    if (!/\.tex$/i.test(file.name)) { setMsg({ ok: false, text: "That isn't a .tex file. Export your CV's LaTeX source and upload that." }); return; }
+    setBusy(true); setMsg(null);
+    try {
+      const p = await api.uploadCv(await readText(file));
+      setProfile(p);
+      setMsg({ ok: true, text: `Read ${p.bullets.length} bullets from ${file.name}.` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Upload failed." });
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="t-label">{has ? "Replace your CV" : "Upload your CV"}</span>
+      <label className={`dropzone ${over ? "is-over" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); void send(e.dataTransfer.files[0]); }}>
+        <Upload size={20} />
+        <span className="t-body">{busy ? "Reading…" : "Drop a .tex file, or choose one"}</span>
+        <input ref={input} type="file" accept=".tex,text/x-tex" className="sr-only" aria-label="CV file (.tex)" disabled={busy}
+          onChange={(e) => void send(e.target.files?.[0])} />
+      </label>
+      <p className="t-meta m-0">
+        {sample ? "Read in your browser; nothing is sent. " : "Stored privately; only you and the server read it. "}
+        The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.
+      </p>
+      {msg && <p className={`t-meta m-0 ${msg.ok ? "text-match-text" : "text-fault"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
+    </div>
+  );
+}
+
+function DeleteData() {
+  const { api, reloadProfile } = useJobs();
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const del = async () => {
+    setBusy(true); setErr(null);
+    try { await api.deleteProfile(); reloadProfile(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Delete failed."); setBusy(false); }
+  };
+  return (
+    <div className="mt-auto flex flex-col gap-2 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
+      <span className="t-label">Your data</span>
+      {!ask ? (
+        <button type="button" className="btn t-tab self-start" onClick={() => setAsk(true)}>Delete my data</button>
+      ) : (
+        <div role="group" aria-labelledby="del-q" className="flex flex-col gap-2 border p-3" style={{ borderColor: "var(--fault)" }}>
+          <p id="del-q" className="t-body m-0">Delete your CV, profile, applications and tailored PDFs? This can't be undone.</p>
+          <div className="flex gap-2">
+            <button type="button" className="btn stop t-tab" onClick={() => void del()} disabled={busy}>{busy ? "Deleting…" : "Delete everything"}</button>
+            <button type="button" className="btn ghost t-tab" onClick={() => setAsk(false)} disabled={busy}>Keep it</button>
+          </div>
+        </div>
+      )}
+      {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
+    </div>
+  );
+}
+
+function EmptyStage({ loading }: { loading: boolean }) {
+  return (
+    <div className="mx-auto mt-16 max-w-[52ch] border bg-panel p-6" style={{ borderColor: "var(--line)" }}>
+      <h3 className="t-object m-0">{loading ? "Loading your profile" : "No CV yet"}</h3>
+      {!loading && <p className="t-lede mb-0">Upload your CV's .tex source. We pull out each bullet, your skills, seniority and where you can work, then match jobs against them.</p>}
+    </div>
+  );
+}
+
+function Bullets({ p }: { p: Profile }) {
+  const sections = [...new Set(p.bullets.map((b) => b.section))];
+  return (
+    <div className="paper mx-auto max-w-[72ch]">
+      <p className="t-meta m-0">Read from your CV · {p.bullets.length} bullets. Each one is matched against job requirements on its own.</p>
+      {sections.map((s) => (
+        <section key={s} aria-labelledby={`sec-${s}`} className="mt-4">
+          <h3 id={`sec-${s}`} className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
+          <ul className="m-0 mt-2 flex list-disc flex-col gap-2 pl-5">
+            {p.bullets.filter((b) => b.section === s).map((b) => <li key={b.id} className="t-body">{b.text}</li>)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function Aim({ p }: { p: Profile }) {
+  const { api, setProfile } = useJobs();
+  const [role, setRole] = useState(p.target_role);
+  const [stretch, setStretch] = useState(p.stretch);
+  const [cap, setCap] = useState(p.daily_cap);
+  const [saved, setSaved] = useState<string>("");
+  useEffect(() => { setRole(p.target_role); setStretch(p.stretch); setCap(p.daily_cap); }, [p]);
+  const patch = async (b: Parameters<typeof api.patchProfile>[0], what: string) => {
+    setSaved("Saving…");
+    try { const r = await api.patchProfile(b); setProfile(r.profile); setSaved(`${what} saved`); }
+    catch (e) { setSaved(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
+  };
+  const pct = Math.round(stretch * 100);
+  return (
+    <div className="scroll flex flex-1 flex-col gap-5 p-4">
+      <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }}>
+        <label htmlFor="target-role" className="t-label">Target role</label>
+        <div className="flex gap-2">
+          <input id="target-role" className="field min-w-0 flex-1" value={role} onChange={(e) => setRole(e.target.value)}
+            onBlur={() => { if (role.trim() && role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }} placeholder="e.g. ML platform engineer" />
+        </div>
+      </form>
+      <Dial id="stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
+        left="My CV as it is" right={p.target_role || "Target role"}
+        valueText={pct === 0 ? "My CV only" : `${pct}% toward ${p.target_role || "the target"}`} />
+      <p className="t-meta -mt-3 m-0">Matching uses a mix of your CV and the target role. Higher stretch surfaces jobs you are growing into.</p>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+        <span className="t-label" id="cap-label">Jobs per day</span>
+        <Scrub label="Cap" suffix="" value={cap} min={1} max={30} step={1} onChange={(v) => setCap(Math.round(v))} onCommit={(v) => void patch({ daily_cap: Math.round(v) }, "Jobs per day")} />
+      </div>
+      <p className="t-meta m-0" role="status" aria-label="Profile save status">{saved}</p>
+      <dl className="facts">
+        <dt>Seniority</dt><dd>{p.seniority}</dd>
+        <dt>Locations</dt><dd>{p.locations.join(", ") || "not found"}</dd>
+        <dt>Visa</dt><dd>{p.visa_needed ? "needs sponsorship" : "no sponsorship needed"}</dd>
+        <dt>Remote</dt><dd>{p.remote_ok ? "open to remote" : "on site only"}</dd>
+        {p.rules?.seniority_max && <><dt>Up to</dt><dd>{p.rules.seniority_max} roles</dd></>}
+      </dl>
+      <div>
+        <span className="t-label">Skills</span>
+        <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Skills">
+          {p.skills.map((s) => <li key={s} className="pill below t-data">{s}</li>)}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** FileReader rather than File.text(): the latter is missing in some engines (and jsdom). */
+function readText(f: File): Promise<string> {
+  return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => fail(r.error); r.readAsText(f); });
+}

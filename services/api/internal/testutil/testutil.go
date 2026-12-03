@@ -109,6 +109,7 @@ type Env struct {
 	Pub    *Publisher
 	Faults *Faults
 	Parser *Parser
+	Render *Renderer
 	// Events and TailorReq capture events.raw and tailor.requests messages.
 	Events, TailorReq *Publisher
 }
@@ -133,6 +134,42 @@ func (p *Parser) Parse(_ context.Context, tex string) (tailor.Parsed, error) {
 	return p.Default, nil
 }
 
+// RenderCall is one recorded Render call.
+type RenderCall struct {
+	UID, EventID string
+	Choices      map[string]int
+}
+
+// Renderer is a fake tailor /render.
+type Renderer struct {
+	mu    sync.Mutex
+	Calls []RenderCall
+	// PDF, Pages and Overflow are returned when Err is nil; PDF defaults to a
+	// stub.
+	PDF             []byte
+	Pages, Overflow int
+	Err             error
+	// During, if set, runs inside each call (tests of races).
+	During func()
+}
+
+func (r *Renderer) Render(_ context.Context, uid, eventID string, choices map[string]int) ([]byte, int, int, error) {
+	r.mu.Lock()
+	r.Calls = append(r.Calls, RenderCall{uid, eventID, choices})
+	err, during := r.Err, r.During
+	r.mu.Unlock()
+	if during != nil {
+		during()
+	}
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if r.PDF != nil {
+		return r.PDF, r.Pages, r.Overflow, nil
+	}
+	return []byte("%PDF-1.5 fake"), 1, 0, nil
+}
+
 // CVBullets are the fake parser's default bullets.
 var CVBullets = []store.Bullet{
 	{ID: "a1b2c3d4e5f6", Section: "Experience", Text: "Built a Go service handling 2k requests per second"},
@@ -155,6 +192,8 @@ func New() *Env {
 	idx := &index.Writer{Blob: e.Blob, Now: e.Clock.Now}
 	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), Embed: e.Embed, Now: e.Clock.Now}
 	e.Core.Tailor = e.Parser
+	e.Render = &Renderer{}
+	e.Core.Render = e.Render
 	e.Core.Events, e.Core.TailorReq = e.Events, e.TailorReq
 	idx.Drop = e.Core.SandboxExpired
 	e.Lab = &lab.Lab{Store: e.Store, Pub: e.Pub, Faults: e.Faults, Now: e.Clock.Now}

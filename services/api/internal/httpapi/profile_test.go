@@ -16,6 +16,8 @@ func TestAuthProfileRoutesAreOwnerOnly(t *testing.T) {
 	if w := h.do("GET", "/profile", nil, creds{user: "alice"}); w.Code != 404 {
 		t.Fatalf("before upload: %d", w.Code)
 	}
+	_ = h.e.Store.CreateTailoring(ctx, store.Tailoring{ID: store.UserDocID("alice", "ev1"), UID: "alice", EventID: "ev1",
+		Status: "ready", Bullets: []store.TailoredBullet{{BulletID: "b1", Original: "x"}}})
 	routes := []struct {
 		method, path string
 		body         any
@@ -29,6 +31,8 @@ func TestAuthProfileRoutesAreOwnerOnly(t *testing.T) {
 		{"POST", "/jobs/paste", map[string]any{"title": "SRE", "company": "Acme", "text": "Run things."}, 201},
 		{"GET", "/applications", nil, 200},
 		{"POST", "/admin/expire", nil, 200},
+		{"GET", "/tailorings/ev1", nil, 200},
+		{"POST", "/tailorings/ev1/render", map[string]any{"choices": map[string]int{"b1": 2}}, 200},
 		{"DELETE", "/profile", nil, 204}, // last: it removes the profile
 	}
 	for _, rt := range routes {
