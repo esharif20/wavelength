@@ -129,7 +129,7 @@ deploy_service() {
       # One instance: the api's in-process lock is the index writer lock
       # (GH-9 review); a second instance could write a conflicting version.
       # The cover note route streams for up to a few minutes (JR-24).
-      deploy api --port 8000 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 40 --cpu-boost --timeout 300 \
+      deploy api --port 8000 --cpu 1 --memory 1Gi --max-instances 1 --concurrency 40 --cpu-boost --timeout 300 \
         --set-secrets SANDBOX_HMAC_KEY=SANDBOX_HMAC_KEY:latest \
         $(gcs_mount concepts assets/concepts /concepts) \
         $(gcs_mount labout assets/lab-out /lab-out)

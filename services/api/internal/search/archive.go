@@ -236,6 +236,12 @@ func (a *Archive) uncached(names []string) int {
 // fetched fetchParallel at a time. A name deleted since it was listed is
 // left out.
 func (a *Archive) fetchNamed(ctx context.Context, names []string) (map[string]Job, error) {
+	return a.fetch(ctx, names, true)
+}
+
+// fetch is fetchNamed; fill says whether misses are added to the cache
+// (Pack streams a whole day through and must not keep it).
+func (a *Archive) fetch(ctx context.Context, names []string, fill bool) (map[string]Job, error) {
 	out := make(map[string]Job, len(names))
 	var mu sync.Mutex
 	errs := make(chan error, 1)
@@ -270,12 +276,14 @@ func (a *Archive) fetchNamed(ctx context.Context, names []string) (map[string]Jo
 				}
 				return
 			}
-			a.mu.Lock()
-			if a.cache == nil {
-				a.cache = map[string]Job{}
+			if fill {
+				a.mu.Lock()
+				if a.cache == nil {
+					a.cache = map[string]Job{}
+				}
+				a.cache[n] = j
+				a.mu.Unlock()
 			}
-			a.cache[n] = j
-			a.mu.Unlock()
 			mu.Lock()
 			out[n] = j
 			mu.Unlock()
