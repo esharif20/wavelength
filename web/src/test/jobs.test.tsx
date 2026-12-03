@@ -172,7 +172,8 @@ describe("Job workbench", () => {
     // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
     expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
     expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
-    // JR-67: the three CV bullets that back the job.
+    // JR-67: the three CV bullets that back the job, one click away (spaceship-gap #4).
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /More reasons and evidence/ }));
     expect(within(whyPanel).getByRole("list", { name: "Your strongest evidence" }).children).toHaveLength(3);
     await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
     const sum = await within(whyPanel).findByLabelText(/^Score \d/);
