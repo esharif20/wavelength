@@ -100,6 +100,8 @@ deploy_service() {
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
       ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|MATCHERS=${m}"
       ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
+      # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
+      ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
       # One instance: the api's in-process lock is the index writer lock
       # (GH-9 review); a second instance could write a conflicting version.

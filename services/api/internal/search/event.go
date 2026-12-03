@@ -1,0 +1,59 @@
+package search
+
+import (
+	"encoding/json"
+	"strconv"
+)
+
+// JobFromEvent reads an events.embedded payload (schemas/event.json). ok is
+// false for research Events, which the archive does not keep. Attrs use
+// the router's names and encoding, so Removed sees what the matcher saw.
+func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
+	var e struct {
+		EventID     string    `json:"event_id"`
+		Kind        string    `json:"kind"`
+		Lifecycle   string    `json:"lifecycle"`
+		Title       string    `json:"title"`
+		URL         string    `json:"url"`
+		PublishedAt string    `json:"published_at"`
+		Vector      []float64 `json:"vector"`
+		Company     *Company  `json:"company"`
+		Location    *struct {
+			Country *string `json:"country"`
+		} `json:"location"`
+		Seniority string   `json:"seniority"`
+		Remote    string   `json:"remote"`
+		Sponsor   *bool    `json:"sponsor"`
+		Field     string   `json:"field"`
+		Skills    []string `json:"skills"`
+	}
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return Job{}, false, err
+	}
+	if e.Kind != "job" || e.EventID == "" {
+		return Job{}, false, nil
+	}
+	j = Job{EventID: e.EventID, Title: e.Title, URL: e.URL, PublishedAt: e.PublishedAt,
+		Lifecycle: e.Lifecycle, Skills: e.Skills, Attrs: map[string]string{}}
+	if e.Lifecycle != "closed" {
+		j.Vector = e.Vector
+	}
+	if e.Company != nil {
+		j.Company = *e.Company
+	}
+	put := func(k, v string) {
+		if known(v) {
+			j.Attrs[k] = v
+		}
+	}
+	if e.Location != nil && e.Location.Country != nil {
+		put("country", *e.Location.Country)
+	}
+	put("seniority", e.Seniority)
+	put("remote", e.Remote)
+	put("field", e.Field)
+	if e.Sponsor != nil {
+		put("sponsor", strconv.FormatBool(*e.Sponsor))
+	}
+	return j, true, nil
+}

@@ -81,8 +81,10 @@ topic_pub lab.runs "$(sa api)"
 bucket_role "$(sa ingest)" roles/storage.objectViewer
 topic_pub events.raw "$(sa ingest)"
 project_role "$(sa ingest)" roles/datastore.user
-# api publishes a shortlisted job for tailoring.
+# api publishes a shortlisted job for tailoring, and POST /check-now runs
+# the ingest-tick Scheduler job.
 topic_pub tailor.requests "$(sa api)"
+project_role "$(sa api)" roles/cloudscheduler.jobRunner
 # tailor reads the profile and job, writes tailorings, reads the user's
 # cv.tex and calls Gemini on Vertex AI (no API keys).
 project_role "$(sa tailor)" roles/datastore.user

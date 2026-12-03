@@ -14,6 +14,7 @@ push() { # name topic endpoint [dlq]
 push embedder-push events.raw http://embedder:8001/push
 push router-push events.embedded http://router:8002/push
 push api-matches matches http://api:8000/push/matches matches.dlq
+push api-job-vectors events.embedded http://api:8000/push/job-vectors
 ACK=600 push ingest-lab lab.runs http://ingest:8003/push/lab-run
 ACK=300 push tailor-push tailor.requests http://tailor:8005/push/tailor tailor.dlq
 for d in matches tailor; do
