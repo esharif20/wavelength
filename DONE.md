@@ -1,0 +1,39 @@
+# DONE: Job Radar (M5) and the 2026-12-04 pull-in
+
+Live: https://wavelength-es01.web.app (demo1-ff0f7, europe-west1). All services min-instances 0; only api and briefing public; tailor and latex IAM-only; budget alert 5 GBP.
+
+## Shipped
+| Area | Issues | Key commit |
+|---|---|---|
+| Job sources, events, matching rules, packs, deploy | JR-1..4, 15..21, 20b, 17 | 198b4b9 |
+| Truth guard | JR-9a | 7e44fb1 |
+| Profile, CV, latex service, Gemini tailoring ladder | JR-5..9 | 67ea1e5 |
+| Cover note writer (streamed Gemini, dials, claim check) | JR-24, JR-25 | b78874c |
+| What-if and Taste Mirror | JR-26, JR-28 | 54e3f5d |
+| Deadlines calendar feed | JR-27 | 3cbfb69 |
+| Company signals and hiring soon; company watch | JR-22, JR-29 | 3d8efad |
+| Spaceship feel (sound on by default, word landing, status strip) | JR-23 | 07c14df |
+| Push notifications and installable app | JR-32 | 3cbfb69 |
+| Briefing cold start (weights 81 s -> 1.3 s) | JR-31 | ad8d345 |
+| Job Radar docs, diagram 07 | JR-30 | fa03cc2 |
+
+## Reviews (all findings fixed with a failing test first)
+- JR-5, JR-8 (earlier), JR-9 (8 findings), JR-27/32a (3 findings + 2 checks): .tsf/review/.
+- Integration QA on the local stack: .tsf/review/integration-qa.md; all B and C items fixed.
+
+## Measured
+- Live: match delivered 1.3 s after publish; first cloud tick published 7,882 jobs; warm tick 1.3 s CPU.
+- Cold /search over 12k jobs: 12.8 s -> 0.63 s with day packs (warm 0.24 s).
+- Gemini 3.1 Flash-Lite (eu): claim check caught 15/15 fabrications, passed 86/86 faithful rewrites; tailoring about USD 0.008 per job; cover note first token about 1.2 s, whole note 3-4 s.
+
+## Waiting on the owner
+- Sign in once and try search and paste (the only checks that need the owner's login).
+- Web Push certificate (console only) to switch push on.
+- Cover note cap: keep 16 calls/day, or 40/day with a 4 GBP monthly Gemini ceiling.
+- Yes/no on a Gmail Apps Script for LinkedIn alert emails.
+- Optional Companies House API key (funding signal).
+
+## Known limits
+- The sharded, replicated matchers do not speed up a single user (README says so).
+- A Lab run redelivered after its 600 s ack deadline could replay twice across the two ingest instances.
+- Cloud Run request logs record the calendar feed URL; rotate it if logs are shared.
