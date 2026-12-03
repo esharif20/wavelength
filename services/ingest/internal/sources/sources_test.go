@@ -273,3 +273,37 @@ func TestWorkableKeyKeepsRawRef(t *testing.T) {
 		t.Fatalf("display %q %q", p.Company.Name, p.URL)
 	}
 }
+
+// e2e-live #17: "Full Stack Engineer | Ajax | London" (role first) showed
+// "Full Stack Engineer" as the company and "Ajax" as the title. When the
+// first field reads as a role and the second neither does nor is a place,
+// they are swapped; the usual "Company | Role" order is untouched.
+func TestHNRoleFirstLine(t *testing.T) {
+	body := `{"hits":[
+{"objectID":"1","parent_id":99,"created_at":"2026-12-01T10:00:00Z","comment_text":"Full Stack Engineer | Ajax | London | Full-time<p>more"},
+{"objectID":"2","parent_id":99,"created_at":"2026-12-01T10:00:00Z","comment_text":"Lead Bank | Software Engineer | Remote (US)"},
+{"objectID":"3","parent_id":99,"created_at":"2026-12-01T10:00:00Z","comment_text":"Senior Developer | London, UK | Onsite"},
+{"objectID":"4","parent_id":99,"created_at":"2026-12-01T10:00:00Z","comment_text":"Acme Robotics | Founding Engineer | Berlin"},
+{"objectID":"5","parent_id":99,"created_at":"2026-12-01T10:00:00Z","comment_text":"Backend Engineer | Remote | Full-time"},
+{"objectID":"6","parent_id":99,"created_at":"2026-12-01T10:00:00Z","comment_text":"Data Scientist | Full-time | $150k"}]}`
+	ps, err := ParseHN(strings.NewReader(body), "99", Source{ID: "hn"})
+	if err != nil || len(ps) != 6 {
+		t.Fatalf("%d postings, %v", len(ps), err)
+	}
+	want := [][2]string{{"Ajax", "Full Stack Engineer"}, {"Lead Bank", "Software Engineer"}, {"Senior Developer", "Senior Developer"}, {"Acme Robotics", "Founding Engineer"},
+		// No employer named: never swapped to make a work mode or the terms
+		// the company.
+		{"Backend Engineer", "Backend Engineer"}, {"Data Scientist", "Data Scientist"}}
+	for i, p := range ps {
+		if i == 2 {
+			// No company field at all: left as the poster wrote it.
+			continue
+		}
+		if p.Company.Name != want[i][0] || p.Title != want[i][1] {
+			t.Errorf("post %d: company %q title %q, want %q / %q", i+1, p.Company.Name, p.Title, want[i][0], want[i][1])
+		}
+	}
+	if ps[0].Location.Country == nil {
+		t.Errorf("post 1 location lost: %+v", ps[0].Location)
+	}
+}

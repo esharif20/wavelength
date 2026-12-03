@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
@@ -19,10 +21,6 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
-// ContrastTop is how many of the profile's current top results the phrase
-// is contrasted against.
-const ContrastTop = 50
-
 type Service struct {
 	Core     *core.Service
 	Profiles *search.Profiles
@@ -30,23 +28,28 @@ type Service struct {
 	Embed    search.Embedder
 	// Hide is the eligibility kinds that hide (VERDICT_HIDE_KINDS).
 	Hide verdict.HideKinds
+	// Now is the clock for the verdict cache's age; nil is time.Now.
+	Now func() time.Time
 
-	// verdicts caches the inbox re-judging per owner, keyed by every input
-	// that can change a verdict (rejudgeKey), so a GET /inbox poll does
-	// not re-judge 30 days of deliveries.
+	// verdicts caches the inbox re-judging per owner, keyed by the profile
+	// inputs that can change a verdict (rejudgeKey) and judged again in
+	// full after RecentTTL, so a GET /inbox poll does not re-judge 30 days
+	// of deliveries.
 	mu       sync.Mutex
 	verdicts map[string]cachedVerdicts
 }
 
 type cachedVerdicts struct {
 	key string
+	at  time.Time
 	by  map[string]store.Verdict // event id
 }
 
 // rejudgeKey names one profile version: the subscription's index version
-// (rules, spokes, weights), the avoid list, the facts and skills to learn,
-// and the archive version the vectors and mean came from.
-func rejudgeKey(v search.View, archiveVersion uint64) string {
+// (rules, spokes, weights), the avoid list, and the facts and skills to
+// learn. Not the archive version: it moves on every Put, so while jobs
+// stream in every request re-judged all ~28k jobs, 1.5 s (e2e-live #6).
+func rejudgeKey(v search.View) string {
 	var ids []string
 	for _, a := range v.Profile.Avoid {
 		ids = append(ids, a.ID)
@@ -57,7 +60,7 @@ func rejudgeKey(v search.View, archiveVersion uint64) string {
 	}{v.Profile.Facts, v.Profile.Learn})
 	h := fnv.New64a()
 	h.Write(f)
-	return fmt.Sprintf("%d|%d|%s|%x", v.Sub.IndexVersion, archiveVersion, strings.Join(ids, ","), h.Sum64())
+	return fmt.Sprintf("%d|%s|%x", v.Sub.IndexVersion, strings.Join(ids, ","), h.Sum64())
 }
 
 // Verdicts is core.Service.Verdicts: the current verdict of every
@@ -81,26 +84,50 @@ func (s *Service) Verdicts(ctx context.Context, uid string) (map[string]store.Ve
 // rejudge returns the one verdict (JR-59) for every archived job, for the
 // profile as it is now: an avoid phrase, a facts change or a new rule
 // applies to deliveries already made, not only to new ones.
+//
+// For the same profile, only jobs not judged yet are judged (new
+// arrivals), into a copy, since callers hold the old map. The whole set is
+// judged again once the entry is RecentTTL old, which picks up the moved
+// archive mean and refreshed cards.
 func (s *Service) rejudge(ctx context.Context, uid string, v search.View, jobs []search.Job, mean []float64) map[string]store.Verdict {
-	key := rejudgeKey(v, s.Archive.Version())
+	key, now := rejudgeKey(v), s.now()
 	s.mu.Lock()
-	if c, ok := s.verdicts[uid]; ok && c.key == key {
-		s.mu.Unlock()
-		return c.by
-	}
+	c, ok := s.verdicts[uid]
 	s.mu.Unlock()
+	fresh := ok && c.key == key && now.Sub(c.at) < search.RecentTTL
+	var missing []search.Job
+	if fresh {
+		for _, j := range jobs {
+			if _, ok := c.by[j.EventID]; !ok {
+				missing = append(missing, j)
+			}
+		}
+		if len(missing) == 0 {
+			return c.by
+		}
+	} else {
+		missing, c = jobs, cachedVerdicts{key: key, at: now}
+	}
 	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, s.Hide)
-	by := make(map[string]store.Verdict, len(jobs))
-	for _, j := range jobs {
+	by := make(map[string]store.Verdict, len(c.by)+len(missing))
+	maps.Copy(by, c.by)
+	for _, j := range missing {
 		by[j.EventID] = vj.Judge(j.VerdictJob())
 	}
 	s.mu.Lock()
 	if s.verdicts == nil {
 		s.verdicts = map[string]cachedVerdicts{}
 	}
-	s.verdicts[uid] = cachedVerdicts{key: key, by: by}
+	s.verdicts[uid] = cachedVerdicts{key: key, at: c.at, by: by}
 	s.mu.Unlock()
 	return by
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // Added is the POST /profile/spokes answer.
@@ -110,10 +137,9 @@ type Added struct {
 	Dots     steer.SubDots `json:"dots"`
 }
 
-// Add embeds label and stores normalise(phrase − mean of the profile's top
-// ContrastTop results) as an own spoke. The contrast removes what the
-// owner's top jobs already share, so the spoke moves the ranking towards
-// what the phrase adds rather than towards "jobs like these".
+// Add embeds label and stores it as an own spoke. Its direction is set
+// from the phrase when the profile sub is written (steer.OwnDir, against
+// the CV base and the archive mean), so Add reads no archive scan.
 func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 	label, err := core.SpokeLabel(label)
 	if err != nil {
@@ -133,13 +159,8 @@ func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 	if len(vs) != 1 || len(vs[0]) != vec.Dim {
 		return Added{}, fmt.Errorf("embed: bad vector for spoke")
 	}
-	jobs, err := s.Archive.Recent(ctx, search.RecentDays)
-	if err != nil {
-		return Added{}, err
-	}
-	dir := Contrast(vs[0], TopVectors(jobs, v, ContrastTop))
 	phrase, _ := vec.Normalize(vs[0])
-	sp, sub, err := s.Core.AddSpoke(ctx, uid, label, dir, phrase)
+	sp, sub, err := s.Core.AddSpoke(ctx, uid, label, phrase, phrase)
 	if err != nil {
 		return Added{}, err
 	}
@@ -163,46 +184,6 @@ func (s *Service) AddAvoid(ctx context.Context, uid, label string) (store.Spoke,
 	}
 	phrase, _ := vec.Normalize(vs[0])
 	return s.Core.AddAvoid(ctx, uid, label, phrase)
-}
-
-// TopVectors are the vectors of the n best open jobs for the profile as it
-// stands (steered, rules applied, posted within RecentDays or undated).
-func TopVectors(jobs []search.Job, v search.View, n int) [][]float64 {
-	type scored struct {
-		v     []float64
-		score float64
-	}
-	var xs []scored
-	for _, r := range jobs {
-		if r.Lifecycle == "closed" || len(r.Vector) != len(v.Vector) || search.JunkTitle(r.Title) {
-			continue
-		}
-		if search.Removed(v.Sub.Rules, search.Retag(r.Title, r.Attrs)) != "" {
-			continue
-		}
-		xs = append(xs, scored{r.Vector, vec.Dot(r.Vector, v.Vector)})
-	}
-	sort.SliceStable(xs, func(i, k int) bool { return xs[i].score > xs[k].score })
-	out := make([][]float64, 0, n)
-	for i := 0; i < len(xs) && i < n; i++ {
-		out = append(out, xs[i].v)
-	}
-	return out
-}
-
-// Contrast is normalise(phrase − mean(top)); with no top results it is the
-// phrase itself.
-func Contrast(phrase []float64, top [][]float64) []float64 {
-	d := append([]float64(nil), phrase...)
-	if len(top) > 0 {
-		for _, t := range top {
-			for i := range d {
-				d[i] -= t[i] / float64(len(top))
-			}
-		}
-	}
-	u, _ := vec.Normalize(d)
-	return u
 }
 
 // Delete removes an own spoke.

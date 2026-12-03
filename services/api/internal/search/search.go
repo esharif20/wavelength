@@ -77,7 +77,7 @@ func notFound(msg string) error { return &core.Error{Code: "not_found", Message:
 func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 	prof, err := p.Store.GetProfile(ctx, uid)
 	if errors.Is(err, store.ErrNotFound) {
-		return View{}, notFound("no profile: upload a CV first")
+		return View{}, core.ErrNoProfile
 	}
 	if err != nil {
 		return View{}, err
@@ -428,7 +428,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
-	for _, r := range RankJudged(jobs, qv, v.Sub.Threshold, vj) {
+	for _, r := range dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now) {
 		if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
 			if res.HiddenBy == nil {
 				res.HiddenBy = map[string]int{}

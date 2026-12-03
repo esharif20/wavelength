@@ -93,11 +93,12 @@ func TestJobsRoutesOwnerOnly(t *testing.T) {
 		{"POST", "/admin/pack-jobs", nil},
 		{"POST", "/profile/fill?dry_run=1", nil},
 	}
-	// Before a CV: not found (packing needs no profile). Sandbox:
+	// Before a CV: not found, except the reads that answer an empty 200
+	// (e2e-live #25) and packing, which needs no profile. Sandbox:
 	// forbidden. Not signed in: 401.
 	for _, rt := range routes {
 		want := 404
-		if rt.path == "/admin/pack-jobs" {
+		if rt.path == "/admin/pack-jobs" || rt.method == "GET" && (rt.path == "/activity" || rt.path == "/market") {
 			want = 200
 		}
 		if w := h.do(rt.method, rt.path, rt.body, creds{user: "alice"}); w.Code != want {
@@ -550,5 +551,21 @@ func TestCountsFromOneSource(t *testing.T) {
 	h.mustJSON(h.do("GET", "/inbox", nil, creds{user: "alice"}), 200, &in)
 	if len(in.Top) != 1 || in.Top[0].EventID != "fillup" || in.Below.Count != 0 || math.Abs(in.Top[0].Score-0.9) > 1e-6 {
 		t.Fatalf("inbox %+v", in)
+	}
+}
+
+// e2e-live #25: a fresh account (no CV yet) gets an empty 200 from the
+// inbox, activity, the summary and market, not a 404 each. /profile stays
+// 404 not_found: it is the web's "upload a CV" signal.
+func TestFreshAccountReadsAreEmpty(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	for _, path := range []string{"/inbox", "/activity", "/activity/summary", "/market"} {
+		w := h.do("GET", path, nil, creds{user: "bob"})
+		if w.Code != 200 || strings.Contains(w.Body.String(), "null") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if w := h.do("GET", "/profile", nil, creds{user: "bob"}); w.Code != 404 {
+		t.Errorf("/profile: %d", w.Code)
 	}
 }

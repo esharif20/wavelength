@@ -94,7 +94,8 @@ func TestMarketScopesAndCoverage(t *testing.T) {
 	if _, err := s.Market(ctx, "alice", "everything"); !errors.As(err, &ce) || ce.Code != "invalid" {
 		t.Fatalf("bad scope: %v", err)
 	}
-	if _, err := s.Market(ctx, "bob", ""); !errors.As(err, &ce) || ce.Code != "not_found" {
-		t.Fatalf("no profile: %v", err)
+	// No CV yet: an empty answer, not an error (e2e-live #25).
+	if r, err := s.Market(ctx, "bob", ""); err != nil || r.Jobs != 0 || r.Skills == nil {
+		t.Fatalf("no profile: %+v %v", r, err)
 	}
 }

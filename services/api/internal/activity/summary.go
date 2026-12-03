@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -32,12 +33,15 @@ const RuleJunkTitle = "junk_title"
 // Summary computes today's funnel against the profile as search judges it.
 func (s *Service) Summary(ctx context.Context, uid string) (Summary, error) {
 	v, err := s.Profiles.Load(ctx, uid)
-	if err != nil {
-		return Summary{}, err
-	}
 	now := s.Now().UTC()
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	out := Summary{Day: day.Format("2006-01-02"), RemovedByReason: map[string]int{}}
+	if errors.Is(err, core.ErrNoProfile) {
+		return out, nil // no CV yet: an empty funnel (e2e-live #25)
+	}
+	if err != nil {
+		return out, err
+	}
 	// The shared RecentDays scan (search, the inbox dots): it holds the
 	// fill jobs delivered today, and a 1-day scan would be a second scan.
 	jobs, err := s.Archive.Recent(ctx, search.RecentDays)
