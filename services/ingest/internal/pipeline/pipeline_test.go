@@ -196,6 +196,42 @@ func tax(t *testing.T) *skills.Taxonomy {
 // company name) changed with the same content goes out once as
 // "refreshed", which the api applies to what the owner already has
 // without treating the job as new.
+// Location came late to the archive (search places, 2026-12-03): a job
+// stored before ingest kept it goes out once as "refreshed" with its
+// location on the next poll, same id and canonical key, and never again.
+// No bulk republish: each board's own poll carries it.
+func TestStoredWithoutLocationIsRefreshedOnce(t *testing.T) {
+	ctx := context.Background()
+	pl, pub, st := newPL()
+	p := ghPosting("1", "Backend Engineer", "Build payments")
+	run(t, pl, gh, true, p)
+	first := pub.take()[0]
+	// As an ingest before this change stored it.
+	old, _ := st.Get(ctx, []string{first.EventID})
+	s := old[first.EventID]
+	s.LocVersion, s.Location = 0, ""
+	if err := st.Put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	run(t, pl, gh, true, p)
+	got := pub.take()
+	if len(got) != 1 || got[0].Lifecycle != "refreshed" || got[0].EventID != first.EventID ||
+		got[0].CanonicalKey != first.CanonicalKey || got[0].Location.City == nil || *got[0].Location.City != "London" {
+		t.Fatalf("refresh %+v", got)
+	}
+	if run(t, pl, gh, true, p); len(pub.take()) != 0 {
+		t.Fatal("refreshed twice")
+	}
+	// A posting with no location at all is never refreshed for it.
+	q := ghPosting("2", "Data Engineer", "Build pipelines")
+	q.Location = jobs.Location{}
+	run(t, pl, gh, true, p, q)
+	pub.take()
+	if run(t, pl, gh, true, p, q); len(pub.take()) != 0 {
+		t.Fatal("no-location posting refreshed")
+	}
+}
+
 func TestCardChangeIsRefreshedOnce(t *testing.T) {
 	pl, pub, _ := newPL()
 	old := ghPosting("1", "Backend Engineer", "Build payments")

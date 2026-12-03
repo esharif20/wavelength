@@ -187,7 +187,7 @@ func TestProfilesLoadSteersAndKeepsBullets(t *testing.T) {
 
 func TestJobFromEvent(t *testing.T) {
 	raw := `{"event_id":"j1","kind":"job","lifecycle":"opened","title":"SRE","url":"u","published_at":"2026-12-01T00:00:00Z",
-"vector":[0.6,0.8],"company":{"id":"monzo","name":"Monzo"},"location":{"country":"GB"},"seniority":"junior","remote":"unknown",
+"vector":[0.6,0.8],"company":{"id":"monzo","name":"Monzo"},"location":{"country":"GB","city":" London ","raw":"London,\n UK"},"seniority":"junior","remote":"unknown",
 "sponsor":false,"field":"infra","role_type":"junior","skills":["Go","Kubernetes"]}`
 	j, ok, err := JobFromEvent([]byte(raw))
 	if err != nil || !ok {
@@ -201,6 +201,9 @@ func TestJobFromEvent(t *testing.T) {
 		if j.Attrs[k] != v {
 			t.Fatalf("attr %s=%q", k, j.Attrs[k])
 		}
+	}
+	if j.Location == nil || j.Location.City != "London" || j.Location.Raw != "London, UK" {
+		t.Fatalf("location %+v", j.Location)
 	}
 	if _, ok, _ := JobFromEvent([]byte(`{"event_id":"r","source":"arxiv"}`)); ok {
 		t.Fatal("research event kept")

@@ -31,7 +31,10 @@ type countBlob struct {
 func (c *countBlob) gets() int { return int(c.n.Load()) }
 
 func (c *countBlob) Get(ctx context.Context, key string) ([]byte, int64, error) {
-	c.n.Add(1)
+	// The cold instance's one snapshot lookup (snapshot.go) is not a read of the days.
+	if key != snapshotName {
+		c.n.Add(1)
+	}
 	return c.Mem.Get(ctx, key)
 }
 

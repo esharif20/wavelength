@@ -129,7 +129,8 @@ func (a *Archive) WarmURLs(ctx context.Context) error {
 }
 
 func (a *Archive) buildURLs(ctx context.Context) error {
-	jobs, err := a.Recent(ctx, TwinDays)
+	// Never the snapshot: a twin archived after it would read as "no twin".
+	jobs, err := a.recentJobs(ctx, TwinDays, true)
 	if err != nil {
 		a.mu.Lock()
 		a.urlsBuilding = false // the next lookup tries again

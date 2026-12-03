@@ -141,7 +141,8 @@ func TestRefreshedKeepsArrival(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixed := Job{EventID: "w", Title: "Graduate Engineer", Lifecycle: "refreshed", Vector: testutil.RandUnit(2),
-		Company: Company{Name: "Acme Ltd"}, PublishedAt: "2026-11-28T09:00:00Z", ArrivedAt: now}
+		Company: Company{Name: "Acme Ltd"}, PublishedAt: "2026-11-28T09:00:00Z", ArrivedAt: now,
+		Location: &Location{City: "London", Raw: "London, UK"}}
 	stray := Job{EventID: "gone", Title: "Old Job", Lifecycle: "refreshed", Vector: testutil.RandUnit(3), ArrivedAt: now}
 	for _, j := range []Job{fixed, stray} {
 		if err := a.Put(ctx, j); err != nil {
@@ -159,7 +160,9 @@ func TestRefreshedKeepsArrival(t *testing.T) {
 		}
 		j := js[0]
 		if !j.ArrivedAt.Equal(orig.ArrivedAt) || j.Lifecycle != "opened" || j.PublishedAt != fixed.PublishedAt ||
-			j.Company.Name != "Acme Ltd" || j.Vector[0] != orig.Vector[0] {
+			j.Company.Name != "Acme Ltd" || j.Vector[0] != orig.Vector[0] ||
+			// A refresh also carries the location ingest did not keep before.
+			j.Location == nil || j.Location.City != "London" {
 			t.Fatalf("%s: %+v", name, j)
 		}
 	}
