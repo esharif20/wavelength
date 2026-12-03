@@ -53,6 +53,13 @@ push api-signals signals api /push/signals "$API_PUSH_AUDIENCE"
 # goes to profile.fill.dlq: on 2026-12-03 it retried without end while the
 # api was OOM-looping.
 push api-fill profile.fill api /push/fill "$API_PUSH_AUDIENCE" profile.fill.dlq 300
+# JR-70 recruiting mail. A message carries the mail text, so it is kept
+# no longer than needed: the subscription retains unacked messages 1 day
+# and the DLQ pull 1 day (Pub/Sub's minimum is 10 minutes).
+push api-mail mail.events api /push/mail "$API_PUSH_AUDIENCE" mail.events.dlq 120
+g pubsub subscriptions update api-mail --message-retention-duration 1d >/dev/null 2>&1 || true
+g pubsub subscriptions describe mail.events-dlq-pull >/dev/null 2>&1 ||
+  g pubsub subscriptions create mail.events-dlq-pull --topic mail.events.dlq --message-retention-duration 1d >/dev/null
 # A Lab run's push returns only after the replay is published, which takes
 # count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
 push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600

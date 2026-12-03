@@ -119,7 +119,7 @@ func (f FCM) Send(ctx context.Context, token string, m Message) error {
 }
 
 // KeptStates are the application states a closing-soon push covers.
-var KeptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "interview": true}
+var KeptStates = map[string]bool{"shortlist": true, "tailoring": true, "ready": true, "applied": true, "assessment": true, "interview": true}
 
 // Notifier decides what to send and sends it. Store must be the plain
 // store, not the notifying wrapper.

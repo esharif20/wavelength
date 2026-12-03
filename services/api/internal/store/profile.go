@@ -142,6 +142,32 @@ type Application struct {
 	// TailorRequested marks that tailor.requests was published, so a second
 	// shortlist does not publish again.
 	TailorRequested bool `firestore:"tailor_requested" json:"-"`
+	// Outcome is "offer" or "rejected", set only when the owner confirms a
+	// proposal from email (JR-70); never automatic.
+	Outcome *string `firestore:"outcome,omitempty" json:"outcome"`
+	// Mail is what the latest recruiting email said about this application.
+	Mail *MailNote `firestore:"mail,omitempty" json:"mail"`
+	// FromEmail marks an application created from an email, not a job card.
+	FromEmail bool `firestore:"from_email,omitempty" json:"from_email,omitempty"`
+}
+
+// MailNote is the part of a recruiting email that is kept: extracted
+// fields and one quoted sentence, never the text.
+type MailNote struct {
+	Label    string `firestore:"label" json:"label"`
+	Sentence string `firestore:"sentence" json:"sentence"`
+	Platform string `firestore:"platform,omitempty" json:"platform,omitempty"`
+	// Deadline is resolved against the email's date; DeadlineFound false
+	// means the mail named none we could read ("deadline not found").
+	Deadline         *time.Time `firestore:"deadline,omitempty" json:"deadline"`
+	DeadlineFound    bool       `firestore:"deadline_found" json:"deadline_found"`
+	DeadlineSentence string     `firestore:"deadline_sentence,omitempty" json:"deadline_sentence,omitempty"`
+	// EventStart is an interview's start time, when the mail gives one.
+	EventStart *time.Time `firestore:"event_start,omitempty" json:"event_start"`
+	// Link is shown with its host and never fetched.
+	Link     string    `firestore:"link,omitempty" json:"link"`
+	LinkHost string    `firestore:"link_host,omitempty" json:"link_host,omitempty"`
+	At       time.Time `firestore:"at" json:"at"`
 }
 
 // UserDocID is {uid}__{event_id}, the id of applications and tailorings.
