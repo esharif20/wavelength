@@ -185,6 +185,8 @@ select.field { height: var(--control-h); padding: 0 8px; }
 .pill.match { background: var(--match-tint); color: var(--match-text); }
 .pill.below { background: var(--select); color: var(--ink-soft); }
 .pill.warn { background: var(--route-tint); color: var(--route-text); }
+.company-mark { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-struct); font-weight: 700; letter-spacing: 0; line-height: 1; }
+.source-mark { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
 .pill.fault { background: var(--fault-tint); color: var(--fault-text); }
 .dot { width: 8px; height: 8px; border-radius: var(--r-dot); display: inline-block; flex: none; }
 
@@ -296,6 +298,10 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 /* 900-1099: narrower side panels. Below 900: stacked, the page scrolls, stage first. */
 @media (max-width: 1099px) { :root { --list-w: 248px; --details-w: 260px; } .topbar .t-meta { display: none; } }
 @media (max-width: 899px) {
+  .results-table td { white-space: normal; height: auto; }
+  .results-table .pill { white-space: normal; height: auto; min-height: 22px; padding: 2px 6px; }
+  .results-table th:first-child, .results-table td:first-child { padding-right: 4px; }
+  .results-table .w-\[48\%\] { width: auto; }
   html, body, #root { height: auto; }
   body { overflow: auto; }
   .app { height: auto; grid-template-rows: 48px auto; padding: 0 12px calc(72px + env(safe-area-inset-bottom)); }

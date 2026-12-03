@@ -2,6 +2,7 @@ import { useState } from "react";
 import { age, daysLeft, useLoad } from "../../lib/jobs";
 import { STATE_LABEL, type AppState, type ApplicationRow } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
+import { CompanyMark } from "../bits/CompanyMark";
 import { Arrow, Back, Chevron, External } from "../shell/Icons";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 
@@ -60,6 +61,7 @@ export function QueueView() {
           <h2 id="queue-title" className="t-panel">Apply queue</h2>
           <p className="t-meta m-0 ml-auto hide-phone">Drag a card, or focus it and use the left and right arrow keys.</p>
         </div>
+        <p className="t-meta m-0 px-4 py-2" data-testid="queue-help">Jobs you keep land here and move left to right: tailor your CV, apply, then track the reply. Closing dates come first.</p>
         <SampleLine />
         {soon.length > 0 && (
           <p className="nudge t-body m-0">
@@ -74,7 +76,7 @@ export function QueueView() {
         {rows.state === "loading" && <p className="t-meta m-0 p-4">Loading your queue.</p>}
         {rows.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the queue: {rows.message}</p>}
         {rows.state === "ready" && list.length === 0 && (
-          <p className="t-body m-0 p-4">Nothing queued yet. Keep a job from your <a href={href("jobs")}>inbox</a> and it lands in Shortlist.</p>
+          <p className="t-body m-0 p-4">Nothing queued yet. Open your <a href={href("jobs")}>inbox</a>, press Keep on a job you want, and it lands in Shortlist.</p>
         )}
         <div className={`columns scroll flex-1 ${drag ? "is-dragging" : ""}`}>
           {cols.map((c) => {
@@ -101,7 +103,7 @@ export function QueueView() {
                             if (e.key === "ArrowRight") { e.preventDefault(); step(r, 1); }
                             if (e.key === "ArrowLeft") { e.preventDefault(); step(r, -1); }
                           }}>
-                          <p className="t-meta m-0">{r.event.company?.name}</p>
+                          <p className="t-meta m-0 flex items-center gap-2"><CompanyMark name={r.event.company?.name ?? "?"} logo={r.event.company?.logo} size={20} />{r.event.company?.name}</p>
                           <h4 id={`t-${r.event_id}`} className="t-body m-0 font-semibold text-ink-strong">{r.event.title}</h4>
                           <p className="t-meta m-0 mt-1">{when(r)}{r.state === "skipped" && r.skip_reason ? ` · ${r.skip_reason.replace("_", " ")}` : ""}</p>
                           <p className="t-meta m-0 mt-1 text-ink" data-testid="next-step">{NEXT[r.state]}</p>
