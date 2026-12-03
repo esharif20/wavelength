@@ -53,11 +53,11 @@ const alert = (from, html) => ({
   },
 });
 const HTML = '<a href="https://www.linkedin.com/comm/jobs/view/4100000001/?t=1">Graduate Software Engineer</a><p>Northwind · London</p>';
-const props = { WAVELENGTH_TOKEN: TOKEN, WAVELENGTH_API: "https://api.example.invalid/" };
+const props = { WAVELENGTH_TOKEN: TOKEN, WAVELENGTH_API: "https://api.example.invalid/", MAIL_MODE: "off" };
 
 test("searches only LinkedIn alert senders, posts HTML with the token, labels on 2xx", () => {
   const { ctx, calls } = load({ props, messages: { m1: alert("LinkedIn <jobalerts-noreply@linkedin.com>", HTML) } });
-  const s = ctx.run();
+  const s = ctx.run().alerts;
   assert.equal(calls.queries[0], "from:(jobalerts-noreply@linkedin.com OR jobs-noreply@linkedin.com) newer_than:2d -label:wavelength/sent");
   assert.equal(calls.fetch.length, 1);
   const { url, o } = calls.fetch[0];
@@ -75,7 +75,7 @@ test("searches only LinkedIn alert senders, posts HTML with the token, labels on
 
 test("never sends mail from another sender, even if the search returns it", () => {
   const { ctx, calls } = load({ props, messages: { m1: alert("Friend <friend@example.org>", HTML), m2: alert("jobalerts-noreply@linkedin.com.evil.example", HTML) } });
-  assert.equal(ctx.run().skipped, 2);
+  assert.equal(ctx.run().alerts.skipped, 2);
   assert.equal(calls.fetch.length, 0);
 });
 

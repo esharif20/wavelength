@@ -80,10 +80,10 @@ func TestEmailIngestEndToEnd(t *testing.T) {
 		t.Fatalf("mint: %d %s", w.Code, w.Body)
 	}
 	p, _ := v.e.Store.GetProfile(context.Background(), "alice")
-	if p.EmailIngestTokenHash == "" || strings.Contains(p.EmailIngestTokenHash, tok.Token) {
+	if len(p.EmailAccounts) != 1 || p.EmailAccounts[0].TokenHash == "" || strings.Contains(p.EmailAccounts[0].TokenHash, tok.Token) {
 		t.Fatal("token stored in the clear, or not at all")
 	}
-	if w := v.do("GET", "/profile", nil, alice); strings.Contains(w.Body.String(), p.EmailIngestTokenHash) {
+	if w := v.do("GET", "/profile", nil, alice); strings.Contains(w.Body.String(), p.EmailAccounts[0].TokenHash) {
 		t.Fatal("hash leaked in GET /profile")
 	}
 
