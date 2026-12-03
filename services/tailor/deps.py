@@ -30,6 +30,7 @@ class Store(Protocol):
     def reserve(self, day_key: str, cap: int, month_key: str, worst: int, ceiling: int,
                 call_id: str) -> str: ...
     def settle(self, month_key: str, call_id: str, actual: int) -> None: ...
+    def calls_today(self, day_key: str) -> int: ...
 
 
 class Blob(Protocol):
@@ -110,12 +111,23 @@ class Budgeted:
             n_in += len(_json.dumps(schema).encode())
         return llmmod.cost_micro_usd(self.model, n_in, max_output)
 
+    def _day_key(self) -> str:
+        who = f"{self.uid}_" if self.uid else ""
+        return f"{self.name}_{who}{self.now().strftime('%Y-%m-%d')}"
+
+    def left_today(self) -> dict:
+        """This user's calls left today under this cap (read, not reserved: a hint for the client)."""
+        try:
+            used = int(self.store.calls_today(self._day_key()))
+        except Exception:  # a hint only: unknown reads as spent, so the client does not prefetch
+            used = self.cap
+        return {"left": max(0, self.cap - used), "limit": self.cap}
+
     def _reserve(self, worst: int) -> tuple[str, str]:
         now = self.now()
         call_id = uuid.uuid4().hex
         month = f"gemini_month_{now.strftime('%Y-%m')}"
-        who = f"{self.uid}_" if self.uid else ""
-        got = self.store.reserve(f"{self.name}_{who}{now.strftime('%Y-%m-%d')}", self.cap, month, worst,
+        got = self.store.reserve(self._day_key(), self.cap, month, worst,
                                  self.ceiling, call_id)
         if got == "month":
             raise MonthlyBudgetExceeded("monthly gemini budget spent")
@@ -272,6 +284,10 @@ class FirestoreStore:
             return "ok"
 
         return txn(self.db.transaction())
+
+    def calls_today(self, day_key):
+        s = self.db.collection("usage").document(day_key).get()
+        return int((s.to_dict() or {}).get("calls", 0)) if s.exists else 0
 
     def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
         day = self.db.collection("usage").document(day_key)

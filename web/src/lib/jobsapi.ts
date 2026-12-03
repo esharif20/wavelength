@@ -2,7 +2,7 @@ import { NO_FACTS, type EmailAccount, type EmailAccounts, type Facts, type MailP
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
-import { coverSource } from "./coverstream";
+import { coverEditSource, coverSource, type CoverEdit } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
 import type { SubDots } from "./rescore";
 import type { OwnSpoke } from "./jobtypes";
@@ -107,6 +107,8 @@ export interface JobsApi {
   taste(): Promise<TasteResult>;
   /** JR-24: the cover note for a job, streamed from `fromSentence` (the shown text is kept). */
   cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncIterable<CoverEvent>;
+  /** Spaceship batch 2: rewrite one sentence, restore a text (no model call), or pre-write a band (not stored). */
+  coverEdit(eventId: string, dials: Dials, edit: CoverEdit, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-52: GET/PUT /profile/cover and the paste-back claim check. */
   coverKit(): Promise<CoverKit>;
   setCoverKit(k: CoverKit): Promise<CoverKit>;
@@ -230,6 +232,10 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     cover: (id, dials, shown, from, signal) => {
       if (!open) throw new Error("No stream opener for the cover note.");
       return coverSource(open, id, dials, shown, from, signal);
+    },
+    coverEdit: (id, dials, edit, signal) => {
+      if (!open) throw new Error("No stream opener for the cover note.");
+      return coverEditSource(open, id, dials, edit, signal);
     },
     uploadCv: (tex) => call<Profile>("POST", "/profile/cv", { tex }).then(normProfile),
     getProfile: () => call<Profile>("GET", "/profile").then(normProfile),

@@ -121,3 +121,12 @@ max 33.4; layout during drag 15-17 passes, 20-32 ms; the drops show no long anim
 empty). The remaining layouts belong to the live re-rank (InboxView, lane jobs). Why spider (WhyJob, lane
 jobs now): 0-1 frames of 33 ms a run, unchanged; left to lane jobs per the ownership change.
 Screens: .tsf/review/spaceship/s3-dial-{light,dark}{,-drag}.png.
+
+## Batch 2b dwell prefetch: release swap, 6x CPU, production mock build, 1512
+
+Mock flow: write the note, pin the timeline at sentence 1, rest the pointer on Warmth (pre-write), then drag
+Warmth into the pre-written band and release. rAF log from pointerdown to 1.2 s after release (~82 frames).
+4 runs: 0 frames over 16.8 ms in every run, p95 16.7-16.8. Requests on release: one restore, no note stream.
+(An earlier build where the sample wrote the same words at any warmth: 3 runs, 0 over.)
+With the sample's text varying by warmth, before the final build: 1 frame of 33.4 ms in 3 runs.
+Screens: .tsf/review/spaceship/b2-*.png.
