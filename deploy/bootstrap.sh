@@ -67,7 +67,9 @@ for name in api ingest embedder router matcher briefing push deployer tailor lat
 done
 
 project_role() { g projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$1" --role "$2" --condition None >/dev/null; }
-bucket_role() { g storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$1" --role "$2" >/dev/null; }
+# The bucket policy holds a conditional binding (tailor-reads), and gcloud
+# then refuses unconditional additions unless told so explicitly.
+bucket_role() { g storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$1" --role "$2" --condition None >/dev/null; }
 topic_pub() { g pubsub topics add-iam-policy-binding "$1" --member "serviceAccount:$2" --role roles/pubsub.publisher >/dev/null; }
 
 log "runtime roles"
@@ -94,7 +96,7 @@ project_role "$(sa api)" roles/cloudscheduler.jobRunner
 project_role "$(sa tailor)" roles/datastore.user
 project_role "$(sa tailor)" roles/aiplatform.user
 g storage buckets remove-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$(sa tailor)" \
-  --role roles/storage.objectViewer >/dev/null 2>&1 || true
+  --role roles/storage.objectViewer --condition None >/dev/null 2>&1 || true
 objs="projects/_/buckets/${BUCKET}/objects"
 g storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$(sa tailor)" \
   --role roles/storage.objectViewer \
