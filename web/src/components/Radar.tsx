@@ -88,10 +88,13 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
     (e.target as Element).setPointerCapture?.(e.pointerId);
     setDragging(c.id);
     const latest = { w: weights };
+    // Read once on press: the radar does not move during a drag, and a read per pointermove after the list's
+    // re-render forced a layout each time (lag trace, .tsf/review/lag.md).
+    const ctm = el.getScreenCTM();
+    const inv = ctm?.inverse();
     const move = (ev: PointerEvent) => {
-      const m = el.getScreenCTM();
-      if (!m) return;
-      const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
+      if (!inv) return;
+      const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(inv);
       const next = roundWeight(clampWeight(c, pointToWeight(p.x, p.y, spokeAngle(i, n), c.max_weight, g)));
       if (next === (latest.w[c.id] ?? 0)) return;
       latest.w = { ...latest.w, [c.id]: next };

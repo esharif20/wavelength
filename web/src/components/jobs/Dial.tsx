@@ -22,7 +22,9 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
     if (disabled || !track.current) return;
     const el = track.current;
     el.setPointerCapture?.(e.pointerId);
-    const at = (x: number) => { const r = el.getBoundingClientRect(); return min + ((x - r.left) / r.width) * (max - min); };
+    // The track's box is read once on press: a read per move forced a layout after each re-render (lag trace).
+    const r = el.getBoundingClientRect();
+    const at = (x: number) => min + ((x - r.left) / (r.width || 1)) * (max - min);
     let last = set(at(e.clientX));
     const move = (ev: PointerEvent) => { last = set(at(ev.clientX)); };
     const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); onCommit?.(last); };
@@ -43,7 +45,8 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
   return (
     <div className="dial">
       <span><span id={`${id}-label`} className="t-label">{label}</span>{help}</span>
-      <span className="t-body font-semibold text-ink-strong" aria-hidden="true">{valueText}</span>
+      {/* One line: wrapping as the value text grows mid-drag moved the track under the pointer (lag trace). */}
+      <span className="t-body block truncate font-semibold text-ink-strong" aria-hidden="true" title={valueText}>{valueText}</span>
       <div ref={track} className={`dial-track ${disabled ? "is-off" : ""}`} onPointerDown={drag}>
         <div className="dial-fill" style={{ width: `${pct}%` }} />
         {steps && Array.from({ length: steps }, (_, i) => (
