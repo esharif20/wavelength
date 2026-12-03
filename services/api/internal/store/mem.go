@@ -145,6 +145,21 @@ func (m *Mem) CreateDelivery(_ context.Context, d Delivery) error {
 	return nil
 }
 
+func (m *Mem) RefreshDelivery(_ context.Context, d Delivery) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	old, ok := m.dels[d.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	old.Score, old.Threshold, old.Contributions, old.BelowBar = d.Score, d.Threshold, d.Contributions, d.BelowBar
+	old.IndexVersion, old.Route, old.Hops, old.Event = d.IndexVersion, d.Route, d.Hops, d.Event
+	m.dels[d.ID] = cp(old)
+	return nil
+}
+
 func (m *Mem) GetDelivery(_ context.Context, id string) (Delivery, error) {
 	defer m.lock()()
 	if m.Fail != nil {

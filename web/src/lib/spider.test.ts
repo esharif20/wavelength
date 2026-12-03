@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import type { TailoredBullet } from "./jobtypes";
+import { pickSteps } from "./spider";
+
+const step = (text: string, addresses: number[], ok = true) => ({ text, why: "", adds_facts: false, addresses, guard: { ok, new_tokens: [], claim_ok: true }, fit: 0.5 });
+const bullet = (id: string, steps: ReturnType<typeof step>[], budget = 2): TailoredBullet => ({ bullet_id: id, original: steps[0].text, ladder: steps, lines_budget: budget });
+
+describe("pickSteps", () => {
+  const b = bullet("b1", [step("orig", []), step("uses k8s", [0]), step("uses k8s and go", [0, 1]), step("blocked", [0, 1, 2], false), step("x".repeat(400), [0, 1, 2])]);
+  it("changes nothing at rest", () => expect(pickSteps([b], {})).toEqual({ b1: null }));
+  it("takes the step addressing the weighted requirement, never a rejected or over-budget one", () => {
+    expect(pickSteps([b], { r0: 0.6 })).toEqual({ b1: 1 });
+    expect(pickSteps([b], { r0: 0.6, r1: 0.5 })).toEqual({ b1: 2 });
+    expect(pickSteps([b], { r2: 1 })).toEqual({ b1: null });
+  });
+  it("ignores negative weights and spokes past the drawn ones", () => {
+    expect(pickSteps([b], { r0: -0.5 })).toEqual({ b1: null });
+    expect(pickSteps([b], { r9: 1 }, 8)).toEqual({ b1: null });
+  });
+});

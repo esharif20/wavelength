@@ -15,6 +15,23 @@ func (m *Mem) ProfileByEmailIngestToken(_ context.Context, hash string) (Profile
 	return m.profileBy(func(p Profile) string { return p.EmailIngestTokenHash }, hash)
 }
 
+func (m *Mem) AlertOwners(_ context.Context) ([]Profile, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	var out []Profile
+	for uid, p := range m.profs {
+		if p.EmailIngestTokenHash != "" {
+			p = cp(p)
+			p.UID = uid
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
+	return out, nil
+}
+
 func (m *Mem) profileBy(field func(Profile) string, hash string) (Profile, error) {
 	defer m.lock()()
 	if m.Fail != nil {

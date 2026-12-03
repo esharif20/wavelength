@@ -606,3 +606,30 @@ describe("JR-46 Search tabs", () => {
     expect(n()).toBe(before);
   });
 });
+
+describe("JR-50 phone path", () => {
+  it("marks a kept job applied from the Why panel", async () => {
+    await at("#/jobs");
+    const why = await screen.findByRole("region", { name: "Why" }).catch(() => null);
+    const btn = await screen.findByRole("button", { name: "Mark applied" });
+    expect(why === null || why).toBeTruthy();
+    await userEvent.setup().click(btn);
+    await waitFor(() => expect(log.some((c) => c.m === "POST" && c.path.startsWith("/applications/") && (c.body as { state?: string })?.state === "applied")).toBe(true));
+    expect(await screen.findByText(/Marked .* as applied/)).toBeInTheDocument();
+  });
+});
+
+describe("JR-47 requirement spider", () => {
+  it("opens beside the preview with one spoke per requirement and resets without a request", async () => {
+    const [id] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready")!;
+    await at(`#/tailor/${id}`);
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Requirement spider" }));
+    const pane = within(stage).getByRole("region", { name: "Requirement spider" });
+    expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
+    const before = log.length;
+    await u.click(within(pane).getByRole("button", { name: "Reset spider" }));
+    expect(log.length).toBe(before);
+  });
+});

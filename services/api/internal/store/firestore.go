@@ -105,6 +105,16 @@ func (f Firestore) CreateDelivery(ctx context.Context, d Delivery) error {
 	return mapErr(err)
 }
 
+func (f Firestore) RefreshDelivery(ctx context.Context, d Delivery) error {
+	_, err := f.C.Collection("deliveries").Doc(d.ID).Update(ctx, []firestore.Update{
+		{Path: "score", Value: d.Score}, {Path: "threshold", Value: d.Threshold},
+		{Path: "contributions", Value: d.Contributions}, {Path: "below_bar", Value: d.BelowBar},
+		{Path: "index_version", Value: d.IndexVersion}, {Path: "route", Value: d.Route},
+		{Path: "hops", Value: d.Hops}, {Path: "event", Value: d.Event},
+	})
+	return mapErr(err)
+}
+
 func (f Firestore) GetDelivery(ctx context.Context, id string) (Delivery, error) {
 	d, err := get[Delivery](ctx, f.C.Collection("deliveries").Doc(id))
 	d.ID = id
