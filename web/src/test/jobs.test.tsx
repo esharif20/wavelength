@@ -191,18 +191,21 @@ describe("Job workbench", () => {
     await waitFor(() => expect(listed()).toBe(n));
   });
 
-  it("filters by posting age", async () => {
+  it("filters by posting age, and folds older open jobs", async () => {
     await at("#/jobs");
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const inbox = await jobInbox();
-    // The default window is 7 days.
-    const all = [...inbox.top, ...inbox.below.items].filter((x) => Date.now() - Date.parse(x.event.published_at) <= 168 * 3600e3);
-    const day = all.filter((x) => Date.now() - Date.parse(x.event.published_at) <= 24 * 3600e3);
-    expect(day.length).toBeLessThan(all.length);
+    // The default window is 30 days by each posting's own date (JR-44).
+    const posted = (x: { event: { published_at: string } }) => Date.now() - Date.parse(x.event.published_at);
+    const items = [...inbox.top, ...inbox.below.items].filter((x) => x.kind !== "hiring_soon");
+    const all = items.filter((x) => posted(x) <= 720 * 3600e3);
+    const recent = all.filter((x) => posted(x) <= 72 * 3600e3);
+    expect(recent.length).toBeLessThan(all.length);
     await userEvent.setup().click(screen.getByRole("button", { name: /Below the line/ }));
     await waitFor(() => expect(listed()).toBe(all.length));
-    await userEvent.setup().click(screen.getByRole("radio", { name: "24 h" }));
-    await waitFor(() => expect(listed()).toBe(day.length));
+    await userEvent.setup().click(screen.getByRole("radio", { name: "3 days" }));
+    await waitFor(() => expect(listed()).toBe(recent.length));
+    expect(screen.getByRole("button", { name: `Older, still open (${all.length - recent.length})` })).toBeInTheDocument();
   });
 
   it("logs every job event with its outcome: delivered, below the bar by a gap, or removed by a rule", async () => {
@@ -285,8 +288,12 @@ describe("Search, sweep and market", () => {
     await at("#/search");
     const u = userEvent.setup();
     const table = await screen.findByRole("table", { name: /Search results/ });
-    await waitFor(() => expect(within(table).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
-    expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 7 });
+    // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
+    expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
+    expect(await screen.findByText(/removed by your rules/)).toBeInTheDocument();
+    expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Show all" }));
+    await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
     expect(within(table).getAllByText(/^Below bar by 0\.\d\d$/).length).toBeGreaterThan(0);
     const q = screen.getByLabelText("What are you looking for?");
     await u.clear(q);

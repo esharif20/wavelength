@@ -97,7 +97,8 @@ export interface CompanySignal { type: SignalType | string; source: string; evid
 export const SIGNAL_LABEL: Record<string, string> = { funding: "Funding", launch: "Launch", first_eng_post: "First engineering post", github_spike: "GitHub activity" };
 export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.reason === "hiring_soon";
 
-export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] } }
+/** `older`: open jobs delivered in the last 30 days but posted before the window ("older, still open"). */
+export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] } }
 
 export interface ApplicationRow extends Application { event_id: string; event: JobEvent }
 
@@ -197,7 +198,9 @@ export interface MarketSkill {
 }
 export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[] }
 
-export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number }
-export interface SearchHit extends Judged { published_at: string; skills?: string[] }
-export interface SearchResult { bar: number; days: number; results: SearchHit[] }
+/** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
+export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean }
+export interface SearchHit extends Judged { published_at: string; skills?: string[]; posted?: "recent" | "old" | "unknown" }
+/** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
+export interface SearchResult { bar: number; days: number; all?: boolean; results: SearchHit[]; older?: SearchHit[]; hidden?: number }
 export interface CheckNow { started: boolean }

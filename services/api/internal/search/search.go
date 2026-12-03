@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -110,6 +111,9 @@ type Result struct {
 	Gap     float64 `json:"gap"`
 	Outcome string  `json:"outcome"`
 	Rule    string  `json:"rule,omitempty"`
+	// Posted is recent, old or unknown against the search window, by the
+	// posting's own date.
+	Posted string `json:"posted,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -150,22 +154,30 @@ type Service struct {
 	Concepts *steer.Set
 }
 
-// Query is the POST /search body.
+// Query is the POST /search body. Days is the posted-date window; All
+// shows the jobs the profile's hard rules and junk-title rule remove.
 type Query struct {
 	Text    string             `json:"text"`
 	Weights map[string]float64 `json:"weights"`
 	Days    int                `json:"days"`
+	All     bool               `json:"all"`
 }
 
-// MaxDays bounds how far back a search reads (one object list per day).
+// MaxDays bounds how far back the market and pack routes read (one object
+// list per day). Search reads RecentDays of arrivals instead.
 const MaxDays = 14
 
-// Response is the POST /search answer: every recent job ranked by score,
-// including those that never reached the owner and why.
+// Response is the POST /search answer: every job posted within Days ranked
+// by score, and open jobs posted earlier folded into Older. With All, it
+// includes those that never reached the owner and why; without, Hidden
+// counts what the rules removed.
 type Response struct {
 	Bar     float64  `json:"bar"`
 	Days    int      `json:"days"`
+	All     bool     `json:"all"`
 	Results []Result `json:"results"`
+	Older   []Result `json:"older"`
+	Hidden  int      `json:"hidden"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -175,10 +187,10 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		return Response{}, &core.Error{Code: "invalid", Message: "text is required"}
 	}
 	if q.Days == 0 {
-		q.Days = 7
+		q.Days = RecentDays
 	}
-	if q.Days < 1 || q.Days > MaxDays {
-		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", MaxDays)}
+	if q.Days < 1 || q.Days > RecentDays {
+		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", RecentDays)}
 	}
 	if s.Concepts != nil {
 		if err := s.Concepts.Validate(q.Weights); err != nil {
@@ -200,11 +212,29 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	if s.Concepts != nil {
 		qv, _ = s.Concepts.Steer(qv, q.Weights)
 	}
-	jobs, err := s.Archive.Recent(ctx, q.Days)
+	// A job arrives after it is posted, so RecentDays of arrivals hold every
+	// posting in any window plus the older open ones to fold.
+	jobs, err := s.Archive.Recent(ctx, RecentDays)
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Bar: v.Sub.Threshold, Days: q.Days, Results: Rank(jobs, qv, v.Sub.Threshold, v.Sub.Rules)}, nil
+	now := time.Now()
+	if s.Archive.Now != nil {
+		now = s.Archive.Now()
+	}
+	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}}
+	for _, r := range Rank(jobs, qv, v.Sub.Threshold, v.Sub.Rules) {
+		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
+			res.Hidden++
+			continue
+		}
+		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
+			res.Older = append(res.Older, r)
+		} else {
+			res.Results = append(res.Results, r)
+		}
+	}
+	return res, nil
 }
 
 // Rank judges every job and orders them by score, highest first; closed
