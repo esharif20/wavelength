@@ -138,14 +138,19 @@ def contact(cv_tex: str) -> dict:
     return {"name": name, "email": email, "phone": phone, "links": links[:3]}
 
 
+def _one_line(v) -> str:
+    """Boards send fields padded with newlines and indentation (seen live on a Workable job): one line, single spaces."""
+    return " ".join(str(v or "").split())
+
+
 def company_of(job: dict) -> str:
     c = job.get("company")
-    return str((c.get("name") if isinstance(c, dict) else c) or "")
+    return _one_line(c.get("name") if isinstance(c, dict) else c)
 
 
 def place_of(job: dict) -> str:
     loc = job.get("location") if isinstance(job.get("location"), dict) else {}
-    place = ", ".join(str(x) for x in (loc.get("city"), loc.get("country")) if x) or str(loc.get("raw") or "")
+    place = ", ".join(_one_line(x) for x in (loc.get("city"), loc.get("country")) if _one_line(x)) or _one_line(loc.get("raw"))
     remote = str(job.get("remote") or "")
     if remote in ("remote", "hybrid"):
         place = f"{place} ({remote})" if place else remote.capitalize()
@@ -158,5 +163,5 @@ def frame(cv_tex: str, job: dict, today: dt.date) -> dict:
     who = [x for x in (c["name"], " | ".join(x for x in (c["phone"], c["email"], *c["links"]) if x)) if x]
     header = [*who, "", f"{today.day} {today.strftime('%B %Y')}", "", "Hiring Manager"]
     header += [x for x in (company_of(job), place_of(job)) if x]
-    header += ["", f"Subject: Application for {job.get('title') or 'the role'}"]
+    header += ["", f"Subject: Application for {_one_line(job.get('title')) or 'the role'}"]
     return {"header": header, "salutation": "Dear Hiring Manager,", "sign_off": ["Kind regards,", *([c["name"]] if c["name"] else [])]}

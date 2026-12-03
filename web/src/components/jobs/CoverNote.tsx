@@ -1,3 +1,4 @@
+import { letterOf } from "../../lib/coverstream";
 import { useEffect, useState } from "react";
 import { DEFAULT_DIALS, samePrompt, sentences, type Dials } from "../../lib/cover";
 import { sameDials, toneDials } from "../cover/handoff";
@@ -28,7 +29,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         if (cur) return cur; // the owner already started writing
         setDials(saved.dials);
         setSavedAt(saved.created_at);
-        return { initial: saved.text, checks: saved.checks, letter: saved.letter };
+        // Through letterOf: a saved letter's empty lists come back from Firestore as null (final-2: Cover crashed).
+        return { initial: saved.text, checks: saved.checks?.map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })), letter: letterOf(saved.letter) };
       });
     }).catch(() => { /* no tailoring yet, or offline: the Write button stays */ });
     return () => { live = false; };

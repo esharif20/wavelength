@@ -120,6 +120,10 @@ deploy_service() {
       if g secrets describe CEREBRAS_API_KEY >/dev/null 2>&1; then
         ENV_EXTRA+="|CEREBRAS_MODEL=qwen-3.8-27b|CEREBRAS_RPM=5|FAST_DAILY_CALLS=200|FAST_MONTHLY_MICRO_USD=1000000"
         fast=(--set-secrets CEREBRAS_API_KEY=CEREBRAS_API_KEY:latest)
+      else
+        # Said out loud: a deployer that cannot see the secret's metadata
+        # (bootstrap.sh grants it) left the tailor on Gemini without a word.
+        log "tailor: CEREBRAS_API_KEY not visible to this deployer; live rewrites stay on Gemini"
       fi
       deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300 \
         ${fast[@]+"${fast[@]}"}
