@@ -25,7 +25,7 @@ function useEntrance(): boolean {
 const woken = new WeakSet<object>();
 
 export function App() {
-  const { api } = useSession();
+  const { api, role } = useSession();
   const route = useRoute();
   const active = useActiveSubscription();
   const entering = useEntrance();
@@ -38,6 +38,11 @@ export function App() {
     try { const at = Number(sessionStorage.getItem("wl.woke") ?? 0); if (Date.now() - at < 60_000) return; sessionStorage.setItem("wl.woke", String(Date.now())); } catch { /* private mode */ }
     api.wake().catch(() => {});
   }, [api]);
+  // The owner lands on the Job radar: an empty hash opens Jobs once the session says "owner".
+  // Visitors keep the public Research view (its sandbox).
+  useEffect(() => {
+    if (role === "owner" && (location.hash === "" || location.hash === "#" || location.hash === "#/")) location.replace("#/jobs");
+  }, [role]);
   // Moving between views puts focus on the new view for screen reader users.
   useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); }, [route.view]);
 
