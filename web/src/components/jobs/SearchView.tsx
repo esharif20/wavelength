@@ -7,6 +7,7 @@ import { FitRadar } from "../FitRadar";
 import { External, Eye, SearchIcon } from "../shell/Icons";
 import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
+import { WhatIfPanel } from "../whatif/WhatIfPanel";
 
 const DAYS = ["3", "7", "14"] as const;
 type StageTab = "results" | "dials";
@@ -273,7 +274,8 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
         <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>
-      <div className="scroll flex-1" tabIndex={0} aria-label="Skills table">
+      <div className="market-split min-h-0 flex-1">
+      <div className="scroll min-h-0" tabIndex={0} aria-label="Skills table">
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
         {skills.length > 0 && (
@@ -297,6 +299,10 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
             </tbody>
           </table>
         )}
+      </div>
+        <div className="scroll min-h-0 border-l" style={{ borderColor: "var(--line-soft)" }}>
+          <WhatIfPanel load={(skills) => api.whatIf(skills)} />
+        </div>
       </div>
     </Panel>
   );

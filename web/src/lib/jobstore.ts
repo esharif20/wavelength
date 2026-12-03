@@ -4,6 +4,8 @@ import { ApiRequestError } from "./api";
 import type { JobsApi } from "./jobsapi";
 import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { parseBullets } from "./tex";
+import { mockCoverSource } from "./cover";
+import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
 import { SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS, SAMPLE_TEX, hoursAgo } from "./jobsample";
 
@@ -268,6 +270,16 @@ export function createSampleStore(): JobsApi {
       lastCheckNow = now;
       sweepStart = now;
       return delay({ started: true }, 500);
+    },
+    async calendarToken() { need(); const token = hex(24); return delay({ token, path: `/calendar/${token}.ics` }); },
+    async deleteCalendarToken() { need(); return delay(undefined); },
+    async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
+    async taste() { need(); return delay(await mockTaste(), 200); },
+    async *cover(_id, dials, _shown, from) {
+      need();
+      if (from > 0) yield { type: "cancel" as const, from };
+      // The sample writes at roughly the real model's pace, so the word landing can be seen.
+      yield* mockCoverSource(dials, from, 45);
     },
     async watchSearch(b) {
       need();

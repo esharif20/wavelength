@@ -9,6 +9,7 @@ import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
+import { CoverNote } from "./CoverNote";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
@@ -58,7 +59,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? null;
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
-  const [tab, setTab] = useState<"fit" | "tailor">(tabArg ?? "fit");
+  const [tab, setTab] = useState<"fit" | "tailor" | "cover">(tabArg ?? "fit");
   useEffect(() => { setTab(tabArg ?? (canTailor ? "tailor" : "fit")); }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const select = (id: string) => navigate("jobs", id);
   // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
@@ -139,8 +140,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
-              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "tailor", label: "Tailor", disabled: !canTailor }]} />
+            <Tabs<"fit" | "tailor" | "cover"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
+              tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "tailor", label: "Tailor", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
@@ -150,6 +151,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           </div>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {!current ? <p className="t-meta">{inbox.state === "loading" ? "Loading." : "Pick a job."}</p>
+              : tab === "cover" && canTailor ? <CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} />
               : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
