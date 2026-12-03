@@ -40,7 +40,8 @@ func TestField(t *testing.T) {
 		{"Administrative Business Partner", "", FieldNonTech},
 		{"AI Sales Lead", "", FieldNonTech},
 		// Title says nothing; the source category decides.
-		{"Associate", "Engineering", FieldSoftware},
+		{"Associate", "Engineering", ""}, // generic category: undecided (JR-35)
+		{"Associate", "Software Development", FieldSoftware},
 		{"Associate", "Sales", FieldNonTech},
 		{"Associate", "", ""},
 	}

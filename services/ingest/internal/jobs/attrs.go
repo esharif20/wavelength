@@ -132,17 +132,27 @@ var seniorityRules = []struct {
 	{regexp.MustCompile(`(?i)\b(graduate|grad|new grad|entry[- ]level|early careers?|apprentice|trainee)\b`), "grad"},
 	{regexp.MustCompile(`(?i)\b(senior|sr\.?|staff|principal|lead|head of|director|manager|vp|architect|distinguished)\b`), "senior"},
 	{regexp.MustCompile(`(?i)\b(junior|jr\.?|associate)\b`), "junior"},
-	{regexp.MustCompile(`(?i)\b(mid[- ]level|intermediate|ii|iii|2|3)\b`), "mid"},
+	{regexp.MustCompile(`(?i)\b(mid[- ]level|intermediate|ii|iii|2|3|postdoc\w*|post-doc\w*|postdoctoral)\b`), "mid"},
 }
 
-// Seniority derives the level from the title, or from the source's structured
-// hint first (Workable experience). Order matters: "Senior Graduate Recruiter"
-// is a senior role, but "Graduate Software Engineer" is grad, so intern and
-// grad win only when no senior word is present.
+// Seniority derives the level from the title, and from the source's
+// structured hint (Workable experience) only when the title has no level
+// word: in the live archive the hint said "Entry level" for "Principal EC &
+// I Engineer" and "Associate" for "Lead Data Platform Engineer" (JR-35).
+// Order matters: "Senior Graduate Recruiter" is a senior role, but
+// "Graduate Software Engineer" is grad, so intern and grad win only when no
+// senior word is present.
 func Seniority(hint, title string) string {
+	if s := titleSeniority(title); s != "" {
+		return s
+	}
 	if s := seniorityHint(hint); s != "" {
 		return s
 	}
+	return "unknown"
+}
+
+func titleSeniority(title string) string {
 	senior := seniorityRules[2].re.MatchString(title)
 	for _, r := range seniorityRules {
 		if r.re.MatchString(title) {
@@ -152,7 +162,7 @@ func Seniority(hint, title string) string {
 			return r.level
 		}
 	}
-	return "unknown"
+	return ""
 }
 
 func seniorityHint(h string) string {
