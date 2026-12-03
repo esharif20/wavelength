@@ -17,7 +17,7 @@ export function SearchProgress({ days, asked }: { days: number; asked: string })
       <p className="t-meta m-0">
         Searching: embedding your query, scanning jobs posted in the last {days} days, applying your rules, ranking.
       </p>
-      <div className="relative h-[3px] overflow-hidden bg-tint" aria-hidden="true">
+      <div className="relative h-[3px] overflow-hidden" style={{ background: "var(--line-soft)" }} aria-hidden="true">
         <span className="search-bar absolute inset-y-0 w-1/3" style={{ background: "var(--primary)" }} />
       </div>
       <StatusStrip label="Search readings" live readings={[

@@ -528,8 +528,8 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @media (max-width: 1099px) { .market-split { grid-template-columns: minmax(0, 1fr); } }
 
 /* Search progress (JR-56): an indeterminate bar and placeholder rows; both stand still under reduced motion. */
-.search-bar { animation: search-slide 1.2s var(--ease-out) infinite; }
-.skel { background: var(--tint); animation: skel-pulse 1.2s ease-in-out infinite; }
-@keyframes search-slide { from { left: -34%; } to { left: 100%; } }
+.search-bar { left: 0; animation: search-slide 1.2s ease-in-out infinite; }
+.skel { background: var(--line-soft); animation: skel-pulse 1.2s ease-in-out infinite; }
+@keyframes search-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes skel-pulse { 50% { opacity: .5; } }
-@media (prefers-reduced-motion: reduce) { .search-bar { animation: none; left: 0; width: 100%; opacity: .4; } .skel { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .search-bar { animation: none; transform: none; width: 100%; opacity: .4; } .skel { animation: none; } }
