@@ -170,3 +170,38 @@ func TestFirestoreEmulatorProfileByCalendarToken(t *testing.T) {
 		}
 	}
 }
+
+func TestFirestoreEmulatorWatchCompany(t *testing.T) {
+	ctx, f := emulator(t)
+	ref := f.C.Collection("companies").Doc("w-acme")
+	if _, err := ref.Set(ctx, map[string]any{"name": "Acme", "tags": []string{"tech"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WatchCompany(ctx, "w-acme", "u1", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WatchCompany(ctx, "w-acme", "u2", true); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := ref.Get(ctx)
+	m := d.Data()
+	if w, _ := m["watched_by"].([]any); len(w) != 2 || m["watched_at"] == nil || m["name"] != "Acme" {
+		t.Fatalf("after watch: %v", m)
+	}
+	if err := f.UnwatchAll(ctx, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WatchCompany(ctx, "w-acme", "u2", false); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = ref.Get(ctx)
+	if w, _ := d.Data()["watched_by"].([]any); len(w) != 0 {
+		t.Fatalf("after unwatch: %v", d.Data())
+	}
+	if err := f.WatchCompany(ctx, "w-missing", "u1", true); err != ErrNotFound {
+		t.Fatalf("missing company: %v", err)
+	}
+	if _, err := f.C.Collection("companies").Doc("w-missing").Get(ctx); err == nil {
+		t.Fatal("a watch created a stub company")
+	}
+}
