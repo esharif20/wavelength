@@ -160,7 +160,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           <span className="t-meta ml-auto">{Object.values(choice).filter((c) => c !== undefined).length} of {tb.length} decided</span>
         </div>
         <p className="t-meta m-0 mt-3">Your bullet: {cur!.original}</p>
-        <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+        <div className="tl-grid">
           <Dial id="ladder" label="Me ↔ Job" value={p} min={0} max={4} steps={5}
             onChange={moveTo}
             left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
@@ -195,6 +195,18 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             </div>
           </div>
         </div>
+        <ul className="tl-overview m-0 list-none p-0" aria-label="Where each bullet stands">
+          {tb.map((b, i) => {
+            const c = choice[b.bullet_id];
+            return (
+              <li key={b.bullet_id} className={i === sel ? "is-cur" : ""}>
+                <button type="button" className="linkbtn t-label" aria-label={`Go to bullet ${i + 1}`} onClick={() => setSel(i)}>Bullet {i + 1}</button>
+                <span className="t-meta"> {c === undefined ? "not decided" : c === null ? "original kept" : `step ${c + 1} accepted`}</span>
+                <p className="t-meta m-0 text-ink"><ChangedText text={typeof c === "number" ? b.ladder[c].text : b.original} /></p>
+              </li>
+            );
+          })}
+        </ul>
       </div>
 
       <div className={`tailor-split ${showTex || showSpider ? "" : "one"}`}>
@@ -235,7 +247,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           </div>
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
-              <iframe title={`Tailored CV for ${title}`} src={render.out.pdf_url} className="h-full min-h-[360px] w-full border" style={{ borderColor: "var(--line)" }} />
+              <iframe title={`Tailored CV for ${title}`} src={`${render.out.pdf_url}#zoom=page-fit`} className="h-full min-h-[240px] w-full border" style={{ borderColor: "var(--line)" }} />
             ) : (
               <div className="paper">
                 {[...new Set(bullets.map((b) => b.section))].map((s) => (

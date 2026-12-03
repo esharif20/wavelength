@@ -184,3 +184,75 @@ def test_live_cover_note_first_token_latency(env):
               f"words={len(done['text'].split())} sentences={len(done['checks'])} "
               f"unsupported={sum(not c['supported'] for c in done['checks'])}")
     assert ev[-1][0] == "done"
+
+
+# JR-52 paste-back: a letter from the owner's own Claude or ChatGPT gets the
+# same claim check, with no generation; a made-up employer is flagged.
+def test_pasted_letter_is_checked_not_rewritten(env):
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        llm = StreamLLM([], false=["Google"])
+        env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+        c = TestClient(appmod.app)
+        letter = "I build payment systems in Go. I led a team at Google.\n\nI would welcome a chat."
+        r = c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": letter})
+        assert r.status_code == 200, r.text
+        checks = r.json()["checks"]
+        assert [ch["supported"] for ch in checks] == [True, False, True]
+        assert checks[1]["unsupported"] == ["Google"]
+        assert llm.pulled == 0 and llm.prompts == []  # nothing generated
+        assert c.post("/cover/check", json={"uid": UID, "event_id": "nope", "text": letter}).status_code == 404
+        assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": " "}).status_code == 400
+        env.cover_llm = deps.Budgeted(StreamLLM([]), env.store, 0, name="cover")
+        assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": "A new sentence here."}).status_code == 429
+    finally:
+        appmod.app.dependency_overrides.clear()
+
+
+# JR-52: the saved prompt and example letter anchor the style; a company
+# that only the example names is not in the CV or the ad, so the check
+# flags it instead of carrying it over.
+def test_example_letter_is_style_only_and_its_facts_are_flagged(env):
+    env.store.docs["profiles/" + UID]["cover"] = {"prompt": "Keep it brisk.", "example": "At Quantora Labs I shipped a compiler."}
+    llm = StreamLLM(["I build payment systems in Go. ", "At Quantora Labs I shipped a compiler.\n"], false=["Quantora"])
+    out = run(env, llm)
+    assert "Keep it brisk." in llm.prompts[0] and "Quantora Labs" in llm.prompts[0]
+    assert "take none of its facts" in llm.prompts[0]
+    done = [d for n, d in out if n == "done"][0]
+    flagged = [c for c in done["checks"] if not c["supported"]]
+    assert [c["text"] for c in flagged] == ["At Quantora Labs I shipped a compiler."]
+    assert "Quantora" not in json.dumps(cover.Note(env, UID, EID, {}, "")._data())
+
+
+# Review JR-52 #1: a pasted letter is checked in one model call however
+# many paragraphs it has, counted once against the cap.
+def test_pasted_letter_is_one_call_for_all_paragraphs(env):
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        llm = StreamLLM([])
+        env.cover_llm = deps.Budgeted(llm, env.store, 2, name="cover")
+        letter = "\n\n".join(f"Line number {i} of the letter." for i in range(16))
+        r = TestClient(appmod.app).post("/cover/check", json={"uid": UID, "event_id": EID, "text": letter})
+        assert r.status_code == 200, r.text
+        assert len(r.json()["checks"]) == 16 and all(c["supported"] for c in r.json()["checks"])
+        assert len(llm.checks) == 1
+        # Cap 2, one used: the writer still has a call left.
+        assert len(list(run(env, StreamLLM(NOTE), cap=2))) > 0
+    finally:
+        appmod.app.dependency_overrides.clear()
+
+
+class DownLLM(StreamLLM):
+    def json(self, prompt, schema, system=""):
+        raise LLMError("vertex 503")
+
+
+# Review JR-52 #2: an outage is a 503, not "not backed by your CV".
+def test_pasted_letter_check_outage_is_503(env):
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        env.cover_llm = deps.Budgeted(DownLLM([]), env.store, 100, name="cover")
+        r = TestClient(appmod.app).post("/cover/check", json={"uid": UID, "event_id": EID, "text": "I build Go services."})
+        assert r.status_code == 503 and r.json()["code"] == "model_unavailable"
+    finally:
+        appmod.app.dependency_overrides.clear()

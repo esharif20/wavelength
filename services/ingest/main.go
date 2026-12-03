@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 
 	"github.com/esharif20/wavelength/libs/go/skills"
+	"github.com/esharif20/wavelength/services/ingest/internal/discover"
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
@@ -51,6 +53,8 @@ type server struct {
 	runs map[string]bool // Lab run ids already started, so a redelivered lab.runs message does not replay twice
 
 	ticker *radar.Ticker
+	// learner probes ATS boards for companies the baselines showed (JR-39).
+	learner *discover.Learner
 	// signals polls company signal sources after the boards (JR-22).
 	signals *signals.Ticker
 	// ticking drops a tick that overlaps a running one: two polls of one
@@ -124,6 +128,33 @@ const tickLimit = 14 * time.Minute
 
 // signalBudget bounds the signal sources' share of a tick.
 const signalBudget = 2 * time.Minute
+
+// discover probes public ATS boards (JR-39). An empty body runs over the
+// baselines' missed and captured companies; {"companies":[{"id","name"}]}
+// probes those now (the 'Follow this company' action).
+func (s *server) discover(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Companies []discover.Target `json:"companies"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+			errJSON(w, 400, "invalid", "body must be {\"companies\":[{\"id\",\"name\"}]}")
+			return
+		}
+		if len(in.Companies) > 50 {
+			errJSON(w, 400, "invalid", "at most 50 companies")
+			return
+		}
+	}
+	rep, err := s.learner.Run(r.Context(), in.Companies)
+	if err != nil {
+		slog.Error("discover", "err", err, "probed", rep.Probed)
+		errJSON(w, 500, "internal", "discover failed")
+		return
+	}
+	slog.Info("discover", "targets", rep.Targets, "probed", rep.Probed, "learned", len(rep.Learned))
+	writeJSON(w, 200, rep)
+}
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -259,6 +290,7 @@ func main() {
 	s.ticker = &radar.Ticker{Store: companies, Getter: getter, Pipeline: pl, Now: time.Now, Budget: budget}
 	s.lease = store.TickLease{C: fs}
 	s.signals = &signals.Ticker{Store: companies, Getter: getter, Emit: emit, Now: time.Now}
+	s.learner = &discover.Learner{Store: discover.Firestore{C: fs}, Prober: discover.Prober{Get: getter}, Now: time.Now}
 	if key := os.Getenv("COMPANIES_HOUSE_API_KEY"); key != "" {
 		s.signals.CH = &signals.CHClient{Key: key}
 	}
@@ -274,6 +306,7 @@ func main() {
 	mux.HandleFunc("POST /replay", s.replay)
 	mux.HandleFunc("POST /push/lab-run", s.labRun)
 	mux.HandleFunc("POST /tick", s.tick)
+	mux.HandleFunc("POST /discover", s.discover)
 	addr := ":" + env("PORT", "8003")
 	slog.Info("ingest listening", "addr", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {

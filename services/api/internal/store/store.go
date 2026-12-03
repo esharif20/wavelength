@@ -35,6 +35,18 @@ type Subscription struct {
 	// Stretch is the profile's CV/target mix, kept here so an Explanation
 	// can split the base into cv and target without reading the profile.
 	Stretch float64 `firestore:"stretch,omitempty" json:"-"`
+	// Spokes are the profile's own steering directions (JR-49), steered
+	// with like curated Concepts; their weights share Weights.
+	Spokes []Spoke `firestore:"spokes,omitempty" json:"-"`
+}
+
+// Spoke is one own spoke: the owner's phrase, embedded and contrasted
+// against their current top results. Dir is the unit direction.
+type Spoke struct {
+	ID        string    `firestore:"id" json:"id"`
+	Label     string    `firestore:"label" json:"label"`
+	CreatedAt time.Time `firestore:"created_at" json:"created_at"`
+	Dir       []float64 `firestore:"dir" json:"-"`
 }
 
 const KindProfile = "profile"
@@ -56,6 +68,11 @@ type Rules struct {
 	// Fields is an allow-list of job fields (software|data|ml|security|infra);
 	// empty never filters.
 	Fields []string `firestore:"fields,omitempty" json:"fields,omitempty"`
+	// RoleTypes is an allow-list of role types (jobclass.RoleTypes:
+	// internship|placement|graduate|junior|unstated); empty never filters.
+	// Unlike the other rules, "unstated" is a value here, so a list without
+	// it drops jobs whose title and tags name no level (JR-51).
+	RoleTypes []string `firestore:"role_types,omitempty" json:"role_types,omitempty"`
 }
 
 // Event is the archived copy of an Event, kept 30 days for replay.

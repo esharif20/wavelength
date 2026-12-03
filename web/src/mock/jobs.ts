@@ -64,17 +64,24 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.delete(`${base}/companies/:id/watch`, ({ params }) => run("DELETE", `/companies/${params.id}/watch`, undefined, () => store().unwatchCompany(String(params.id)))),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity`, () => run("GET", "/activity", undefined, () => store().activity())),
+    http.get(`${base}/loops`, () => run("GET", "/loops", undefined, () => store().loops())),
     http.get(`${base}/baselines`, ({ request }) => {
       const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
       return run("GET", `/baselines?days=${days}`, undefined, () => store().baselines(days));
     }),
+    http.get(`${base}/market/next`, () => run("GET", "/market/next", undefined, () => store().marketNext())),
     http.get(`${base}/market`, ({ request }) => {
       const scope = (new URL(request.url).searchParams.get("scope") ?? "seen") as "seen";
       return run("GET", `/market?scope=${scope}`, undefined, () => store().market(scope));
     }),
     http.patch(`${base}/profile`, async ({ request }) => { const b = await json(request); return run("PATCH", "/profile", b, () => store().patchProfile(b)); }),
+    http.post(`${base}/profile/spokes`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/spokes", b, () => store().addSpoke(b.label)); }),
+    http.delete(`${base}/profile/spokes/:id`, ({ params }) => run("DELETE", `/profile/spokes/${params.id}`, undefined, () => store().removeSpoke(String(params.id)))),
     http.delete(`${base}/profile`, () => run("DELETE", "/profile", undefined, () => store().deleteProfile())),
     http.get(`${base}/inbox`, () => run("GET", "/inbox", undefined, () => store().inbox())),
+    http.get(`${base}/profile/cover`, () => run("GET", "/profile/cover", undefined, () => store().coverKit())),
+    http.put(`${base}/profile/cover`, async ({ request }) => { const b = await json(request); return run("PUT", "/profile/cover", b, () => store().setCoverKit(b)); }),
+    http.post(`${base}/cover/:id/check`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/check`, b, () => store().checkCover(String(params.id), b.text)); }),
     http.post(`${base}/jobs/capture`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/capture", b, () => store().captureJob(b)); }),
     http.post(`${base}/jobs/paste`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/paste", b, () => store().paste(b)); }),
     http.post(`${base}/applications/:id`, async ({ request, params }) => { const b = await json(request); return run("POST", `/applications/${params.id}`, b, () => store().setApplication(String(params.id), b)); }),

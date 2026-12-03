@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFlip } from "../../lib/flip";
+import { sounds } from "../../lib/sound/sounds";
+import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
 import { age, postedKnown, useLoad } from "../../lib/jobs";
-import { TECH_DIALS, type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
+import { type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
 import { FitRadar } from "../FitRadar";
@@ -10,6 +12,9 @@ import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel"
 import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
+import { NextSkills } from "../whatif/NextSkills";
+import { RoleChips } from "./RoleChips";
+import type { RoleType } from "../../lib/roletype";
 
 // Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
 const DAYS = ["3", "7", "14", "30"] as const;
@@ -34,11 +39,17 @@ export function SearchView() {
   const [showAll, setShowAll] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("score");
   const [oldFold, setOldFold] = useState(false);
+  // Role types for this search only; null follows the profile's list (JR-51).
+  const [roles, setRoles] = useState<RoleType[] | null>(null);
+  const rolesRef = useRef(roles);
+  rolesRef.current = roles;
   const [w, setW] = useState<Weights>({});
   const wRef = useRef(w);
   wRef.current = w;
   const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string }>({ state: "idle" });
   const [sel, setSel] = useState<string | null>(null);
+  const [liveW, setLiveW] = useState<Weights | null>(null);
+  const ticked = useRef(0);
   const [tab, setTab] = useState<StageTab>("results");
   const [opened, setOpened] = useState<Set<StageTab>>(new Set(["results"]));
   const pick = (t: StageTab) => { setTab(t); setOpened((o) => (o.has(t) ? o : new Set(o).add(t))); };
@@ -56,9 +67,9 @@ export function SearchView() {
     const n = ++seq.current;
     setRes((r) => ({ ...r, state: "loading" }));
     try {
-      const data = await api.search({ text: q, weights, days: Number(d), all: everything });
+      const data = await api.search({ text: q, weights, days: Number(d), all: everything, ...(rolesRef.current ? { role_types: rolesRef.current } : {}) });
       // Only the newest request may land; an older, slower one must not overwrite it.
-      if (n === seq.current) { setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
+      if (n === seq.current) { setLiveW(null); setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
     } catch (e) {
       if (n === seq.current) setRes({ state: "error", message: e instanceof Error ? e.message : "Search failed." });
     }
@@ -74,11 +85,19 @@ export function SearchView() {
   if (profile.state === "error") return <ProfileError load={profile} />;
   const [asking, setAsking] = useState<MarketSkill | null>(null);
   // A market skill narrows the results to the postings asking for it.
-  const all = res.data?.results ?? [];
+  // JR-49: while a dial is dragged the results re-rank here from the api's dot products; release asks the api again.
+  const basis = basisOf(res.data?.spoke_ids, res.data?.dots, res.data?.results ?? []);
+  const all = useMemo(() => (liveW && basis && res.data ? rerankHits(res.data.results, basis, liveW) : res.data?.results ?? []), [res.data, liveW, basis]);
   const only = (xs: SearchHit[]) => sortHits(asking ? xs.filter((h) => asking.event_ids.includes(h.event_id)) : xs, sortBy);
   const hits = only(all);
   const older = only(res.data?.older ?? []);
   const current = hits.find((h) => h.event_id === sel) ?? older.find((h) => h.event_id === sel) ?? null;
+  const orderKey = hits.map((h) => h.event_id).join(",");
+  useEffect(() => {
+    if (!liveW || performance.now() - ticked.current < 120) return;
+    ticked.current = performance.now();
+    sounds.step(Math.min(4, 1 + (orderKey.length % 4)), 4, innerWidth / 4);
+  }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const missed = hits.filter((h) => h.outcome !== "above_bar").length;
 
   return (
@@ -92,6 +111,9 @@ export function SearchView() {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(text, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
+            <RoleChips label="Role types" value={roles ?? p?.rules?.role_types ?? []}
+              onChange={(v) => { setRoles(v); rolesRef.current = v; void run(); }} />
+            {roles && <p className="t-meta m-0">This search only. <button type="button" className="linkbtn" onClick={() => { setRoles(null); rolesRef.current = null; void run(); }}>Use my profile's role types</button></p>}
             <Segment label="Your rules" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
               items={[{ value: "rules", label: "Applied" }, { value: "all", label: "Show all" }]} />
             <div className="flex flex-wrap items-center gap-2">
@@ -135,14 +157,14 @@ export function SearchView() {
           </div>
           <div {...tabPanelProps("search", "dials")} hidden={tab !== "dials"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             <div className="mx-auto max-w-[560px]">
-              <FitRadar concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => void run(text, days, wRef.current)} />
+              <FitRadar concepts={dialConcepts(p?.own_spokes)} weights={w} onChange={(x) => { setW(x); setLiveW(x); }} onDragEnd={() => void run(text, days, wRef.current)} />
               <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
             </div>
           </div>
           {opened.has("more") && (
             <div {...tabPanelProps("search", "more")} hidden={tab !== "more"} tabIndex={0} className="scroll relative z-[1] flex min-h-0 flex-1 flex-col gap-6 px-4 pb-4">
               <section aria-labelledby="whatif-h" className="mx-auto w-full max-w-[820px]">
-                <h2 id="whatif-h" className="t-label m-0 mb-2">What if your CV named a skill</h2>
+                <h2 id="whatif-h" className="t-label m-0 mb-2">Try a skill of your own</h2>
                 <WhatIfPanel load={(skills) => api.whatIf(skills)} />
               </section>
               <section aria-label="Versus LinkedIn and Trackr" className="mx-auto w-full max-w-[820px]">
@@ -175,18 +197,27 @@ function Results({ hits, sel, onSelect, by, older }: { hits: SearchHit[]; sel: s
   return (
     <table ref={ref} className="dtable bg-panel">
       <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : "newest first"}</caption>
-      <thead><tr><th scope="col" className="r">Score</th><th scope="col">Job</th><th scope="col">What happened</th></tr></thead>
+      <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
           <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel}>
             <td className="r t-data">{h.score.toFixed(2)}</td>
-            <td className="t-body whitespace-normal">
+            <td className="t-body max-w-[560px] whitespace-normal">
               <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
                 <span className="font-semibold text-ink-strong">{h.title}</span>
               </button>
               <span className="t-meta"> · {h.company.name} · {age(h.published_at)}</span>
             </td>
-            <td><span className={`pill t-label ${outcomePill(h)}`}>{outcomeText(h)}</span></td>
+            <td>
+              <span className="flex items-center gap-3">
+                <span className={`pill t-label shrink-0 ${outcomePill(h)}`}>{outcomeText(h)}</span>
+                {/* The score against the bar: the fill is the score, the tick is your bar. */}
+                <span className="relative block h-[6px] min-w-[40px] flex-1 bg-tint" aria-hidden="true">
+                  <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, h.score)) * 100}%`, background: h.score >= h.bar ? "var(--match)" : "var(--primary)" }} />
+                  <span className="absolute -top-[3px] h-[12px] w-px bg-ink-strong" style={{ left: `${Math.max(0, Math.min(1, h.bar)) * 100}%` }} />
+                </span>
+              </span>
+            </td>
           </tr>
         ))}
       </tbody>
@@ -272,7 +303,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
     catch (e) { setCheck({ state: "error", msg: e instanceof Error ? e.message : "Check failed." }); }
   };
   return (
-    <section aria-labelledby="sweep-title" className="mt-auto border-t" style={{ borderColor: "var(--line-soft)" }}>
+    <section aria-labelledby="sweep-title" className="border-t" style={{ borderColor: "var(--line-soft)" }}>
       <div className="flex items-center gap-2 px-4 pb-1 pt-3">
         <h3 id="sweep-title" className="t-label m-0 text-ink-strong">Sweep</h3>
         {Number.isFinite(next) && <span className="t-meta" aria-label="Next check">next in <span className="t-num">{countdown(next - now)}</span></span>}
@@ -285,6 +316,17 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
       <p className="t-meta m-0 px-4" role="status">
         {check.state === "done" ? (cooling ? `Checked. Again in ${countdown(check.until! - now)}.` : "Checked.") : check.state === "error" ? <span className="text-fault">{check.msg}</span> : null}
       </p>
+      {sources.length > 0 && (
+        <dl className="m-0 grid grid-cols-3 gap-2 px-4 pb-3 pt-1" aria-label="Last sweep">
+          {[
+            ["Sources", String(sources.length)],
+            ["New found", String(sources.reduce((n, s) => n + (s.outcome === "published" ? s.published : 0), 0))],
+            ["Last check", sources.some((s) => s.last_check) ? age(sources.map((s) => s.last_check).filter(Boolean).sort().at(-1)!, now) : "never"],
+          ].map(([k, v]) => (
+            <div key={k} className="flex flex-col"><dt className="t-label">{k}</dt><dd className="t-num m-0 text-ink-strong">{v}</dd></div>
+          ))}
+        </dl>
+      )}
       {activity.state === "error" && <p className="t-meta m-0 px-4 text-fault">Sweep status unavailable: {activity.message}</p>}
       <table className="dtable">
         <caption className="sr-only">Job sources</caption>
@@ -327,24 +369,26 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>
       <div className="min-h-0 flex-1 flex flex-col">
-      <div className="scroll min-h-0" tabIndex={0} aria-label="Skills table">
+      <div className="scroll min-h-0" tabIndex={0} aria-label="Market">
+        <NextSkills load={api.marketNext} bare />
+        <h3 className="t-label m-0 px-4 pt-2">Every skill asked for</h3>
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
         {skills.length > 0 && (
           <table className="dtable">
             <caption className="sr-only">Skills by companies asking. Pick one to search for the jobs asking.</caption>
-            <thead><tr><th scope="col">Skill</th><th scope="col">Companies asking</th><th scope="col" className="r">Postings</th><th scope="col">Your CV</th></tr></thead>
+            <thead><tr><th scope="col">Skill</th><th scope="col">Companies asking</th><th scope="col" className="r hide-phone">Postings</th><th scope="col">Your CV</th></tr></thead>
             <tbody>
               {skills.map((s) => (
                 <tr key={s.skill}>
                   <td><button type="button" className="linkbtn t-body font-semibold" onClick={() => onSkill(s)} aria-label={`Show the ${s.jobs} jobs asking for ${s.skill}`}>{s.skill}</button></td>
-                  <td className="w-[40%]">
+                  <td className="w-[40%] min-w-[110px]">
                     <span className="flex items-center gap-2">
                       <span className="block h-[6px] flex-1 bg-tint" aria-hidden="true"><span className="block h-full" style={{ width: `${(s.companies / top) * 100}%`, background: s.covered ? "var(--match)" : "var(--primary)" }} /></span>
                       <span className="t-data w-6 text-right">{s.companies}</span>
                     </span>
                   </td>
-                  <td className="r t-data">{s.jobs}{s.repeat && <span className="pill below t-label ml-2" title="Asked by two or more companies">repeat</span>}</td>
+                  <td className="r t-data hide-phone">{s.jobs}{s.repeat && <span className="pill below t-label ml-2" title="Asked by two or more companies">repeat</span>}</td>
                   <td><span className={`pill t-label ${s.covered ? "match" : "below"}`}>{s.covered ? "Covered" : "Not covered"}</span></td>
                 </tr>
               ))}

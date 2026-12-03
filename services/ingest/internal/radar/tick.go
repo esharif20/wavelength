@@ -22,6 +22,20 @@ type CompanyRow struct {
 	ATSType string
 	ATSSlug string
 	Sponsor *bool
+	// Fast is a board someone watches or one learned from the baselines
+	// (JR-39): it is polled every FastInterval to beat daily alert emails.
+	Fast bool
+}
+
+// FastInterval is the poll interval of a Fast board. Conditional GETs make
+// an unchanged board a 304 with no body, so the extra polls cost little.
+const FastInterval = 5 * time.Minute
+
+func interval(kind string, fast bool) time.Duration {
+	if fast && kind != sources.Workable && kind != sources.HNHiring {
+		return FastInterval
+	}
+	return Intervals[kind]
 }
 
 // SourceState is ingest_sources/{source id}: validators and the last poll.
@@ -92,7 +106,7 @@ type due struct {
 // stop the others; its error is stored and it is retried on its interval.
 func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	start := t.Now()
-	all, sponsors, err := t.sources(ctx)
+	all, sponsors, fast, err := t.sources(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -107,7 +121,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	var list []due
 	for _, s := range all {
 		st := states[s.ID]
-		if start.Sub(st.PolledAt) >= Intervals[s.Kind] {
+		if start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
@@ -120,7 +134,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		}
 		polled := t.Now()
 		st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
-			NextDueAt: polled.Add(Intervals[d.src.Kind])}
+			NextDueAt: polled.Add(interval(d.src.Kind, fast[d.src.ID]))}
 		fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
 		switch {
 		case errors.Is(err, fetch.ErrNotModified):
@@ -155,11 +169,12 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
-func (t *Ticker) sources(ctx context.Context) ([]sources.Source, map[string]*bool, error) {
+func (t *Ticker) sources(ctx context.Context) ([]sources.Source, map[string]*bool, map[string]bool, error) {
 	cs, err := t.Store.PollableCompanies(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	fast := map[string]bool{}
 	out := []sources.Source{sources.WorkableFeed(), sources.HNThread()}
 	sponsors := map[string]*bool{}
 	seen := map[string]bool{}
@@ -174,7 +189,8 @@ func (t *Ticker) sources(ctx context.Context) ([]sources.Source, map[string]*boo
 		}
 		seen[s.ID] = true
 		sponsors[s.ID] = c.Sponsor
+		fast[s.ID] = c.Fast
 		out = append(out, s)
 	}
-	return out, sponsors, nil
+	return out, sponsors, fast, nil
 }

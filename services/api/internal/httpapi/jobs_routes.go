@@ -14,6 +14,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/spokes"
 )
 
 // JobsRoutes are the Job Radar read endpoints (lane jobs, JR-20). They are
@@ -26,10 +27,45 @@ type JobsRoutes struct {
 	Hiring   *hiring.Service
 	// Fill is the inbox fill (JR-41); nil leaves POST /profile/fill out.
 	Fill *fill.Filler
+	// Spokes are the owner's own steering spokes (JR-49); nil leaves
+	// /profile/spokes out and the inbox without dots.
+	Spokes *spokes.Service
 }
 
 // Register is appended to Server.Extra.
 func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
+	if j.Spokes != nil {
+		s.InboxDots = j.Spokes.Dots
+		m.HandleFunc("POST /profile/spokes", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			var b struct {
+				Label string `json:"label"`
+			}
+			if !decode(w, r, &b) {
+				return
+			}
+			res, err := j.Spokes.Add(r.Context(), uid, b.Label)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, 201, res)
+		})
+		m.HandleFunc("DELETE /profile/spokes/{id}", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			if err := j.Spokes.Delete(r.Context(), uid, r.PathValue("id")); err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			w.WriteHeader(204)
+		})
+	}
 	if j.Fill != nil {
 		// POST /profile/fill re-runs the inbox fill; ?dry_run=1 only lists
 		// the top picks (titles and scores) and delivers nothing.
@@ -80,6 +116,18 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			return
 		}
 		res, err := j.Market.Market(r.Context(), uid, r.URL.Query().Get("scope"))
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	m.HandleFunc("GET /market/next", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		res, err := j.Market.Next(r.Context(), uid)
 		if err != nil {
 			writeErr(w, r, err)
 			return

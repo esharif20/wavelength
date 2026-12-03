@@ -2,9 +2,11 @@
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
+import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
-import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
+import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
 import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
@@ -37,8 +39,8 @@ function withTrip(j: InboxItem): InboxItem {
 }
 
 /** What each dial adds per unit of weight, so moving a dial re-scores the sample exactly as a linear part would. */
-function affinities(j: InboxItem, w: Record<string, number>): Record<string, number> {
-  return Object.fromEntries(DIALS.map((d) => {
+function affinities(j: InboxItem, w: Record<string, number>, ids: string[] = DIALS): Record<string, number> {
+  return Object.fromEntries(ids.map((d) => {
     const c = j.contributions[d], wd = w[d] ?? 0;
     return [d, c !== undefined && Math.abs(wd) > 1e-9 ? c / wd : (((seed(j.event_id + d) % 1000) / 1000) - 0.5) * 0.24];
   }));
@@ -104,6 +106,7 @@ function sampleNote(j: InboxItem | undefined, p: Profile): { text: string; unsup
 }
 
 export function createSampleStore(): JobsApi {
+  let kit = { prompt: "", example: "", doc_template: "" };
   let profile: Profile | null = clone(SAMPLE_PROFILE);
   let tex = SAMPLE_TEX;
   // The calibrated bar is 0.69; the sample is scored against it like real data.
@@ -131,16 +134,24 @@ export function createSampleStore(): JobsApi {
     const b = re ? p.bullets.find((x) => re.test(x.text)) : undefined;
     return b ? { covered: true, bullet_id: b.id, score: 0.72 } : { covered: p.skills.includes(skill), bullet_id: null, score: null };
   };
+  // JR-49 mock: own spokes the owner added, and dots so the browser can re-rank. The sample's score is linear
+  // (cv + target + Σ w·affinity), so the sub dots are b.b = 1 and zeros: Z = 1 and the local maths matches it.
+  let own: OwnSpoke[] = [];
+  const ids = () => [...DIALS, ...own.map((s) => s.id)];
+  // A zero matrix: the sample's score is linear, so Z = 1 and the browser's maths gives the same numbers.
+  const subDots = () => ({ bb: 1, bd: ids().map(() => 0), dd: ids().map(() => ids().map(() => 0)) });
   const aff = new Map(jobs.map((j) => [j.event_id, affinities(j, SAMPLE_PROFILE.weights)]));
   const rescore = (w: Record<string, number>) => {
     jobs = jobs.map((j) => {
       const a = aff.get(j.event_id) ?? affinities(j, w);
       const parts: Record<string, number> = { cv: j.contributions.cv ?? 0, target: j.contributions.target ?? 0 };
-      for (const d of DIALS) if (Math.abs(w[d] ?? 0) > 1e-9) parts[d] = +((w[d] ?? 0) * a[d]).toFixed(6);
+      for (const d of ids()) if (Math.abs(w[d] ?? 0) > 1e-9) parts[d] = +((w[d] ?? 0) * (a[d] ?? 0)).toFixed(6);
       const score = +Object.values(parts).reduce((x, y) => x + y, 0).toFixed(6);
       return { ...j, contributions: parts, score };
     });
   };
+  const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
+  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -160,12 +171,29 @@ export function createSampleStore(): JobsApi {
       profile = next;
       return delay(clone(next), 400);
     },
-    async getProfile() { return delay(clone(need())); },
+    async getProfile() { return delay(clone(live(need()))); },
     async patchProfile(b) {
       const next: Profile = { ...need(), ...b, rules: { ...need().rules, ...b.rules } };
       profile = next;
-      if (b.weights) rescore(b.weights);
-      return delay({ profile: clone(next), index_version: 2 });
+      if (b.weights) rescore(next.weights);
+      return delay({ profile: clone(live(next)), index_version: 2 });
+    },
+    async addSpoke(label) {
+      need();
+      const l = label.trim();
+      if (l.length < 2 || l.length > 40) throw new ApiRequestError(400, "bad_label", "A spoke's name is 2 to 40 characters.");
+      if (own.length >= 6) throw new ApiRequestError(409, "too_many_spokes", "You can have up to 6 own spokes.");
+      // The api embeds the phrase against the profile's top results; here a spoke gets made-up affinities per job.
+      const spoke: OwnSpoke = { id: `own:${l.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, label: l, created_at: new Date().toISOString() };
+      own = [...own, spoke];
+      for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; a[spoke.id] ??= (((seed(j.event_id + spoke.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
+      return delay({ spoke: clone(spoke), dots: subDots() });
+    },
+    async removeSpoke(id) {
+      need();
+      own = own.filter((s) => s.id !== id);
+      if (profile) { const w = { ...profile.weights }; delete w[id]; profile = { ...profile, weights: w }; rescore(w); }
+      return delay(undefined);
     },
     async deleteProfile() {
       profile = null;
@@ -175,12 +203,14 @@ export function createSampleStore(): JobsApi {
     },
     async inbox() {
       const p = need();
-      const live = jobs.filter((j) => j.application?.state !== "skipped").sort((a, b) => b.score - a.score);
+      const allow = p.rules?.role_types ?? [];
+      const live = jobs.filter((j) => j.application?.state !== "skipped" && (!allow.length || (allow as string[]).includes(roleType(j.event.title, j.event.seniority)))).sort((a, b) => b.score - a.score);
       const above = live.filter((j) => j.score >= p.threshold);
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
       // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
-      return delay(clone({ top: [...top, ...hiring], below: { count: rest.length, items: rest } }));
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j) });
+      return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {
       // The api keys pasted jobs "paste:<hash>" (core/jobs.go); the views tell them apart by it.
@@ -300,7 +330,7 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
-    async search({ text, weights, days = 30, all = false }) {
+    async search({ text, weights, days = 30, all = false, role_types }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -322,19 +352,20 @@ export function createSampleStore(): JobsApi {
       for (const j of jobs) {
         const a = aff.get(j.event_id) ?? affinities(j, w);
         let score = (j.contributions.cv ?? 0) + qpart(j.event);
-        for (const d of DIALS) score += (w[d] ?? 0) * a[d];
-        scored.push(judge(j.event_id, j.event, score));
+        for (const d of ids()) score += (w[d] ?? 0) * (a[d] ?? 0);
+        scored.push({ ...judge(j.event_id, j.event, score), dots: { eb: (j.contributions.cv ?? 0) + qpart(j.event), ed: ids().map((d) => a[d] ?? 0) } });
       }
       for (const r of removed) scored.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
       // As the api: rules apply unless `all`, and the window is the posting's own date.
       const results: SearchHit[] = [], older: SearchHit[] = [];
       let hidden = 0;
       for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => b.score - a.score)) {
-        if (!all && h.outcome === "removed") { hidden++; continue; }
+        const allow: string[] = role_types ?? p.rules?.role_types ?? [];
+        if (!all && (h.outcome === "removed" || (allow.length && !allow.includes(roleType(h.title))))) { hidden++; continue; }
         const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
         (posted === "old" ? older : results).push({ ...h, posted });
       }
-      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden }, 200);
+      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden, spoke_ids: ids(), dots: subDots() }, 200);
     },
     async checkNow() {
       need();
@@ -352,6 +383,23 @@ export function createSampleStore(): JobsApi {
     async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
     async taste() { need(); return delay(await mockTaste(), 200); },
+    async coverKit() { need(); return delay({ ...kit }); },
+    async setCoverKit(k) {
+      need();
+      const m = k.doc_template.match(/docs\.google\.com\/document\/d\/([\w-]{20,100})/);
+      if (k.doc_template && !m && !/^[\w-]{20,100}$/.test(k.doc_template)) throw new ApiRequestError(400, "invalid", "doc_template is a Google Docs link (https://docs.google.com/document/d/...)");
+      kit = { prompt: k.prompt.trim(), example: k.example.trim(), doc_template: m ? m[1] : k.doc_template };
+      return delay({ ...kit });
+    },
+    async checkCover(_id, text) {
+      need();
+      if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");
+      // The sample has no model: a sentence naming a company the sample CV never mentions is the one it flags.
+      const checks = text.split(/(?<=[.!?])\s+/).filter(Boolean).map((t) => /Google|Meta|Amazon/.test(t)
+        ? { text: t, supported: false, unsupported: [t.match(/Google|Meta|Amazon/)![0]] }
+        : { text: t, supported: true, unsupported: [] });
+      return delay({ checks }, 300);
+    },
     async *cover(id, dials, _shown, from) {
       const p = need();
       if (from > 0) yield { type: "cancel" as const, from };
@@ -386,6 +434,7 @@ export function createSampleStore(): JobsApi {
       need();
       return delay([...watched]);
     },
+    async loops() { need(); return delay(clone(SAMPLE_LOOPS)); },
     async baselines(days) {
       need();
       return delay({ ...clone(SAMPLE_BASELINES), days });
@@ -407,6 +456,19 @@ export function createSampleStore(): JobsApi {
         return { skill, companies: e.cos.size, jobs: e.ids.length, repeat: e.cos.size >= 2, covered: c.covered, ...(c.bullet_id ? { bullet_id: c.bullet_id } : {}), best_score: c.score ?? 0.4, event_ids: e.ids };
       }).sort((a, b) => b.companies - a.companies || b.jobs - a.jobs || a.skill.localeCompare(b.skill));
       return delay({ scope, jobs: pool.length, skills });
+    },
+    async marketNext() {
+      need();
+      // Fictional numbers in the shape of GET /market/next, from the sample jobs' own skills.
+      const pool = jobs.filter((j) => !j.application || j.application.state !== "skipped");
+      const bar = profile?.threshold ?? BAR;
+      const by = new Map<string, InboxItem[]>();
+      for (const j of pool) for (const sk of j.event.skills ?? []) if (!covered(sk).covered) by.set(sk, [...(by.get(sk) ?? []), j]);
+      const skills = [...by].map(([skill, js], i) => {
+        const gained = js.slice(0, 6).map((j, k) => ({ event_id: j.event_id, title: j.event.title, company: j.event.company?.name ?? "", before: +(bar - 0.01 - 0.01 * k).toFixed(4), after: +(bar + 0.02 + 0.01 * ((k + i) % 3)).toFixed(4) }));
+        return { skill, asked: js.length, lifted: gained.length, dropped: 0, best_score: covered(skill).score ?? 0.3, examples: gained.slice(0, 3), gained };
+      }).sort((a, b) => b.lifted - a.lifted || b.asked - a.asked || a.skill.localeCompare(b.skill)).slice(0, 10);
+      return delay({ threshold: bar, jobs: pool.length, above: Math.min(8, pool.length), near_miss: new Set(skills.flatMap((s) => s.gained.map((g) => g.event_id))).size, margin: 0.08, skills });
     },
   };
 }

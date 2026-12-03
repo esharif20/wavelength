@@ -30,7 +30,7 @@ func TestAttrsCopiedFromEventIntoMatchRequest(t *testing.T) {
 	rec := &attrRecorder{fakeMatchers: f.m}
 	r := New(Config{}, f.st, rec)
 
-	raw := `{"event_id":"j1","kind":"job","location":{"country":"GB"},"seniority":"junior","remote":"remote","sponsor":false,"field":"software"}`
+	raw := `{"event_id":"j1","kind":"job","location":{"country":"GB"},"seniority":"junior","remote":"remote","sponsor":false,"field":"software","role_type":"graduate"}`
 	var ev Event
 	if err := json.Unmarshal([]byte(raw), &ev); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestAttrsCopiedFromEventIntoMatchRequest(t *testing.T) {
 	if _, err := r.Route(context.Background(), &ev); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"kind": "job", "country": "GB", "seniority": "junior", "remote": "remote", "sponsor": "false", "field": "software"}
+	want := map[string]string{"kind": "job", "country": "GB", "seniority": "junior", "remote": "remote", "sponsor": "false", "field": "software", "role_type": "graduate"}
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	if len(rec.seen) == 0 {

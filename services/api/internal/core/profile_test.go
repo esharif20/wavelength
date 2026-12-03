@@ -370,3 +370,22 @@ func TestEmptyTargetRoleContributesNothing(t *testing.T) {
 		t.Fatal("a stale target vector moved the profile")
 	}
 }
+
+// JR-43: an upload fills an empty target_role from the CV, and never
+// replaces one the owner set.
+func TestUploadCVFillsEmptyTargetRole(t *testing.T) {
+	e := testutil.New()
+	role := "Graduate Software Engineer"
+	e.Parser.Default.TargetRole = &role
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil || p.TargetRole != role || p.TargetVectorURI == "" {
+		t.Fatalf("%q %q %v", p.TargetRole, p.TargetVectorURI, err)
+	}
+	own := "Platform Engineer"
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &own}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = e.Core.UploadCV(ctx, "alice", cvTex); err != nil || p.TargetRole != own {
+		t.Fatalf("re-upload replaced the owner's target: %q %v", p.TargetRole, err)
+	}
+}

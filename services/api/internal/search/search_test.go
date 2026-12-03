@@ -187,12 +187,12 @@ func TestProfilesLoadSteersAndKeepsBullets(t *testing.T) {
 func TestJobFromEvent(t *testing.T) {
 	raw := `{"event_id":"j1","kind":"job","lifecycle":"opened","title":"SRE","url":"u","published_at":"2026-12-01T00:00:00Z",
 "vector":[0.6,0.8],"company":{"id":"monzo","name":"Monzo"},"location":{"country":"GB"},"seniority":"junior","remote":"unknown",
-"sponsor":false,"field":"infra","skills":["Go","Kubernetes"]}`
+"sponsor":false,"field":"infra","role_type":"junior","skills":["Go","Kubernetes"]}`
 	j, ok, err := JobFromEvent([]byte(raw))
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	want := map[string]string{"country": "GB", "seniority": "junior", "sponsor": "false", "field": "infra"}
+	want := map[string]string{"country": "GB", "seniority": "junior", "sponsor": "false", "field": "infra", "role_type": "junior"}
 	if len(j.Attrs) != len(want) || j.Company.Name != "Monzo" || len(j.Vector) != 2 || len(j.Skills) != 2 {
 		t.Fatalf("%+v", j)
 	}
@@ -257,5 +257,61 @@ func TestSearchPostedWindowAndRules(t *testing.T) {
 	}
 	if len(all.Results) != 4 || all.Hidden != 0 || all.Results[0].EventID != "senior" {
 		t.Fatalf("all %v", got(all.Results))
+	}
+}
+
+// JR-51: role_types is an allow-list; "unstated" is a value, and a search
+// can override the profile's list for one query.
+func TestRoleTypes(t *testing.T) {
+	grad := &store.Rules{RoleTypes: []string{"graduate"}}
+	for _, c := range []struct {
+		title, seniority, want string
+	}{
+		{"Graduate Software Engineer", "", ""},
+		{"Software Engineer", "", RuleRoleType},
+		{"Software Engineer", "grad", ""},
+		{"Software Engineering Intern", "", RuleRoleType},
+		{"Junior Developer", "", RuleRoleType},
+	} {
+		if got := Removed(grad, WithRole(c.title, map[string]string{"seniority": c.seniority})); got != c.want {
+			t.Errorf("%s/%s: %q want %q", c.title, c.seniority, got, c.want)
+		}
+	}
+	if Removed(&store.Rules{}, WithRole("Software Engineer", nil)) != "" {
+		t.Fatal("empty list filtered")
+	}
+
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Rules: &store.Rules{RoleTypes: []string{"graduate"}}}); err != nil {
+		t.Fatal(err)
+	}
+	q := testutil.RandUnit(42)
+	e.Embed.Vectors["eng"] = q
+	a := newArchive(e)
+	for _, j := range []Job{
+		{EventID: "grad", Title: "Graduate Engineer", Vector: testutil.Toward(q, 0.9, 5)},
+		{EventID: "intern", Title: "Engineering Intern", Vector: testutil.Toward(q, 0.9, 6)},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	res, err := s.Search(ctx, "alice", Query{Text: "eng"})
+	if err != nil || len(res.Results) != 1 || res.Results[0].EventID != "grad" || res.Hidden != 1 {
+		t.Fatalf("profile list: %+v %v", res, err)
+	}
+	both := []string{"graduate", "internship"}
+	if res, err = s.Search(ctx, "alice", Query{Text: "eng", RoleTypes: &both}); err != nil || len(res.Results) != 2 {
+		t.Fatalf("override: %+v %v", res, err)
+	}
+	bad := []string{"senior"}
+	var ce *core.Error
+	if _, err := s.Search(ctx, "alice", Query{Text: "eng", RoleTypes: &bad}); !errors.As(err, &ce) || ce.Code != "invalid" {
+		t.Fatalf("bad role type: %v", err)
 	}
 }

@@ -260,7 +260,7 @@ func (s *Service) alertDeliver(ctx context.Context, m Matches, subID, delivered 
 	case !exists && m.Event.Source != AlertSource:
 		return nil
 	}
-	steered, _ := s.Concepts.Steer(c.base, c.sub.Weights)
+	steered, _ := s.ConceptsFor(c.sub).Steer(c.base, c.sub.Weights)
 	score := vec.Dot(m.Vector, steered)
 	d := s.newDelivery(m, Match{SubID: subID, Score: score, Threshold: c.sub.Threshold}, c, delivered)
 	d.BelowBar = score < c.sub.Threshold
@@ -413,7 +413,7 @@ func (s *Service) Replay(ctx context.Context, sub store.Subscription, days int) 
 	if err := s.loadArchive(ctx); err != nil {
 		return nil, err
 	}
-	steered, _ := s.Concepts.Steer(c.base, c.sub.Weights)
+	steered, _ := s.ConceptsFor(c.sub).Steer(c.base, c.sub.Weights)
 	s.archMu.Lock()
 	var newest time.Time
 	for _, a := range s.arch {

@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
@@ -199,11 +200,18 @@ type InboxItem struct {
 	store.Delivery
 	State      string  `json:"state"`
 	SkipReason *string `json:"skip_reason"`
+	// Dots let the client re-rank on a drag (JR-49); absent when the job's
+	// vector is no longer archived.
+	Dots *steer.EventDots `json:"dots,omitempty"`
 }
 
 type Inbox struct {
-	Top   []InboxItem `json:"top"`
-	Below struct {
+	// SpokeIDs (curated then own) is the order of Dots.BD and every item's
+	// dots.ed; Dots are the profile's unsteered base against them (JR-49).
+	SpokeIDs []string       `json:"spoke_ids,omitempty"`
+	Dots     *steer.SubDots `json:"dots,omitempty"`
+	Top      []InboxItem    `json:"top"`
+	Below    struct {
 		Count int         `json:"count"`
 		Items []InboxItem `json:"items"`
 	} `json:"below"`
@@ -246,6 +254,9 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 		}
 	}
 	if r.VisaNeeded && e.Sponsor != nil && !*e.Sponsor {
+		return false
+	}
+	if len(r.RoleTypes) > 0 && !slices.Contains(r.RoleTypes, jobclass.RoleType(e.Title, e.Seniority)) {
 		return false
 	}
 	return true

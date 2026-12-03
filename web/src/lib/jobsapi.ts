@@ -2,9 +2,16 @@ import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
+import type { SubDots } from "./rescore";
+import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
-import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Loops } from "../components/loops/types";
+import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
+
+/** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
+export interface CoverKit { prompt: string; example: string; doc_template: string }
+export interface SentenceCheck { text: string; supported: boolean; unsupported: string[] }
 
 /** JR-45: a link, pasted ad text, or both. A Greenhouse, Lever, Ashby or Workable link is read through that ATS's API. */
 export interface CaptureInput { url?: string; title?: string; company?: string; text?: string; state?: "new" | "applied"; applied_at?: string }
@@ -62,10 +69,21 @@ export interface JobsApi {
   taste(): Promise<TasteResult>;
   /** JR-24: the cover note for a job, streamed from `fromSentence` (the shown text is kept). */
   cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncIterable<CoverEvent>;
+  /** JR-52: GET/PUT /profile/cover and the paste-back claim check. */
+  coverKit(): Promise<CoverKit>;
+  setCoverKit(k: CoverKit): Promise<CoverKit>;
+  checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
+  /** JR-54: skills you lack, ranked by the near-miss jobs one bullet naming them would lift. */
+  marketNext(): Promise<MarketNext>;
   /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
   baselines(days: number): Promise<Baselines>;
+  /** JR-55: the three process-power numbers (first to know, right for you, never invents). */
+  loops(): Promise<Loops>;
+  /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
+  addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
+  removeSpoke(id: string): Promise<void>;
 }
 
 const enc = encodeURIComponent;
@@ -106,6 +124,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     inbox: (within) => call<Inbox>("GET", within ? `/inbox?within=${enc(within)}` : "/inbox").then(normInbox),
     paste: (b) => call("POST", "/jobs/paste", b),
     captureJob: (b) => call("POST", "/jobs/capture", b),
+    coverKit: () => call("GET", "/profile/cover"),
+    setCoverKit: (k) => call("PUT", "/profile/cover", k),
+    checkCover: (id, text) => call("POST", `/cover/${enc(id)}/check`, { text }),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call("GET", "/applications"),
     tailoring: (id) => call("GET", `/tailorings/${enc(id)}`),
@@ -121,7 +142,11 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     // radar "job": a Job Radar search, so it receives jobs (the matcher keeps radars apart).
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
+    marketNext: () => call("GET", "/market/next"),
     baselines: (days) => call("GET", `/baselines?days=${days}`),
+    loops: () => call("GET", "/loops"),
+    addSpoke: (label) => call("POST", "/profile/spokes", { label }),
+    removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
   };
 }
 

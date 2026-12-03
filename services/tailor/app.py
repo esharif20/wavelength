@@ -175,6 +175,29 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+class CheckIn(BaseModel):
+    uid: str
+    event_id: str
+    text: str
+
+
+@app.post("/cover/check")
+def cover_check(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
+    if not body.text.strip() or len(body.text) > cover.MAX_LETTER:
+        return error(400, "invalid", f"the letter is 1 to {cover.MAX_LETTER} characters")
+    try:
+        note = cover.Note(d, body.uid, body.event_id, {}, "")
+    except LookupError:
+        return error(404, "not_found", "no profile or job for this letter")
+    try:
+        checks = cover.check_letter(note, body.text)
+    except deps.BudgetExceeded:
+        return error(429, "budget", "the daily cover note budget is spent")
+    except deps.LLMError:
+        return error(503, "model_unavailable", "the model is unavailable")
+    return {"checks": checks}
+
+
 if __name__ == "__main__":
     import uvicorn
 

@@ -45,9 +45,14 @@ type Profile struct {
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
+	// OwnSpokes live on the profile subscription too; reads copy them here.
+	OwnSpokes []Spoke `firestore:"-" json:"own_spokes"`
 	// FillStats is what the last inbox fill (JR-41) found: the UI shows the
 	// funnel on a first run.
 	FillStats *FillStats `firestore:"fill_stats,omitempty" json:"fill_stats,omitempty"`
+	// Cover is the owner's cover letter routine (JR-52): private like the
+	// CV, read only through GET /profile/cover, never logged.
+	Cover *CoverKit `firestore:"cover,omitempty" json:"-"`
 }
 
 // FillStats counts one inbox fill: open archived jobs posted within 30 days
@@ -56,14 +61,17 @@ type Profile struct {
 // left out before Open; StretchIgnored says a stretch was set with no
 // target role, so it had no effect.
 type FillStats struct {
-	TooOld         int       `firestore:"too_old" json:"too_old"`
-	JunkTitle      int       `firestore:"junk_title" json:"junk_title"`
-	StretchIgnored bool      `firestore:"stretch_ignored" json:"stretch_ignored"`
-	Open           int       `firestore:"open" json:"open"`
-	PassedRules    int       `firestore:"passed_rules" json:"passed_rules"`
-	AboveBar       int       `firestore:"above_bar" json:"above_bar"`
-	Picked         int       `firestore:"picked" json:"picked"`
-	At             time.Time `firestore:"at" json:"at"`
+	TooOld         int  `firestore:"too_old" json:"too_old"`
+	JunkTitle      int  `firestore:"junk_title" json:"junk_title"`
+	StretchIgnored bool `firestore:"stretch_ignored" json:"stretch_ignored"`
+	Open           int  `firestore:"open" json:"open"`
+	PassedRules    int  `firestore:"passed_rules" json:"passed_rules"`
+	AboveBar       int  `firestore:"above_bar" json:"above_bar"`
+	Picked         int  `firestore:"picked" json:"picked"`
+	// ByRoleType counts open, recent, real-titled jobs per role type before
+	// any rule (JR-51), so the owner sees what an allow-list would keep.
+	ByRoleType map[string]int `firestore:"by_role_type,omitempty" json:"by_role_type,omitempty"`
+	At         time.Time      `firestore:"at" json:"at"`
 }
 
 const ProfileDeleting = "deleting"
@@ -166,4 +174,12 @@ type Tailoring struct {
 func DeviceID(token string) string {
 	h := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(h[:16])
+}
+
+// CoverKit is the owner's saved cover letter prompt, an example letter and
+// the Google Docs template id they copy letters into.
+type CoverKit struct {
+	Prompt      string `firestore:"prompt" json:"prompt"`
+	Example     string `firestore:"example" json:"example"`
+	DocTemplate string `firestore:"doc_template" json:"doc_template"`
 }

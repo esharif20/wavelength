@@ -65,6 +65,9 @@ func Retag(title string, attrs map[string]string) map[string]string {
 	if f := jobclass.Field(title, ""); f != "" {
 		out["field"] = f
 	}
+	// The role type is read from the retagged level, so a stored tag that
+	// predates JR-51 cannot leave a job unclassified.
+	out["role_type"] = jobclass.RoleType(title, out["seniority"])
 	return out
 }
 
@@ -109,6 +112,10 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		}
 		res.Stats.Open++
 		attrs := Retag(j.Title, j.Attrs)
+		if res.Stats.ByRoleType == nil {
+			res.Stats.ByRoleType = map[string]int{}
+		}
+		res.Stats.ByRoleType[attrs["role_type"]]++
 		if search.Removed(v.Sub.Rules, attrs) != "" {
 			continue
 		}

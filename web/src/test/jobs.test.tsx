@@ -208,6 +208,17 @@ describe("Job workbench", () => {
     expect(screen.getByRole("button", { name: `Older, still open (${all.length - recent.length})` })).toBeInTheDocument();
   });
 
+  it("saves role types to the profile's rules from the inbox chips", async () => {
+    await at("#/jobs");
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const chips = screen.getByRole("group", { name: "Role types" });
+    await userEvent.setup().click(within(chips).getByRole("button", { name: "Graduate" }));
+    await waitFor(() => expect(sent("PATCH", "/profile").at(-1)?.body).toMatchObject({ rules: { role_types: ["graduate"] } }));
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Role types" })).getByRole("button", { name: "Graduate" })).toHaveAttribute("aria-pressed", "true"));
+    // The save reloads the inbox and the log; let both land inside this test.
+    await waitFor(() => expect(sent("GET", "/activity")).toHaveLength(2));
+  });
+
   it("logs every job event with its outcome: delivered, below the bar by a gap, or removed by a rule", async () => {
     await at("#/jobs");
     const logEl = await screen.findByRole("log", { name: "Event log" });
@@ -295,6 +306,17 @@ describe("Search, sweep and market", () => {
     await u.click(screen.getByRole("button", { name: "Watch this" }));
     await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", threshold: 0.69, radar: "job" }));
     expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
+  });
+
+  it("overrides role types for one search", async () => {
+    await at("#/search");
+    await screen.findByRole("table", { name: /Search results/ });
+    const chips = screen.getByRole("group", { name: "Role types" });
+    await userEvent.setup().click(within(chips).getByRole("button", { name: "Internship" }));
+    await waitFor(() => expect(sent("POST", "/search").at(-1)?.body).toMatchObject({ role_types: ["internship"] }));
+    expect(sent("PATCH", "/profile")).toHaveLength(0);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Use my profile's role types" }));
+    await waitFor(() => expect(sent("POST", "/search").at(-1)?.body).not.toHaveProperty("role_types"));
   });
 
   it("shows each source's sweep and checks now at most once per 5 minutes", async () => {
@@ -389,6 +411,31 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 8000 });
     expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
   }, 15000);
+
+  it("JR-52: a cover spider release reopens the writer only when a tone spoke changed its dials", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
+    expect(streams()).toHaveLength(1);
+    await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));
+    const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? "") && el.getAttribute("type") !== "range")!;
+    req.focus();
+    await u.keyboard("{End}");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(streams()).toHaveLength(1); // requirement spokes only rewrite the hand-off instructions
+    within(stage).getByRole("slider", { name: "Warm" }).focus();
+    await u.keyboard("{End}");
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(streams()[1].path).toMatch(/warmth=1\.00&technical=0\.50&length=0\.50/);
+    await u.keyboard("{End}"); // already at the end: same dials, no new stream
+    await new Promise((r) => setTimeout(r, 300));
+    expect(streams()).toHaveLength(2);
+  }, 20000);
 
   it("wakes the services once, even under StrictMode", async () => {
     let wakes = 0;
@@ -624,5 +671,22 @@ describe("JR-47 requirement spider", () => {
     const before = log.length;
     await u.click(within(pane).getByRole("button", { name: "Reset spider" }));
     expect(log.length).toBe(before);
+  });
+});
+
+describe("JR-49 own spokes", () => {
+  it("adds a spoke from a phrase on the Dials radar and removes it", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("tab", { name: "Dials" }));
+    await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
+    await u.click(within(stage).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
+    const mine = await within(stage).findByRole("list", { name: "Your own spokes" });
+    expect(within(mine).getByText("Robotics")).toBeInTheDocument();
+    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
+    await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
+    expect(sent("PATCH", "/profile")).toHaveLength(0);
   });
 });

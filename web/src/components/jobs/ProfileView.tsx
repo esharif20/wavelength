@@ -9,6 +9,7 @@ import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
 import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
 import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
+import { LoopsPanel } from "../loops/LoopsPanel";
 import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../lib/push";
 
 export function ProfileView() {
@@ -20,8 +21,16 @@ export function ProfileView() {
       <Panel area="a-list" title="Your CV" titleId="cv-title">
         <SampleLine />
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
+          {p && <LoopsPanel />}
           <Steps p={p} />
           <UploadBox has={!!p} />
+          {p && (
+            <dl className="facts" aria-label="What we hold">
+              <dt>Bullets</dt><dd>{p.bullets.length} in {new Set(p.bullets.map((b) => b.section)).size} section{new Set(p.bullets.map((b) => b.section)).size === 1 ? "" : "s"}</dd>
+              <dt>Skills</dt><dd>{p.skills.length} found</dd>
+              <dt>Aim</dt><dd>{p.target_role || "not set"}</dd>
+            </dl>
+          )}
           {p && !sample && <More><NotifyMe /><CalendarFeed /><LinkedInAlerts /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
         </div>
@@ -354,7 +363,7 @@ function Aim({ p }: { p: Profile }) {
         <span className="t-label" id="cap-label">Jobs per day</span>
         <Scrub label="Cap" suffix="" value={cap} min={1} max={30} step={1} onChange={(v) => setCap(Math.round(v))} onCommit={(v) => void patch({ daily_cap: Math.round(v) }, "Jobs per day")} />
       </div>
-      <p className="t-meta m-0" role="status" aria-label="Profile save status">{saved}</p>
+      <p className={saved ? "t-meta -mt-3 m-0" : "sr-only"} role="status" aria-label="Profile save status">{saved}</p>
       <dl className="facts">
         <dt>Seniority</dt><dd>{p.seniority}</dd>
         <dt>Locations</dt><dd>{p.locations.join(", ") || "not found"}</dd>
@@ -368,6 +377,13 @@ function Aim({ p }: { p: Profile }) {
           {p.skills.map((s) => <li key={s} className="pill below t-data">{s}</li>)}
         </ul>
       </div>
+      {/* What the aim above is working against right now. */}
+      <dl className="facts" aria-label="Where you stand">
+        <dt>Your bar</dt><dd>{p.threshold.toFixed(2)}</dd>
+        {p.fill_stats && <><dt>Open jobs</dt><dd>{p.fill_stats.open}, {p.fill_stats.passed_rules} pass your rules</dd>
+        <dt>Above bar</dt><dd>{p.fill_stats.above_bar}, {p.fill_stats.picked} picked today</dd></>}
+        {p.index_version !== undefined && <><dt>Index</dt><dd>v{p.index_version}</dd></>}
+      </dl>
     </div>
   );
 }

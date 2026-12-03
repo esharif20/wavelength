@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_DIALS, type CoverEvent, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, finishedCount, initialCover, type CoverEvent, type Dials } from "../../lib/cover";
+import { sameDials, toneDials } from "../cover/handoff";
 import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
 import { StreamText } from "../stream";
 import { SampleNote } from "../shell/Panel";
 import { useJobs } from "./JobRadar";
+import { CoverHandoff } from "../cover/CoverHandoff";
+import type { JobEvent } from "../../lib/jobtypes";
 
 /**
  * The cover note for a kept job: ui2's CoverWriter, fed by GET /cover/{id}/stream (JR-24). A dial change
  * aborts the open stream and reopens from the sentences already shown; words land as they stream.
  */
-export function CoverNote({ eventId, title }: { eventId: string; title: string }) {
+export function CoverNote({ eventId, title, job }: { eventId: string; title: string; job?: JobEvent }) {
   const { api, sample } = useJobs();
   const [dials, setDials] = useState<Dials>(DEFAULT_DIALS);
   const [source, setSource] = useState<AsyncIterable<CoverEvent> | null>(null);
@@ -40,7 +43,7 @@ export function CoverNote({ eventId, title }: { eventId: string; title: string }
   useEffect(() => () => abort.current?.abort(), []);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {!source ? (
         <div className="tailor-bar flex flex-wrap items-center gap-3">
@@ -64,6 +67,13 @@ export function CoverNote({ eventId, title }: { eventId: string; title: string }
             );
           }} />
       )}
+      {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
+        // Only the tone spokes move the writer's dials; a release that lands on the same dials costs nothing.
+        const next = toneDials(w);
+        if (sameDials(next, dials)) return;
+        setDials(next);
+        if (source) open(finishedCount({ ...initialCover, text: shown.current }), next);
+      }} />}
     </div>
   );
 }

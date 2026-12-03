@@ -147,3 +147,34 @@ def test_live_gemini_reads_fictional_cv():
     out = cvprofile.parse(fixture("jake.tex"), Gemini())
     assert out["seniority"] in {"intern", "grad", "junior"}
     assert "Go" in out["skills"]
+
+
+# JR-43: Jake-style experience headings put dates second and the place last
+# ({Title}{Dates}{Company}{Place}); dates must never land in locations.
+def test_dates_in_the_second_slot_are_not_locations():
+    p = cvparse.parse(fixture("dates.tex"))
+    assert p.locations == ["Manchester, UK", "London, UK", "Remote"]
+    assert "Graduate Software Engineer at Example Payments Ltd (Jun 2025 – Present)" in p.roles
+    assert "BSc Computer Science (2022 – 2025)" in p.roles
+
+
+def test_model_locations_that_are_dates_are_dropped():
+    fake = FakeLLM({"skills": [], "seniority": "grad", "locations": ["Jun 2025 -- Present", "London, UK"], "visa_needed": None})
+    out = cvprofile.parse(fixture("dates.tex"), fake)
+    assert all(not cvparse.looks_like_dates(loc) for loc in out["locations"])
+
+
+# JR-43: target_role was empty for the owner because nothing filled it. The
+# model proposes one; it must be grounded in a role line, else the most
+# recent role title is used.
+def test_target_role_from_the_model_or_the_latest_role():
+    out = cvprofile.parse(fixture("dates.tex"), FakeLLM({"skills": [], "seniority": "grad", "locations": [],
+                                                        "visa_needed": None, "target_role": "Graduate Software Engineer"}))
+    assert out["target_role"] == "Graduate Software Engineer"
+    out = cvprofile.parse(fixture("dates.tex"), FakeLLM({"skills": [], "seniority": "grad", "locations": [],
+                                                        "visa_needed": None, "target_role": "Chief Astronaut"}))
+    assert out["target_role"] == "Graduate Software Engineer"
+    out = cvprofile.parse(fixture("dates.tex"), FakeLLM(fail=True))
+    assert out["target_role"] == "Graduate Software Engineer"
+    out = cvprofile.parse(fixture("jake.tex"), FakeLLM(fail=True))
+    assert out["target_role"] == "Software Engineering Intern"
