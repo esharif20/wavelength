@@ -371,6 +371,12 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	for _, a := range apps {
 		byEvent[a.EventID] = a
 	}
+	var current map[string]store.Verdict
+	if s.Verdicts != nil {
+		if current, err = s.Verdicts(ctx, uid); err != nil {
+			return in, err
+		}
+	}
 	var items, older, alerts []InboxItem
 	dated := map[string]bool{}
 	for _, d := range ds {
@@ -378,7 +384,12 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
 			continue
 		}
-		if d.Verdict != nil && !d.Verdict.Show {
+		if v, ok := current[d.EventID]; ok {
+			d.Verdict = &v
+		}
+		// A LinkedIn alert job below the bar is the owner's own capture:
+		// labelled, never hidden.
+		if d.Verdict != nil && !d.Verdict.Show && !below {
 			// Counted for the folds ("hidden by your avoid list (N)").
 			if in.HiddenBy == nil {
 				in.HiddenBy = map[string]int{}
