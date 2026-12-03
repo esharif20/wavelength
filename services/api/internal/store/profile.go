@@ -45,6 +45,19 @@ type Profile struct {
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
+	// FillStats is what the last inbox fill (JR-41) found: the UI shows the
+	// funnel on a first run.
+	FillStats *FillStats `firestore:"fill_stats,omitempty" json:"fill_stats,omitempty"`
+}
+
+// FillStats counts one inbox fill: open archived jobs, those passing the
+// hard rules, those at or above the bar, and those delivered.
+type FillStats struct {
+	Open        int       `firestore:"open" json:"open"`
+	PassedRules int       `firestore:"passed_rules" json:"passed_rules"`
+	AboveBar    int       `firestore:"above_bar" json:"above_bar"`
+	Picked      int       `firestore:"picked" json:"picked"`
+	At          time.Time `firestore:"at" json:"at"`
 }
 
 const ProfileDeleting = "deleting"

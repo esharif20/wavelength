@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/esharif20/wavelength/services/api/internal/fill"
 	"log/slog"
 	"net/http"
 
@@ -19,10 +20,28 @@ type JobsRoutes struct {
 	Market   *market.Service
 	Archive  *search.Archive
 	Hiring   *hiring.Service
+	// Fill is the inbox fill (JR-41); nil leaves POST /profile/fill out.
+	Fill *fill.Filler
 }
 
 // Register is appended to Server.Extra.
 func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
+	if j.Fill != nil {
+		// POST /profile/fill re-runs the inbox fill; ?dry_run=1 only lists
+		// the top picks (titles and scores) and delivers nothing.
+		m.HandleFunc("POST /profile/fill", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			res, err := j.Fill.Run(r.Context(), uid, r.URL.Query().Get("dry_run") != "1")
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, 200, res)
+		})
+	}
 	m.HandleFunc("POST /search", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := s.owner(w, r)
 		if !ok {

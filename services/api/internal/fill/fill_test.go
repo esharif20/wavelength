@@ -1,0 +1,123 @@
+package fill
+
+import (
+	"context"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
+)
+
+// JR-41: a new profile's inbox is filled from the archive with the same
+// rules and bar as live matching; JR-35 title rules override stale tags;
+// the same company+title is picked once; the cap holds; fill_stats count
+// each stage; a dry run delivers nothing; a second run adds no duplicates.
+func TestFillRulesBarCapAndStats(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	ps := &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}
+	v, err := ps.Load(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := v.Sub
+	sub.Threshold = 0.6
+	sub.Rules = &store.Rules{Country: "GB", SeniorityMax: "mid", Fields: []string{"software", "ml", "data", "infra"}}
+	if err := e.Store.UpdateSubscription(ctx, sub); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := e.Store.GetProfile(ctx, "alice")
+	p.DailyCap = 3
+	if err := e.Store.PutProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	q := v.Vector
+	gb := func(extra map[string]string) map[string]string {
+		m := map[string]string{"country": "GB", "seniority": "junior", "field": "software"}
+		for k, x := range extra {
+			m[k] = x
+		}
+		return m
+	}
+	a := &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}
+	for _, j := range []search.Job{
+		{EventID: "best", Title: "Software Engineer", Company: search.Company{Name: "A"}, Vector: testutil.Toward(q, 0.95, 1), Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "dup", Title: "Software  Engineer", Company: search.Company{Name: "a"}, Vector: testutil.Toward(q, 0.94, 2), Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "ml", Title: "ML Engineer", Company: search.Company{Name: "B"}, Vector: testutil.Toward(q, 0.9, 3), Attrs: gb(map[string]string{"field": "ml"}), Lifecycle: "opened"},
+		// Stored tag says junior; the title says Senior (JR-35 retag removes it).
+		{EventID: "stale", Title: "Senior Software Engineer", Company: search.Company{Name: "C"}, Vector: testutil.Toward(q, 0.93, 4), Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "us", Title: "Backend Engineer", Company: search.Company{Name: "D"}, Vector: testutil.Toward(q, 0.92, 5), Attrs: gb(map[string]string{"country": "US"}), Lifecycle: "opened"},
+		{EventID: "third", Title: "Backend Engineer", Company: search.Company{Name: "E"}, Vector: testutil.Toward(q, 0.8, 6), Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "fourth", Title: "Platform Engineer", Company: search.Company{Name: "F"}, Vector: testutil.Toward(q, 0.75, 7), Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "low", Title: "Data Engineer", Company: search.Company{Name: "G"}, Vector: testutil.RandUnit(8), Attrs: gb(nil), Lifecycle: "opened"},
+		{EventID: "closed", Title: "Software Engineer", Company: search.Company{Name: "H"}, Vector: q, Attrs: gb(nil), Lifecycle: "closed"},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &Filler{Profiles: ps, Archive: a, Core: e.Core, Now: e.Clock.Now}
+
+	dry, err := f.Run(ctx, "alice", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := dry.Stats
+	if st.Open != 8 || st.PassedRules != 6 || st.AboveBar != 5 || st.Picked != 3 || dry.Delivered != 0 {
+		t.Fatalf("dry stats %+v delivered %d", st, dry.Delivered)
+	}
+	if got := ids(dry.Picks); got != "best,ml,third,fourth" {
+		t.Fatalf("dry picks %s", got)
+	}
+	if ds, _ := e.Store.ListDeliveries(ctx, sub.ID, 50); len(ds) != 0 {
+		t.Fatalf("dry run delivered %d", len(ds))
+	}
+
+	res, err := f.Run(ctx, "alice", true)
+	if err != nil || res.Delivered != 3 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	for _, id := range []string{"best", "ml", "third"} {
+		d, err := e.Store.GetDelivery(ctx, store.DeliveryID(sub.ID, id))
+		if err != nil || d.Route.Mode != "fill" {
+			t.Fatalf("%s: %+v %v", id, d.Route, err)
+		}
+	}
+	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(sub.ID, "stale")); err == nil {
+		t.Fatal("stale senior tag delivered")
+	}
+	p, _ = e.Store.GetProfile(ctx, "alice")
+	if p.FillStats == nil || p.FillStats.Picked != 3 || p.FillStats.Open != 8 {
+		t.Fatalf("fill_stats %+v", p.FillStats)
+	}
+	again, err := f.Run(ctx, "alice", true)
+	if err != nil || again.Delivered != 0 {
+		t.Fatalf("second run %+v %v", again, err)
+	}
+}
+
+func TestRetag(t *testing.T) {
+	got := Retag("Senior Data Engineer", map[string]string{"seniority": "junior", "field": "software", "country": "GB"})
+	if got["seniority"] != "senior" || got["field"] != "data" || got["country"] != "GB" {
+		t.Fatalf("%v", got)
+	}
+	keep := Retag("Wizard", map[string]string{"seniority": "junior", "field": "software"})
+	if keep["seniority"] != "junior" || keep["field"] != "software" {
+		t.Fatalf("%v", keep)
+	}
+}
+
+func ids(ps []Pick) string {
+	s := ""
+	for i, p := range ps {
+		if i > 0 {
+			s += ","
+		}
+		s += p.EventID
+	}
+	return s
+}

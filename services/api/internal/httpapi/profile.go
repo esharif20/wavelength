@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -39,6 +40,13 @@ func (s *Server) uploadCV(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, r, err)
 		return
+	}
+	if s.AfterCV != nil {
+		if st, err := s.AfterCV(r.Context(), uid); err != nil {
+			slog.Error("inbox fill failed", "path", logPath(r.URL.Path), "err", err)
+		} else {
+			p.FillStats = st
+		}
 	}
 	writeJSON(w, 200, p)
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"github.com/esharif20/wavelength/libs/go/skills"
+	"github.com/esharif20/wavelength/services/api/internal/fill"
 	"github.com/esharif20/wavelength/services/api/internal/notify"
 	"golang.org/x/oauth2/google"
 	"log/slog"
@@ -311,6 +312,14 @@ func main() {
 			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed},
 			Archive:  archive,
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
+			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now},
+		}
+		srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
+			res, err := jobs.Fill.Run(ctx, uid, true)
+			if err != nil {
+				return nil, err
+			}
+			return &res.Stats, nil
 		}
 		srv.Extra = append(srv.Extra, jobs.Register)
 	}
