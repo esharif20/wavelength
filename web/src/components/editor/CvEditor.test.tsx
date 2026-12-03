@@ -26,6 +26,7 @@ function fakeApi(over: Partial<CvEditorApi> = {}) {
     versions: vi.fn(async () => ({ active: "v2", versions: [v2, v1] })),
     version: vi.fn(async (id: string) => ({ ...(id === "v1" ? v1 : v2), tex: id === "v1" ? "OLD SOURCE" : SRC })),
     save: vi.fn(async () => ({ version: { ...v2, id: "v3" }, created: true, profile: { bullets: [] } as never })),
+    tailoredPdf: vi.fn(async () => enc("PDF")),
     restore: vi.fn(async (id: string) => ({ active: id, profile: { bullets: [] } as never })),
     ...over,
   };

@@ -534,6 +534,22 @@ describe("Tailor editor", () => {
     await waitFor(() => expect(sent("POST", `/applications/${id}`).at(-1)?.body).toEqual({ state: "applied" }));
     expect(await within(stage).findByText("Applied")).toBeInTheDocument();
   });
+
+  it("draws a render on the stage in place from its bytes (live editor lane)", async () => {
+    let asked = 0;
+    server.use(http.get(`${API}/tailorings/:id/pdf`, () => { asked++; return new HttpResponse(new Uint8Array([37, 80, 68, 70]), { headers: { "Content-Type": "application/pdf" } }); }));
+    // The sample store has no compiler (pdf_url null); this stands in for a real render's link.
+    await at(`#/tailor/${id}`, async (st) => {
+      const r = st.render.bind(st);
+      st.render = async (...a) => ({ ...(await r(...a)), pdf_url: "https://storage.example/signed.pdf" });
+    });
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
+    await waitFor(() => expect(asked).toBe(1));
+    expect(await within(stage).findByRole("img", { name: /as it prints$/ })).toBeInTheDocument();
+    expect(asked).toBe(1);
+    expect(within(stage).queryByTitle(/^Tailored CV for/)).toBeNull();
+  });
 });
 
 describe("Search, sweep and market", () => {

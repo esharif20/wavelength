@@ -26,6 +26,8 @@ export interface CvEditorApi {
   /** Re-parses like an upload, so scoring follows the saved source. */
   save(tex: string, name?: string): Promise<{ version: CvVersion; created: boolean; profile?: Profile }>;
   restore(id: string): Promise<{ active: string; profile: Profile }>;
+  /** The bytes of the last render of a tailoring (GET /tailorings/{id}/pdf), for Tailor's in-place paper. */
+  tailoredPdf(eventId: string, signal?: AbortSignal): Promise<ArrayBuffer>;
 }
 
 export function createEditorApi(getIdentity: () => Identity | Promise<Identity>, base: string): CvEditorApi {
@@ -66,6 +68,7 @@ export function createEditorApi(getIdentity: () => Identity | Promise<Identity>,
     version: (id) => json("GET", `/profile/cv/versions/${encodeURIComponent(id)}`),
     save: (tex, name) => json<{ version: CvVersion; created: boolean; profile?: Profile }>("POST", "/profile/cv/versions", { tex, name: name ?? "" })
       .then((r) => ({ ...r, profile: r.profile ? normProfile(r.profile) : undefined })),
+    tailoredPdf: (eventId, signal) => req("GET", `/tailorings/${encodeURIComponent(eventId)}/pdf`, undefined, signal).then((r) => r.arrayBuffer()),
     restore: (id) => json<{ active: string; profile: Profile }>("POST", `/profile/cv/versions/${encodeURIComponent(id)}/restore`)
       .then((r) => ({ ...r, profile: normProfile(r.profile) })),
   };

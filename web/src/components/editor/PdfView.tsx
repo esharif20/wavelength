@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from "react";
+import "./editor.css";
 
 /**
  * Draws every page of `pdf` into `into` (fresh canvases), sized to `width` CSS pixels. Rejects if `signal`

@@ -313,3 +313,20 @@ func TestDeleteProfileRemovesVersions(t *testing.T) {
 		t.Fatal("a version outlived DELETE /profile")
 	}
 }
+
+func TestTailoredPDFBytes(t *testing.T) {
+	x := newH(t)
+	ctx := context.Background()
+	if err := x.e.Blob.Put(ctx, "private/alice/tailored/ev-1.pdf", []byte("%PDF-1.5 tailored")); err != nil {
+		t.Fatal(err)
+	}
+	w := x.do("GET", "/tailorings/ev-1/pdf", nil, "alice")
+	if w.Code != 200 || w.Body.String() != "%PDF-1.5 tailored" || w.Header().Get("Content-Type") != "application/pdf" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	// Another owner looks under their own prefix and finds nothing.
+	x.json(x.do("GET", "/tailorings/ev-1/pdf", nil, "bob"), 404, nil)
+	x.json(x.do("GET", "/tailorings/ev-2/pdf", nil, "alice"), 404, nil)
+	x.json(x.do("GET", "/tailorings/ev..1/pdf", nil, "alice"), 400, nil)
+	x.json(x.do("GET", "/tailorings/ev-1/pdf", nil, ""), 401, nil)
+}

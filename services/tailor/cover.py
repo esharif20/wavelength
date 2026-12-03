@@ -7,7 +7,7 @@ stream: the client closes this one, which stops generation of text it never show
 the text it did show as `prefix`; the note continues from there.
 
 Events: chunk {text, para} (1-2 whole sentences, written ahead of display), draws {para,
-start, sentences[{text, bullet_id, bullet, score, reqs[], near[]}], requirements[]} for those sentences once embedded, check
+start, sentences[{text, bullet_id, bullet, score, reqs[], near[{bullet_id, text, score}]}], requirements[]} for those sentences once embedded, check
 {para, sentences[]} after each paragraph, then one of done {text, dials, checks, model} or
 error {code, message}.
 
@@ -195,7 +195,7 @@ class Note:
             out.append({"text": s, "bullet_id": i if hit else None, "bullet": text if hit else None,
                         "score": round(score, 3),
                         "reqs": [round(max(0.0, _cos(v, r)), 3) for r in self._req_vecs],
-                        "near": [{"bullet_id": b, "score": round(c, 3)} for b, _, c in scored[:NEAR]]})
+                        "near": [{"bullet_id": b, "text": t, "score": round(c, 3)} for b, t, c in scored[:NEAR]]})
         return out
 
     def _data(self) -> dict:
