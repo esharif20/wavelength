@@ -144,7 +144,7 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 # M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
-lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-26 JR-27
+lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29 JR-26 JR-27
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23
 lane ui2: JR-28 JR-25
@@ -219,3 +219,4 @@ JR-25 (ui, after JR-23) Cover note writer on the Briefing stream component: dial
 JR-26 (jobs, after JR-22) What-if skills + Taste Mirror endpoints (new api packages via jobs_routes.go): POST /whatif {skills[]} → per skill, count of current jobs that would cross the bar if the profile gained one bullet mentioning it (re-score in vector space with an added synthetic bullet), split by Stretch direction; GET /taste → from keep/skip events: per Concept dial, the mean contribution of kept vs skipped jobs, and a proposed weight change with the jobs it would add/drop (add/drop preview). Verify: go test.
 JR-27 (jobs) Deadlines ICS: GET /calendar/{token}.ics (owner's secret token) with closes_at of shortlisted/applied jobs and "shortlisted 3 days, not applied" nudges. Verify: go test.
 JR-28 (ui, after JR-25) What-if and Taste Mirror panels (Market tab: add skills, see +N roles; Profile: proposed dial changes with add/drop preview, accept). Verify: vitest + build.
+JR-29 (jobs) POST /companies/{id}/watch and DELETE /companies/{id}/watch (owner): add/remove uid in companies.watched_by; the next tick polls that company's board. Search "Watch this" uses the existing POST /subscriptions {text, weights, threshold}.
