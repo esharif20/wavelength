@@ -60,7 +60,8 @@ services:
     depends_on: {gcs-init: {condition: service_completed_successfully}}
     build: {context: ., dockerfile: services/api/Dockerfile}
     environment: {<<: *gcp-env, EMBEDDER_URL: "http://embedder:8001", MATCHERS: "matcher-0=matcher-0:9000,matcher-1=matcher-1:9000,matcher-2=matcher-2:9000",
-      TAILOR_URL: "http://tailor:8005", LATEX_URL: "http://latex:8006", INGEST_URL: "http://ingest:8003"}
+      TAILOR_URL: "http://tailor:8005", LATEX_URL: "http://latex:8006", INGEST_URL: "http://ingest:8003",
+      EVENTS_TOPIC: events.raw, TAILOR_TOPIC: tailor.requests}
     volumes: ["./concepts:/concepts:ro", "./lab/out:/lab-out:ro"]
     ports: ["8000:8000"]
     mem_limit: 512m
