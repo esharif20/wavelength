@@ -1,0 +1,95 @@
+import { useEffect, useId, useState } from "react";
+import type { JobsApi, CoverKit, SentenceCheck } from "../../lib/jobsapi";
+import type { JobEvent } from "../../lib/jobtypes";
+import { buildPacket, copy, docCopyUrl, heldFacts, letterHtml } from "./handoff";
+
+const MODELS = [
+  { name: "Claude", url: "https://claude.ai/new" },
+  { name: "ChatGPT", url: "https://chatgpt.com/" },
+];
+
+/**
+ * JR-52: cover letters with the owner's own Claude or ChatGPT. Copy one packet (saved prompt, example letter,
+ * CV, the job, what we hold) and open the model in a new tab; paste the finished letter back for the claim
+ * check; then open a copy of the Docs template and paste it formatted. No Google permission is asked for.
+ */
+export function CoverHandoff({ api, eventId, job }: { api: JobsApi; eventId: string; job: JobEvent }) {
+  const [kit, setKit] = useState<CoverKit>({ prompt: "", example: "", doc_template: "" });
+  const [draft, setDraft] = useState<CoverKit | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [letter, setLetter] = useState("");
+  const [checks, setChecks] = useState<SentenceCheck[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ids = { prompt: useId(), example: useId(), doc: useId(), letter: useId() };
+
+  useEffect(() => { api.coverKit().then(setKit, () => {}); }, [api]);
+
+  const fail = (e: unknown) => setErr(e instanceof Error ? e.message : "That didn't work.");
+  const handOff = async (url: string, name: string) => {
+    setErr(null);
+    // Opened first, inside the click, so the browser does not block the tab.
+    const tab = window.open(url, "_blank", "noopener");
+    try {
+      const cv = await api.cvSource();
+      await copy(buildPacket({ prompt: kit.prompt, example: kit.example, cv, job, held: heldFacts(job) }));
+      setSaid(`Copied. Paste it into ${name}${tab ? " in the new tab" : ""}.`);
+    } catch (e) { fail(e); }
+  };
+  const save = async () => {
+    if (!draft) return;
+    setErr(null);
+    try { setKit(await api.setCoverKit(draft)); setDraft(null); setSaid("Saved."); } catch (e) { fail(e); }
+  };
+  const check = async () => {
+    setErr(null); setBusy(true);
+    try { setChecks((await api.checkCover(eventId, letter)).checks); } catch (e) { fail(e); } finally { setBusy(false); }
+  };
+  const flagged = checks?.filter((c) => !c.supported) ?? [];
+
+  return (
+    <section aria-label="Write it with your own model" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="t-label">Write it with your own model</span>
+        {MODELS.map((m) => (
+          <button key={m.name} type="button" className="btn t-tab" onClick={() => void handOff(m.url, m.name)}>Copy for {m.name}</button>
+        ))}
+        <button type="button" className="btn ghost t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
+          {kit.prompt ? "Edit prompt" : "Set your prompt"}
+        </button>
+      </div>
+      <p className="t-meta m-0">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only.</p>
+      {draft && (
+        <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <label htmlFor={ids.prompt} className="t-label">Your prompt</label>
+          <textarea id={ids.prompt} className="field t-body" rows={4} value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
+          <label htmlFor={ids.example} className="t-label">Example letter (style only)</label>
+          <textarea id={ids.example} className="field t-body" rows={5} value={draft.example} onChange={(e) => setDraft({ ...draft, example: e.target.value })} />
+          <label htmlFor={ids.doc} className="t-label">Google Docs template link</label>
+          <input id={ids.doc} className="field t-data" value={draft.doc_template} placeholder="https://docs.google.com/document/d/..." onChange={(e) => setDraft({ ...draft, doc_template: e.target.value })} />
+          <div><button type="submit" className="btn t-tab">Save</button></div>
+        </form>
+      )}
+      <label htmlFor={ids.letter} className="t-label">Paste the finished letter</label>
+      <textarea id={ids.letter} className="field t-body" rows={6} value={letter} onChange={(e) => { setLetter(e.target.value); setChecks(null); }} />
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn t-tab" disabled={busy || !letter.trim()} onClick={() => void check()}>{busy ? "Checking" : "Check claims"}</button>
+        {kit.doc_template && <a className="btn ghost t-tab" href={docCopyUrl(kit.doc_template)} target="_blank" rel="noopener noreferrer">Open a copy of my template</a>}
+        <button type="button" className="btn ghost t-tab" disabled={!letter.trim()}
+          onClick={() => copy(letter.trim(), letterHtml(letter)).then(() => setSaid("Copied with paragraphs. Paste it into the Doc."), fail)}>Copy formatted</button>
+      </div>
+      {checks && (
+        <div role="status" className="flex flex-col gap-1">
+          <p className="t-body m-0">{flagged.length === 0 ? `All ${checks.length} sentences are backed by your CV or the ad.` : `${flagged.length} of ${checks.length} sentences are not backed by your CV or the ad:`}</p>
+          {flagged.length > 0 && (
+            <ul className="m-0 pl-5">
+              {flagged.map((c, i) => <li key={i} className="t-body"><u style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{c.text}</u> <span className="t-meta">({c.unsupported.join(", ")})</span></li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      {said && !err && <p className="t-meta m-0" role="status">{said}</p>}
+      {err && <p className="t-meta m-0 text-fault" role="alert">{err}</p>}
+    </section>
+  );
+}

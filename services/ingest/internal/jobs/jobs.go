@@ -71,32 +71,35 @@ type Posting struct {
 
 // Event is the job Event published to events.raw.
 type Event struct {
-	EventID          string    `json:"event_id"`
-	Kind             string    `json:"kind"`
-	Source           string    `json:"source"`
-	SourceID         string    `json:"source_id"`
-	URL              string    `json:"url"`
-	Title            string    `json:"title"`
-	Text             string    `json:"text"`
-	PublishedAt      string    `json:"published_at"`
-	ContentHash      string    `json:"content_hash"`
-	Run              *struct{} `json:"run"`
-	Trace            Trace     `json:"trace"`
-	Company          Company   `json:"company"`
-	Location         Location  `json:"location"`
-	Remote           string    `json:"remote"`
-	Seniority        string    `json:"seniority"`
-	Field            string    `json:"field,omitempty"`
-	Salary           *Salary   `json:"salary"`
-	ClosesAt         *string   `json:"closes_at"`
-	ApplyURL         *string   `json:"apply_url"`
-	ATS              *ATS      `json:"ats"`
-	Sponsor          *bool     `json:"sponsor"`
-	CanonicalKey     string    `json:"canonical_key"`
-	Lifecycle        string    `json:"lifecycle"`
-	Requirements     []string  `json:"requirements"`
-	Responsibilities []string  `json:"responsibilities"`
-	Skills           []string  `json:"skills"`
+	EventID     string    `json:"event_id"`
+	Kind        string    `json:"kind"`
+	Source      string    `json:"source"`
+	SourceID    string    `json:"source_id"`
+	URL         string    `json:"url"`
+	Title       string    `json:"title"`
+	Text        string    `json:"text"`
+	PublishedAt string    `json:"published_at"`
+	ContentHash string    `json:"content_hash"`
+	Run         *struct{} `json:"run"`
+	Trace       Trace     `json:"trace"`
+	Company     Company   `json:"company"`
+	Location    Location  `json:"location"`
+	Remote      string    `json:"remote"`
+	Seniority   string    `json:"seniority"`
+	Field       string    `json:"field,omitempty"`
+	// RoleType is jobclass.RoleType of the title and level (JR-51); the
+	// matcher drops it for profiles whose role_types do not list it.
+	RoleType         string   `json:"role_type,omitempty"`
+	Salary           *Salary  `json:"salary"`
+	ClosesAt         *string  `json:"closes_at"`
+	ApplyURL         *string  `json:"apply_url"`
+	ATS              *ATS     `json:"ats"`
+	Sponsor          *bool    `json:"sponsor"`
+	CanonicalKey     string   `json:"canonical_key"`
+	Lifecycle        string   `json:"lifecycle"`
+	Requirements     []string `json:"requirements"`
+	Responsibilities []string `json:"responsibilities"`
+	Skills           []string `json:"skills"`
 	// GuardFlags lists what the posting guard stripped; not in the schema's
 	// required set, kept so the UI and tailor can warn about the ad.
 	GuardFlags []string `json:"guard_flags,omitempty"`
