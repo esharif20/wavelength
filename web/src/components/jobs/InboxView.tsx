@@ -78,7 +78,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     const t = window.setTimeout(() => { polls.current += 1; reload(); reloadProfile(); }, 6000);
     return () => window.clearTimeout(t);
   }, [empty, data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const select = (id: string) => navigate("jobs", id);
+  const select = (id: string) => {
+    navigate("jobs", id);
+    // On a phone the details (Keep, Skip, Mark applied) sit below the list: bring them up.
+    if (innerWidth < 900) window.setTimeout(() => document.querySelector(".a-details")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+  };
   // A job that appears in today's picks after the first load has arrived: its cue's pitch is its score.
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -88,7 +92,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     known.current = ids;
   }, [data]);
 
-  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new", reason?: SkipReason) => {
+  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new" | "applied", reason?: SkipReason) => {
     if (!data) return;
     setBusy(it.event_id); setErr(null);
     try {
@@ -98,6 +102,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         // Skipped jobs leave the list at once; Undo puts them back where they were.
         setInbox({ top: data.top.filter((x) => x.event_id !== it.event_id), below: { count: data.below.count, items: data.below.items.filter((x) => x.event_id !== it.event_id) } });
         setSaid({ text: `Skipped ${it.event.title}: ${SKIP_LABEL[reason ?? "other"]}.`, undo: () => void act(it, "new") });
+      } else if (state === "applied") {
+        setInbox({ top: patch(data.top), below: { count: data.below.count, items: patch(data.below.items) } });
+        setSaid({ text: `Marked ${it.event.title} as applied.` });
       } else if (state === "new") {
         setSaid({ text: `${it.event.title} is back in your inbox.` });
         reload();
@@ -184,17 +191,18 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             )}
           </div>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} onWeights={(w) => void patchProfile({ weights: w })} /></div>
-              : tab === "cover" && canTailor ? <CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} />
-              : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
-                  requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
+              : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} /></div>
+              : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
+                  requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
           </div>
         </div>
       </section>
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
-        onKeep={() => current && void act(current, "shortlist")} onSkip={(r) => current && void act(current, "skipped", r)}
+        onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
         onWeights={(w) => void patchProfile({ weights: w })} onStretch={(v) => void patchProfile({ stretch: v })} />
 
       <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
