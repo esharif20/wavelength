@@ -122,3 +122,22 @@ func TestGolden(t *testing.T) {
 		}
 	}
 }
+
+func TestRescoreMatchesExplain(t *testing.T) {
+	rnd := func(seed int) []float64 {
+		v := make([]float64, vec.Dim)
+		for i := range v {
+			v[i] = math.Sin(float64(seed*7919 + i*31))
+		}
+		u, _ := vec.Normalize(v)
+		return u
+	}
+	s := NewSet([]Concept{{ID: "a", MaxWeight: 1, Dir: rnd(1)}, {ID: "b", MaxWeight: 1, Dir: rnd(2)}}).
+		With([]Concept{{ID: "own:x", MaxWeight: 1, Dir: rnd(3)}})
+	base, ev := rnd(4), rnd(5)
+	w := map[string]float64{"a": 0.4, "own:x": -0.7}
+	want, _ := s.Explain(ev, base, w)
+	if got := Rescore(s.IDs(), s.SubDots(base), s.EventDots(ev, base), w); math.Abs(got-want) > 1e-12 {
+		t.Fatalf("rescore %v explain %v", got, want)
+	}
+}

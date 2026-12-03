@@ -148,6 +148,12 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
+	if s.InboxDots != nil {
+		// Without dots the client keeps the server's order and scores.
+		if err := s.InboxDots(r.Context(), uid, &in); err != nil {
+			slog.WarnContext(r.Context(), "inbox dots", "err", err)
+		}
+	}
 	writeJSON(w, 200, in)
 }
 
