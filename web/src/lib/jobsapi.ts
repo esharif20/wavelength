@@ -101,7 +101,8 @@ export function normInbox(inb: Inbox): Inbox {
 
 /** The server marshals a Go nil slice as null (a profile whose upload was cut off mid-way is stored with status "pending" and no skills); the views read these as arrays. */
 export function normProfile(p: Profile): Profile {
-  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: p.weights ?? {} };
+  return { ...p, skills: p.skills ?? [], locations: p.locations ?? [], bullets: p.bullets ?? [], weights: p.weights ?? {}, ...(p.own_spokes === null ? { own_spokes: [] } : {}),
+    ...(p.rules ? { rules: { ...p.rules, ...(p.rules.role_types === null ? { role_types: [] } : {}), ...(p.rules.fields === null ? { fields: [] } : {}) } } : {}) };
 }
 
 export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {

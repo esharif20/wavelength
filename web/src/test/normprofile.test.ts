@@ -37,3 +37,12 @@ describe("normInbox", () => {
     expect(n.below).toEqual({ count: 0, items: [] });
   });
 });
+
+describe("normProfile nulls from Go (JR-49/51)", () => {
+  it("turns null own_spokes and rule lists into empty lists", () => {
+    const p = normProfile({ skills: null, locations: null, bullets: null, own_spokes: null, rules: { role_types: null, fields: null } } as never);
+    expect(p.own_spokes).toEqual([]);
+    expect(p.rules?.role_types).toEqual([]);
+    expect(p.rules?.fields).toEqual([]);
+  });
+});
