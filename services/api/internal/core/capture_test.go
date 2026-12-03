@@ -33,7 +33,7 @@ func TestCaptureATSLinkFetchesKeysLikeIngestAndRegistersBoard(t *testing.T) {
 		PublishedAt: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)}}
 	e.Core.Capture = ats
 	// A sweep had this posting a day before the owner captured it.
-	e.Store.SeenEvent(eventIDOf("greenhouse:fictionalco:42"), "greenhouse", time.Now().Add(-24*time.Hour))
+	e.Store.SeenEvent(eventIDOf("greenhouse:fictionalco:42"), "greenhouse", e.Clock.Now().Add(-24*time.Hour))
 	res, err := e.Core.CaptureJob(ctx, "alice", core.CaptureInput{URL: "https://boards.greenhouse.io/fictionalco/jobs/42?gh_src=li"})
 	if err != nil || !res.Fetched || res.State != "new" || res.Title != "Graduate Software Engineer" || res.Company != "Fictional Co Ltd" {
 		t.Fatalf("%+v %v", res, err)
