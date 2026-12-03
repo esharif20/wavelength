@@ -387,8 +387,14 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 @media (max-width: 899px) {
   .bench.jobs > .a-stage { height: auto; min-height: 0; }
   .bench.jobs > .a-stage .scroll { overflow: visible; }
-  .bench.jobs > .a-list { order: 2; }
+  /* Phone order: the inbox, then why (Keep, Skip, Mark applied), then the stage, then the dock. */
+  .bench.jobs > .a-list { order: 1; }
+  .bench.jobs > .a-details { order: 2; }
+  .bench.jobs > .a-stage { order: 3; }
+  .bench.jobs > .a-dock { order: 4; }
 }
+.show-phone { display: none; }
+@media (max-width: 899px) { .show-phone { display: block; } }
 /* Narrow phones: the mark stands for the wordmark so the Radar switch fits. */
 @media (max-width: 480px) { .topbar .brand-size { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .feed-title { text-decoration: none; }
@@ -449,7 +455,7 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .chip.is-on { border-color: var(--primary); background: var(--select); color: var(--ink-strong); }
 .chip { display: inline-flex; align-items: center; gap: 6px; }
 ins.added { text-decoration: none; background: var(--match-tint); color: var(--match-text); }
-.tailor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 360px; flex: 1; }
+.tailor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 480px; flex: 1; }
 .tailor-split.one { grid-template-columns: minmax(0, 1fr); }
 .tailor-pane { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); }
 .texsrc { flex: 1; max-height: 420px; padding: 8px 0; font-size: 12px; line-height: 18px; white-space: pre; }
