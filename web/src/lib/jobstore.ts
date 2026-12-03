@@ -227,12 +227,19 @@ export function createSampleStore(): JobsApi {
     if (from > 0 && !prefetch) yield { type: "cancel" as const, from };
     const j = jobs.find((x) => x.event_id === id);
     const all = sampleNote(j, p, dials.warmth);
+    // Cover v2 part 3: the sample's company facts (made up; their links point at example.com).
+    const co = j?.event.company?.name ?? "The company";
+    const facts = [
+      { text: `${co} serves 4 billion feature lookups a day from its open-source feature store.`, sources: [{ title: "example.com", url: "https://example.com/engineering/feature-store" }] },
+      { text: `${co} competes with Tecton and Feast, and differs by running fully self-hosted.`, sources: [{ title: "example.org", url: "https://example.org/feature-stores-compared" }, { title: "example.com", url: "https://example.com/about" }] },
+    ];
+    if (from === 0 && !prefetch) yield { type: "facts" as const, facts, unverified: ["The office has a great culture."] };
     const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
     // Like the api, the finished note is saved on the tailoring (e2e-live #10).
     const save = () => {
       if (!tailorings[id]) return;
       const kept = all.slice(0, Math.min(n, all.length));
-      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials }, letter: sampleFrame(j, kept.map((s) => s.text).join(""), dials.length),
+      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials }, letter: { ...sampleFrame(j, kept.map((s) => s.text).join(""), dials.length), facts },
         checks: kept.map((s) => ({ text: s.text, supported: !s.unsupported, unsupported: s.unsupported ? [s.unsupported] : [] })), created_at: new Date().toISOString() };
     };
     // The sample writes at roughly the real model's pace, so the word landing can be seen.
@@ -253,7 +260,7 @@ export function createSampleStore(): JobsApi {
     if (persist) save();
     // Like the tailor service: one write call and one check call per paragraph (the sample is one paragraph).
     coverCalls += 2;
-    yield { type: "done" as const, cap: coverCap(), letter: sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length) };
+    yield { type: "done" as const, cap: coverCap(), letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts } };
   }
 
   return {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials } from "../../lib/cover";
-import type { CoverLetterFrame } from "../../lib/jobtypes";
+import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter } from "../../lib/spaceship/writer";
 import { checkedLine } from "./CoverWriter";
@@ -63,6 +63,8 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
   const emptyNow = useRef(!initial), unreadNow = useRef(!initial);
   /** Set when a pass ends: how its claim check came out. */
   const [frameOf, setFrameOf] = useState<CoverLetterFrame | null>(initialLetter ?? null);
+  const [facts, setFacts] = useState<{ facts: CompanyFact[]; unverified: string[]; error?: string } | null>(
+    initialLetter?.facts ? { facts: initialLetter.facts, unverified: [] } : null);
   const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
   useEffect(() => onSoundChange(setSound), []);
 
@@ -103,6 +105,8 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
                 if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
                 first = false;
                 yield t;
+              } else if (e.type === "facts") {
+                setFacts({ facts: e.facts, unverified: e.unverified, ...(e.error ? { error: e.error } : {}) });
               } else if (e.type === "cancel") {
                 for (const k of [...claims.current.keys()]) if (k >= e.from) claims.current.delete(k);
                 flag();
@@ -196,6 +200,24 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
           ))}
           {frameOf.lint.length > 0 && <span className="text-fault">stock: {frameOf.lint.join(", ")}</span>}
         </p>
+      )}
+      {facts && (
+        <section className="sp-facts" aria-label="Company facts">
+          <h3 className="t-label m-0">Company facts {facts.facts.length > 0 && <span className="tabular-nums">· {facts.facts.length}</span>}</h3>
+          {facts.error ? <p className="t-meta m-0">The web search failed, so the letter says only what the ad says about the company.</p>
+            : facts.facts.length === 0 ? <p className="t-meta m-0">The search found nothing with a source, so the letter says only what the ad says.</p>
+            : (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {facts.facts.map((f, i) => (
+                  <li key={i} className="t-meta">
+                    {f.text}{" "}
+                    {f.sources.map((src) => <a key={src.url} className="sp-source" href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a>)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          {facts.unverified.length > 0 && <p className="t-meta m-0">{facts.unverified.length} more with no source: not used.</p>}
+        </section>
       )}
       {flagged.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">

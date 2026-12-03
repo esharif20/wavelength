@@ -36,6 +36,13 @@ PRICES: dict[str, tuple[float, float]] = {
 }
 
 
+# Grounding with Google Search on Gemini 3 bills per search query the model runs: USD 14 per 1,000 (Vertex
+# pricing page, read 2026-12-03). A research call is capped at RESEARCH_MAX_QUERIES in its worst case.
+SEARCH_MICRO_USD = 14_000
+RESEARCH_MAX_QUERIES = 6
+RESEARCH_MAX_OUTPUT = 1500
+
+
 def cost_micro_usd(model: str, tokens_in: int, tokens_out: int) -> int:
     """What a call cost, rounded up. KeyError for an unpriced model."""
     p_in, p_out = PRICES[model]
@@ -99,6 +106,38 @@ class Gemini:
         except Exception as e:  # the SDK raises many types; callers only need "it failed"
             # Never include the prompt: it holds CV text.
             raise LLMError(f"gemini call failed: {type(e).__name__}") from None
+
+    def research(self, prompt: str, system: str = "", usage: dict | None = None) -> dict:
+        """Cover v2 part 3: one call grounded with Google Search. Returns the text, the web sources (title, uri)
+        and which byte spans of the text each source supports, from the response's grounding metadata."""
+        from google.genai import types
+
+        try:
+            r = self._client.models.generate_content(
+                model=self.model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system or None,
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                    temperature=0,
+                    max_output_tokens=RESEARCH_MAX_OUTPUT,
+                    thinking_config=types.ThinkingConfig(thinking_level=self.stream_thinking),
+                ),
+            )
+            gm = getattr(r.candidates[0], "grounding_metadata", None) if r.candidates else None
+            chunks = [{"title": getattr(c.web, "title", "") or "", "uri": getattr(c.web, "uri", "") or ""}
+                      for c in (getattr(gm, "grounding_chunks", None) or []) if getattr(c, "web", None)]
+            supports = [{"start": s.segment.start_index or 0, "end": s.segment.end_index or 0,
+                         "chunks": list(s.grounding_chunk_indices or [])}
+                        for s in (getattr(gm, "grounding_supports", None) or []) if getattr(s, "segment", None)]
+            queries = len(getattr(gm, "web_search_queries", None) or [])
+            got = {**_usage(r.usage_metadata), "queries": queries}
+            self.last_usage = got
+            if usage is not None:
+                usage.update(got)
+            return {"text": r.text or "", "chunks": chunks, "supports": supports, "queries": queries}
+        except Exception as e:
+            raise LLMError(f"gemini research failed: {type(e).__name__}") from None
 
     def stream(self, prompt: str, system: str = "", max_output: int = 1024,
                usage: dict | None = None) -> Iterator[str]:

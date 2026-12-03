@@ -756,6 +756,13 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(header).toHaveTextContent("Dear Hiring Manager,");
     expect(within(stage).getByText(/^Kind regards,/)).toBeInTheDocument();
     expect(within(stage).getByLabelText("Paragraph lengths")).toHaveTextContent(/^\d+ words¶1 \d+\/60–90/);
+    // Part 3: the company facts the letter may use, each with its source chips; the unsourced one is not used.
+    const facts = within(stage).getByRole("region", { name: "Company facts" });
+    expect(within(facts).getAllByRole("listitem")).toHaveLength(2);
+    const chip = within(facts).getAllByRole("link")[0];
+    expect(chip).toHaveAttribute("href", "https://example.com/engineering/feature-store");
+    expect(chip).toHaveAttribute("rel", "noopener noreferrer");
+    expect(facts).toHaveTextContent("1 more with no source: not used.");
   }, 15000);
 
   it("Spaceship: moving the knob back and resting writes everything past it again, once, from exactly the words kept", async () => {

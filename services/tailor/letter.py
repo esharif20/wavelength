@@ -138,12 +138,12 @@ def contact(cv_tex: str) -> dict:
     return {"name": name, "email": email, "phone": phone, "links": links[:3]}
 
 
-def _company(job: dict) -> str:
+def company_of(job: dict) -> str:
     c = job.get("company")
     return str((c.get("name") if isinstance(c, dict) else c) or "")
 
 
-def _place(job: dict) -> str:
+def place_of(job: dict) -> str:
     loc = job.get("location") if isinstance(job.get("location"), dict) else {}
     place = ", ".join(str(x) for x in (loc.get("city"), loc.get("country")) if x) or str(loc.get("raw") or "")
     remote = str(job.get("remote") or "")
@@ -157,6 +157,6 @@ def frame(cv_tex: str, job: dict, today: dt.date) -> dict:
     c = contact(cv_tex)
     who = [x for x in (c["name"], " | ".join(x for x in (c["phone"], c["email"], *c["links"]) if x)) if x]
     header = [*who, "", f"{today.day} {today.strftime('%B %Y')}", "", "Hiring Manager"]
-    header += [x for x in (_company(job), _place(job)) if x]
+    header += [x for x in (company_of(job), place_of(job)) if x]
     header += ["", f"Subject: Application for {job.get('title') or 'the role'}"]
     return {"header": header, "salutation": "Dear Hiring Manager,", "sign_off": ["Kind regards,", *([c["name"]] if c["name"] else [])]}
