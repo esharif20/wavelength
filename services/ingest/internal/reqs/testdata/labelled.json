@@ -1,0 +1,1330 @@
+[
+ {
+  "title": "",
+  "heading": "You May Be a Good Fit If You Have",
+  "text": "4+ years of experience in a technical, customer facing role such as Forward Deployed Engineer, or as a Software Engineer with consulting or product experience. Former technical founders are also encouraged to apply.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "4",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Must Haves:",
+  "text": "5+ years of experience in technical sourcing or recruitment, preferably in a high-growth tech company environment, on job profiles such as distributed systems and product engineering.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "5",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "You Might Be a Good Fit If You",
+  "text": "Have 3+ years of experience with PostgreSQL and its ecosystem, including extensions and performance optimization.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "3",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Languages required: English & Arabic",
+  "text": "2+ years of experience working as a BDR in a similar capacity in technology industry in the META region, ideally in the Qatar and Levant (experience in SaaS will be a plus)",
+  "want": [
+   {
+    "kind": "years",
+    "value": "2",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What we’re looking for",
+  "text": "3+ years of closing experience, with a track record in the $50K-250K ACV range",
+  "want": [
+   {
+    "kind": "years",
+    "value": "3",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Examples of desirable skills, knowledge and experience",
+  "text": "At least 4 years of hands-on software development experience on meaningfully complex systems.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "4",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Experience",
+  "text": "2–4 years of experience in project coordination, project management, or resource management, ideally in professional services or a SaaS or cloud technology environment.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "2",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "You may be a good fit if you:",
+  "text": "Have 6+ years of experience building production software, ideally full-stack",
+  "want": [
+   {
+    "kind": "years",
+    "value": "6",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "ON DAY ONE WE WILL EXPECT YOU TO HAVE:",
+  "text": "2+ years of experience in a sales or sales development function",
+  "want": [
+   {
+    "kind": "years",
+    "value": "2",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Requirements",
+  "text": "At least 7+ years of quota-carrying enterprise sales experience in SaaS or technology, ideally with exposure to AI, generative AI, LLM-based products, or API-driven platforms",
+  "want": [
+   {
+    "kind": "years",
+    "value": "7",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Qualifications",
+  "text": "7+ years of full-cycle SaaS sales experience selling to UK enterprise customers",
+  "want": [
+   {
+    "kind": "years",
+    "value": "7",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "You might thrive in this role if you",
+  "text": "Bring 6+ years of engineering or technical deployment experience that includes customer-facing work",
+  "want": [
+   {
+    "kind": "years",
+    "value": "6",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "OUR IDEAL ACCOUNT EXECUTIVE WILL HAVE:",
+  "text": "5+ year’s industry focused experience generating new business",
+  "want": [
+   {
+    "kind": "years",
+    "value": "5",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Qualifications",
+  "text": "5+ years of experience in help desk, internal IT support, or a similar technical support role. Experience in a fast-paced or global team is a plus.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "5",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Requirements",
+  "text": "3+ years of experience in Procurement, Purchasing, or a related P2P function.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "3",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "We’d love to hear from you if you have:",
+  "text": "2+ years’ professional experience, ideally in sales engineering or solution consulting within SaaS",
+  "want": [
+   {
+    "kind": "years",
+    "value": "2",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What We’re Looking For:",
+  "text": "Education : Bachelor's degree or equivalent practical experience in payroll, accounting, finance, human resources, or a related field.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "ON DAY ONE WE WILL EXPECT YOU TO HAVE:",
+  "text": "University degree in Computer Science, Engineering, Mathematics, or equivalent experience.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "degree",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What You’ll Need to Thrive",
+  "text": "Bachelor’s degree in Business, Marketing, Communications, or a related field",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "About the Department",
+  "text": "BA/BS in Computer Science or equivalent experience",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Desirable Skills, Knowledge, and Experience:",
+  "text": "BA/BS in Computer Science or a related field, or equivalent practical experience.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What you bring",
+  "text": "Bachelor's degree or equivalent practical experience",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What you will bring:",
+  "text": "Bachelor’s degree preferred.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Requirements:",
+  "text": "BA/BS in Communications, Journalism, Public Relations or Marketing preferred",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Examples of desirable skills, knowledge and experience",
+  "text": "Bachelor’s degree; technical background in engineering, computer science, or MIS",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Experience",
+  "text": "Bachelor's degree in a relevant field, or equivalent practical experience.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Requirements",
+  "text": "Education: BS/BA required; technical degree or MBA preferred.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "degree",
+    "value": "degree",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We're Looking For",
+  "text": "Bachelor’s degree in Computer Science, Cybersecurity, or a related field (or equivalent experience).",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Requirements:",
+  "text": "A graduation date in Fall 2026 or Spring 2027 with a Bachelor's degree (or equivalent) in a relevant field (Computer Science, EECS, Computer Engineering, Statistics)",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   },
+   {
+    "kind": "grad_window",
+    "value": "2026-2027",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "",
+  "text": "Minimum education: Bachelor’s degree or an equivalent combination of education, training, and/or experience",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What we're looking for",
+  "text": "Currently studying for a PhD specialising in AI or machine learning.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "phd",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Currently pursuing a Bachelor’s or Master’s degree in Computer Science, Mathematics, Software Engineering, Physics, or a similar technical field.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Field Sales Representative, Mandarin Speaking - South West",
+  "text": "We’re looking for a Field Sales Representative, Mandarin Speaking to join our South West team. This is a hybrid role. In this role, you’ll help us build relationships with new Chinese restaurant partners across Bristol and surrounding cities, improving our proposition for customers and identifying ways to continue our fast growth.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "mandarin",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "QUALIFICATIONS",
+  "text": "Must be fluent in English. Fluency in German or French is a plus.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "german",
+    "essential": false,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "french",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "About you",
+  "text": "You're both fluent in German and English - You can close a deal in either language without breaking a sweat",
+  "want": [
+   {
+    "kind": "language",
+    "value": "german",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Essential",
+  "text": "Additional language skills: Professional command or working knowledge of Cantonese.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "cantonese",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "*Required:",
+  "text": "Native or bilingual proficiency in both English and Hebrew",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "hebrew",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What you’ll bring",
+  "text": "Business-level fluency in English, Spanish, and Portuguese.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "spanish",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "portuguese",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Location",
+  "text": "This role is remote-first, so it can be executed from anywhere in Mexico, with a preference of Mexico City. Expect regular travel for customer onsites. Fluency in English and Spanish and a deep understanding of the regional and cultural nuances is required.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "spanish",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Essential",
+  "text": "Additional language skills: Professional command or working knowledge of Mandarin.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "mandarin",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Requirements",
+  "text": "Fluency in English",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Additional Requirements",
+  "text": "Must have experience support complex technical products in Japanese with native speakers",
+  "want": [
+   {
+    "kind": "language",
+    "value": "japanese",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Desirable Skills, Knowledge, and Experience",
+  "text": "Language Skills: Fluent in Spanish and English.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "spanish",
+    "essential": false,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Location",
+  "text": "This role is remote-first, so it can be executed from anywhere in Colombia, with a preference of Bogota. Expect regular travel for customer onsites. Fluency in English and Spanish and a deep understanding of the regional and cultural nuances is required.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "spanish",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Desirable Skills, Knowledge, and Experience",
+  "text": "Fluent English speaker is a requirement",
+  "want": [
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "You may be a good fit if you have:",
+  "text": "Arabic and English language proficiency",
+  "want": [
+   {
+    "kind": "language",
+    "value": "arabic",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "english",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Must-have",
+  "text": "📍 Location: you're based in the UK, Ireland, the Netherlands, Belgium, Denmark, Finland, Norway, Spain or Portugal and already have the right to work there. We can't offer visa sponsorship for this role",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "🙌 You should apply if",
+  "text": "You have the right to work in the UK. We’re unable to offer visa sponsorship for this role.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "gb",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Enterprise Account Manager Mexico",
+  "text": "To the attention of candidates (Mexico City): Visa sponsorship is NOT provided for this position.",
+  "want": [
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Sponsorship",
+  "text": "Applicants must already have the right to work in the UK for the full duration of the programme, without requiring visa sponsorship. We are unable to sponsor work visas for our Early Careers opportunities.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "gb",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Location",
+  "text": "This is not a remote role. We do not offer relocation. We do not sponsor visas.",
+  "want": [
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Benefits",
+  "text": "Applicants for this position must hold the right to work in the UK. Unfortunately at this time, we are unable to provide visa sponsorship or support for visa applications",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "gb",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Required:",
+  "text": "Authorized to work in the US without sponsorship. We cannot sponsor visas.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "us",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Essential",
+  "text": "A current SIA Close Protection licence, first-aid certificate (FREC 3 or equivalent), and full UK driving licence with a clean record. Existing right to work in the UK is required; we are unable to offer visa sponsorship for this role.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "gb",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "About the Role",
+  "text": "To the attention of candidates in Mexico City : Unfortunately, Visa sponsorship is NOT provided for this position.",
+  "want": [
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Sponsorship",
+  "text": "Applicants must have the legal right to work in Taiwan. Unfortunately, we are unable to provide visa sponsorship or support visa applications for this role.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "taiwan",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Interested?",
+  "text": "We can sponsor visas to Germany; for any other country, you need to have existing right to work.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Must-haves",
+  "text": "📍 Location: You are based in the United Kingdom, Ireland, Denmark, Finland, Belgium or the Netherlands and you already have the right to work there. This role covers the North territory and involves regular travel to customers in the region.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Must-haves",
+  "text": "📍 Location: You are based in the United Kingdom or Ireland and you already have the right to work there. This role covers the UK&I territory and involves regular travel to customers in the region.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Must-haves",
+  "text": "📍 Location: You are based in United Kingdom or Ireland and you already have the right to work there. This role covers the UK&I territory and involves regular travel to customers in the region.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Must-haves",
+  "text": "📍 Location: You live in one of the EMEA countries we hire in and already have the right to work there (we can only sponsor visas for Germany).",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What to know before you apply",
+  "text": "Right to Work: All candidates must have the right to work in the United Kingdom. We will require evidence of your right to work as part of the recruitment process in accordance with the Immigration, Asylum and Nationality Act 2006.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "gb",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Sponsorship",
+  "text": "Applicants must have the legal right to work in the UK. Unfortunately, we are unable to provide visa sponsorship or support visa applications for this role.",
+  "want": [
+   {
+    "kind": "right_to_work",
+    "value": "gb",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "sponsorship",
+    "value": "none",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Active or eligible for DV UK security clearance",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "dv",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "You will thrive in this role if you:",
+  "text": "Existing UK Developed Vetting (DV) clearance is strongly preferred, particularly for work with UK intelligence and defense customers.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "dv",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Security clearance or the ability to obtain a clearance.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "security",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What We Value",
+  "text": "Active UK Security clearance, or eligibility and willingness to obtain a UK Security clearance is beneficial but not necessary",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "security",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "Requirements",
+  "text": "Lithuanian Security Clearance or the ability to obtain one",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "security",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Requirements",
+  "text": "Clearance: Active TS/SCI is strongly desired; active Secret at a minimum.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "ts",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Value",
+  "text": "Active US Security clearance, or eligibility and willingness to obtain a US Security clearance is beneficial, but not necessary.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "security",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What We Value",
+  "text": "Active UK Security clearance, or eligibility and willingness to obtain a UK Security clearance is beneficial, but not necessary.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "security",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Active TS/SCI security clearance, or eligibility and willingness to obtain one.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "ts",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What We Value",
+  "text": "Active US Security clearance, or eligibility and willingness to obtain a US Security clearance, is beneficial but not required.",
+  "want": [
+   {
+    "kind": "clearance",
+    "value": "security",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Graduating in 2028.",
+  "want": [
+   {
+    "kind": "grad_window",
+    "value": "2028",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What You’ll Need to Thrive",
+  "text": "You’re pursuing a Bachelor’s or Master’s degree in Computer Science or an equivalent field and expect to graduate in 2028.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "grad_window",
+    "value": "2028",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require ",
+  "text": "Must be graduating in 2027 or before.",
+  "want": [
+   {
+    "kind": "grad_window",
+    "value": "0-2027",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "Requirements:",
+  "text": "A graduation date in Fall 2027 or Spring 2028 with a Bachelor's degree (or equivalent) in a relevant field (Computer Science, EECS, Computer Engineering, Statistics)",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   },
+   {
+    "kind": "grad_window",
+    "value": "2027-2028",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Must be planning on graduating in 2027.",
+  "want": [
+   {
+    "kind": "grad_window",
+    "value": "2027",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Must be planning on graduating in 2028. This should be your final internship before graduating.",
+  "want": [
+   {
+    "kind": "grad_window",
+    "value": "2028",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "",
+  "heading": "What We Require",
+  "text": "Sole British National",
+  "want": [
+   {
+    "kind": "nationality",
+    "value": "british",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "Customer Support Engineer",
+  "heading": "Requirements",
+  "text": "Fluency in a Nordic language and Dutch is required.",
+  "want": [
+   {
+    "kind": "language",
+    "value": "nordic",
+    "essential": true,
+    "quote": ""
+   },
+   {
+    "kind": "language",
+    "value": "dutch",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "AI Expert PhD",
+  "heading": "",
+  "text": "",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "phd",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "Graduate Software Engineer",
+  "heading": "About you",
+  "text": "No experience required, we will train you.",
+  "want": [
+   {
+    "kind": "years",
+    "value": "0",
+    "essential": true,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ },
+ {
+  "title": "Software Engineer",
+  "heading": "Requirements",
+  "text": "BSc in Computer Science or equivalent experience.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "bachelor",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": true
+ },
+ {
+  "title": "Software Engineer",
+  "heading": "Requirements",
+  "text": "A Master's degree in Machine Learning is preferred.",
+  "want": [
+   {
+    "kind": "degree",
+    "value": "master",
+    "essential": false,
+    "quote": ""
+   }
+  ],
+  "held_out": false
+ }
+]

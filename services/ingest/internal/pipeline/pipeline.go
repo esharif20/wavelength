@@ -12,6 +12,7 @@ import (
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/clean"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/reqs"
 	"github.com/esharif20/wavelength/services/ingest/internal/sources"
 )
 
@@ -44,6 +45,8 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 		GuardFlags: c.Flags,
 	}
 	e.RoleType = jobs.RoleType(e.Title, e.Seniority)
+	e.Stated = reqs.Tag(e.Title, c.Lines)
+	e.FullText = clip(c.Visible, jobs.MaxFullText)
 	if p.ClosesAt != nil {
 		e.ClosesAt = jobs.Str(p.ClosesAt.UTC().Format(time.RFC3339))
 	}
@@ -66,6 +69,13 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	e.Skills = tx.Extract(src)
 	e.ContentHash = jobs.ContentHash(e.Title, e.Text)
 	return e
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 func orUnknown(s string) string {
