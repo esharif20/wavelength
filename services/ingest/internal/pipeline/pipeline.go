@@ -167,9 +167,28 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		prev, ok := stored[e.EventID]
 		switch {
 		case !ok:
-			if other, dup, err := dedupe(ctx, pl.Store, e, src.ID, b.h); err != nil {
+			other, dup, err := dedupe(ctx, pl.Store, e, src.ID, b.h)
+			if err != nil {
 				return n, err
-			} else if dup {
+			}
+			if dup && takesOver(other, e) {
+				// The job was first seen in a LinkedIn alert (title only), or
+				// this board already took one over: keep the alert's event_id
+				// so it stays one card, publish the full ad as an edit, and
+				// store it under this listing so the board's edits and closing
+				// follow it.
+				e.EventID = other.EventID
+				present[e.EventID] = true
+				if other.CanonicalKey == e.CanonicalKey && open(other) && other.ContentHash == e.ContentHash {
+					continue
+				}
+				e.Lifecycle = "opened"
+				if open(other) {
+					e.Lifecycle = "edited"
+				}
+				break
+			}
+			if dup {
 				// The first listing to see a job owns it; a second source of
 				// the same job adds nothing new for the user.
 				present[other.EventID] = true

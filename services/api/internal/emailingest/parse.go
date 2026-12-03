@@ -25,6 +25,11 @@ const MaxBody = 1 << 20
 // MaxJobs caps the jobs taken from one email; an alert lists at most ~10.
 const MaxJobs = 50
 
+// MaxAttempts caps the job ids tried as cards. MaxJobs counts only cards
+// that parse, so without this every distinct id in a hostile 1 MB email
+// would be tried (14k ids cost 10 s of CPU in review).
+const MaxAttempts = 200
+
 // senders are the only addresses whose mail is read, matching the script's
 // Gmail search.
 var senders = map[string]bool{
@@ -110,18 +115,22 @@ func Parse(r io.Reader) ([]Job, error) {
 			}
 		}
 	})
+	if len(ids) > MaxAttempts {
+		ids = ids[:MaxAttempts]
+	}
 	idOf := map[*html.Node]string{}
 	for id, as := range anchors {
 		for _, a := range as {
 			idOf[a] = id
 		}
 	}
+	only := subtreeIDs(doc, idOf)
 	var out []Job
 	for _, id := range ids {
 		if len(out) == MaxJobs {
 			break
 		}
-		if j, ok := card(id, anchors[id], idOf); ok {
+		if j, ok := card(id, anchors[id], only); ok {
 			out = append(out, j)
 		}
 	}
@@ -134,7 +143,7 @@ func Parse(r io.Reader) ([]Job, error) {
 // card reads one job: the title is the first anchor text for the id, and
 // company and location are the next text blocks after it inside the card
 // (the largest element holding this job's links and no other job's).
-func card(id string, as []*html.Node, idOf map[*html.Node]string) (Job, bool) {
+func card(id string, as []*html.Node, only map[*html.Node]string) (Job, bool) {
 	j := Job{JobID: id}
 	var titleAnchor *html.Node
 	for _, a := range as {
@@ -147,7 +156,7 @@ func card(id string, as []*html.Node, idOf map[*html.Node]string) (Job, bool) {
 		return j, false
 	}
 	root := titleAnchor
-	for p := root.Parent; p != nil && p.Type == html.ElementNode && onlyJob(p, id, idOf); p = p.Parent {
+	for p := root.Parent; p != nil && p.Type == html.ElementNode && only[p] == id; p = p.Parent {
 		root = p
 	}
 	// Text blocks of the card after the title anchor.
@@ -186,14 +195,34 @@ func splitDot(s string) (string, string, bool) {
 	return "", "", false
 }
 
-func onlyJob(n *html.Node, id string, idOf map[*html.Node]string) bool {
-	ok := true
-	walk(n, func(c *html.Node) {
-		if other, has := idOf[c]; has && other != id {
-			ok = false
+// manyIDs marks a subtree holding more than one job id.
+const manyIDs = "\x00many"
+
+// subtreeIDs maps each node to the one job id its subtree links to, "" for
+// none or manyIDs for several, in one pass over the tree: card climbs from
+// a title while the parent holds only its own id, and asking per climb step
+// made Parse quadratic.
+func subtreeIDs(doc *html.Node, idOf map[*html.Node]string) map[*html.Node]string {
+	out := map[*html.Node]string{}
+	var visit func(*html.Node) string
+	visit = func(n *html.Node) string {
+		id := idOf[n]
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			switch k := visit(c); {
+			case k == "" || k == id:
+			case id == "":
+				id = k
+			default:
+				id = manyIDs
+			}
 		}
-	})
-	return ok
+		if id != "" {
+			out[n] = id
+		}
+		return id
+	}
+	visit(doc)
+	return out
 }
 
 type block struct {
@@ -267,12 +296,16 @@ func walk(n *html.Node, f func(*html.Node)) {
 	}
 }
 
-// clean drops control and zero-width characters, collapses whitespace and
-// caps at 200 runes: these strings reach Firestore, the UI and the ICS feed.
+// clean drops control and invisible format characters, collapses
+// whitespace and caps at 200 runes: these strings reach Firestore, the UI,
+// push and the ICS feed. Format characters (Cf) include bidi overrides and
+// isolates (U+202A-202E, U+2066-2069), which could make a title display
+// reversed, plus zero-width ones, U+00AD and U+FEFF, which would also stop
+// a title matching the same job from a board.
 func clean(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
-		case r == '\u200b' || r == '\u200c' || r == '\u200d' || r == '\ufeff' || r == '\u034f':
+		case r == '\u034f' || unicode.Is(unicode.Cf, r):
 			return -1
 		case unicode.IsSpace(r):
 			return ' '
