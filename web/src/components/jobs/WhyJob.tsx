@@ -16,9 +16,11 @@ import { Dial } from "./Dial";
 const BASE = ["cv", "target", "base"];
 
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
-export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, steering, tailoring }: {
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, stretchPending, steering, tailoring }: {
   it: InboxItem | null; profile: Profile | null; busy: boolean;
   onKeep(): void; onSkip(r: SkipReason | ExtraSkip): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
+  /** Stretch was released and the api's list has not landed yet. */
+  stretchPending?: boolean;
   /** Every change while a spoke is dragged, and the weights the page is showing live (from the other radar too). */
   onLive?(w: Weights): void; live?: Weights | null;
   /** The stage already shows the big dials (Steer, or no job open): draw no second spider here. */
@@ -138,7 +140,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             {steering
               ? <p className="t-meta m-0">Drag the spokes on the stage; the list re-ranks as you move.</p>
               : <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />}
-            <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch}
+            <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch} pending={stretchPending}
               left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
           </div>
         )}
