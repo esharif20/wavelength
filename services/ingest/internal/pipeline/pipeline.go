@@ -6,6 +6,7 @@ package pipeline
 import (
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/libs/go/posting"
+	"strings"
 
 	"context"
 	"encoding/json"
@@ -300,12 +301,18 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 // merely moved is not enough (some boards bump it on every repost, and
 // each refresh is embedded again).
 func cardFixed(prev Stored, e jobs.Event) bool {
-	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name ||
+	return noDate(prev.PublishedAt) && !noDate(e.PublishedAt) || prev.Company.Name != e.Company.Name ||
 		// Stored before the archive kept locations: one refresh carries it.
 		prev.LocVersion < locVersion && e.Location.Raw != "" ||
 		// Stored before the archive kept stated requirements: likewise.
 		prev.StatedVersion < statedVersion && len(e.Stated) > 0
 }
+
+// noDate is a posted date that says nothing: empty, or Go's zero time as
+// Build formats an unparsed one ("0001-01-01T00:00:00Z"). Workable docs
+// stored before F9 carry the latter (5,967 open jobs on 2026-12-03), so an
+// empty-only check would never refresh their dates.
+func noDate(s string) bool { return s == "" || strings.HasPrefix(s, "0001-01-01") }
 
 // MinHeldCloses is the fewest closes the breaker holds: a small board
 // closing most of a handful of jobs is normal.
