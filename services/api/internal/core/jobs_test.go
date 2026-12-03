@@ -2,7 +2,9 @@ package core_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -376,5 +378,59 @@ func TestInboxRoleTypes(t *testing.T) {
 	}
 	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Rules: &store.Rules{RoleTypes: []string{"senior"}}}); codeOf(err) != "invalid" {
 		t.Fatalf("bad role type: %v", err)
+	}
+}
+
+// Lane mail (2026-12-03): the requirements list repeated itself. Before
+// fitting, requirements are deduped (normalised text, then near-identical
+// meaning, keeping the most specific), items over 200 characters are split
+// into sentences or trimmed, and at most 12 are kept, the most specific,
+// in the posting's order.
+func TestRequirementFitDedupesSplitsAndCaps(t *testing.T) {
+	e := testutil.New()
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	py := testutil.RandUnit(300)
+	e.Embed.Vectors["Python"] = py
+	e.Embed.Vectors["Strong Python skills for production data pipelines"] = testutil.Toward(py, 0.97, 301)
+	long := "Experience designing distributed systems that serve millions of requests a day with strict latency budgets. " +
+		"Comfortable owning on-call for those systems and writing the postmortems that follow an incident, with clear actions"
+	trimmed := strings.Repeat("kubernetes operators and schedulers ", 8)
+	reqs := []string{"Python", "  python. ", "Strong Python skills for production data pipelines", long, trimmed}
+	for i := range 14 {
+		reqs = append(reqs, fmt.Sprintf("distinct requirement number %d about topic %d", i, i))
+	}
+	m := e.Matches("j1", testutil.RandUnit(302), e.Clock.Now(), nil)
+	m.Matches = []core.Match{{SubID: p.SubID, Score: 0.9, Threshold: 0.69}}
+	m.Event.JobInfo = job("junior", reqs...)
+	if err := e.Core.HandleMatches(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.Store.GetDelivery(ctx, store.DeliveryID(p.SubID, "j1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range d.RequirementFit {
+		got = append(got, f.Requirement)
+		if n := len([]rune(f.Requirement)); n > 200 {
+			t.Errorf("%d chars: %q", n, f.Requirement)
+		}
+	}
+	if len(got) != 12 {
+		t.Fatalf("%d kept: %q", len(got), got)
+	}
+	if got[0] != "Strong Python skills for production data pipelines" || slices.Contains(got, "Python") {
+		t.Fatalf("near-duplicates not merged to the most specific: %q", got[:3])
+	}
+	if !slices.Contains(got, "Experience designing distributed systems that serve millions of requests a day with strict latency budgets.") {
+		t.Fatalf("long item not split into sentences: %q", got)
+	}
+	if !slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasPrefix(s, "kubernetes operators") && strings.HasSuffix(s, "…")
+	}) {
+		t.Fatalf("an unsplittable long item is not trimmed: %q", got)
 	}
 }

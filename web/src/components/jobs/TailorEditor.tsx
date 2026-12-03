@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { PdfSheet } from "./ProfileView";
+import { PdfView } from "../editor/PdfView";
 import { Help } from "../bits/Help";
 import { dragged } from "./FirstRun";
 import { useGhost } from "./IdleStage";
@@ -65,6 +66,16 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const ghost = useGhost("wl.ghost.tailor");
   const [applied, setApplied] = useState<{ busy: boolean; done: boolean; err?: string }>({ busy: false, done: false });
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
+  // The stage's paper: the render's bytes drawn in place (double-buffered), so a new render replaces the page
+  // without the iframe's blank reload. Without the editor api (the sample) the iframe stays.
+  const [paper, setPaper] = useState<ArrayBuffer | null>(null);
+  const editorApi = api.cvEditor;
+  useEffect(() => {
+    if (!render.out?.pdf_url || !editorApi || sample) return;
+    const ac = new AbortController();
+    editorApi.tailoredPdf(eventId, ac.signal).then(setPaper, () => setPaper(null));
+    return () => ac.abort();
+  }, [render.out?.pdf_url, editorApi, sample, eventId]);
 
   const root = useRef<HTMLDivElement>(null);
   const lastWheel = useRef(0);
@@ -121,7 +132,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
     if (!cur) return;
     const n = Math.round(v);
     if (n === p) return;
-    setPos({ ...pos, [cur.bullet_id]: n });
+    // A transition: the step card, paper and .tex follow in interruptible slices; LadderDial already moved.
+    startTransition(() => setPos((was) => ({ ...was, [cur.bullet_id]: n })));
     const s = cur.ladder[n];
     // Real events only: the dial crossed a step, and that step is one the guard rejects.
     if (!s.guard.ok || !s.guard.claim_ok) sounds.rejected(xOf(root.current)); else sounds.step(n, 4, xOf(root.current));
@@ -200,9 +212,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         </div>
         <p className="t-meta m-0 mt-3">Your bullet: {cur!.original}</p>
         <div className="tl-grid">
-          <Dial id="ladder" label="Me ↔ Job" value={p} min={0} max={4} steps={5}
-            onChange={(v) => { moveTo(v); dragged(); }} ghost={ghost.on} onGhostDone={ghost.done}
-            left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
+          <LadderDial key={cur!.bullet_id} value={p} onMove={moveTo} ghost={ghost.on} onGhostDone={ghost.done}
             marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
           <div tabIndex={nAlts > 1 ? 0 : undefined} aria-label={nAlts > 1 ? `Version ${altAt} of ${nAlts} for step ${q + 1}; up and down arrows switch` : undefined}
             onKeyDown={nAlts > 1 ? (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); cycle(e.key === "ArrowDown" ? 1 : -1); } } : undefined}
@@ -236,7 +246,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {q > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
+              {/* "to", not an arrow: no bundled font subset has U+2192, and the first one Chrome met made it search
+                  the system fonts inside layout (about 160 ms on a 6x-throttled CPU) on the first drag. */}
+              {q > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} to {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
               {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}
               {!step.guard.claim_ok && <span className="pill fault t-label">Claims more than your bullet</span>}
               {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
@@ -308,7 +320,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           </div>
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
-              <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
+              paper
+                ? <div className="h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
+                : <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
             ) : (
               <div className="paper">
                 {[...new Set(bullets.map((b) => b.section))].map((s) => (
@@ -346,11 +360,36 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
 }
 
 /** A bullet's text on the page view: when the spider or the dial swaps its version, only the words that differ land. */
-function ChangedText({ text }: { text: string }) {
+/**
+ * The Me <-> Job dial with its own live position: a drag re-renders only this, and the editor follows through a
+ * transition. Re-rendering the whole editor inside the pointer event cost 12 to 17 ms of script at 6x CPU, which
+ * the throttled thread turned into an 80 to 100 ms frame (lag trace).
+ */
+function LadderDial({ value, onMove, ghost, onGhostDone, marks }: {
+  value: number; onMove(n: number): void; ghost: boolean; onGhostDone(): void; marks: ("fault" | "warn" | null)[];
+}) {
+  const [live, setLive] = useState(value);
+  // While the pointer is down, the editor's value lags the thumb (it follows in a transition, and may commit a
+  // step the thumb has already left), so it only takes over when no drag is running.
+  const dragging = useRef(false);
+  useEffect(() => { if (!dragging.current) setLive(value); }, [value]);
+  return (
+    <Dial id="ladder" label="Me ↔ Job" value={live} min={0} max={4} steps={5}
+      onChange={(v) => { const n = Math.round(v); dragging.current = true; setLive(n); onMove(n); }}
+      // dragged() on release, not on the first move: it removes the first-run strip above the stage, and
+      // that relaid the whole stage (165 ms on a 6x-throttled CPU) in the middle of the drag.
+      onCommit={() => { dragging.current = false; dragged(); }} ghost={ghost} onGhostDone={onGhostDone}
+      left="Me" right="Job" valueText={`Step ${live + 1} of 5, ${STEP_NAMES[live].toLowerCase()}`} marks={marks} />
+  );
+}
+
+// Memoised: a step move re-rendered and re-diffed every bullet's text in the overview and the paper, though
+// only the current bullet's text changes (lag trace).
+const ChangedText = memo(function ChangedText({ text }: { text: string }) {
   const seen = useRef<{ text: string; before?: string }>({ text });
   if (seen.current.text !== text) seen.current = { text, before: seen.current.text };
   return <DiffText text={text} prev={seen.current.before} />;
-}
+});
 
 /** A failed PDF in plain words (e2e-live P0 #1 showed the raw "tailor: invalid cv:"); the choices stay put. */
 export function renderWhy(msg: string): string {

@@ -1,5 +1,5 @@
 import { NO_FACTS, type EmailAccount, type EmailAccounts, type Facts, type MailProposals } from "./jobtypes";
-import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
+import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
@@ -10,6 +10,7 @@ import type { Baselines } from "../components/baselines/types";
 import type { Loops } from "../components/loops/types";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Route, Weights } from "./types";
+import type { CvEditorApi } from "../components/editor/client";
 
 /** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
 export interface CoverKit { prompt: string; example: string; doc_template: string }
@@ -98,6 +99,8 @@ export interface JobsApi {
   deleteEmailIngestToken(): Promise<void>;
   /** The api's base URL, for links a calendar app subscribes to. */
   base?: string;
+  /** Live CV editor (preview, versions). Absent for the sample store, which has no compiler. */
+  cvEditor?: CvEditorApi;
   /** JR-26: jobs that would cross the bar with one more bullet naming each skill. */
   whatIf(skills: string[]): Promise<WhatIfResult>;
   /** JR-26: kept vs skipped per dial, with proposed weight changes. */
@@ -116,8 +119,8 @@ export interface JobsApi {
   baselines(days: number): Promise<Baselines>;
   /** JR-55: the three process-power numbers (first to know, right for you, never invents). */
   loops(): Promise<Loops>;
-  /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
-  addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
+  /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 8): the api embeds `text` (else the label) and returns the new dots. */
+  addSpoke(label: string, text?: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
   removeSpoke(id: string): Promise<void>;
   /** JR-59: phrases that fold matching jobs away; skills you want to learn (PUT replaces the list). */
   addAvoid(label: string): Promise<OwnSpoke>;
@@ -125,6 +128,8 @@ export interface JobsApi {
   putLearn(skills: string[]): Promise<{ skills: string[] }>;
   /** JR-58: what a phrase would match, before it is added (GET /profile/spokes/preview?label=). */
   previewSpoke(label: string): Promise<SpokePreview>;
+  /** The aim: a sentence read into proposed interests (tier, weight, preview) and role types. Saves nothing. */
+  proposeAim(text: string): Promise<AimProposal>;
 }
 
 const enc = encodeURIComponent;
@@ -132,6 +137,11 @@ const enc = encodeURIComponent;
 /** The Go api marshals a nil slice as null. `list` reads a list the views always expect; `orNone` keeps an optional
  *  list absent when it was absent, and makes a null one empty. */
 const list = <T,>(x: T[] | null | undefined): T[] => x ?? [];
+/** The api's preview ({count, top}) as the web reads it. */
+function previewOf(r: { count?: number; top?: string[] | null } | undefined): SpokePreview {
+  return { count: r?.count ?? 0, titles: r?.top ?? [] };
+}
+
 function orNone<T extends object, K extends keyof T>(o: T, ...keys: K[]): T {
   if (!keys.some((k) => o[k] === null)) return o;
   const out = { ...o };
@@ -253,8 +263,13 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     marketNext: () => call<MarketNext>("GET", "/market/next").then(normMarketNext),
     baselines: (days) => call<Baselines>("GET", `/baselines?days=${days}`).then(normBaselines),
     loops: () => call("GET", "/loops"),
-    addSpoke: (label) => call<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>("POST", "/profile/spokes", { label }).then((r) => orNone(r, "spoke_ids")),
-    previewSpoke: (label) => call<SpokePreview>("GET", `/profile/spokes/preview?label=${encodeURIComponent(label)}`).then((r) => ({ count: r.count ?? 0, titles: r.titles ?? [] })),
+    addSpoke: (label, text) => call<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>("POST", "/profile/spokes", text ? { label, text } : { label }).then((r) => orNone(r, "spoke_ids")),
+    // The api names the titles `top`.
+    previewSpoke: (label) => call<{ count?: number; top?: string[] }>("GET", `/profile/spokes/preview?label=${encodeURIComponent(label)}`).then(previewOf),
+    proposeAim: (text) => call<AimProposal>("POST", "/profile/aim/propose", { text }).then((r) => ({
+      chips: (r.chips ?? []).map((c) => ({ ...c, preview: previewOf(c.preview as never), ...(c.expansion ? { expansion: { ...c.expansion, preview: previewOf(c.expansion.preview as never) } } : {}) })),
+      role_types: r.role_types ?? [], notes: r.notes ?? [],
+    })),
     removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
     addAvoid: (label) => call<OwnSpoke>("POST", "/profile/avoid", { label }),
     removeAvoid: (id) => call("DELETE", `/profile/avoid/${enc(id)}`),

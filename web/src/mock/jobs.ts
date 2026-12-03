@@ -5,6 +5,9 @@ import { ApiRequestError } from "../lib/api";
 import type { JobsApi } from "../lib/jobsapi";
 import { sentences } from "../lib/cover";
 
+/** The api sends a preview's titles as `top` (spokes.Preview); the mock answers as the api does. */
+const apiPreview = (p: { count: number; titles: string[] }) => ({ count: p.count, top: p.titles });
+
 export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string, path: string, body?: unknown) => void) {
   const run = async (method: string, path: string, body: unknown, f: () => Promise<unknown>) => {
     log?.(method, path, body);
@@ -99,8 +102,9 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       return run("GET", `/market?scope=${scope}`, undefined, () => store().market(scope));
     }),
     http.patch(`${base}/profile`, async ({ request }) => { const b = await json(request); return run("PATCH", "/profile", b, () => store().patchProfile(b)); }),
-    http.post(`${base}/profile/spokes`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/spokes", b, () => store().addSpoke(b.label)); }),
-    http.get(`${base}/profile/spokes/preview`, ({ request }) => run("GET", "/profile/spokes/preview", undefined, () => store().previewSpoke(new URL(request.url).searchParams.get("label") ?? ""))),
+    http.post(`${base}/profile/spokes`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/spokes", b, () => store().addSpoke(b.label, b.text)); }),
+    http.post(`${base}/profile/aim/propose`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/aim/propose", b, () => store().proposeAim(b.text ?? "").then((r) => ({ ...r, chips: r.chips.map((c) => ({ ...c, preview: apiPreview(c.preview), ...(c.expansion ? { expansion: { ...c.expansion, preview: apiPreview(c.expansion.preview) } } : {}) })) }))); }),
+    http.get(`${base}/profile/spokes/preview`, ({ request }) => run("GET", "/profile/spokes/preview", undefined, () => store().previewSpoke(new URL(request.url).searchParams.get("label") ?? "").then(apiPreview))),
     http.post(`${base}/profile/avoid`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/avoid", b, () => store().addAvoid(b.label)); }),
     http.delete(`${base}/profile/avoid/:id`, ({ params }) => run("DELETE", `/profile/avoid/${params.id}`, undefined, () => store().removeAvoid(String(params.id)))),
     http.put(`${base}/profile/learn`, async ({ request }) => { const b = await json(request); return run("PUT", "/profile/learn", b, () => store().putLearn(b.skills)); }),

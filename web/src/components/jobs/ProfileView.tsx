@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { aimOf, stretchText } from "../../lib/aim";
 import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
@@ -34,7 +35,7 @@ export function ProfileView() {
             <dl className="facts" aria-label="What we hold">
               <dt>Bullets</dt><dd>{p.bullets.length} in {new Set(p.bullets.map((b) => b.section)).size} section{new Set(p.bullets.map((b) => b.section)).size === 1 ? "" : "s"}</dd>
               <dt>Skills</dt><dd>{p.skills.length} found</dd>
-              <dt>Aim</dt><dd>{p.target_role || "not set"}</dd>
+              <dt>Aim</dt><dd>{aimOf(p).map((s) => s.label).join(" · ") || "not set"}</dd>
             </dl>
           )}
           <Fold label="Replace your CV" bare={!p} force={uploading !== null}><UploadBox has={!!p} onStage={setUploading} /></Fold>
@@ -94,7 +95,7 @@ function Steps({ p }: { p: Profile | null }) {
   const steps = [
     ["Upload your CV", !!p],
     ["Check what we read", !!p && p.bullets.length > 0],
-    ["Set the role you want", !!p && !!p.target_role],
+    ["Say what you're open to", !!p && aimOf(p).length > 0],
   ] as const;
   // Once every step is done the checklist has nothing to say: only the way on stays.
   if (steps.every(([, done]) => done)) return <a className="btn primary t-tab self-start no-underline" href={href("jobs")}>Open your inbox <Arrow /></a>;
@@ -315,16 +316,23 @@ function EmptyStage({ loading, stage }: { loading: boolean; stage: UploadStage |
   );
 }
 
+// CodeMirror and PDF.js load only when the owner opens the editor.
+const CvEditor = lazy(() => import("../editor/CvEditor"));
+
 type PdfState = { state: "loading" } | { state: "ready"; url: string; pages: number } | { state: "error"; message: string };
 
 /** The CV as it prints (the compiled PDF of the owner's own .tex) by default; "What we read" shows the bullets we matched on. */
 function CvStage({ p }: { p: Profile }) {
-  const { api, sample } = useJobs();
-  const [view, setView] = useState<"pdf" | "read">(sample ? "read" : "pdf");
+  const { api, sample, setProfile } = useJobs();
+  type View = "pdf" | "read" | "edit";
+  const [view, setView] = useState<View>(sample ? "read" : "pdf");
   const [pdf, setPdf] = useState<PdfState>({ state: "loading" });
   const cv = p.bullets.map((b) => b.id).join(",");
+  const editor = api.cvEditor;
   useEffect(() => {
     if (sample) { setPdf({ state: "error", message: "The sample CV has no PDF." }); return; }
+    // The editor draws its own live preview; the signed-URL PDF is only for the read-only view.
+    if (view === "edit") return;
     let live = true;
     setPdf({ state: "loading" });
     api.cvPdf().then(
@@ -332,22 +340,28 @@ function CvStage({ p }: { p: Profile }) {
       (e: unknown) => live && setPdf({ state: "error", message: e instanceof Error ? e.message : "It did not compile." }),
     );
     return () => { live = false; };
-  }, [api, sample, cv]);
+  }, [api, sample, cv, view === "edit"]); // eslint-disable-line react-hooks/exhaustive-deps
   // A CV that will not compile still has its bullets: fall back to them rather than an empty stage.
   const showPdf = view === "pdf" && pdf.state !== "error";
+  const tab: View = view === "edit" ? "edit" : showPdf ? "pdf" : "read";
   return (
     <div className="flex h-full min-h-[420px] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         {/* The same filled tabs as every other view switch (impeccable #18). */}
-        <Tabs<"pdf" | "read"> idPrefix="cvview" label="CV view" value={showPdf ? "pdf" : "read"} onChange={setView}
-          tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" }]} />
-        <p className="t-meta m-0" role="status">
+        <Tabs<View> idPrefix="cvview" label="CV view" value={tab} onChange={setView}
+          tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" },
+            { id: "edit", label: "Edit source", disabled: sample || !editor }]} />
+        {tab !== "edit" && <p className="t-meta m-0" role="status">
           {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.` : ""}
           {pdf.state === "error" && <span className={sample ? "" : "text-fault"}>{sample ? "The sample has no PDF. " : `No PDF: ${pdf.message} `}Showing what we read.</span>}
-        </p>
+        </p>}
       </div>
-      <div {...tabPanelProps("cvview", showPdf ? "pdf" : "read")} className="flex min-h-0 flex-1 flex-col">
-      {showPdf ? (
+      <div {...tabPanelProps("cvview", tab)} className="flex min-h-0 flex-1 flex-col">
+      {tab === "edit" && editor ? (
+        <Suspense fallback={<p className="t-meta m-0" role="status">Loading the editor.</p>}>
+          <CvEditor api={editor} onProfile={setProfile} />
+        </Suspense>
+      ) : showPdf ? (
         pdf.state === "ready"
           ? <PdfSheet title="Your CV as it prints" url={pdf.url} pages={pdf.pages} />
           : <p className="t-meta m-0">Compiling your CV.</p>
@@ -390,13 +404,11 @@ function Bullets({ p }: { p: Profile }) {
 
 function Aim({ p }: { p: Profile }) {
   const { api, setProfile } = useJobs();
-  const [role, setRole] = useState(p.target_role);
   const [stretch, setStretch] = useState(p.stretch);
   const [cap, setCap] = useState(p.daily_cap);
   const [saved, setSaved] = useState<string>("");
-  // Each field follows only its own saved value: a reply to one save (say
-  // the stretch) must not wipe a target role the owner is still typing.
-  useEffect(() => { setRole(p.target_role); }, [p.target_role]);
+  // Each field follows only its own saved value: a reply to one save must
+  // not wipe a value the owner is still moving.
   useEffect(() => { setStretch(p.stretch); }, [p.stretch]);
   useEffect(() => { setCap(p.daily_cap); }, [p.daily_cap]);
   const patch = async (b: Parameters<typeof api.patchProfile>[0], what: string) => {
@@ -404,19 +416,11 @@ function Aim({ p }: { p: Profile }) {
     try { const r = await api.patchProfile(b); setProfile(r.profile); setSaved(`${what} saved`); }
     catch (e) { setSaved(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
   };
-  const pct = Math.round(stretch * 100);
   return (
     <div className="scroll flex flex-1 flex-col gap-5 p-4">
-      {!(p.own_spokes?.length) && <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }}>
-        <label htmlFor="target-role" className="t-label">Target role</label>
-        <div className="flex gap-2">
-          <input id="target-role" className="field min-w-0 flex-1" value={role} onChange={(e) => setRole(e.target.value)}
-            onBlur={() => { if (role.trim() && role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }} placeholder="e.g. ML platform engineer" />
-        </div>
-      </form>}
-      <Dial id="stretch" label="Stretch" help={<Help label="Stretch">Matching uses a mix of your CV and the target role. Higher stretch surfaces jobs you are growing into.</Help>} value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
-        left="My CV as it is" right={p.target_role || "Target role"}
-        valueText={pct === 0 ? "My CV only" : `${pct}% toward ${p.target_role || "the target"}`} />
+      <Dial id="stretch" label="Stretch" help={<Help label="Stretch">Stretch scales your interests: at the far end each counts double, so jobs further from your CV that match them come up. With no interest added it does nothing.</Help>} value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
+        left="Interests as set" right="Interests ×2"
+        valueText={stretchText(stretch, aimOf(p).length > 0)} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <span className="t-label" id="cap-label">Jobs per day</span>
         <Scrub label="Cap" suffix="" value={cap} min={1} max={30} step={1} onChange={(v) => setCap(Math.round(v))} onCommit={(v) => void patch({ daily_cap: Math.round(v) }, "Jobs per day")} />

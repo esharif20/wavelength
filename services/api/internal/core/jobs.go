@@ -10,6 +10,7 @@ import (
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/jobtext"
 	"log/slog"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -125,9 +126,110 @@ func (j JobInfo) cardFields(e store.DeliveryEvent) store.DeliveryEvent {
 // --- requirement_fit
 
 const (
-	maxRequirements = 20
-	reqCacheMax     = 5000
+	// maxRequirements is how many requirements are fitted: the most
+	// specific, after duplicates go (lane mail, 2026-12-03: lists of 20
+	// repeated themselves and buried what mattered).
+	maxRequirements = 12
+	// maxReqRead bounds how many are read (and embedded) before dedupe.
+	maxReqRead = 40
+	// maxReqChars: a longer item is split into its sentences, or trimmed.
+	maxReqChars = 200
+	// reqSame is the cosine above which two requirements say the same
+	// thing (bge-small; related-but-different ones sit near .8).
+	reqSame     = 0.93
+	reqCacheMax = 5000
 )
+
+var (
+	sentenceEnd = regexp.MustCompile(`([.;!?])\s+`)
+	reqNonWord  = regexp.MustCompile(`[^\pL\pN+#]+`)
+)
+
+// reqNorm is a requirement's text for exact-duplicate checks.
+func reqNorm(r string) string {
+	return strings.TrimSpace(reqNonWord.ReplaceAllString(strings.ToLower(r), " "))
+}
+
+// specificity ranks requirements: more words of 3+ letters says more.
+func specificity(r string) int {
+	n := 0
+	for _, w := range strings.Fields(reqNorm(r)) {
+		if len([]rune(w)) >= 3 {
+			n++
+		}
+	}
+	return n
+}
+
+// splitReq splits an item over maxReqChars into its sentences; a sentence
+// still too long is trimmed at a word boundary with an ellipsis.
+func splitReq(r string) []string {
+	r = strings.Join(strings.Fields(r), " ")
+	if len([]rune(r)) <= maxReqChars {
+		return []string{r}
+	}
+	var out []string
+	for _, part := range strings.Split(sentenceEnd.ReplaceAllString(r, "$1\n"), "\n") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		if len([]rune(part)) > maxReqChars {
+			cut := []rune(part)[:maxReqChars-1]
+			if i := strings.LastIndex(string(cut), " "); i > 0 {
+				part = strings.TrimRight(string(cut)[:i], " ,;:") + "…"
+			} else {
+				part = string(cut) + "…"
+			}
+		}
+		out = append(out, part)
+	}
+	return out
+}
+
+// cleanRequirements splits long items and drops exact duplicates
+// (normalised text), keeping the first, in posting order.
+func cleanRequirements(reqs []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range reqs {
+		for _, x := range splitReq(r) {
+			k := reqNorm(x)
+			if k == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, x)
+			if len(out) == maxReqRead {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+// dedupeRequirements keeps one of each group of requirements that say the
+// same thing (cosine >= reqSame), the most specific, then at most
+// maxRequirements of the most specific; the kept ones stay in posting
+// order. It returns their indexes into reqs.
+func dedupeRequirements(reqs []string, vs [][]float64) []int {
+	order := make([]int, len(reqs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return specificity(reqs[order[a]]) > specificity(reqs[order[b]]) })
+	var kept []int
+	for _, i := range order {
+		if len(kept) == maxRequirements {
+			break
+		}
+		if slices.ContainsFunc(kept, func(k int) bool { return vec.Dot(vs[i], vs[k]) >= reqSame }) {
+			continue
+		}
+		kept = append(kept, i)
+	}
+	slices.Sort(kept)
+	return kept
+}
 
 type bulletVecs struct {
 	ids  []string
@@ -212,17 +314,10 @@ func (s *Service) requirementVectors(ctx context.Context, reqs []string) ([][]fl
 }
 
 // requirementFit pairs each job requirement with the CV bullet closest to
-// it (cosine; all vectors are unit length).
+// it (cosine; all vectors are unit length), after the list is cleaned
+// (split, deduped, capped: cleanRequirements, dedupeRequirements).
 func (s *Service) requirementFit(ctx context.Context, uid string, reqs []string) ([]store.RequirementFit, error) {
-	var clean []string
-	for _, r := range reqs {
-		if r = strings.TrimSpace(r); r != "" && !slices.Contains(clean, r) {
-			clean = append(clean, r)
-		}
-		if len(clean) == maxRequirements {
-			break
-		}
-	}
+	clean := cleanRequirements(reqs)
 	if len(clean) == 0 {
 		return nil, nil
 	}
@@ -234,13 +329,14 @@ func (s *Service) requirementFit(ctx context.Context, uid string, reqs []string)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]store.RequirementFit, len(clean))
-	for i, r := range clean {
+	keep := dedupeRequirements(clean, rv)
+	out := make([]store.RequirementFit, len(keep))
+	for n, i := range keep {
 		best := -2.0
 		for j, b := range bv.vecs {
 			if d := vec.Dot(rv[i], b); d > best {
 				best = d
-				out[i] = store.RequirementFit{Requirement: r, BulletID: bv.ids[j], Score: d}
+				out[n] = store.RequirementFit{Requirement: clean[i], BulletID: bv.ids[j], Score: d}
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createApi, makeCall, makeStream, ApiRequestError, type Api, type Identity } from "./api";
 import { createJobsApi, type JobsApi } from "./jobsapi";
+import { createEditorApi } from "../components/editor/client";
 import { config } from "./config";
 import type { AuthAdapter, AuthUser } from "./auth";
 import type { LiveSource } from "./feed";
@@ -85,7 +86,7 @@ export function SessionProvider({
   );
   const api = useMemo(() => createApi(identity), [identity]);
   // Job Radar endpoints share the same identity; they are owner-only on the server.
-  const jobsApi = useMemo(() => createJobsApi(makeCall(identity), makeStream(identity), config.apiUrl), [identity]);
+  const jobsApi = useMemo(() => ({ ...createJobsApi(makeCall(identity), makeStream(identity), config.apiUrl), cvEditor: createEditorApi(identity, config.apiUrl) }), [identity]);
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user ?? null;
 
