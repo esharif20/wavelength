@@ -21,14 +21,16 @@ type Mem struct {
 	runs  map[string]Run
 	profs map[string]Profile
 	apps  map[string]Application
-	tails map[string]Tailoring
+	// companies maps company id to the uids watching it.
+	companies map[string]map[string]bool
+	tails     map[string]Tailoring
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error
 }
 
 func NewMem() *Mem {
 	return &Mem{users: map[string]User{}, subs: map[string]Subscription{}, dels: map[string]Delivery{}, evs: map[string]Event{}, runs: map[string]Run{},
-		profs: map[string]Profile{}, apps: map[string]Application{}, tails: map[string]Tailoring{}}
+		profs: map[string]Profile{}, apps: map[string]Application{}, companies: map[string]map[string]bool{}, tails: map[string]Tailoring{}}
 }
 
 func cp[T any](v T) T {

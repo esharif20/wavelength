@@ -254,3 +254,51 @@ func (m *Mem) TouchProfile(_ context.Context, uid string, at time.Time) error {
 	m.profs[uid] = p
 	return nil
 }
+
+// PutCompany is a test helper: ingest owns companies/{id}; the api only
+// edits watched_by.
+func (m *Mem) PutCompany(id string) {
+	defer m.lock()()
+	if m.companies[id] == nil {
+		m.companies[id] = map[string]bool{}
+	}
+}
+
+// Watchers is a test helper.
+func (m *Mem) Watchers(id string) []string {
+	defer m.lock()()
+	var out []string
+	for uid := range m.companies[id] {
+		out = append(out, uid)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (m *Mem) WatchCompany(_ context.Context, companyID, uid string, on bool) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	w, ok := m.companies[companyID]
+	if !ok {
+		return ErrNotFound
+	}
+	if on {
+		w[uid] = true
+	} else {
+		delete(w, uid)
+	}
+	return nil
+}
+
+func (m *Mem) UnwatchAll(_ context.Context, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for _, w := range m.companies {
+		delete(w, uid)
+	}
+	return nil
+}

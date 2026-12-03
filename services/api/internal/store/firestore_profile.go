@@ -170,3 +170,35 @@ func (f Firestore) TouchProfile(ctx context.Context, uid string, at time.Time) e
 	_, err := f.C.Collection("profiles").Doc(uid).Update(ctx, []firestore.Update{{Path: "last_active_at", Value: at}})
 	return mapErr(err)
 }
+
+// WatchCompany edits only watched_by (ArrayUnion/ArrayRemove), so it never
+// races ingest's writes to the rest of the company doc; Update fails on a
+// missing company rather than creating a stub.
+func (f Firestore) WatchCompany(ctx context.Context, companyID, uid string, on bool) error {
+	ups := []firestore.Update{{Path: "watched_by", Value: firestore.ArrayRemove(uid)}}
+	if on {
+		// watched_at in the same write: ingest polls a company's board on
+		// the next tick after it changes (JR-29b).
+		ups = []firestore.Update{{Path: "watched_by", Value: firestore.ArrayUnion(uid)},
+			{Path: "watched_at", Value: firestore.ServerTimestamp}}
+	}
+	_, err := f.C.Collection("companies").Doc(companyID).Update(ctx, ups)
+	return mapErr(err)
+}
+
+func (f Firestore) UnwatchAll(ctx context.Context, uid string) error {
+	it := f.C.Collection("companies").Where("watched_by", "array-contains", uid).Documents(ctx)
+	defer it.Stop()
+	for {
+		d, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := d.Ref.Update(ctx, []firestore.Update{{Path: "watched_by", Value: firestore.ArrayRemove(uid)}}); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
+			return err
+		}
+	}
+}
