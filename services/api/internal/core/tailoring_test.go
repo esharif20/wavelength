@@ -98,17 +98,17 @@ func TestRenderTailoringValidation(t *testing.T) {
 	if _, err := e.Core.GetTailoring(ctx, "alice", "ev1"); code(err) != "not_found" {
 		t.Fatalf("get: %v", err)
 	}
-	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil, nil); code(err) != "not_found" {
 		t.Fatalf("render missing: %v", err)
 	}
 	readyTailoring(t, e, "pending")
-	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "invalid" {
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil, nil); code(err) != "invalid" {
 		t.Fatalf("not ready: %v", err)
 	}
 	e = testutil.New()
 	readyTailoring(t, e, "ready")
 	for _, c := range []map[string]int{{"nope": 1}, {"b1": 5}, {"b1": -1}} {
-		if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", c); code(err) != "invalid" {
+		if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", c, nil); code(err) != "invalid" {
 			t.Fatalf("%v: %v", c, err)
 		}
 	}
@@ -116,11 +116,11 @@ func TestRenderTailoringValidation(t *testing.T) {
 		t.Fatal("renderer called for invalid choices")
 	}
 	e.Render.Err = tailor.ErrNotFound
-	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil, nil); code(err) != "not_found" {
 		t.Fatalf("tailor 404: %v", err)
 	}
 	e.Render.Err = errors.Join(tailor.ErrInvalid, errors.New("bad"))
-	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "invalid" {
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil, nil); code(err) != "invalid" {
 		t.Fatalf("tailor 400: %v", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestRenderTailoringStoresPDFPrivately(t *testing.T) {
 	}
 	readyTailoring(t, e, "ready")
 	e.Render.Pages, e.Render.Overflow, e.Render.PDF = 2, 3, []byte("%PDF-x")
-	res, err := e.Core.RenderTailoring(ctx, "alice", "ev1", map[string]int{"b1": 2})
+	res, err := e.Core.RenderTailoring(ctx, "alice", "ev1", map[string]int{"b1": 2}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +148,30 @@ func TestRenderTailoringStoresPDFPrivately(t *testing.T) {
 	}
 }
 
+func TestRenderTailoringPassesTheChosenAlternative(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	readyTailoring(t, e, "ready")
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", map[string]int{"b1": 2}, map[string]int{"b1": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Render.Calls[0]; c.Alts["b1"] != 1 {
+		t.Fatalf("call %+v", c)
+	}
+	// An alternative needs a rung chosen for that bullet, and there are at most 3.
+	for _, a := range []map[string]int{{"b1": 1}, {"b1": 3}} {
+		ch := map[string]int{"b1": 2}
+		if a["b1"] == 1 {
+			ch = map[string]int{}
+		}
+		if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", ch, a); code(err) != "invalid" {
+			t.Fatalf("alts %v: %v", a, err)
+		}
+	}
+}
+
 func TestRenderTailoringDeleteRace(t *testing.T) {
 	e := testutil.New()
 	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
@@ -159,7 +183,7 @@ func TestRenderTailoringDeleteRace(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil, nil); code(err) != "not_found" {
 		t.Fatalf("got %v", err)
 	}
 	if ks := e.Blob.Keys("private/alice/"); len(ks) != 0 {
@@ -189,7 +213,7 @@ func TestRenderTailoringDuringDeletingDropsPDF(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil); code(err) != "not_found" {
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", nil, nil); code(err) != "not_found" {
 		t.Fatalf("got %v", err)
 	}
 	if ks := e.Blob.Keys("private/alice/"); len(ks) != 0 {

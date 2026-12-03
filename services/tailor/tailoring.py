@@ -2,9 +2,9 @@
 that best match its requirements as a 5-step ladder from the owner's words (step 0, the
 original) to the job's (step 4), and keep only versions that add no facts and fit the page.
 
-Per job: one Gemini call writes every ladder, one checks every claim, and only if a version
-runs over its line budget, one shortens and one re-checks. A version that fails any check is
-replaced by the original, so nothing the owner did not write reaches the CV.
+Per job: Gemini calls write every ladder (3 candidates per step, 3 bullets per call), check
+every claim, and only if a version runs over its line budget, shorten and re-check. A version
+that fails any check is replaced by the original, so nothing the owner did not write reaches the CV.
 """
 from __future__ import annotations
 
@@ -27,6 +27,12 @@ log = logging.getLogger("tailor.tailoring")
 
 MAX_BULLETS = 8  # tailor only the bullets that best answer a requirement
 STEPS = 4  # rewrites per bullet; step 0 is the original
+CANDIDATES = 3  # alternatives per step, written in the same call; the editor cycles them
+# Calls are split so each reply fits the 4096-token output cap (which keeps the daily worst case
+# in deps.py true): a 3-bullet ladder of 36 candidates measured 2.7k output tokens, and a claim
+# check of 28 pairs 1.1k.
+LADDER_CHUNK = 3
+PAIR_CHUNK = 40
 MAX_REQUIREMENTS = 20  # same cap as the api's requirement_fit
 JOB_CHARS = 6000  # job text sent to the model; ads past this are boilerplate
 MAX_ATTEMPTS = 5  # Pub/Sub delivery attempts before the DLQ takes the message
@@ -37,11 +43,12 @@ LADDER_SYSTEM = (
     "cut, change emphasis and use the job ad's words for things the bullet already says; it "
     "must not add a number, tool, library, employer, product, team size, result, "
     "responsibility or claim the original does not state, and must keep every number and name "
-    "the original has. Give 4 versions per bullet: step 1 stays closest to the owner's wording, "
-    "step 4 uses the most of the job's language. Each version is one plain-text sentence (no "
-    "LaTeX), no longer than the original. why: one short clause on what changed. adds_facts: "
-    "true if the version states anything the original does not. addresses: indexes of the "
-    "job requirements the version speaks to."
+    "the original has. Give 4 steps per bullet: step 1 stays closest to the owner's wording, "
+    "step 4 uses the most of the job's language. Each step has 3 candidates that differ from "
+    "each other in wording or emphasis, not in facts. Each candidate is one plain-text sentence "
+    "(no LaTeX), no longer than the original. why: one short clause on what changed. adds_facts: "
+    "true if the candidate states anything the original does not. addresses: indexes of the "
+    "job requirements the candidate speaks to."
 )
 
 LADDER_SCHEMA = {
@@ -57,13 +64,17 @@ LADDER_SCHEMA = {
                         "type": "array",
                         "items": {
                             "type": "object",
-                            "properties": {
-                                "text": {"type": "string"},
-                                "why": {"type": "string"},
-                                "adds_facts": {"type": "boolean"},
-                                "addresses": {"type": "array", "items": {"type": "integer"}},
-                            },
-                            "required": ["text", "why", "adds_facts", "addresses"],
+                            "properties": {"candidates": {"type": "array", "items": {
+                                "type": "object",
+                                "properties": {
+                                    "text": {"type": "string"},
+                                    "why": {"type": "string"},
+                                    "adds_facts": {"type": "boolean"},
+                                    "addresses": {"type": "array", "items": {"type": "integer"}},
+                                },
+                                "required": ["text", "why", "adds_facts", "addresses"],
+                            }}},
+                            "required": ["candidates"],
                         },
                     },
                 },
@@ -224,7 +235,18 @@ def select(bullets: list[dict], reqs: list[str], job_text: str, embedder: Embedd
     return [(bullets[j], best[j][1]) for j in order], qv
 
 
+def _chunks(items: list, n: int) -> list[list]:
+    return [items[i:i + n] for i in range(0, len(items), n)]
+
+
 def _ladder(llm: LLM, job: dict, reqs: list[str], job_text: str, chosen) -> dict[str, list[dict]]:
+    out = {}
+    for part in _chunks(list(chosen), LADDER_CHUNK):
+        out.update(_ladder_call(llm, job, reqs, job_text, part))
+    return out
+
+
+def _ladder_call(llm: LLM, job: dict, reqs: list[str], job_text: str, chosen) -> dict[str, list[dict]]:
     data = {
         "job": {"title": job.get("title", ""), "company": job.get("company", ""),
                 "requirements": [{"index": i, "text": r} for i, r in enumerate(reqs)],
@@ -241,7 +263,25 @@ def _ladder(llm: LLM, job: dict, reqs: list[str], job_text: str, chosen) -> dict
     return out
 
 
+def _candidates(step) -> list[dict]:
+    """A step's candidates; a step written as one bare version (an older reply shape) is one
+    candidate."""
+    if not isinstance(step, dict):
+        return []
+    c = step.get("candidates")
+    if isinstance(c, list):
+        return [x for x in c if isinstance(x, dict)][:CANDIDATES]
+    return [step] if "text" in step else []
+
+
 def _claims(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]:
+    out = {}
+    for part in _chunks(list(pairs), PAIR_CHUNK):
+        out.update(_claims_call(llm, {k: pairs[k] for k in part}))
+    return out
+
+
+def _claims_call(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]:
     if not pairs:
         return {}
     data = [{"key": k, "original": o, "rewrite": r} for k, (o, r) in pairs.items()]
@@ -257,6 +297,13 @@ def _claims(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]:
 
 
 def _shorten(llm: LLM, items: dict[str, tuple[str, int]]) -> dict[str, str]:
+    out = {}
+    for part in _chunks(list(items), PAIR_CHUNK):
+        out.update(_shorten_call(llm, {k: items[k] for k in part}))
+    return out
+
+
+def _shorten_call(llm: LLM, items: dict[str, tuple[str, int]]) -> dict[str, str]:
     data = [{"key": k, "text": t, "max_chars": n} for k, (t, n) in items.items()]
     got = llm.json("Bullets (JSON):\n" + json.dumps(data, ensure_ascii=False), SHORTEN_SCHEMA, SHORTEN_SYSTEM)
     return {i["key"]: _one_line(i.get("text")) for i in got.get("items") or []
@@ -308,86 +355,101 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     budget = {i: int((m0.get("lines") or {}).get(i, 0)) for i in ids}
 
     ladders = _ladder(d.llm, job, reqs, job_text, chosen)
-    versions: dict[str, list[Version]] = {}
+    # versions[id][k][j]: step k+1, candidate j. Keys for the batched checks are "id:k:j".
+    versions: dict[str, list[list[Version]]] = {}
     for b, addr in chosen:
         steps = ladders.get(b["id"], [])
         vs = []
         for k in range(STEPS):
-            s = steps[k] if k < len(steps) else {}
-            v = Version(text=_one_line(s.get("text")), why=_one_line(s.get("why"))[:200],
-                        adds_facts=s.get("adds_facts") is not False,  # missing means unknown: refuse
-                        addresses=sorted({int(a) for a in s.get("addresses") or []
-                                          if isinstance(a, int) and 0 <= a < len(reqs)}))
-            _check(d, b["text"], v, guard_text)
-            vs.append(v)
+            cands = _candidates(steps[k] if k < len(steps) else {})
+            row = []
+            for c in cands or [{}]:
+                v = Version(text=_one_line(c.get("text")), why=_one_line(c.get("why"))[:200],
+                            adds_facts=c.get("adds_facts") is not False,  # missing means unknown: refuse
+                            addresses=sorted({int(a) for a in c.get("addresses") or []
+                                              if isinstance(a, int) and 0 <= a < len(reqs)}))
+                _check(d, b["text"], v, guard_text)
+                row.append(v)
+            vs.append(row)
         versions[b["id"]] = vs
 
     original = {b["id"]: b["text"] for b, _ in chosen}
 
+    def at(key) -> Version:
+        i, k, j = key.rsplit(":", 2)
+        return versions[i][int(k)][int(j)]
+
+    def every_ok():
+        return [f"{i}:{k}:{j}" for i in ids for k in range(STEPS)
+                for j, v in enumerate(versions[i][k]) if v.ok]
+
     def claim_check(keys):
-        pairs = {k: (original[k.split(":")[0]], versions[k.split(":")[0]][int(k.split(":")[1])].text)
-                 for k in keys}
-        got = _claims(d.llm, pairs)
-        for k in keys:
-            v = versions[k.split(":")[0]][int(k.split(":")[1])]
-            v.claim_ok = got.get(k, False)
+        got = _claims(d.llm, {key: (original[key.rsplit(":", 2)[0]], at(key).text) for key in keys})
+        for key in keys:
+            v = at(key)
+            v.claim_ok = got.get(key, False)
             if not v.claim_ok:
                 v.reasons.append("claim_check")
 
-    claim_check([f"{i}:{k}" for i in ids for k in range(STEPS) if versions[i][k].ok])
+    claim_check(every_ok())
 
     def over_budget(keys) -> list[str]:
-        """Measures each step's versions in one compile; if that compile fails, each version
-        alone, so one that breaks TeX is refused by itself instead of failing the job."""
+        """Measures each (step, candidate) group of versions in one compile; if that compile
+        fails, each version alone, so one that breaks TeX is refused by itself instead of
+        failing the job."""
         over = []
         for k in range(STEPS):
-            texts = {i: versions[i][k].text for i in ids if f"{i}:{k}" in keys}
-            try:
-                lines = _measure(d, tex, spans, texts)
-            except LatexError:
-                lines = {}
-                for i, t in texts.items():
-                    try:
-                        lines.update(_measure(d, tex, spans, {i: t}))
-                    except LatexError:
-                        versions[i][k].reasons.append("latex")
-            over += [f"{i}:{k}" for i in texts if versions[i][k].ok and budget[i]
-                     and lines.get(i, budget[i] + 1) > budget[i]]
+            for j in range(CANDIDATES):
+                texts = {i: versions[i][k][j].text for i in ids if f"{i}:{k}:{j}" in keys}
+                if not texts:
+                    continue
+                try:
+                    lines = _measure(d, tex, spans, texts)
+                except LatexError:
+                    lines = {}
+                    for i, t in texts.items():
+                        try:
+                            lines.update(_measure(d, tex, spans, {i: t}))
+                        except LatexError:
+                            versions[i][k][j].reasons.append("latex")
+                over += [f"{i}:{k}:{j}" for i in texts if versions[i][k][j].ok and budget[i]
+                         and lines.get(i, budget[i] + 1) > budget[i]]
         return over
 
-    over = over_budget({f"{i}:{k}" for i in ids for k in range(STEPS) if versions[i][k].ok})
+    over = over_budget(set(every_ok()))
     if over:
         # One try at shortening: aim for the length that fits the budget, with 5% slack.
         asks = {}
         for key in over:
-            i, k = key.split(":")
-            v = versions[i][int(k)]
+            i, v = key.split(":")[0], at(key)
             asks[key] = (v.text, max(20, int(len(v.text) * 0.95 * budget[i] / (budget[i] + 1))))
         short = _shorten(d.llm, asks)
         retry = []
         for key in over:
-            i, k = key.split(":")
-            v = versions[i][int(k)]
+            v = at(key)
             if key not in short:
                 v.reasons.append("over_budget")
                 continue
             v.text = short[key]
-            _check(d, original[i], v, guard_text)
+            _check(d, original[key.rsplit(":", 2)[0]], v, guard_text)
             if v.ok:
                 retry.append(key)
         claim_check(retry)
-        retry = [k for k in retry if versions[k.split(":")[0]][int(k.split(":")[1])].ok]
-        for key in over_budget(set(retry)):
-            i, k = key.split(":")
-            versions[i][int(k)].reasons.append("over_budget")
+        for key in over_budget({k for k in retry if at(k).ok}):
+            at(key).reasons.append("over_budget")
 
     # A refused version shows the original: the slider never offers text that failed a check.
-    texts = sorted({original[i] for i in ids} | {v.text for i in ids for v in versions[i] if v.ok})
+    texts = sorted({original[i] for i in ids} | {v.text for i in ids for row in versions[i]
+                                                 for v in row if v.ok})
     tv = dict(zip(texts, d.embedder.embed(texts)))
 
     def fit(text, addresses):
         qs = [qv[a] for a in addresses] if reqs and addresses else qv
         return round(max(_cos(tv[text], q) for q in qs), 4)
+
+    def guard(v: Version) -> dict:
+        return {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
+                "reasons": list(dict.fromkeys(v.reasons))}
 
     out = []
     for b, addr in chosen:
@@ -395,16 +457,32 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
         ladder = [{"text": original[i], "why": "your original", "adds_facts": False,
                    "addresses": addr, "fit": fit(original[i], addr),
                    "guard": {"ok": True, "new_tokens": [], "claim_ok": True, "reasons": []}}]
-        for v in versions[i]:
-            text = v.text if v.ok else original[i]
-            ladder.append({"text": text, "why": v.why if v.ok else "kept your original",
-                           "adds_facts": v.adds_facts, "addresses": v.addresses if v.ok else addr,
-                           "fit": fit(text, v.addresses if v.ok else addr),
-                           "guard": {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
-                                     "reasons": list(dict.fromkeys(v.reasons))}})
+        for row in versions[i]:
+            # Only candidates that passed every check, best requirement fit first; the rung
+            # shows the best one, and a rung with none keeps the original.
+            alts, seen = [], set()
+            for v in row:
+                if v.ok and v.text not in seen:
+                    seen.add(v.text)
+                    alts.append({"text": v.text, "why": v.why, "adds_facts": v.adds_facts,
+                                 "addresses": v.addresses, "fit": fit(v.text, v.addresses),
+                                 "guard": guard(v)})
+            alts.sort(key=lambda a: -a["fit"])
+            if alts:
+                ladder.append({**alts[0], "alternatives": alts})
+            else:
+                v = row[0]
+                ladder.append({"text": original[i], "why": "kept your original",
+                               "adds_facts": v.adds_facts, "addresses": addr,
+                               "fit": fit(original[i], addr), "guard": guard(v), "alternatives": []})
         out.append({"bullet_id": i, "original": original[i], "ladder": ladder,
                     "lines_budget": budget[i]})
-    return {"requirements": reqs, "job_flags": flags, "bullets": out}
+    every = [v for i in ids for row in versions[i] for v in row]
+    # Counts only, for the cost and pass-rate report: how many written, how many passed.
+    checks = {"written": len(every), "passed": sum(v.ok for v in every),
+              "claim_checked": sum(v.claim_ok or "claim_check" in v.reasons for v in every),
+              "claim_passed": sum(v.claim_ok for v in every)}
+    return {"requirements": reqs, "job_flags": flags, "bullets": out, "checks": checks}
 
 
 def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
@@ -484,9 +562,11 @@ def render_cv(d: Deps, uid: str) -> tuple[bytes, int]:
     return d.latex.compile(tex), int(d.latex.measure(tex, []).get("pages") or 0)
 
 
-def render(d: Deps, uid: str, event_id: str, choices: dict[str, int]) -> tuple[bytes, int, int]:
-    """The CV with the chosen step per bullet, compiled. Only versions that passed every check
-    are offered by the ladder (refused ones hold the original), so any choice is safe."""
+def render(d: Deps, uid: str, event_id: str, choices: dict[str, int],
+           alts: dict[str, int] | None = None) -> tuple[bytes, int, int]:
+    """The CV with the chosen step (and, optionally, which of its alternatives) per bullet,
+    compiled. Only versions that passed every check are offered by the ladder (refused ones
+    hold the original), so any choice is safe."""
     t = d.store.get_tailoring(doc_id(uid, event_id))
     tex_raw = d.blob.get(f"private/{uid}/cv.tex")
     if not t or t.get("status") != "ready" or tex_raw is None:
@@ -501,8 +581,15 @@ def render(d: Deps, uid: str, event_id: str, choices: dict[str, int]) -> tuple[b
         b = by_id.get(bid)
         if b is None or not isinstance(k, int) or not 0 <= k < len(b["ladder"]):
             raise ValueError(f"bad choice for bullet {bid}")
-        if k > 0 and b["ladder"][k]["text"] != b["original"]:
-            texts[bid] = b["ladder"][k]["text"]
+        text = b["ladder"][k]["text"]
+        j = (alts or {}).get(bid, 0)
+        if j:
+            options = b["ladder"][k].get("alternatives") or []
+            if not isinstance(j, int) or not 0 <= j < len(options):
+                raise ValueError(f"bad alternative for bullet {bid}")
+            text = options[j]["text"]
+        if k > 0 and text != b["original"]:
+            texts[bid] = text
             budgets[bid] = int(b.get("lines_budget") or 0)
     final = texedit.substitute(tex, spans, texts)
     m = d.latex.measure(texedit.substitute(tex, spans, texts, wrap=True), list(texts)) if texts \

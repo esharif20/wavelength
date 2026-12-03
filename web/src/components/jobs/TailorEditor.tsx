@@ -9,7 +9,7 @@ import { DiffText } from "../stream";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { FitRadar } from "../FitRadar";
-import { pickSteps, spokeId, SPIDER_MAX } from "../../lib/spider";
+import { altsFor, cycleAlt, pickSteps, rungAt, spokeId, SPIDER_MAX, type Alts } from "../../lib/spider";
 import type { Concept, Weights } from "../../lib/types";
 
 /** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
@@ -29,6 +29,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [sel, setSel] = useState(0);
   const [pos, setPos] = useState<Record<string, number>>({});
   const [choice, setChoice] = useState<Record<string, Choice>>({});
+  // Which alternative each rung shows (JR-68c): written with the ladder, so cycling is local.
+  const [alts, setAlts] = useState<Alts>({});
   const [view, setView] = useState<"page" | "pdf">("pdf");
   const [showTex, setShowTex] = useState(false);
   const [showSpider, setShowSpider] = useState(false);
@@ -37,6 +39,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
 
   const root = useRef<HTMLDivElement>(null);
+  const lastWheel = useRef(0);
   // Set when this editor watched the ladder go from pending to ready: the ready cue plays once.
   const [justReady, setJustReady] = useState(false);
   const waited = useRef(false);
@@ -66,7 +69,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   // The centre is the compiled CV: render once the ladder is ready, then again a second after each accepted step.
   // (The sample has no latex service, so it only renders on the button.)
   const renderRef = useRef<() => void>(() => {});
-  const chosenKey = JSON.stringify(choice);
+  const chosenKey = JSON.stringify([choice, alts]);
   const ready = t?.status === "ready" && (t.bullets?.length ?? 0) > 0;
   const auto = useRef(0);
   useEffect(() => {
@@ -82,7 +85,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const p = cur ? pos[cur.bullet_id] ?? 0 : 0;
   // The step shown before this one, for the same bullet: only the words that differ from it land.
   const shownBefore = useRef<{ id?: string; text?: string; prev?: string }>({});
-  const stepText = cur?.ladder[p]?.text;
+  const stepText = cur ? rungAt(cur, p, alts)?.text : undefined;
   if (cur && stepText !== shownBefore.current.text) {
     shownBefore.current = { id: cur.bullet_id, text: stepText, prev: shownBefore.current.id === cur.bullet_id ? shownBefore.current.text : undefined };
   }
@@ -101,11 +104,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
     const out: Record<string, string> = {};
     for (const b of tb) {
       const c = choice[b.bullet_id];
-      if (b === cur && c === undefined) out[b.bullet_id] = b.ladder[p].text;
-      else if (typeof c === "number") out[b.bullet_id] = b.ladder[c].text;
+      if (b === cur && c === undefined) out[b.bullet_id] = rungAt(b, p, alts).text;
+      else if (typeof c === "number") out[b.bullet_id] = rungAt(b, c, alts).text;
     }
     return out;
-  }, [tb, choice, cur, p]);
+  }, [tb, choice, cur, p, alts]);
   const source = useMemo(() => (tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shown) : []), [tex, tb, shown]);
 
   if (err) return <p role="alert" className="t-body m-0 p-4 text-fault">{err}</p>;
@@ -124,7 +127,10 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   }
   if (t.status === "failed" || tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time. Your CV stays as it is.</p>;
 
-  const step = cur!.ladder[p];
+  const step = rungAt(cur!, p, alts);
+  const nAlts = cur!.ladder[p].alternatives?.length ?? 0;
+  const altAt = (alts[`${cur!.bullet_id}:${p}`] ?? 0) + 1;
+  const cycle = (by: number) => { if (nAlts > 1) { setAlts(cycleAlt(cur!, p, alts, by)); sounds.step(p, 4, xOf(root.current)); } };
   const orig = new Set(words(cur!.original));
   const blocked = !step.guard.ok || !step.guard.claim_ok;
   const accept = () => setChoice({ ...choice, [cur!.bullet_id]: p });
@@ -132,7 +138,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const chosen = Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number"));
   const doRender = async () => {
     setRender({ busy: true });
-    try { setRender({ busy: false, out: await api.render(eventId, chosen) }); if (!sample) setView("pdf"); }
+    try { setRender({ busy: false, out: await api.render(eventId, chosen, altsFor(chosen, alts)) }); if (!sample) setView("pdf"); }
     catch (e) { setRender({ busy: false, err: e instanceof Error ? e.message : "Render failed." }); }
   };
   renderRef.current = () => void doRender();
@@ -165,12 +171,25 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             onChange={moveTo}
             left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
             marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
-          <div>
+          <div tabIndex={nAlts > 1 ? 0 : undefined} aria-label={nAlts > 1 ? `Version ${altAt} of ${nAlts} for step ${p + 1}; up and down arrows switch` : undefined}
+            onKeyDown={nAlts > 1 ? (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); cycle(e.key === "ArrowDown" ? 1 : -1); } } : undefined}
+            onWheel={nAlts > 1 ? (e) => {
+              // A trackpad sends dozens of wheel events per swipe: one switch per 300 ms.
+              if (Math.abs(e.deltaY) < 20 || e.timeStamp - lastWheel.current < 300) return;
+              lastWheel.current = e.timeStamp; cycle(e.deltaY > 0 ? 1 : -1);
+            } : undefined}>
             <p className="t-body m-0 text-ink-strong" aria-live="polite">
               <DiffText text={step.text} prev={shownBefore.current.prev}
                 mark={(w) => (orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? w : <ins className="added">{w}</ins>)} />
             </p>
             <p className="t-meta m-0 mt-1">{step.why}</p>
+            {nAlts > 1 && (
+              <div className="mt-1 flex items-center gap-1" role="group" aria-label="Versions of this step">
+                <button type="button" className="btn ghost t-tab" aria-label="Previous version" onClick={() => cycle(-1)}>‹</button>
+                <span className="t-data">version {altAt} of {nAlts}, fit {step.fit.toFixed(2)}</span>
+                <button type="button" className="btn ghost t-tab" aria-label="Next version" onClick={() => cycle(1)}>›</button>
+              </div>
+            )}
             {requirements.length > 0 && step.addresses && (
               <div className="mt-2 flex flex-wrap items-center gap-1">
                 <span className="t-meta">Addresses {step.addresses.length} of {requirements.length}:</span>
@@ -202,7 +221,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               <li key={b.bullet_id} className={i === sel ? "is-cur" : ""}>
                 <button type="button" className="linkbtn t-label" aria-label={`Go to bullet ${i + 1}`} onClick={() => setSel(i)}>Bullet {i + 1}</button>
                 <span className="t-meta"> {c === undefined ? "not decided" : c === null ? "original kept" : `step ${c + 1} accepted`}</span>
-                <p className="t-meta m-0 text-ink"><ChangedText text={typeof c === "number" ? b.ladder[c].text : b.original} /></p>
+                <p className="t-meta m-0 text-ink"><ChangedText text={typeof c === "number" ? rungAt(b, c, alts).text : b.original} /></p>
               </li>
             );
           })}
@@ -219,7 +238,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             <p className="t-meta m-0 px-3 pb-2">Each spoke is one of the job's requirements. Moving one picks, for every bullet, the already-written version that addresses it most; nothing is rewritten and nothing is sent. Versions your CV can't back, or that run over the line budget, are never picked.</p>
             <ul className="scroll m-0 max-h-[160px] list-none px-3 pb-2" aria-label="Bullets the spider changed">
               {tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => (
-                <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><ChangedText text={b.ladder[choice[b.bullet_id] as number].text} /></li>
+                <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><ChangedText text={rungAt(b, choice[b.bullet_id] as number, alts).text} /></li>
               ))}
             </ul>
             <div className="flex gap-2 px-3 pb-3"><button type="button" className="btn ghost t-tab" onClick={() => { setSw({}); setChoice({}); }}>Reset spider</button></div>
