@@ -102,16 +102,19 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // A posting with no usable date stays in the window: the api ranks it after dated ones.
   const inWindow = (it: InboxItem) => !postedKnown(it.event.published_at) || Date.parse(it.event.published_at) >= cut;
   const data = inbox.state === "ready" ? inbox.data : null;
-  useEffect(() => setSaving(null), [data]);
+  // The api's list is at the saved Stretch: the preview has done its job.
+  useEffect(() => { setSaving(null); setLiveStretch(null); }, [data]);
   // Hiring-soon cards (JR-22) come through the same inbox but are not jobs: own rows, no score, not counted.
   const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
   // JR-49: while a dial is dragged (`live`), the list re-ranks here from the api's dot products, no request; the
   // weights are saved when the drag is released.
   const [live, setLive] = useState<Weights | null>(null);
+  // A Stretch being dragged: the list re-ranks at it from the dots (exact, rescore.ts rebase) until the api's list lands.
+  const [liveStretch, setLiveStretch] = useState<number | null>(null);
   // From a dial's release until the api's list lands (3 to 4 s on live, lag trace): the list says so and Stretch,
   // which the browser cannot preview, shows its pending ring.
   const [saving, setSaving] = useState<"weights" | "stretch" | null>(null);
-  const basis = useMemo(() => basisOf(data?.spoke_ids, data?.dots, [...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x))), [data]);
+  const basis = useMemo(() => basisOf(data?.spoke_ids, data?.dots, [...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x)), data?.mix), [data]);
   // F5: the inbox always follows the weights in the browser (the drag's, else the saved ones). The api's inbox can lag a save; the
   // re-rank equals its scores once it has caught up (the 1e-6 rescore contract), so nothing is shown twice.
   const saved = profile.state === "ready" ? profile.data.weights : undefined;
@@ -136,8 +139,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     const t = data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [];
     const b = data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [];
     const w = live ?? saved;
-    return w && basis ? rerankPool(t, b, basis, w, dated) : { top: t, below: b };
-  }, [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+    return w && basis ? rerankPool(t, b, basis, w, dated, liveStretch ?? undefined) : { top: t, below: b };
+  }, [data, within, live, saved, basis, liveStretch]); // eslint-disable-line react-hooks/exhaustive-deps
   const older0 = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   // The owner's choice (off by default): jobs the ad says they can't apply to fold away, counted, with the sentence.
   const real = new Set([...top0, ...below0, ...older0].map((x) => x.event_id));
@@ -424,7 +427,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
-        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor} />
+        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor} />
 
       <JobsTour ready={!!data && !!p} />
 

@@ -69,7 +69,8 @@ await page.route(/\/inbox(\?|$)/, async (route) => {
   }
   await route.fulfill({ response: res, json: body });
 });
-await page.goto(sample ? `${site}/mock.html?as=owner&theme=light#/jobs` : site + "/#/jobs");
+// HEAVY=1 (sample only): the dense fictional profile (26 bullets, three own spokes, long titles).
+await page.goto(sample ? `${site}/mock.html?as=owner&theme=light${process.env.HEAVY === "1" ? "&heavy=1" : ""}#/jobs` : site + "/#/jobs");
 await page.waitForSelector('[aria-label="Concept weights"] [role="slider"]', { timeout: 30000 });
 await page.waitForTimeout(2500);
 // The first-visit tour covers the page: skip it if it shows.

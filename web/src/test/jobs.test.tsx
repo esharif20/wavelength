@@ -186,6 +186,29 @@ describe("Job workbench", () => {
     expect(dial).not.toHaveAttribute("aria-busy");
   });
 
+  it("re-ranks the list live during a Stretch drag, from the dots, before the api answers", async () => {
+    // An own interest spoke at +0.5: Stretch scales it (w·(1+s)), so rows that lean on it gain as Stretch rises.
+    let hold = false;
+    await at("#/jobs", async (s) => {
+      const { spoke } = await s.addSpoke("robotics software");
+      await s.patchProfile({ weights: { ...(await s.getProfile()).weights, [spoke.id]: 0.5 } });
+      const patch = s.patchProfile.bind(s);
+      s.patchProfile = (b) => (hold ? new Promise(() => {}) : patch(b));
+    });
+    const u = userEvent.setup();
+    await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
+    const scores = () => [...document.querySelectorAll("li[data-flip]")].map((li) => `${li.getAttribute("data-flip")}=${li.querySelector(".t-data")?.textContent}`).join(" ");
+    await waitFor(() => expect(document.querySelectorAll("li[data-flip]").length).toBeGreaterThan(2));
+    const before = scores();
+    hold = true;
+    const dial = await within(screen.getByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+    dial.focus();
+    await u.keyboard("{End}");
+    // The PATCH never answers here, so any change on screen came from the browser's own re-rank.
+    await waitFor(() => expect(scores()).not.toBe(before));
+    expect(sent("GET", "/inbox")).toHaveLength(1);
+  });
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
