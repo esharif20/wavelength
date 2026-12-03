@@ -57,7 +57,9 @@ push api-fill profile.fill api /push/fill "$API_PUSH_AUDIENCE" profile.fill.dlq 
 # no longer than needed: the subscription retains unacked messages 1 day
 # and the DLQ pull 1 day (Pub/Sub's minimum is 10 minutes).
 push api-mail mail.events api /push/mail "$API_PUSH_AUDIENCE" mail.events.dlq 120
-g pubsub subscriptions update api-mail --message-retention-duration 1d >/dev/null 2>&1 || true
+# No "|| true": if this fails the deploy stops, rather than leave mail text
+# under the 7-day default.
+g pubsub subscriptions update api-mail --message-retention-duration 1d >/dev/null
 g pubsub subscriptions describe mail.events-dlq-pull >/dev/null 2>&1 ||
   g pubsub subscriptions create mail.events-dlq-pull --topic mail.events.dlq --message-retention-duration 1d >/dev/null
 # A Lab run's push returns only after the replay is published, which takes

@@ -10,7 +10,7 @@ const source = readFileSync(new URL("./Code.gs", import.meta.url), "utf8");
 const TOKEN = "t".repeat(43);
 const b64 = (s) => Buffer.from(s).toString("base64url");
 
-function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [] } = {}) {
+function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [], retry = [] } = {}) {
   const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [], acks: [], calendars: [], deleted: [] };
   const mkEvent = (title, start, end, o) => {
     const ev = { id: "cal" + (events.length + 1), title, start, end, description: o?.description, tags: {}, reminders: [] };
@@ -58,6 +58,7 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
     UrlFetchApp: {
       fetch: (url, o) => {
         if (url.endsWith("/mail/calendar")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify(calendar) };
+        if (url.endsWith("/mail/retry")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ message_ids: retry }) };
         if (url.endsWith("/mail/calendar/ack")) { calls.acks.push(JSON.parse(o.payload)); return { getResponseCode: () => 204, getContentText: () => "" }; }
         calls.fetch.push({ url, o, body: JSON.parse(o.payload) });
         return { getResponseCode: () => status, getContentText: () => answer };
@@ -195,4 +196,37 @@ test("a non-writer account writes nothing to any calendar", () => {
   assert.equal(ctx.run().calendar.writer, false);
   assert.equal(calls.calendars.length, 0);
   assert.equal(events.length, 0);
+});
+
+test("pre-filter matches whole words and the address only, like the api", () => {
+  const { ctx } = load({ props });
+  for (const [from, subject, want] of [
+    ["News <news@example.org>", "Weekly roundup", false],
+    ["Clinic <a@hospital.net>", "Your appointment", false],
+    ["Portal <x@portal.net>", "Update", false],
+    ["greenhouse.io <spam@example.org>", "Hello", false],
+    ["Events <e@example.org>", "Invitation to our launch party", false],
+    ["Shop <deals@shop.example>", "Interview tips: 20% off", false],
+    ["Acme <no-reply@greenhouse.io>", "Hello", true],
+    ["Acme <x@acme.tal.net>", "Hello", true],
+    ["Acme <careers@acme.com>", "Hello", true],
+    ["Acme <a@acme.com>", "Final round interview", true],
+    ["Acme <a@acme.com>", "Your application to Acme was successfully submitted", true],
+  ]) {
+    assert.equal(ctx.mailPrefilter_(from, subject), want, `${from} ${subject}`);
+  }
+});
+
+test("live mode resends the mails the api lists as not read yet", () => {
+  const { ctx, calls } = load({ props: { ...props, MAIL_MODE: "live" }, mail: { a: mail.a, b: mail.b }, retry: ["b", "old"] });
+  // The search returns a and b; the api asks for b (sent this run) and old.
+  const all = { ...mail, old: msg("Acme <careers@acme.com>", "Application received", [plain("x")]) };
+  const r = load({ props: { ...props, MAIL_MODE: "live" }, mail: { a: mail.a }, retry: ["old"] });
+  r.ctx.Gmail.Users.Messages.get = (_me, id) => all[id];
+  const s = r.ctx.run().mail;
+  assert.equal(s.resent, 1);
+  assert.deepEqual(r.calls.fetch.map((f) => f.body.message_id), ["a", "old"]);
+  assert.equal(r.calls.fetch[1].o.headers["X-Wavelength-Dry-Run"], undefined);
+  ctx.run();
+  assert.deepEqual(calls.fetch.map((f) => f.body.message_id).sort(), ["a", "b"], "b is not sent twice in one run");
 });

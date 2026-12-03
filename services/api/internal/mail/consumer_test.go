@@ -42,6 +42,8 @@ type rig struct {
 	budget *mail.MemBudget
 	model  *fakeModel
 	topic  *pub
+	acct   string
+	tok    string
 }
 
 func newRig(t *testing.T) rig {
@@ -54,7 +56,8 @@ func newRig(t *testing.T) rig {
 	})
 	c.Now = v.e.Clock.Now
 	v.e.Core.MailDelete = recs.DeleteAll
-	return rig{v, c, recs, budget, model, topic}
+	a := v.add(t, "rig")
+	return rig{v, c, recs, budget, model, topic, a.Account.ID, a.Token}
 }
 
 var sent = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
@@ -65,6 +68,9 @@ func msg(id, from, subject, text string) mail.Message {
 
 func (r rig) handle(t *testing.T, m mail.Message) mail.Record {
 	t.Helper()
+	if m.AccountID == "acct1" {
+		m.AccountID = r.acct
+	}
 	rec, err := r.c.Handle(context.Background(), m)
 	if err != nil {
 		t.Fatalf("%s: %v", m.Mail.MessageID, err)
@@ -113,16 +119,28 @@ func TestRulesSettledMailMovesTheMatchingApplicationOnce(t *testing.T) {
 	if r.app(t, id).State != "interview" {
 		t.Error("a redelivered message was applied again")
 	}
-	// An older state never moves it back; the note is kept.
+	// Mail from the company's own domain never moves it unconfirmed.
 	rec = r.handle(t, msg("m2", "Globex Careers <careers@globex.com>", "Application received", "Thank you for applying to Globex."))
-	if rec.Status != "noted" || rec.Reason != "older_state" || r.app(t, id).State != "interview" {
-		t.Errorf("older news %+v state %s", rec, r.app(t, id).State)
+	if rec.Status != "proposal" || rec.Reason != "sender" || r.app(t, id).State != "interview" {
+		t.Errorf("company-domain mail %+v state %s", rec, r.app(t, id).State)
+	}
+	// A known sender's reminder at the same state only updates the note.
+	rec = r.handle(t, msg("m3", "HackerRank <support-noreply@hackerrank.com>", "Globex reminder: assessment", "Please complete the assessment by 14 December."))
+	if rec.Status != "proposal" || rec.Reason != "state" {
+		t.Errorf("assessment mail onto an interview %+v", rec)
 	}
 }
 
-func TestNoMatchCreatesAnApplicationFromEmail(t *testing.T) {
+func TestNoMatchCreatesAnApplicationFromEmailOnceConfirmed(t *testing.T) {
 	r := newRig(t)
 	rec := r.handle(t, msg("m1", "Initech via Lever <no-reply@hire.lever.co>", "Thanks for applying", "Thanks for applying to Initech. We will review it."))
+	if rec.Status != "proposal" || rec.Reason != "no_match" {
+		t.Fatalf("no match %+v", rec)
+	}
+	if w := r.do("POST", "/mail/proposals/"+rec.ID+"/confirm", nil, alice); w.Code != 204 {
+		t.Fatalf("confirm %d %s", w.Code, w.Body)
+	}
+	rec, _ = r.recs.Get(context.Background(), rec.ID)
 	a := r.app(t, rec.ApplicationID)
 	if !a.FromEmail || a.State != "applied" || a.Event.Company != "Initech" || a.AppliedAt == nil || a.Mail.DeadlineFound {
 		t.Fatalf("from email %+v", a)
@@ -178,10 +196,14 @@ func TestTheModelReadsWhatRulesCannotWithinItsOwnDailyCap(t *testing.T) {
 	r := newRig(t)
 	id := r.putApp("Wonka", "Analyst", "applied")
 	text := "Hi Sam. Thanks for your time so far. We would love to chat on Tuesday 8 December at 2pm. SECRET-BODY"
-	r.model.a = mail.Answer{Label: "interview", Company: "Wonka", Sentence: "We would love to chat on Tuesday 8 December at 2pm", EventStart: "2026-12-08T14:00:00", Confidence: "high"}
+	r.model.a = mail.Answer{Label: "interview", Company: "Wonka", Sentence: "We would love to chat on Tuesday 8 December at 2pm", EventStart: "2026-12-08T14:00:00",
+		EventStartSentence: "We would love to chat on Tuesday 8 December at 2pm", Confidence: "high"}
 	rec := r.handle(t, msg("m1", "Wonka <careers@wonka.com>", "Next steps", text))
-	if rec.Status != "applied" || rec.Verdict.By != "model" || r.app(t, id).State != "interview" {
+	if rec.Status != "proposal" || rec.Reason != "model" || rec.Verdict.By != "model" || r.app(t, id).State != "applied" {
 		t.Fatalf("model verdict %+v", rec)
+	}
+	if w := r.do("POST", "/mail/proposals/"+rec.ID+"/confirm", nil, alice); w.Code != 204 || r.app(t, id).State != "interview" {
+		t.Fatalf("confirm %d %s", w.Code, w.Body)
 	}
 	if es := r.app(t, id).Mail.EventStart; es == nil || !es.Equal(time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)) {
 		t.Errorf("event start %v", es)
@@ -243,7 +265,7 @@ func TestLiveMailGoesThroughTheTopicAndNothingKeepsTheText(t *testing.T) {
 		t.Errorf("malformed push %d", w.Code)
 	}
 	all := r.recs.All()
-	if len(all) != 1 || all[0].AccountID != acct.Account.ID || all[0].Status != "applied" || all[0].SenderDomain != "acme.com" {
+	if len(all) != 1 || all[0].AccountID != acct.Account.ID || all[0].Status != "proposal" || all[0].SenderDomain != "acme.com" {
 		t.Fatalf("records %+v", all)
 	}
 	apps, _ := r.e.Store.ListApplications(context.Background(), "alice")

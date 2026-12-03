@@ -83,11 +83,15 @@ var MAIL_SUBJECT_TERMS = [
   'assessment',
   'online test',
   'coding challenge',
-  'invitation to',
+  'invitation to interview',
+  'invitation to complete',
   'recruiting screen',
   'recruitment screen',
-  'round',
-  'scheduling',
+  'first round',
+  'second round',
+  'final round',
+  'schedule an interview',
+  'schedule your interview',
   'offer of employment',
   'job offer',
   'offer letter',
@@ -115,7 +119,8 @@ var MAIL_SENDER_TERMS = [
   'codesignal.com',
   'codility.com',
   'hirevue.com',
-  'pymetrics',
+  'pymetrics.ai',
+  'pymetrics.com',
   'harver.com',
   'testgorilla.com',
   'mettl.com',
@@ -313,28 +318,39 @@ function mailQuery_(mode) {
   return since + ' ' + skip + ' -from:jobalerts-noreply@linkedin.com {' + subj.concat(from).join(' ') + '}';
 }
 
-/** Same test as mail.Prefilter in the api. */
+/**
+ * Same test as mail.Prefilter in the api: subject terms match whole words,
+ * sender terms match the address only, never the display name.
+ */
 function mailPrefilter_(from, subject) {
-  var f = String(from || '').toLowerCase();
+  var addr = address_(from);
   var s = String(subject || '').toLowerCase();
-  var has = function (x) { return function (t) { return x.indexOf(t) >= 0; }; };
-  if (MAIL_EXCLUDE_SUBJECTS.some(has(s))) return false;
-  if (MAIL_EXCLUDE_SENDERS.some(has(f))) return false;
-  if (MAIL_SENDER_TERMS.some(has(f))) return true;
-  return MAIL_SUBJECT_TERMS.some(function (t) { return wildcard_(s, t); });
+  if (MAIL_EXCLUDE_SUBJECTS.some(function (t) { return termRe_(t).test(s); })) return false;
+  if (MAIL_EXCLUDE_SENDERS.some(function (t) { return senderMatch_(addr, t); })) return false;
+  if (MAIL_SENDER_TERMS.some(function (t) { return senderMatch_(addr, t); })) return true;
+  return MAIL_SUBJECT_TERMS.some(function (t) { return termRe_(t).test(s); });
 }
 
-function wildcard_(s, pattern) {
-  var parts = pattern.split('*');
-  var i = s.indexOf(parts[0]);
-  if (i < 0) return false;
-  s = s.slice(i + parts[0].length);
-  for (var k = 1; k < parts.length; k++) {
-    var j = s.indexOf(parts[k]);
-    if (j < 0) return false;
-    s = s.slice(j + parts[k].length);
-  }
-  return true;
+function termRe_(t) {
+  var re = t.split('*').map(function (p) { return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('.*?');
+  if (/\w/.test(t.charAt(0))) re = '\\b' + re;
+  if (/\w/.test(t.charAt(t.length - 1))) re = re + '\\b';
+  return new RegExp(re);
+}
+
+function address_(from) {
+  var m = /<([^>]+)>\s*$/.exec(from || '');
+  return (m ? m[1] : String(from || '')).trim().toLowerCase();
+}
+
+function senderMatch_(addr, t) {
+  var at = addr.lastIndexOf('@');
+  if (at < 0) return false;
+  var domain = addr.slice(at + 1);
+  if (t.charAt(t.length - 1) === '@') return addr.indexOf(t) === 0;
+  if (t.charAt(0) === '@') t = t.slice(1);
+  else if (t.indexOf('@') >= 0) return addr === t;
+  return domain === t || domain.slice(-(t.length + 1)) === '.' + t;
 }
 
 function sendMail_(cfg) {
@@ -384,8 +400,38 @@ function sendMail_(cfg) {
       summary.failed++;
     }
   });
+  if (mode === 'live') resendMail_(cfg, summary, ids);
   Logger.log('wavelength mail: %s', JSON.stringify(summary));
   return summary;
+}
+
+/**
+ * Sends again the mails the api could not read yet (its model budget was
+ * spent or the call failed). The api kept nothing of them, so the copy in
+ * Gmail is the only source. Already labelled; no label change.
+ */
+function resendMail_(cfg, summary, done) {
+  summary.resent = 0;
+  var res = UrlFetchApp.fetch(cfg.api + '/mail/retry', {
+    method: 'get', headers: { 'X-Wavelength-Token': cfg.token }, muteHttpExceptions: true, followRedirects: false,
+  });
+  if (res.getResponseCode() !== 200) return;
+  var ids = (JSON.parse(res.getContentText()).message_ids || []).filter(function (id) { return done.indexOf(id) < 0; });
+  ids.forEach(function (id) {
+    var msg;
+    // A mail deleted from Gmail since is skipped.
+    try { msg = Gmail.Users.Messages.get('me', id, { format: 'full' }); } catch (e) { return; }
+    if (!msg) return;
+    var from = header_(msg.payload, 'From');
+    var subject = header_(msg.payload, 'Subject');
+    if (!mailPrefilter_(from, subject)) return;
+    var r = UrlFetchApp.fetch(cfg.api + '/mail/events', {
+      method: 'post', contentType: 'application/json',
+      payload: JSON.stringify({ message_id: id, from: from, subject: subject, date: receivedAt_(msg), text: plainText_(msg.payload).slice(0, MAIL_MAX_TEXT) }),
+      headers: { 'X-Wavelength-Token': cfg.token }, muteHttpExceptions: true, followRedirects: false,
+    });
+    if (r.getResponseCode() >= 200 && r.getResponseCode() < 300) summary.resent++;
+  });
 }
 
 /** The first text/plain part, else the first text/html part with tags removed. */
