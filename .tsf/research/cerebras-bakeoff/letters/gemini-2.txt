@@ -1,0 +1,34 @@
+Alex Example
+07700 900000
+alex@example.org
+
+3 December 2026
+
+Hiring Manager
+Marrow Health
+Leeds
+
+Application for Graduate Data Engineer
+
+Dear Hiring Manager,
+
+I am writing to express my strong interest in the Graduate Data Engineer position at Marrow Health. As a recent Computer Science graduate with practical experience in building high-throughput data services, I am eager to contribute to your mission of improving NHS efficiency. Your work in transforming appointment data into actionable forecasts directly addresses critical challenges in healthcare delivery. I am confident that my technical background and commitment to robust software engineering make me an ideal candidate to join your platform team in Leeds.
+
+Marrow Health stands out because of its focused approach to supporting hospital trusts through the Queue platform. While competitors like Palantir Foundry and Cerner offer comprehensive analytics suites, Marrow Health provides a specialised solution tailored for internal trust-level teams. This accessibility is vital for the 23 NHS trusts you currently support. Managing the nightly processing of 9 million appointment records requires high reliability and efficient pipeline architecture. By prioritising usability for non-technical staff, you fill a necessary gap in the market that larger, more complex platforms often overlook. I admire how your infrastructure enables real-world impact by helping local teams manage waiting lists effectively.
+
+The opportunity to build and maintain the pipelines powering Queue appeals to me as it combines large-scale data processing with meaningful healthcare outcomes. I am particularly drawn to working within your seven-person platform team, where I can apply my experience in backend systems to ensure data accuracy and pipeline performance. I am eager to translate complex technical requirements into reliable automated workflows, ensuring that hospital trusts receive the precise forecasts they need to manage patient care operations.
+
+My background in developing data-heavy services aligns well with the requirements for this role. During my internship at Example Payments Ltd, I used Go to build a service that reconciled 2,000 card payments per second with exactly-once write guarantees. I also reduced the p99 latency of our ledger API by 38 percent by implementing a Redis read-through cache. Furthermore, I have extensive experience with PostgreSQL from my Tiny Search project, where I served queries in under 20 milliseconds. I am proficient with Docker and Kubernetes for container orchestration and prioritise rigorous testing, evidenced by my use of pytest to raise code coverage to 85 percent.
+
+I would welcome the chance to discuss how my technical skills and experience with high-volume data processing can support the continued success of the Queue platform. Thank you for your time and consideration of my application. I look forward to the possibility of contributing to your team in Leeds.
+
+Kind regards,
+
+Alex Example
+
+---FACTS---
+- Company: Marrow Health
+- Product: Queue platform
+- Scale: 9 million appointment records processed nightly
+- Clients: 23 NHS trusts
+- Competitors: Palantir Foundry, Cerner analytics

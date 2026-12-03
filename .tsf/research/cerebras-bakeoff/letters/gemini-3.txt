@@ -1,0 +1,36 @@
+Alex Example
+07700 900000
+alex@example.org
+
+3 December 2026
+
+Hiring Manager
+Brightloom AI
+Manchester
+
+Application for Graduate Forward Deployed Engineer
+
+Dear Hiring Manager,
+
+I am writing to express my strong interest in the Graduate Forward Deployed Engineer position at Brightloom AI. Having recently completed my BSc in Computer Science at the University of Exampleton, I am eager to contribute to your team in Manchester. I admire your commitment to solving complex document-understanding challenges for operations-heavy industries. My background in building scalable software systems and my desire to work directly with customers align perfectly with the mission of Brightloom AI to deliver high-impact technical solutions.
+
+Brightloom AI stands out through the efficiency of the Loomkit agent framework, which successfully processed 2.4 million customer documents in 2025. While competitors such as UiPath and Hyperscience offer impressive automation suites, Brightloom AI distinguishes itself by embedding engineers directly with clients to ship functional agents in just two weeks. This model of rapid deployment and close collaboration is compelling. I am particularly drawn to how your team prioritises tangible results over abstract development, ensuring that the technology integrates seamlessly into the daily workflows of insurance and logistics firms. Your approach to problem solving demonstrates a clear focus on agility and client success that I find highly motivating.
+
+The Graduate Forward Deployed Engineer role is an excellent match for my technical background and interest in customer-facing engineering. I enjoy the challenge of understanding operational pain points and converting those requirements into reliable, production-ready software. I am prepared to travel to customer sites across the UK to ensure the successful implementation of Loomkit agents. This role offers the opportunity to combine my software development skills with the interpersonal communication needed to support non-technical stakeholders throughout the deployment process.
+
+I bring practical experience in developing and optimising production systems. During my internship at Example Payments Ltd, I built a Go service that reconciled 2,000 card payments per second with exactly-once writes, demonstrating my ability to manage high-throughput data. I also improved the performance of the ledger API by 38 per cent by implementing a Redis read-through cache. Additionally, I am proficient in Python and have used it to build search engines that serve queries in under 20 milliseconds. My experience with Git, Docker, and Linux ensures that I can contribute immediately to your deployment workflows while maintaining high standards for code quality and system reliability.
+
+I would welcome the opportunity to discuss how my technical skills and experience in shipping production systems can support the continued growth of Brightloom AI. Thank you for your time and for considering my application. I look forward to the possibility of contributing to your team in Manchester.
+
+Kind regards,
+
+Alex Example
+
+---FACTS---
+- Company: Brightloom AI
+- Role: Graduate Forward Deployed Engineer
+- Location: Manchester
+- Product: Loomkit agent framework
+- Product Metric: Processed 2.4 million customer documents in 2025
+- Competitors: UiPath and Hyperscience
+- Deployment Speed: Two weeks
