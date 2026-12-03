@@ -147,7 +147,7 @@ Research to read only when an issue points at it: .tsf/research/job-sources.md, 
 lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29 JR-26 JR-27
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23
-lane ui2: JR-28 JR-25
+lane ui2: JR-28 JR-25 JR-30
 skills ui2: frontend motion
 seat ui2: lane-builder-standard (panels and a writer screen inside an established design system)
 review: JR-5 JR-8 JR-9
@@ -220,3 +220,4 @@ JR-26 (jobs, after JR-22) What-if skills + Taste Mirror endpoints (new api packa
 JR-27 (jobs) Deadlines ICS: GET /calendar/{token}.ics (owner's secret token) with closes_at of shortlisted/applied jobs and "shortlisted 3 days, not applied" nudges. Verify: go test.
 JR-28 (ui, after JR-25) What-if and Taste Mirror panels (Market tab: add skills, see +N roles; Profile: proposed dial changes with add/drop preview, accept). Verify: vitest + build.
 JR-29 (jobs) POST /companies/{id}/watch and DELETE /companies/{id}/watch (owner): add/remove uid in companies.watched_by; the next tick polls that company's board. Search "Watch this" uses the existing POST /subscriptions {text, weights, threshold}.
+JR-30 (ui2; owns README.md, docs/results.md, docs/architecture/** for this issue) Docs for Job Radar: README leads with Job Radar (what it does in 3 lines, a 30-second demo path, the live link, screenshots of the job workbench/tailor editor/search/market taken from the mock build in light and dark), keeps Research Radar as the second radar; an architecture section that explains each distributed piece plainly (Pub/Sub topics and their consumers, semantic matching, shards + replicas + bounded-load placement, hedging/failover, idempotent delivery, index versions, scheduler ticks, windowed signal join, scale to zero) with measured numbers only (say "not measured" otherwise); docs/results.md gains the calibration summary (aggregate numbers only, no CV or job titles), steering spike verdict, LLM-judge failure, tick CPU; a new Excalidraw diagram docs/architecture/07-job-radar.excalidraw + .svg in the existing style (see docs/architecture/README.md and src/). Never include the owner's CV text, name, phone or email. Verify: links resolve (`grep -o '](docs[^)]*)' README.md` files exist), images render.
