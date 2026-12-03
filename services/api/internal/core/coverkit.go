@@ -51,6 +51,12 @@ func (s *Service) SetCoverKit(ctx context.Context, uid string, k store.CoverKit)
 	} else if err != nil {
 		return k, err
 	}
+	// The file's name stays only while the example is still the file's text.
+	if p.Cover == nil || p.Cover.Example != k.Example || p.Cover.ExampleFile == "" {
+		k.ExampleFile = ""
+	} else {
+		k.ExampleFile = p.Cover.ExampleFile
+	}
 	p.Cover = &k
 	return k, s.Store.PutProfile(ctx, p)
 }

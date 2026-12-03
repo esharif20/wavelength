@@ -423,3 +423,32 @@ def test_endpoint_takes_the_modes_and_rejects_others(env):
         assert ok.status_code == 200 and "event: done" in ok.text
     finally:
         appmod.app.dependency_overrides.clear()
+
+
+# Cover v2 part 2: the owner's letter structure. The model writes the body only; the header (name and contact, from
+# the CV source) is made locally and never sent; dashes and semicolons are cleaned; each paragraph's length is
+# checked against its range.
+def test_letter_structure_header_kept_out_of_the_prompt_and_lengths_checked(env):
+    llm = StreamLLM(["I build payment systems in Go — fast; reliable too.\n\n", "I cut ledger p99 by 38% with Redis."])
+    ev = run(env, llm)
+    p = llm.prompts[0]
+    assert "exactly five paragraphs" in p and "140 to 180" in p and "Oxford spelling" in p
+    for private in ("Alex Example", "alex@example.org", "07700 900000", "github.com/alex-example"):
+        assert private not in p
+    chunks = "".join(d["text"] for n, d in ev if n == "chunk")
+    assert "—" not in chunks and ";" not in chunks and "Go, fast. Reliable too." in chunks
+    done = ev[-1][1]
+    assert done["letter"]["header"][0] == "Alex Example" and done["letter"]["sign_off"] == ["Kind regards,", "Alex Example"]
+    assert done["letter"]["header"][-1] == "Subject: Application for " + json.loads(env.blob.objs[f"archive/jobs/{EID}.json"])["title"]
+    assert done["letter"]["words"] == len(done["text"].split())
+    assert [x["ok"] for x in done["letter"]["lengths"]] == [False, False]
+    assert done["letter"]["lengths"][1]["name"] == "Why this company"
+
+
+def test_the_owners_prompt_replaces_the_built_in_structure(env):
+    env.store.docs["profiles/" + UID]["cover"] = {"prompt": "Three short paragraphs, plain and direct."}
+    llm = StreamLLM(["I build payment systems in Go."])
+    ev = run(env, llm)
+    p = llm.prompts[0]
+    assert "Three short paragraphs" in p and "in place of any default" in p and "exactly five paragraphs" not in p
+    assert "lengths" not in ev[-1][1]["letter"]  # its own structure: no built-in ranges to check

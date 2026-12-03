@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -56,4 +58,41 @@ func (s *Server) coverCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"checks": checks})
+}
+
+// putCoverExample takes an example letter file as the raw body, its name in
+// ?name= (Cover v2 part 2). The bytes are the owner's letter: never logged.
+func (s *Server) putCoverExample(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(r.Body)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		writeJSON(w, 413, map[string]string{"code": "invalid", "message": "the example letter is at most 1 MB"})
+		return
+	} else if err != nil {
+		writeJSON(w, 400, map[string]string{"code": "invalid", "message": "could not read the upload"})
+		return
+	}
+	k, err := s.Core.SetCoverExample(r.Context(), uid, r.URL.Query().Get("name"), data)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, k)
+}
+
+func (s *Server) deleteCoverExample(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	k, err := s.Core.DeleteCoverExample(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, k)
 }

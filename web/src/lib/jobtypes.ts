@@ -181,7 +181,19 @@ export interface Tailoring {
   cover?: SavedCover | null;
 }
 
+/** Cover v2: the letter around the body, made without a model (the header is the owner's, from their CV source). */
+export interface CoverLetterFrame {
+  header: string[];
+  salutation: string;
+  sign_off: string[];
+  words: number;
+  lint: string[];
+  /** Each body paragraph against the owner's word range (absent when their own prompt sets the structure). */
+  lengths?: { para: number; name: string; words: number; min: number; max: number; ok: boolean }[];
+}
+
 export interface SavedCover {
+  letter?: CoverLetterFrame | null;
   text: string;
   dials: { warmth: number; technical: number; length: number };
   checks: { text: string; supported: boolean; unsupported: string[] }[];
