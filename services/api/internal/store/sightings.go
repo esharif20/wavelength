@@ -94,3 +94,33 @@ func (m *Mem) Sightings(uid string) []Sighting {
 	}
 	return out
 }
+
+func (f Firestore) ListSightings(ctx context.Context, uid string) ([]Sighting, error) {
+	docs, err := f.byUID("baseline_sightings", uid).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]Sighting, 0, len(docs))
+	for _, d := range docs {
+		var s Sighting
+		if err := d.DataTo(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (m *Mem) ListSightings(_ context.Context, uid string) ([]Sighting, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []Sighting{}
+	for _, s := range m.sights {
+		if s.UID == uid {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}

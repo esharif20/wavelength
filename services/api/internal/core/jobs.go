@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/jobtext"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -203,6 +204,8 @@ type InboxItem struct {
 	// Dots let the client re-rank on a drag (JR-49); absent when the job's
 	// vector is no longer archived.
 	Dots *steer.EventDots `json:"dots,omitempty"`
+	// Sightings: when a LinkedIn alert showed the owner this job (JR-69).
+	Sightings *Sightings `json:"sightings,omitempty"`
 	// MatchedSpoke is the own spoke adding most to the score, or empty.
 	MatchedSpoke string `json:"matched_spoke,omitempty"`
 	// Evidence and EvidenceScore: the CV bullets matching the job best, and
@@ -356,7 +359,42 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	in.Top = append(in.Top, items[:n]...)
 	in.Below.Items = append(in.Below.Items, items[n:]...)
 	in.Below.Count = len(in.Below.Items)
+	s.attachSightings(ctx, uid, &in)
 	return in, nil
+}
+
+// Sightings is when a LinkedIn alert showed the owner a job, and how many
+// seconds after Wavelength first had it (negative: LinkedIn was first);
+// nil fields when it did not, or we never had the job before it (JR-69).
+type Sightings struct {
+	LinkedInAt *time.Time `json:"linkedin_at"`
+	LeadS      *int64     `json:"lead_s"`
+}
+
+// attachSightings adds the owner's LinkedIn alert sightings to the inbox
+// items they cover. A read failure is logged; the inbox still returns.
+func (s *Service) attachSightings(ctx context.Context, uid string, in *Inbox) {
+	ss, err := s.Store.ListSightings(ctx, uid)
+	if err != nil {
+		slog.WarnContext(ctx, "inbox: sightings", "err", err)
+		return
+	}
+	by := map[string]*Sightings{}
+	for _, sg := range ss {
+		if sg.Source != AlertSource {
+			continue
+		}
+		at := sg.BaselineAt
+		by[sg.EventID] = &Sightings{LinkedInAt: &at, LeadS: sg.LeadS}
+	}
+	if len(by) == 0 {
+		return
+	}
+	for _, items := range [][]InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items} {
+		for i := range items {
+			items[i].Sightings = by[items[i].EventID]
+		}
+	}
 }
 
 // --- applications

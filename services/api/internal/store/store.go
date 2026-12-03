@@ -274,6 +274,14 @@ type Store interface {
 	EventFirstSeen(ctx context.Context, eventID string) (EventSeen, error)
 	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
 	DeleteSightings(ctx context.Context, uid string) error
+	// ListSightings returns uid's baseline_sightings (inbox item sightings).
+	ListSightings(ctx context.Context, uid string) ([]Sighting, error)
+	// PutLabel writes the owner's label for a job (one per job, replaced);
+	// ListLabels and DeleteLabels read and remove all of uid's (DELETE
+	// /profile).
+	PutLabel(ctx context.Context, l Label) error
+	ListLabels(ctx context.Context, uid string) ([]Label, error)
+	DeleteLabels(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
 	SetFeedback(ctx context.Context, id string, value int) error
 	// SetRequirementFit stores a delivery's requirement fit, computed when

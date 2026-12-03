@@ -274,8 +274,22 @@ func (s *Server) wake(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s *Server) concepts(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, s.Core.Concepts.List())
+// concepts lists the research radar's concepts, or with ?radar=job the Job
+// radar's dials (radars/tech.json), whose ids the web must send in profile
+// weights: unknown ids are dropped (e2e F1).
+func (s *Server) concepts(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Query().Get("radar") {
+	case "", "research":
+		writeJSON(w, 200, s.Core.Concepts.List())
+	case "job":
+		if s.Core.JobConcepts == nil {
+			writeErr(w, r, &core.Error{Code: "not_found", Message: "no job radar loaded"})
+			return
+		}
+		writeJSON(w, 200, s.Core.JobConcepts.List())
+	default:
+		writeErr(w, r, &core.Error{Code: "invalid", Message: "radar must be research or job"})
+	}
 }
 
 func (s *Server) listSubs(w http.ResponseWriter, r *http.Request) {
