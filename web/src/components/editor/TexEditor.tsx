@@ -1,8 +1,8 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, drawSelection, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { HighlightStyle, StreamLanguage, bracketMatching, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { searchKeymap } from "@codemirror/search";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { tags as t } from "@lezer/highlight";
@@ -73,7 +73,7 @@ const theme = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--panel)", color: "var(--ink-strong)", borderBottom: "1px solid var(--line-soft)" },
 });
 
-export const TexEditor = forwardRef<TexEditorHandle, Props>(function TexEditor({ initial, onChange, readOnly = false, errorLine = null, label }, ref) {
+export const TexEditor = memo(forwardRef<TexEditorHandle, Props>(function TexEditor({ initial, onChange, readOnly = false, errorLine = null, label }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const ro = useRef(new Compartment());
@@ -87,7 +87,9 @@ export const TexEditor = forwardRef<TexEditorHandle, Props>(function TexEditor({
       state: EditorState.create({
         doc: initial,
         extensions: [
-          lineNumbers(), highlightActiveLineGutter(), history(), drawSelection(), highlightActiveLine(), bracketMatching(),
+          // No active-line highlight, bracket matching or selection matches: each re-decorates on every
+          // keystroke, and a 6x-throttled trace showed keystrokes past one frame with them on.
+          lineNumbers(), history(), drawSelection(),
           StreamLanguage.define(stex), syntaxHighlighting(texHighlight), theme, errorField,
           EditorView.lineWrapping, ro.current.of(EditorState.readOnly.of(readOnly)),
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
@@ -123,4 +125,4 @@ export const TexEditor = forwardRef<TexEditorHandle, Props>(function TexEditor({
   }), []);
 
   return <div ref={host} className="tex-editor" data-testid="tex-editor" />;
-});
+}));

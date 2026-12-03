@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 /**
  * Draws every page of `pdf` into `into` (fresh canvases), sized to `width` CSS pixels. Rejects if `signal`
@@ -68,7 +68,7 @@ interface Props {
  * trade places, in one animation frame, so the paper never blanks or flickers. The scroll position is kept
  * across the swap. A failed draw leaves the previous paper up.
  */
-export function PdfView({ pdf, label, renderer = pdfjsRenderer, onDrawn }: Props) {
+export const PdfView = memo(function PdfView({ pdf, label, renderer = pdfjsRenderer, onDrawn }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const layers = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
   const front = useRef(0);
@@ -133,4 +133,4 @@ export function PdfView({ pdf, label, renderer = pdfjsRenderer, onDrawn }: Props
       </div>
     </div>
   );
-}
+});

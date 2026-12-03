@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Profile } from "../../lib/jobtypes";
 import { CompileFailure, type CvEditorApi, type CvVersion, type CvVersions, type Preview } from "./client";
 import { createCompileLoop, type LoopState } from "./compileLoop";
@@ -53,7 +53,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
     compile: (tex, signal) => api.preview(tex, signal),
     onResult: (r, tex) => {
       lastMs.current = r.ms;
-      setPdf(r.pdf);
+      startTransition(() => setPdf(r.pdf));
       // Exact dirty check, once per compile rather than per keystroke (typing back to the saved text clears it).
       if (!viewingRef.current) setDirty(tex !== saved.current);
     },
@@ -65,7 +65,8 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
         setStatus({ k: "down", text: "The compiler did not answer." });
       }
     },
-    onState: setLoopState,
+    // Status updates render as a transition, so a keystroke that starts the pause never waits on React.
+    onState: (st) => startTransition(() => setLoopState(st)),
   }), [api, delay]);
   useEffect(() => () => compileLoop.dispose(), [compileLoop]);
 
@@ -171,6 +172,11 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
     }
   };
 
+  // Stable handlers keep the memoised Versions list out of renders the status chip causes.
+  const actions = useRef({ view, restore });
+  actions.current = { view, restore };
+  const onView = useCallback((v: CvVersion) => void actions.current.view(v), []);
+  const onRestore = useCallback((v: CvVersion) => void actions.current.restore(v), []);
   const onDrawn = useCallback((pages: number) => setStatus({ k: "ok", pages, ms: lastMs.current }), []);
 
   if (loadErr) return <p className="t-meta m-0 text-fault" role="alert">Could not open the editor: {loadErr}</p>;
@@ -209,7 +215,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
         </div>
         <PdfView pdf={pdf} label="Your CV as it prints, updated as you type" renderer={renderer} onDrawn={onDrawn} />
       </div>
-      <Versions list={versions} viewing={viewing?.id ?? null} busy={busy !== ""} onView={(v) => void view(v)} onRestore={(v) => void restore(v)} />
+      <Versions list={versions} viewing={viewing?.id ?? null} busy={busy !== ""} onView={onView} onRestore={onRestore} />
     </div>
   );
 }
@@ -239,7 +245,7 @@ function StatusChip({ status, compiling, hasPaper, onLine }: { status: Status; c
   return <p className="cv-status t-meta m-0" role="status" aria-live="polite" data-testid="cv-status">{body}</p>;
 }
 
-function Versions({ list, viewing, busy, onView, onRestore }: {
+const Versions = memo(function Versions({ list, viewing, busy, onView, onRestore }: {
   list: CvVersions; viewing: string | null; busy: boolean; onView(v: CvVersion): void; onRestore(v: CvVersion): void;
 }) {
   const [open, setOpen] = useState(false);
@@ -270,4 +276,4 @@ function Versions({ list, viewing, busy, onView, onRestore }: {
       )}
     </section>
   );
-}
+});
