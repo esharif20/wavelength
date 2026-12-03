@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { EligibilityBlock } from "./Eligibility";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
@@ -59,6 +60,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
               {reasons(it.contributions, own).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
             </ul>
+            <EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} />
             {matched && (
               <div className="flex flex-col gap-1">
                 <p className="t-meta m-0">Matches your interest: <strong>{matched}</strong></p>
