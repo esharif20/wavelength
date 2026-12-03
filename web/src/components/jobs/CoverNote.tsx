@@ -20,10 +20,22 @@ export function CoverNote({ eventId, title }: { eventId: string; title: string }
 
   const open = (from: number, d: Dials) => {
     abort.current?.abort();
-    const c = new AbortController();
-    abort.current = c;
     settled.current = from;
-    setSource(api.cover(eventId, d, shown.current, from, c.signal));
+    const text = shown.current;
+    // Each iteration opens its own request and returning the iterator aborts it, so StrictMode's double
+    // effect gets a fresh stream instead of a used-up generator.
+    setSource({
+      [Symbol.asyncIterator]() {
+        abort.current?.abort();
+        const c = new AbortController();
+        abort.current = c;
+        const it = api.cover(eventId, d, text, from, c.signal)[Symbol.asyncIterator]();
+        return {
+          next: () => it.next(),
+          return: async (v?: unknown) => { c.abort(); void it.return?.(v as never)?.catch(() => {}); return { done: true as const, value: v as never }; },
+        };
+      },
+    });
   };
   useEffect(() => () => abort.current?.abort(), []);
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
@@ -44,9 +44,12 @@ export function ProfileView() {
 function Taste() {
   const { api, profile, setProfile } = useJobs();
   const p = profile.state === "ready" ? profile.data : null;
+  // Refetch when the CV changes (an upload makes the profile subscription Taste reads), not on every render.
+  const cv = p ? p.bullets.map((b) => b.id).join(",") : "";
+  const load = useCallback(() => api.taste(), [api, cv]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="border-t" style={{ borderColor: "var(--line-soft)" }}>
-      <TastePanel load={() => api.taste()} accept={async (x) => {
+      <TastePanel key={cv} load={load} accept={async (x) => {
         const r = await api.patchProfile({ weights: { ...(p?.weights ?? {}), [x.concept]: x.to } });
         setProfile(r.profile);
       }} />

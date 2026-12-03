@@ -1,6 +1,9 @@
+import { StrictMode } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { server } from "./server";
+import { http, HttpResponse } from "msw";
+import { ApiRequestError } from "../lib/api";
 import { API } from "./fixtures";
 import { App } from "../App";
 import { SessionProvider } from "../lib/session";
@@ -18,13 +21,14 @@ let store: JobsApi;
 let log: { m: string; path: string; body?: unknown }[];
 
 /** The owner (dev auth) at a hash route, with the Job Radar api answered over HTTP by a fresh sample store. */
-async function at(hash: string, prep?: (s: JobsApi) => Promise<unknown>) {
+async function at(hash: string, prep?: (s: JobsApi) => Promise<unknown>, strict = false) {
   store = createSampleStore();
   if (prep) await prep(store);
   log = [];
   server.use(...jobHandlers(API, () => store, (m, path, body) => log.push({ m, path, body })));
   location.hash = hash;
-  render(<SessionProvider auth={devAuth} live={live}><App /></SessionProvider>);
+  const app = <SessionProvider auth={devAuth} live={live}><App /></SessionProvider>;
+  render(strict ? <StrictMode>{app}</StrictMode> : app);
 }
 /** The inbox's jobs, without the hiring-soon cards that ride along in it. */
 const jobInbox = async () => {
@@ -364,7 +368,31 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     fireEvent.keyUp(length, { key: "ArrowRight" });
     await waitFor(() => expect(log.filter((c) => c.path.startsWith("/cover/")).length).toBe(2));
     expect(log.filter((c) => c.path.startsWith("/cover/"))[1].path).toMatch(/length=0\.55&from=I\+am\+applying/);
+    // Releasing a dial on the value already streamed changes nothing, so it costs no model call.
+    fireEvent.keyUp(length, { key: "ArrowRight" });
+    fireEvent.pointerUp(within(stage).getByRole("slider", { name: /Warmth/ }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(log.filter((c) => c.path.startsWith("/cover/"))).toHaveLength(2);
   }, 15000);
+
+  it("finishes the cover note under StrictMode, whose effects run twice", async () => {
+    await at("#/jobs", undefined, true);
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 8000 });
+    expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
+  }, 15000);
+
+  it("wakes the services once, even under StrictMode", async () => {
+    let wakes = 0;
+    server.use(http.post(`${API}/wake`, () => { wakes++; return new HttpResponse(null, { status: 204 }); }));
+    await at("#/jobs", undefined, true);
+    await screen.findByRole("region", { name: "Job stage" });
+    expect(wakes).toBe(1);
+  });
 
   it("asks What if beside the market, and Taste accepts a proposal into the profile's dials", async () => {
     await at("#/search");
@@ -375,6 +403,39 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     location.hash = "#/profile";
     await u.click(await screen.findByRole("button", { name: /^Accept change to / }));
     await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual(expect.objectContaining({ weights: expect.objectContaining({ Systems: 0.45 }) })));
+  });
+});
+
+describe("Watch and Taste fixes (integration QA)", () => {
+  it("offers no Watch for a pasted job, and says why a watch failed", async () => {
+    await at("#/search", async (s) => {
+      await s.paste({ title: "Ledger ML Platform Engineer", company: "Acme Ledger Ltd", text: "ML platform engineer, Kubernetes, Python, model serving." });
+      s.watchCompany = async () => { throw new ApiRequestError(404, "not_found", "no company acme"); };
+    });
+    const u = userEvent.setup();
+    await u.clear(await screen.findByLabelText(/^What are you looking for/));
+    await u.type(screen.getByLabelText(/^What are you looking for/), "ML platform engineer");
+    await u.click(screen.getByRole("button", { name: "Search" }));
+    const det = () => screen.getByRole("region", { name: "Result" });
+    await u.click(await screen.findByRole("button", { name: "Ledger ML Platform Engineer" }));
+    await waitFor(() => expect(within(det()).getByText(/Acme Ledger Ltd/)).toBeInTheDocument());
+    expect(within(det()).queryByRole("button", { name: /^Watch / })).toBeNull();
+    const table = screen.getByRole("table", { name: "Search results, best score first" });
+    const other = within(table).getAllByRole("button").find((b) => b.textContent !== "Ledger ML Platform Engineer")!;
+    await u.click(other);
+    await u.click(await within(det()).findByRole("button", { name: /^Watch / }));
+    expect(await within(det()).findByRole("alert")).toHaveTextContent(/^Couldn't watch .+: no company acme\.$/);
+  });
+
+  it("refetches Taste after a CV upload, not on every render", async () => {
+    await at("#/profile", (s) => s.deleteProfile());
+    expect(await screen.findByText("No CV yet")).toBeInTheDocument();
+    const before = sent("GET", "/taste").length;
+    await userEvent.setup().upload(screen.getByLabelText("CV file (.tex)"), new File([SAMPLE_TEX], "cv.tex"));
+    await screen.findByText("Read 10 bullets from cv.tex.");
+    await waitFor(() => expect(sent("GET", "/taste").length).toBe(before + 1));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent("GET", "/taste").length).toBe(before + 1);
   });
 });
 

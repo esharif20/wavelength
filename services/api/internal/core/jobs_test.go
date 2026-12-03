@@ -111,7 +111,7 @@ func TestSkipReasonsStoredAndSkippedLeaveTheInbox(t *testing.T) {
 	for _, bad := range []struct {
 		state  string
 		reason *string
-	}{{"skipped", ptr("boring")}, {"shortlist", ptr("other")}, {"maybe", nil}} {
+	}{{"skipped", ptr("boring")}, {"shortlist", ptr("other")}, {"maybe", nil}, {"skipped", nil}} { // QA C6: a skip needs its reason
 		if _, err := e.Core.SetApplication(ctx, "alice", "j1", bad.state, bad.reason); codeOf(err) != "invalid" {
 			t.Fatalf("%+v: %v", bad, err)
 		}
@@ -292,5 +292,34 @@ func TestCVReturnsStoredSource(t *testing.T) {
 	profileFor(t, e)
 	if tex, err := e.Core.CV(ctx, "alice"); err != nil || tex != cvTex {
 		t.Fatalf("%q %v", tex, err)
+	}
+}
+
+// QA C2: a pasted ad gets requirements and skills as an ingested one does,
+// so Market and Fit have something to work with before tailoring.
+func TestPasteJobExtractsRequirementsAndSkills(t *testing.T) {
+	e := testutil.New()
+	profileFor(t, e)
+	text := "We run payments infrastructure.\n\nWhat you'll do:\n- Run our Kubernetes fleet\n\n" +
+		"Requirements:\n- 3+ years of Go in production\n• Terraform and PostgreSQL\n\nBenefits:\n- Free lunch\n- Go-to-market stipend"
+	id, err := e.Core.PasteJob(ctx, "alice", core.PasteInput{Title: "Platform Engineer", Company: "Acme", Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ev struct{ Requirements, Responsibilities, Skills []string }
+	if err := json.Unmarshal(e.Events.Msgs[len(e.Events.Msgs)-1], &ev); err != nil {
+		t.Fatal(err)
+	}
+	if !eq(ev.Requirements, []string{"3+ years of Go in production", "Terraform and PostgreSQL"}) ||
+		!eq(ev.Responsibilities, []string{"Run our Kubernetes fleet"}) {
+		t.Fatalf("sections %+v", ev)
+	}
+	// Skills come from the requirements, as ingest does: not "Go-to-market".
+	if !eq(ev.Skills, []string{"Go", "PostgreSQL", "Terraform"}) {
+		t.Fatalf("skills %v", ev.Skills)
+	}
+	b, _, err := e.Blob.Get(ctx, "archive/jobs/"+id+".json")
+	if err != nil || !strings.Contains(string(b), "3+ years of Go in production") {
+		t.Fatalf("archived job text lacks requirements: %s %v", b, err)
 	}
 }

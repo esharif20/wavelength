@@ -40,6 +40,14 @@ class Guard(Protocol):
     def __call__(self, source_bullet: str, rewrite: str, job_text: str) -> dict: ...
 
 
+def next_attempt(cur: dict | None, data: dict) -> int:
+    """Runs of this request so far, plus this one. Counted on the doc because the Pub/Sub
+    emulator sends no deliveryAttempt; a different CV or job, or a finished run, starts at 1."""
+    same = bool(cur) and cur.get("status") == "pending" and cur.get("cv_hash") == data["cv_hash"] \
+        and cur.get("job_hash") == data["job_hash"]
+    return int(cur.get("attempts") or 1) + 1 if same else 1
+
+
 def live_lease(cur: dict | None, data: dict, now: dt.datetime) -> bool:
     """A pending run for the same CV and job whose lease has not expired."""
     return bool(cur) and cur.get("status") == "pending" and cur.get("cv_hash") == data["cv_hash"] \
@@ -165,9 +173,10 @@ class FirestoreStore:
             if not p.exists or (p.to_dict() or {}).get("status") == "deleting":
                 return "no_profile"
             cur = ref.get(transaction=t)
-            if live_lease(cur.to_dict() if cur.exists else None, data, now):
+            prev = cur.to_dict() if cur.exists else None
+            if live_lease(prev, data, now):
                 return "leased"
-            t.set(ref, {**data, "lease_until": now + lease})
+            t.set(ref, {**data, "lease_until": now + lease, "attempts": next_attempt(prev, data)})
             return "ok"
 
         return txn(self.db.transaction())

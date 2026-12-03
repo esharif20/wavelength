@@ -37,13 +37,15 @@ class MemStore:
         return True
 
     def claim_tailoring(self, uid, doc_id, data, now, lease):
-        from deps import live_lease
+        from deps import live_lease, next_attempt
         p = self.get_profile(uid)
         if p is None or p.get("status") == "deleting":
             return "no_profile"
-        if live_lease(self.get_tailoring(doc_id), data, now):
+        prev = self.get_tailoring(doc_id)
+        if live_lease(prev, data, now):
             return "leased"
-        self.docs["tailorings/" + doc_id] = {**data, "lease_until": now + lease}
+        self.docs["tailorings/" + doc_id] = {**data, "lease_until": now + lease,
+                                             "attempts": next_attempt(prev, data)}
         return "ok"
 
     def set_application_state(self, doc_id, from_states, to):

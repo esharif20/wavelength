@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/services/api/internal/jobtext"
 	"slices"
 	"sort"
 	"strings"
@@ -314,8 +315,9 @@ func (s *Service) SetApplication(ctx context.Context, uid, eventID, state string
 	if !slices.Contains(AppStates, state) {
 		return store.Application{}, errf("invalid", "state must be one of %s", strings.Join(AppStates, "|"))
 	}
-	if skipReason != nil && (state != "skipped" || !slices.Contains(SkipReasons, *skipReason)) {
-		return store.Application{}, errf("invalid", "skip_reason is one of %s, with state skipped", strings.Join(SkipReasons, "|"))
+	// A skip records why (the taste mirror and the UI read it); only a skip has one.
+	if (state == "skipped") != (skipReason != nil) || skipReason != nil && !slices.Contains(SkipReasons, *skipReason) {
+		return store.Application{}, errf("invalid", "state skipped needs skip_reason (one of %s); other states take none", strings.Join(SkipReasons, "|"))
 	}
 	defer s.lockUser(uid)()
 	now := s.now().UTC()
@@ -453,17 +455,26 @@ func (s *Service) PasteJob(ctx context.Context, uid string, in PasteInput) (stri
 	eventID := hexSum("job:", key)[:16]
 	now := s.now().UTC()
 	text := in.Title + "\n" + in.Text
+	// The same sections and skills ingest gives a scraped ad (QA C2); skills
+	// come from the requirements, or the whole ad when it names none.
+	reqs, resps := jobtext.Sections(in.Text)
+	src := reqs
+	if len(src) == 0 {
+		src = []string{text}
+	}
+	skills := s.Skills.Extract(src)
 	ev := map[string]any{
 		"event_id": eventID, "source": "paste", "source_id": eventID, "url": url, "title": in.Title,
 		"text": text, "published_at": now.Format(time.RFC3339), "content_hash": hexSum(text),
 		"kind": "job", "lifecycle": "opened", "canonical_key": key,
 		"company": map[string]string{"id": normWords(in.Company), "name": in.Company},
-		"remote":  "unknown", "seniority": "unknown", "apply_url": url, "requirements": []string{},
+		"remote":  "unknown", "seniority": "unknown", "apply_url": url, "requirements": reqs,
+		"responsibilities": resps, "skills": skills,
 		"trace": map[string]string{"published_at": now.Format(time.RFC3339Nano)},
 	}
 	b, _ := json.Marshal(ev)
 	defer s.lockUser(uid)()
-	if err := s.putJobText(ctx, eventID, in.Title, in.Company, text, []string{}); err != nil {
+	if err := s.putJobText(ctx, eventID, in.Title, in.Company, text, reqs); err != nil {
 		return "", err
 	}
 	if err := s.Events.Publish(ctx, b); err != nil {
