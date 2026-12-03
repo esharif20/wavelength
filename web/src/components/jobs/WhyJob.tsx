@@ -70,7 +70,6 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <div>
             <p className="m-0 flex items-baseline gap-2" data-testid="match-label">
               <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
-              {it.score >= it.threshold && <span className="t-meta">match for you</span>}
             </p>
             <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
               {why.slice(0, 2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}

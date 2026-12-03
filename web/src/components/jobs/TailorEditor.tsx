@@ -11,6 +11,7 @@ import { Mark, Working } from "../bits";
 import { Download } from "../shell/Icons";
 import { SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
+import { BulletDiff } from "./BulletDiff";
 import { DiffText } from "../stream";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
@@ -21,8 +22,23 @@ import type { Concept, Weights } from "../../lib/types";
 /** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
 type Choice = number | null | undefined;
 const STEP_NAMES = ["Closest to you", "Mostly you", "Halfway", "Mostly the job", "Closest to the job"];
-const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%.+#-]+/gu) ?? [];
 const linesOf = (s: string) => Math.ceil(s.length / 95);
+
+/**
+ * The step in one short line, numbers instead of phrases: how much closer to the job, and its lines against the
+ * bullet's budget; a refused step says what it added and which step shows instead.
+ */
+export function stepLine(b: TailoredBullet, p: number, q: number, step: TailoredBullet["ladder"][number], refused: TailoredBullet["ladder"][number] | null): string {
+  if (refused) return `Step ${p + 1} refused: ${refusedWhy(refused.guard)}. Showing ${q === 0 ? "your original" : `step ${q + 1}`}.`;
+  if (q === 0) return "Your wording";
+  const d = step.fit - b.ladder[0].fit;
+  const n = linesOf(step.text);
+  const parts = [`${Math.abs(d) < 0.005 ? "Same fit" : d > 0 ? `Closer +${d.toFixed(2)}` : `Further −${Math.abs(d).toFixed(2)}`}`,
+    n > b.lines_budget ? `${n} lines (${b.lines_budget} allowed)` : `${n} line${n === 1 ? "" : "s"}`];
+  if (step.guard.ok && step.adds_facts) parts.push("adds detail");
+  if (step.draws_on?.bullet_id === null) parts.push("no CV bullet behind it");
+  return parts.join(" · ");
+}
 /** A failed tailoring's reason (tailor service `fail(...)`) in plain words. */
 export function failedWhy(reason?: string): string {
   if (reason === "budget") return "Today's AI budget is used up; it resets at midnight UTC.";
@@ -123,12 +139,6 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const spokes: Concept[] = requirements.slice(0, SPIDER_MAX).map((r, i) => ({ id: spokeId(i), name: r.length > 40 ? `${r.slice(0, 38).trimEnd()}…` : r, description: r, max_weight: 1 }));
   const cur: TailoredBullet | undefined = tb[sel];
   const p = cur ? pos[cur.bullet_id] ?? 0 : 0;
-  // The step shown before this one, for the same bullet: only the words that differ from it land.
-  const shownBefore = useRef<{ id?: string; text?: string; prev?: string }>({});
-  const stepText = cur ? rungAt(cur, p, alts)?.text : undefined;
-  if (cur && stepText !== shownBefore.current.text) {
-    shownBefore.current = { id: cur.bullet_id, text: stepText, prev: shownBefore.current.id === cur.bullet_id ? shownBefore.current.text : undefined };
-  }
   const moveTo = (v: number) => {
     if (!cur) return;
     const n = Math.round(v);
@@ -180,7 +190,6 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const nAlts = cur!.ladder[q].alternatives?.length ?? 0;
   const altAt = (alts[`${cur!.bullet_id}:${q}`] ?? 0) + 1;
   const cycle = (by: number) => { if (nAlts > 1) { setAlts(cycleAlt(cur!, q, alts, by)); sounds.step(q, 4, xOf(root.current)); } };
-  const orig = new Set(words(cur!.original));
   const blocked = !step.guard.ok || !step.guard.claim_ok;
   // JR-68b: the CV bullet this version is closest to (our embedder, computed with the ladder).
   const drawsText = step.draws_on?.bullet_id ? bullets.find((b) => b.id === step.draws_on!.bullet_id)?.text ?? tb.find((b) => b.bullet_id === step.draws_on!.bullet_id)?.original : undefined;
@@ -214,9 +223,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               </button>
             );
           })}
-          <span className="t-meta ml-auto">{Object.values(choice).filter((c) => c !== undefined).length} of {tb.length} decided</span>
+          <span className="t-meta ml-auto">{Object.values(choice).filter((c) => c !== undefined).length}/{tb.length} decided</span>
         </div>
-        <p className="t-meta m-0 mt-3">Your bullet: {cur!.original}</p>
         <div className="tl-grid">
           <LadderDial key={cur!.bullet_id} value={p} onMove={moveTo} ghost={ghost.on} onGhostDone={ghost.done}
             marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
@@ -227,37 +235,33 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               if (Math.abs(e.deltaY) < 20 || e.timeStamp - lastWheel.current < 300) return;
               lastWheel.current = e.timeStamp; cycle(e.deltaY > 0 ? 1 : -1);
             } : undefined}>
-            <p className="t-body m-0 text-ink-strong" aria-live="polite">
-              <DiffText text={step.text} prev={shownBefore.current.prev}
-                mark={(w) => (orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? w : <ins className="added">{w}</ins>)} />
-            </p>
-            {refused
-              ? <p className="pill fault t-meta m-0 mt-1">Step {p + 1} refused: {refusedWhy(refused.guard)}. {q === 0 ? "Showing your original." : `Showing step ${q + 1}, the closest that passed.`}</p>
-              : <p className="t-meta m-0 mt-1">{step.why}</p>}
+            <Wants b={cur!} covered={step.addresses ?? []} requirements={requirements} />
+            {/* The step as a change to the owner's own words: struck red is gone, underlined green is new. */}
+            <p className="t-body m-0 text-ink-strong" aria-live="polite"><BulletDiff from={cur!.original} to={step.text} /></p>
+            <p className={`t-meta m-0 mt-1 ${refused ? "text-fault" : ""}`}>{stepLine(cur!, p, q, step, refused)}</p>
             {nAlts > 1 && (
               <div className="mt-1 flex items-center gap-1" role="group" aria-label="Versions of this step">
                 <button type="button" className="btn ghost t-tab" aria-label="Previous version" onClick={() => cycle(-1)}>‹</button>
-                <span className="t-data">version {altAt} of {nAlts}, fit {step.fit.toFixed(2)}</span>
+                <span className="t-data">version {altAt} of {nAlts}</span>
                 <button type="button" className="btn ghost t-tab" aria-label="Next version" onClick={() => cycle(1)}>›</button>
               </div>
             )}
-            {requirements.length > 0 && step.addresses && <Addresses ids={step.addresses} requirements={requirements} />}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {/* "to", not an arrow: no bundled font subset has U+2192, and the first one Chrome met made it search
-                  the system fonts inside layout (about 160 ms on a 6x-throttled CPU) on the first drag. */}
-              {q > 0 && <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} to {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>}
-              {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}
-              {!step.guard.claim_ok && <span className="pill fault t-label">Claims more than your bullet</span>}
-              {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
-              {q > 0 && linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
-            </div>
-            {q > 0 && step.draws_on && (drawsText
-              ? <p className="t-meta stream m-0 mt-1"><span className="land" key={drawsText}>Draws on: <span className="text-ink">{drawsText}</span> <span className="t-data">({step.draws_on.score.toFixed(2)})</span></span></p>
-              : step.draws_on.bullet_id === null && <p className="pill warn t-meta m-0 mt-1">No CV bullet is close to this version ({step.draws_on.score.toFixed(2)}); check it says what you did.</p>)}
+            <details className="tl-maths mt-1">
+              <summary className="t-meta cursor-pointer">Show the maths</summary>
+              <dl className="facts mt-1">
+                <dt>Fit</dt><dd className="t-data">{cur!.ladder[0].fit.toFixed(2)} to {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</dd>
+                <dt>Lines</dt><dd className="t-data">{linesOf(step.text)} of {cur!.lines_budget}</dd>
+                {step.why && <><dt>Edit</dt><dd className="t-meta">{step.why}</dd></>}
+                {q > 0 && step.draws_on && (drawsText
+                  ? <><dt>Draws on</dt><dd className="t-meta">{drawsText} <span className="t-data">({step.draws_on.score.toFixed(2)})</span></dd></>
+                  : step.draws_on.bullet_id === null && <><dt>Draws on</dt><dd className="t-meta">no CV bullet <span className="t-data">({step.draws_on.score.toFixed(2)})</span></dd></>)}
+              </dl>
+              {requirements.length > 0 && step.addresses && <Addresses ids={step.addresses} requirements={requirements} />}
+            </details>
             <div className="mt-2 flex flex-wrap gap-2">
               {q > 0 && <button type="button" className="btn primary t-tab" onClick={accept} disabled={blocked} aria-describedby={blocked ? "blocked-why" : undefined}>Accept step {q + 1}</button>}
               <button type="button" className="btn ghost t-tab" onClick={keep}>Keep my original</button>
-              {blocked && <span id="blocked-why" className="t-meta self-center">Can't accept: it says something your CV doesn't.</span>}
+              {blocked && <span id="blocked-why" className="t-meta self-center">Not backed by your CV</span>}
             </div>
           </div>
         </div>
@@ -268,7 +272,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               <li key={b.bullet_id} className={i === sel ? "is-cur" : ""}>
                 <button type="button" className="linkbtn t-label" aria-label={`Go to bullet ${i + 1}`} onClick={() => setSel(i)}>Bullet {i + 1}</button>
                 <span className="t-meta"> {c === undefined ? "not decided" : c === null ? "original kept" : `step ${c + 1} accepted`}</span>
-                <p className="t-meta m-0 text-ink"><ChangedText text={typeof c === "number" ? rungAt(b, c, alts).text : b.original} /></p>
+                <p className="t-meta m-0 text-ink"><BulletDiff from={b.original} to={typeof c === "number" ? rungAt(b, c, alts).text : b.original} /></p>
               </li>
             );
           })}
@@ -286,7 +290,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             </div>
             <ul className="scroll m-0 max-h-[160px] list-none px-3 pb-2" aria-label="Bullets the dials changed">
               {tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => (
-                <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><ChangedText text={rungAt(b, choice[b.bullet_id] as number, alts).text} /></li>
+                <li key={b.bullet_id} className="t-meta border-t py-1 text-ink" style={{ borderColor: "var(--line-soft)" }}><BulletDiff from={b.original} to={rungAt(b, choice[b.bullet_id] as number, alts).text} /></li>
               ))}
             </ul>
             <div className="flex gap-2 px-3 pb-3">
@@ -363,6 +367,36 @@ function LadderDial({ value, onMove, ghost, onGhostDone, marks }: {
 }
 
 /**
+ * What the job wants from this bullet: the one or two requirements its ladder moves toward (those the top passing
+ * step covers and the original does not), lit when the step shown covers them. Owner: "hard to understand what
+ * the job wants".
+ */
+export function wantsOf(b: TailoredBullet): number[] {
+  let top = b.ladder.length - 1;
+  while (top > 0 && !(b.ladder[top].guard.ok && b.ladder[top].guard.claim_ok)) top--;
+  const had = new Set(b.ladder[0].addresses ?? []);
+  const end = b.ladder[top].addresses ?? [];
+  const gained = end.filter((i) => !had.has(i));
+  return (gained.length ? gained : end).slice(0, 2);
+}
+
+function Wants({ b, covered, requirements }: { b: TailoredBullet; covered: number[]; requirements: string[] }) {
+  const ids = wantsOf(b).filter((i) => requirements[i]);
+  if (!ids.length) return null;
+  const on = new Set(covered);
+  return (
+    <ul className="m-0 mb-2 flex list-none flex-wrap items-center gap-1 p-0" aria-label="What the job wants">
+      <li className="t-label mr-1" aria-hidden="true">Covers</li>
+      {ids.map((i) => (
+        <li key={i} title={requirements[i]} className={`pill t-meta ${on.has(i) ? "match" : "below"}`} style={{ maxWidth: "16rem" }}>
+          <span className="truncate">{requirements[i]}</span><span className="sr-only">{on.has(i) ? ", covered" : ", not yet"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * The requirements a version answers: three in body type, the rest behind "N more". Full-width monospace chips
  * for all 8 of 14 pushed the PDF actions out of the pane at 1280 (final-live).
  */
@@ -426,7 +460,8 @@ const Paper = memo(function Paper({ bullets, shown }: { bullets: Bullet[]; shown
 });
 
 const PaperBullet = memo(function PaperBullet({ text, changed }: { text: string; changed: boolean }) {
-  return <li className={`t-meta text-ink ${changed ? "is-changed" : ""}`}><ChangedText text={text} /></li>;
+  // A changed bullet carries a bar at its left edge as well as the tint, so the paper shows what moved at a glance.
+  return <li className={`t-meta text-ink ${changed ? "is-changed" : ""}`} style={changed ? { boxShadow: "inset 3px 0 0 var(--match)", paddingLeft: 6 } : undefined}><ChangedText text={text} /></li>;
 });
 
 // Memoised: a step move re-rendered and re-diffed every bullet's text in the overview and the paper, though

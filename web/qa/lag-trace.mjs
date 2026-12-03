@@ -228,7 +228,7 @@ await page.waitForTimeout(2500);
 for (let i = 0; i < 3 && await page.locator(".tour-root").count(); i++) {
   await page.locator(".tour-root").getByRole("button", { name: "Skip" }).click().catch(() => page.keyboard.press("Escape"));
 }
-const aimBox = page.getByRole("textbox", { name: "What are you open to?" });
+const aimBox = page.getByRole("textbox", { name: "Open to" });
 res.aim = (await aimBox.count()) ? await measure("aim", async () => {
   await aimBox.scrollIntoViewIfNeeded();
   await aimBox.click();

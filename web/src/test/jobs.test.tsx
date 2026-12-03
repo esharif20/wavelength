@@ -75,7 +75,7 @@ describe("Profile onboarding", () => {
     expect(await screen.findByText("Read 10 bullets from cv.tex.")).toHaveAttribute("role", "status");
     expect(sent("POST", "/profile/cv")[0].body).toEqual({ tex: SAMPLE_TEX });
     await userEvent.setup().click(await screen.findByRole("tab", { name: "What we read" }));
-    expect(screen.getByText(/Read from your CV · 10 bullets/)).toBeInTheDocument();
+    expect(screen.getByText(/^10 bullets$/)).toBeInTheDocument();
   });
 
   it("rejects a file that is not .tex without sending it", async () => {
@@ -117,7 +117,7 @@ describe("Profile onboarding", () => {
   it("proposes interests from a sentence and saves one only when it is added", async () => {
     await at("#/profile");
     const u = userEvent.setup();
-    await u.type(await screen.findByRole("textbox", { name: "What are you open to?" }), "mainly platform engineering, maybe frontend, grad roles");
+    await u.type(await screen.findByRole("textbox", { name: "Open to" }), "mainly platform engineering, maybe frontend, grad roles");
     await u.click(screen.getByRole("button", { name: "Propose" }));
     const list = await screen.findByRole("list", { name: "Proposed interests" });
     expect(sent("POST", "/profile/aim/propose").map((c) => c.body)).toEqual([{ text: "mainly platform engineering, maybe frontend, grad roles" }]);
@@ -210,7 +210,7 @@ describe("Job workbench", () => {
     dial.focus();
     await u.keyboard("{ArrowRight}");
     await waitFor(() => expect(dial).toHaveAttribute("aria-busy", "true"));
-    expect(await screen.findByTestId("rerank-status")).toHaveTextContent(/Re-ranking with your change/);
+    expect(await screen.findByTestId("rerank-status")).toHaveTextContent(/Re-ranking/);
     await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
     expect(dial).not.toHaveAttribute("aria-busy");
   });
@@ -498,12 +498,13 @@ describe("Tailor editor", () => {
     for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
     const before = log.length;
     // JR-68b: the version names the CV bullet it draws on; one that draws on none gets a soft warning.
-    expect(within(stage).getByText("Draws on:").parentElement).toHaveTextContent(`Draws on: ${b0.original} (0.91)`);
+    expect(within(stage).getByText("Draws on").nextElementSibling).toHaveTextContent(`${b0.original} (0.91)`);
     const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
     versions.focus();
     await u.keyboard("{ArrowDown}");
-    expect(within(stage).getByText("version 2 of 3, fit 0.80")).toBeInTheDocument();
-    expect(within(stage).getByText(/No CV bullet is close to this version \(0\.41\)/)).toBeInTheDocument();
+    expect(within(stage).getByText("version 2 of 3")).toBeInTheDocument();
+    expect(within(stage).getByText(/no CV bullet behind it/)).toBeInTheDocument();
+    expect(within(stage).getByText("Fit").nextElementSibling).toHaveTextContent(/to 0\.80/);
     expect(log.length).toBe(before);
     await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
@@ -528,7 +529,7 @@ describe("Tailor editor", () => {
     const lad = t.bullets[bi].ladder;
     let fb = bad - 1;
     while (fb > 0 && !(lad[fb].guard.ok && lad[fb].guard.claim_ok)) fb--;
-    expect(within(stage).getByText(new RegExp(`^Step ${bad + 1} refused: it adds`))).toHaveTextContent(fb === 0 ? /Showing your original\.$/ : new RegExp(`Showing step ${fb + 1}, the closest that passed\.$`));
+    expect(within(stage).getByText(new RegExp(`^Step ${bad + 1} refused: it adds`))).toHaveTextContent(fb === 0 ? /Showing your original\.$/ : new RegExp(`Showing step ${fb + 1}\.$`));
     expect(within(stage).queryByText("kept your original")).toBeNull();
     expect(within(stage).getByText(/^Addresses \d+ of \d+:$/)).toBeInTheDocument();
     if (fb > 0) expect(within(stage).getByRole("button", { name: `Accept step ${fb + 1}` })).toBeEnabled();
@@ -539,7 +540,7 @@ describe("Tailor editor", () => {
     const ok = t.bullets[bi].ladder.findIndex((l) => l.guard.ok && l.guard.claim_ok && l.text !== t.bullets[bi].original);
     for (let i = 0; i < ok; i++) await u.keyboard("{ArrowRight}");
     await u.click(within(stage).getByRole("button", { name: `Accept step ${ok + 1}` }));
-    expect(within(stage).getByText(/^1 of \d+ decided$/)).toBeInTheDocument();
+    expect(within(stage).getByText(/^1\/\d+ decided$/)).toBeInTheDocument();
     await u.click(within(stage).getByRole("button", { name: "Show .tex" }));
     const src = within(stage).getByLabelText("CV source with changes");
     expect(src.querySelectorAll(".texline.is-changed").length).toBeGreaterThan(0);
@@ -617,21 +618,21 @@ describe("Search, sweep and market", () => {
     const table = await screen.findByRole("table", { name: /Search results/ });
     // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
     expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
-    expect(await screen.findByText(/removed by your rules/)).toBeInTheDocument();
-    // The bar is the query's own (response.bar), so it is named as this search's, never "your bar".
-    expect(screen.getByText(/above this search's bar of 0\.\d\d/)).toBeInTheDocument();
+    expect(await screen.findByText(/\d+ filtered/)).toBeInTheDocument();
+    // The bar is the query's own (response.bar), shown as a number.
+    expect(screen.getAllByText(/≥ 0\.\d\d/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/above your bar/i)).toBeNull();
     expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
     await userEvent.setup().click(screen.getByRole("radio", { name: "Everything" }));
     await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
-    expect(within(table).getAllByText(/^Below bar by 0\.\d\d$/).length).toBeGreaterThan(0);
+    expect(within(table).getAllByText(/^−0\.\d\d under bar$/).length).toBeGreaterThan(0);
     const q = screen.getByLabelText("What are you looking for?");
     await u.clear(q);
     await u.type(q, "Kubernetes{Enter}");
     await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "Kubernetes" })));
     await u.click(within(table).getByRole("button", { name: "Staff Platform Engineer" }));
     const det = screen.getByRole("region", { name: "Result" });
-    expect(within(det).getByText(/hard rule "too senior" removed it/)).toBeInTheDocument();
+    expect(within(det).getByText("Removed: too senior")).toBeInTheDocument();
     await u.click(within(det).getByRole("button", { name: "Watch Halden Systems" }));
     await waitFor(() => expect(sent("POST", "/companies/halden-systems/watch")).toHaveLength(1));
     expect(await within(det).findByText(/Watching Halden Systems: its job board/)).toBeInTheDocument();
@@ -883,7 +884,7 @@ describe("Likely hiring soon (JR-22)", () => {
     // Not jobs: no score, and the picked count and list hold only jobs.
     const inbox = await jobInbox();
     const jobs = inbox.top.filter((x) => x.kind !== "hiring_soon").length;
-    expect(screen.getByText(/picked, up to/)).toHaveTextContent(`${jobs} picked`);
+    expect(screen.getByText(/picked today/)).toHaveTextContent(`${jobs}/`);
     expect(within(screen.getByRole("list", { name: "Picked for you" })).queryByText(/Tidewater/)).toBeNull();
     await u.click(within(soon).getByRole("button", { name: "Unwatch Tidewater Robotics" }));
     await waitFor(() => expect(sent("DELETE", "/companies/tidewater-robotics/watch")).toHaveLength(1));
@@ -1046,7 +1047,7 @@ describe("JR-42 CV as it prints", () => {
     expect(sent("POST", "/profile/cv/pdf/fresh")).toHaveLength(0);
     expect(sent("POST", "/profile/cv/pdf")).toHaveLength(0);
     await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
-    expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
+    expect(await screen.findByText(/^\d+ bullets$/)).toBeTruthy();
     expect(screen.queryByRole("img", { name: "Your CV as it prints" })).toBeNull();
   });
   it("shows the last compiled paper while the changed source compiles", async () => {
@@ -1062,7 +1063,7 @@ describe("JR-42 CV as it prints", () => {
   it("falls back to the bullets when the CV does not compile", async () => {
     await at("#/profile", async () => { cvRoutes(null, "refused"); });
     expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
-    expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
+    expect(screen.getByText(/^\d+ bullets$/)).toBeTruthy();
   });
   it("uses the signed-URL compile when the api has no cache route", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });

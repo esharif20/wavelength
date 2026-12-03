@@ -68,7 +68,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   return (
     <div className="flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
-      {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Move a dial or drag back to rewrite it.</p>}
+      {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
       {!source ? (
         <div className="tailor-bar flex flex-wrap items-center gap-3">
           <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>

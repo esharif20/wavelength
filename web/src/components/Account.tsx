@@ -1,3 +1,4 @@
+import { BUILD_SHA } from "../lib/buildcheck";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSession } from "../lib/session";
 import { config } from "../lib/config";
@@ -16,7 +17,7 @@ export function AccountBar() {
   return (
     <div className="flex items-center gap-3">
       <span className="t-meta whitespace-nowrap">
-        {user.email ?? user.uid} · {role === "owner" ? "allowlisted" : notAllowlisted ? "not on the allowlist, sandbox only" : "sandbox"}
+        {user.email ?? user.uid} · {role === "owner" ? "allowlisted" : notAllowlisted ? "not on the allowlist, sandbox only" : "sandbox"}{" "}<span className="t-data text-soft" title="Build">· {BUILD_SHA}</span>
       </span>
       {config.authMode === "firebase" && (
         <button type="button" onClick={() => void signOut()} className="btn ghost t-tab">Sign out</button>
