@@ -9,8 +9,11 @@ package fill
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -34,6 +37,52 @@ type Filler struct {
 	Archive  *search.Archive
 	Core     *core.Service
 	Now      func() time.Time
+
+	// Queued fills (POST /push/fill) run one at a time, and a message for
+	// a profile state already filled is dropped: Pub/Sub redelivers, and
+	// on 2026-12-03 retries of one fill queued behind an OOM-looping api.
+	mu   sync.Mutex
+	done map[string]string // uid -> key of the last queued fill
+}
+
+// stateKey names the profile state a fill depends on: the profile
+// subscription and its index version, which every change of rules,
+// weights, bar or CV bumps.
+func (f *Filler) stateKey(ctx context.Context, uid string) (string, error) {
+	p, err := f.Profiles.Store.GetProfile(ctx, uid)
+	if err != nil {
+		return "", err
+	}
+	sub, err := f.Profiles.Store.GetSubscription(ctx, p.SubID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s@%d", sub.ID, sub.IndexVersion), nil
+}
+
+// RunQueued runs a queued fill for uid unless the same profile state was
+// already filled; skipped reports a dropped duplicate.
+func (f *Filler) RunQueued(ctx context.Context, uid string) (res Result, skipped bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key, err := f.stateKey(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return res, false, &core.Error{Code: "not_found", Message: "no profile"}
+	}
+	if err != nil {
+		return res, false, err
+	}
+	if f.done[uid] == key {
+		return res, true, nil
+	}
+	if res, err = f.Run(ctx, uid, true); err != nil {
+		return res, false, err
+	}
+	if f.done == nil {
+		f.done = map[string]string{}
+	}
+	f.done[uid] = key
+	return res, false, nil
 }
 
 // Pick is a job the fill chose, as the dry run reports it.

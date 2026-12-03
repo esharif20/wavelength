@@ -49,8 +49,10 @@ push api-job-vectors events.embedded api /push/job-vectors "$API_PUSH_AUDIENCE"
 push api-signals signals api /push/signals "$API_PUSH_AUDIENCE"
 # JR-41: the inbox fill after a CV upload runs as its own push request (the
 # api's CPU is throttled after a reply, so a goroutine would crawl). It
-# reads up to 30 archive days, so allow 300 s.
-push api-fill profile.fill api /push/fill "$API_PUSH_AUDIENCE" "" 300
+# reads up to 30 archive days, so allow 300 s. After 5 attempts a message
+# goes to profile.fill.dlq: on 2026-12-03 it retried without end while the
+# api was OOM-looping.
+push api-fill profile.fill api /push/fill "$API_PUSH_AUDIENCE" profile.fill.dlq 300
 # A Lab run's push returns only after the replay is published, which takes
 # count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
 push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600
@@ -60,7 +62,7 @@ push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600
 # send a live run to the DLQ.
 MIN_RETRY=30s MAX_RETRY=600s push tailor-push tailor.requests tailor /push/tailor "$(url tailor)" tailor.dlq 300
 
-for dlq in matches tailor; do
+for dlq in matches tailor profile.fill; do
   g pubsub subscriptions describe "${dlq}-dlq-pull" >/dev/null 2>&1 ||
     g pubsub subscriptions create "${dlq}-dlq-pull" --topic "${dlq}.dlq" --message-retention-duration 7d >/dev/null
 done

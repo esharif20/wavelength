@@ -2,9 +2,12 @@ package fill
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
@@ -156,4 +159,48 @@ func (s idOnMiss) GetDelivery(ctx context.Context, id string) (store.Delivery, e
 	d, err := s.Store.GetDelivery(ctx, id)
 	d.ID = id
 	return d, err
+}
+
+// Queued fills: a redelivered message for a profile state already filled
+// is skipped, a changed state (rules, weights, bar) fills again, and
+// concurrent messages run one at a time.
+func TestRunQueuedCoalescesAndSerialises(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	ps := &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}
+	a := &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}
+	f := &Filler{Profiles: ps, Archive: a, Core: e.Core, Now: e.Clock.Now}
+	if _, skipped, err := f.RunQueued(ctx, "alice"); err != nil || skipped {
+		t.Fatalf("first: %v %v", skipped, err)
+	}
+	var wg sync.WaitGroup
+	var ran atomic.Int32
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, skipped, err := f.RunQueued(ctx, "alice"); err != nil {
+				t.Error(err)
+			} else if !skipped {
+				ran.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if ran.Load() != 0 {
+		t.Fatalf("%d redeliveries filled again", ran.Load())
+	}
+	th := 0.6
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Threshold: &th}); err != nil {
+		t.Fatal(err)
+	}
+	if _, skipped, err := f.RunQueued(ctx, "alice"); err != nil || skipped {
+		t.Fatalf("after a change: %v %v", skipped, err)
+	}
+	if _, _, err := f.RunQueued(ctx, "nobody"); err == nil {
+		t.Fatal("missing profile")
+	}
 }
