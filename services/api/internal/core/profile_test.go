@@ -177,7 +177,7 @@ func TestPatchProfileValidatesAndKeepsDialsOnReupload(t *testing.T) {
 	}
 	for _, in := range []core.ProfileInput{
 		{Stretch: ptr(1.5)}, {Stretch: ptr(math.NaN())}, {DailyCap: ptr(0)}, {Threshold: ptr(2.0)},
-		{Weights: map[string]float64{"nope": 0.1}}, {Rules: &store.Rules{SeniorityMax: "boss"}}, {Rules: &store.Rules{Country: "Britain"}},
+		{Weights: map[string]float64{"practical": 9}}, {Rules: &store.Rules{SeniorityMax: "boss"}}, {Rules: &store.Rules{Country: "Britain"}},
 		{Rules: &store.Rules{Fields: []string{"software", "sales"}}},
 	} {
 		if _, _, err := e.Core.PatchProfile(ctx, "alice", in); codeOf(err) != "invalid" {

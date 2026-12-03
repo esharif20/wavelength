@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"sort"
@@ -211,6 +212,10 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	// Own spokes are valid weights for this owner's searches too.
 	set := core.ConceptSet(s.Concepts, v.Sub)
 	if set != nil {
+		var dropped []string
+		if q.Weights, dropped = set.Known(q.Weights); len(dropped) > 0 {
+			slog.WarnContext(ctx, "search: dropping unknown weights", "ids", dropped)
+		}
 		if err := set.Validate(q.Weights); err != nil {
 			return Response{}, &core.Error{Code: "invalid", Message: err.Error()}
 		}
