@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { aimOf } from "../../lib/aim";
 import { HiddenBy } from "./HiddenBy";
 import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes } from "./Eligibility";
 import { useFlip } from "../../lib/flip";
@@ -100,12 +101,14 @@ export function SearchView() {
       if (n === seq.current) setRes(hit ? { state: "ready", data: hit.data, asked: q } : { state: "error", message: e instanceof Error ? e.message : "Search failed." });
     }
   };
-  // Start from the target role, so the page has something to show. With no role set there is nothing to ask yet:
-  // the api refuses an empty query, and an error before the first keystroke reads as a fault.
+  // Start from the most wanted interest, so the page has something to show (an older profile's target role, kept
+  // readable, when there is none). With neither there is nothing to ask yet: the api refuses an empty query, and an
+  // error before the first keystroke reads as a fault.
   useEffect(() => {
     if (!p || res.state !== "idle") return;
-    setText(p.target_role); setW(p.weights); wRef.current = p.weights;
-    if (p.target_role.trim()) void run(p.target_role, days, p.weights);
+    const first = aimOf(p)[0]?.label ?? p.target_role.trim();
+    setText(first); setW(p.weights); wRef.current = p.weights;
+    if (first) void run(first, days, p.weights);
   }, [p]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (profile.state === "error") return <ProfileError load={profile} />;

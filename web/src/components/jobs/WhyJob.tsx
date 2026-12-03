@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { aimOf, stretchText } from "../../lib/aim";
 import { EligibilityBlock } from "./Eligibility";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
 
@@ -58,7 +59,6 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const evidence = (it?.evidence ?? []).slice(0, 3).map((e) => profile?.bullets.find((b) => b.id === e.bullet_id)?.text).filter((t): t is string => !!t);
   const state = it?.application?.state;
   const kept = state && state !== "new" && state !== "skipped";
-  const pct = Math.round(stretch * 100);
 
   return (
     <Panel area="a-details" title="Why" titleId="why-job-title">
@@ -157,7 +157,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             </div>
             <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={(v) => { setStretch(v); onLiveStretch?.(v); }} onCommit={onStretch} pending={stretchPending}
-              left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
+              left="Interests as set" right="Interests ×2" valueText={stretchText(stretch, aimOf(profile).length > 0)} />
           </div>
         )}
       </div>
