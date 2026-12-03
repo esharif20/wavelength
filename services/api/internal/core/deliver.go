@@ -89,6 +89,16 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 	if err := s.archive(ctx, m); err != nil {
 		return err
 	}
+	if m.Event.Kind == "job" {
+		company := ""
+		if m.Event.Company != nil {
+			company = m.Event.Company.Name
+		}
+		// Overwritten each time: an edited job republishes with new text.
+		if err := s.putJobText(ctx, m.EventID, m.Event.Title, company, m.Event.Text, m.Event.Requirements); err != nil {
+			return err
+		}
+	}
 	delivered := s.now().UTC().Format(time.RFC3339Nano)
 	for _, mt := range m.Matches {
 		if err := s.deliver(ctx, m, mt, delivered); err != nil {

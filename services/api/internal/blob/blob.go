@@ -6,8 +6,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/googleapi"
@@ -31,6 +35,8 @@ type Store interface {
 	// DeletePrefix removes every object whose key starts with prefix.
 	DeletePrefix(ctx context.Context, prefix string) error
 	URI(key string) string
+	// SignedURL is a time-limited GET link to the object.
+	SignedURL(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
 
 // Mem is an in-memory Store for tests.
@@ -105,6 +111,10 @@ func (m *Mem) DeletePrefix(_ context.Context, prefix string) error {
 }
 
 func (m *Mem) URI(key string) string { return "mem://" + key }
+
+func (m *Mem) SignedURL(_ context.Context, key string, ttl time.Duration) (string, error) {
+	return "mem://" + key + "?expires=" + strconv.FormatInt(time.Now().Add(ttl).Unix(), 10), nil
+}
 
 // Keys lists stored keys with a prefix (tests only).
 func (m *Mem) Keys(prefix string) []string {
@@ -193,3 +203,19 @@ func (g GCS) DeletePrefix(ctx context.Context, prefix string) error {
 }
 
 func (g GCS) URI(key string) string { return "gs://" + g.Name + "/" + key }
+
+// SignedURL signs a V4 GET URL. On Cloud Run there is no private key, so the
+// client signs through the IAM credentials API: the runtime service account
+// needs iam.serviceAccounts.signBlob on itself. The emulator does not check
+// signatures, so locally the plain download URL is returned.
+func (g GCS) SignedURL(_ context.Context, key string, ttl time.Duration) (string, error) {
+	if host := os.Getenv("STORAGE_EMULATOR_HOST"); host != "" {
+		if !strings.Contains(host, "://") {
+			host = "http://" + host
+		}
+		return host + "/download/storage/v1/b/" + g.Name + "/o/" + url.PathEscape(key) + "?alt=media", nil
+	}
+	return g.Bucket.SignedURL(key, &storage.SignedURLOptions{
+		Method: "GET", Expires: time.Now().Add(ttl), Scheme: storage.SigningSchemeV4,
+	})
+}

@@ -21,11 +21,20 @@ class LLMError(RuntimeError):
     pass
 
 
+# Output (thinking included) bills at about 6x input, so this caps the cost of any one call;
+# the largest prompt (8 ladders of 4 versions) needs about 2.5k.
+MAX_OUTPUT_TOKENS = 4096
+
+
 class Gemini:
     def __init__(self, project: str | None = None, location: str | None = None, model: str | None = None):
         from google import genai  # imported here so tests never need the SDK configured
 
-        self.model = model or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        # Cheapest current model on Vertex; prices, retirement date and the cap they set are in
+        # README.md. gemini-2.5-flash retired on 2026-10-20.
+        self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
+        self.thinking = os.environ.get("GEMINI_THINKING", "LOW")
+        self.max_output = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", str(MAX_OUTPUT_TOKENS)))
         self._client = genai.Client(
             vertexai=True,
             project=project or os.environ.get("GOOGLE_CLOUD_PROJECT"),
@@ -44,8 +53,14 @@ class Gemini:
                     response_mime_type="application/json",
                     response_schema=schema,
                     temperature=0,
+                    max_output_tokens=self.max_output,
+                    thinking_config=types.ThinkingConfig(thinking_level=self.thinking),
                 ),
             )
+            u = r.usage_metadata
+            # Token counts only, for the cost estimate in the README and the live test.
+            self.last_usage = {"in": u.prompt_token_count or 0, "out": (u.candidates_token_count or 0)
+                               + (getattr(u, "thoughts_token_count", 0) or 0)} if u else {}
             return json.loads(r.text)
         except Exception as e:  # the SDK raises many types; callers only need "it failed"
             # Never include the prompt: it holds CV text.

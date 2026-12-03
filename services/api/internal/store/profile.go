@@ -30,11 +30,14 @@ type Profile struct {
 	CVURI           string             `firestore:"cv_uri" json:"-"`
 	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
 	// Status is "pending" from the first write of an upload until it
-	// finishes, so expiry and DELETE can always find a half-done upload.
+	// finishes, so expiry and DELETE can always find a half-done upload, and
+	// "deleting" once a DELETE has started.
 	Status string `firestore:"status" json:"status"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }
+
+const ProfileDeleting = "deleting"
 
 // Application is applications/{uid}__{event_id}.
 type Application struct {
@@ -63,6 +66,9 @@ type Guard struct {
 	OK        bool     `firestore:"ok" json:"ok"`
 	NewTokens []string `firestore:"new_tokens" json:"new_tokens"`
 	ClaimOK   bool     `firestore:"claim_ok" json:"claim_ok"`
+	// Reasons say why a version was refused (the guard's, claim_check,
+	// adds_facts, over_budget); a refused version's text is the original.
+	Reasons []string `firestore:"reasons" json:"reasons"`
 }
 
 type Rung struct {
@@ -71,6 +77,8 @@ type Rung struct {
 	AddsFacts bool    `firestore:"adds_facts" json:"adds_facts"`
 	Guard     Guard   `firestore:"guard" json:"guard"`
 	Fit       float64 `firestore:"fit" json:"fit"`
+	// Addresses are indexes into Tailoring.Requirements this version speaks to.
+	Addresses []int `firestore:"addresses" json:"addresses"`
 }
 
 type TailoredBullet struct {
@@ -89,4 +97,13 @@ type Tailoring struct {
 	Status    string           `firestore:"status" json:"status"`
 	Bullets   []TailoredBullet `firestore:"bullets" json:"bullets"`
 	CreatedAt time.Time        `firestore:"created_at" json:"created_at"`
+	// Requirements are the job's, in the order Rung.Addresses refers to.
+	Requirements []string `firestore:"requirements" json:"requirements"`
+	// Reason says why status is failed (budget, job_missing, error).
+	Reason string `firestore:"reason,omitempty" json:"reason,omitempty"`
+	// JobFlags are what the posting guard stripped from the job text.
+	JobFlags []string `firestore:"job_flags,omitempty" json:"job_flags,omitempty"`
+	// CVHash and JobHash identify the inputs, so a repeat request is skipped.
+	CVHash  string `firestore:"cv_hash" json:"-"`
+	JobHash string `firestore:"job_hash" json:"-"`
 }
