@@ -43,15 +43,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   useEffect(() => () => abort.current?.abort(), []);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
-      {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
-        // Only the tone spokes move the writer's dials; a release that lands on the same dials costs nothing.
-        const next = toneDials(w);
-        if (sameDials(next, dials)) return;
-        setDials(next);
-        if (source) open(finishedCount({ ...initialCover, text: shown.current }), next);
-      }} />}
       {!source ? (
         <div className="tailor-bar flex flex-wrap items-center gap-3">
           <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>
@@ -74,6 +67,13 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
             );
           }} />
       )}
+      {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
+        // Only the tone spokes move the writer's dials; a release that lands on the same dials costs nothing.
+        const next = toneDials(w);
+        if (sameDials(next, dials)) return;
+        setDials(next);
+        if (source) open(finishedCount({ ...initialCover, text: shown.current }), next);
+      }} />}
     </div>
   );
 }

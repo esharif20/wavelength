@@ -66,8 +66,6 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
         <button type="button" className="btn ghost t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
           {kit.prompt ? "Edit prompt" : "Set your prompt"}
         </button>
-      </div>
-      <div>
         <button type="button" className="btn ghost t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Steer with the spider"}</button>
       </div>
       {spider && (

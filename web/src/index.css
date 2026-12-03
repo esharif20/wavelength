@@ -192,6 +192,8 @@ select.field { height: var(--control-h); padding: 0 8px; }
 .segtabs { display: inline-flex; border: 1px solid var(--line-mid); border-radius: var(--r-struct); background: var(--panel); padding: 2px; gap: 2px; }
 .segtabs [role="tab"] { height: 26px; padding: 0 10px; border: 0; border-radius: 1px; background: transparent; color: var(--ink-soft); transition: background-color var(--d-instant) linear, color var(--d-instant) linear; }
 .segtabs [role="tab"][aria-selected="true"] { background: var(--primary); color: var(--on-primary); }
+.segtabs [role="tab"] { white-space: nowrap; }
+@media (max-width: 480px) { .segtabs { max-width: 100%; } .segtabs [role="tab"] { padding: 0 7px; } }
 @media (hover: hover) { .segtabs [role="tab"][aria-selected="false"]:hover { background: var(--tint); color: var(--ink); } }
 /* Underline tabs (details panel, LA tab style). */
 .linetabs { display: flex; gap: var(--s4); }
