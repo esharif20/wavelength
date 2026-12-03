@@ -11,7 +11,7 @@ import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
-import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
+import { Connections } from "./Connections";
 import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
 import { LoopsPanel } from "../loops/LoopsPanel";
 import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../lib/push";
@@ -36,7 +36,8 @@ export function ProfileView() {
               <dt>Aim</dt><dd>{p.target_role || "not set"}</dd>
             </dl>
           )}
-          {p && !sample && <More><NotifyMe /><CalendarFeed /><LinkedInAlerts /><CaptureBookmarklet /></More>}
+          {p && !sample && <Connections calendar={<CalendarFeed />} />}
+          {p && !sample && <More><NotifyMe /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
         </div>
       </Panel>

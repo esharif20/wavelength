@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { logOf, tripOf, type LogLine } from "../../lib/joblog";
 import type { Activity, InboxItem, Profile } from "../../lib/jobtypes";
 import { RouteDock } from "./RouteDock";
+import { TodayRadar } from "./TodayRadar";
 import { hopCounts, hopOf, HOPS, indexVersion, sweepText, type Hop } from "./idle";
 import type { Load } from "../../lib/jobs";
 import { useReducedMotionPref } from "../../lib/theme";
@@ -17,6 +18,8 @@ const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour
 export function TripDock({ it, activity, sample, ready, profile, latestLive }: { latestLive?: InboxItem | null; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
   const [view, setView] = useState<"route" | "boxes">("boxes");
+  // JR-65: the plain-words funnel is the default; the pipeline internals sit behind "Engineering view".
+  const [mode, setMode] = useState<"today" | "eng">("today");
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   // JR-57: a live arrival pops its boxes over the stage, then they settle into the dock.
   const arrivedId = latestLive?.event_id ?? null;
@@ -43,12 +46,18 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
   return (
     <>
     {pop && <ArrivalPop it={pop} />}
-    <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
+    <Panel area="a-dock" title={mode === "today" ? "Today's radar" : "Trip and event log"} titleId="trip-title" headClass="dock-head"
       actions={<>
         {sample && it && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={() => setPop(it)}>Simulate arrival</button>}
         {sample && <SampleNote>Sample timings</SampleNote>}
-        {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
+        <Segment label="Dock view" value={mode} onChange={(v) => setMode(v as "today" | "eng")} items={[{ value: "today", label: "Today's radar" }, { value: "eng", label: "Engineering view" }]} />
+        {mode === "eng" && it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
       </>}>
+      {mode === "today" ? (
+        <TodayRadar activity={act} it={it} latestLive={latestLive}
+          note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
+      ) : (
+        <>
       <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
         <StatusStrip label="Pipeline readings" readings={[
           { name: "index", label: "index", title: "Index version this match used", value: idx ? `v${idx}` : undefined },
@@ -63,6 +72,8 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive }: {
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>
+        </>
+      )}
     </Panel>
     </>
   );

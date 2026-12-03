@@ -3,6 +3,8 @@ import type { OwnSpoke, SpokePreview } from "../../lib/jobtypes";
 import { Close } from "../shell/Icons";
 
 export const MAX_PHRASES = 8;
+/** The owner's own starting phrases, offered as one-tap chips while the list is empty. */
+export const SUGGESTED = ["AI engineer", "forward deployed engineer", "AI engineering consultant", "robotics software engineer", "compiler engineer"];
 
 /**
  * JR-58: the owner's interests ARE own spokes. Each phrase is a chip here and a draggable spoke on the radar. Typing shows
@@ -64,6 +66,13 @@ export function SpokeChips({ own, onAdd, onRemove, preview, disabled }: {
           <><span className="t-num text-ink-strong">{pv.r.count}</span> {pv.r.count === 1 ? "job" : "jobs"} match: {pv.r.titles.join(" · ")}</>
         ))}
       </div>
+      {text.length >= 2 && !text.includes(" ") && <p className="t-meta m-0" role="note">One word matches loosely, try 2 to 4 words.</p>}
+      {own.length === 0 && (
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Suggested">
+          <span className="t-label mr-1">Suggested</span>
+          {SUGGESTED.map((s) => <button key={s} type="button" className="chip t-tab" disabled={disabled || busy} onClick={() => { setBusy(true); setErr(null); void onAdd(s).catch((e) => setErr(e instanceof Error ? e.message : "Couldn't add it.")).finally(() => setBusy(false)); }}>{s}</button>)}
+        </div>
+      )}
       {err && <p className="t-meta text-fault m-0" role="alert">{err}</p>}
     </div>
   );

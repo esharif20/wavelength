@@ -1,0 +1,70 @@
+import { useState } from "react";
+import { funnelOf, timelineOf } from "../../lib/funnel";
+import type { Activity, InboxItem } from "../../lib/jobtypes";
+import { Figure } from "../bits";
+import { RouteDock } from "./RouteDock";
+
+/**
+ * JR-65: the dock's default view. Left: what happened to today's postings, one idea per row, with the reasons for
+ * removal as chips that open the jobs removed for that reason. Right: this job's own story in a line, the route animation
+ * one click away. The raw log and the boxes live under "Engineering view".
+ */
+export function TodayRadar({ activity, it, latestLive, note }: { activity: Activity | null; it: InboxItem | null; latestLive?: InboxItem | null; note?: string }) {
+  const f = funnelOf(activity);
+  const [reason, setReason] = useState<string | null>(null);
+  const [route, setRoute] = useState(false);
+  const open = f.removed.find((r) => r.rule === reason);
+  const rows: [string, number][] = [["Scanned", f.scanned], ["Passed your rules", f.passed], ["Above your bar", f.above], ["Picked", f.picked]];
+  const steps = it ? timelineOf(it) : [];
+  return (
+    <div className="grid min-h-0 gap-6 overflow-auto p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" style={{ lineHeight: 1.6 }}>
+      <section aria-label="Today's radar" className="flex flex-col gap-3">
+        <h3 className="t-label m-0">What happened to today's postings</h3>
+        {note && <p className="t-meta m-0">{note}</p>}
+        <ol className="m-0 flex list-none flex-wrap items-baseline gap-x-5 gap-y-2 p-0" aria-label="Funnel">
+          {rows.map(([label, n], i) => (
+            <li key={label} className="flex items-baseline gap-2">
+              {i > 0 && <span aria-hidden="true" className="text-soft">→</span>}
+              <span className="t-lede text-ink-strong"><Figure value={n} decimals={0} /></span>
+              <span className="t-body">{label}</span>
+            </li>
+          ))}
+        </ol>
+        {f.removed.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="t-meta m-0">Removed by your rules. Tap one to see which jobs, in case one was cut by mistake.</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Removed because">
+              {f.removed.map((r) => (
+                <button key={r.rule} type="button" className="chip t-tab" aria-pressed={reason === r.rule} onClick={() => setReason(reason === r.rule ? null : r.rule)}>
+                  {r.count} {r.rule}
+                </button>
+              ))}
+            </div>
+            {open && (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Jobs removed: ${open.rule}`}>
+                {open.events.map((e) => (
+                  <li key={e.event_id} className="t-body">
+                    <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a>
+                    <span className="t-meta"> · {e.company?.name}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+      <section aria-label="This job" className="flex min-h-0 flex-col gap-3">
+        <h3 className="t-label m-0">{it ? "This job's story" : "Pick a job"}</h3>
+        {it ? (
+          <>
+            {steps.length > 0
+              ? <p className="t-lede m-0" data-testid="human-timeline">{steps.join(" → ")}</p>
+              : <p className="t-meta m-0">No times recorded for this job.</p>}
+            <button type="button" className="linkbtn t-meta self-start" aria-expanded={route} onClick={() => setRoute((v) => !v)}>{route ? "Hide how it travelled" : "Show how it travelled"}</button>
+            {route && <div className="h-[260px] min-h-0"><RouteDock it={it} latest={latestLive} /></div>}
+          </>
+        ) : <p className="t-meta m-0">Choose a job in your list to see when it was posted and how fast it reached you.</p>}
+      </section>
+    </div>
+  );
+}
