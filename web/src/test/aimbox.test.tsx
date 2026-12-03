@@ -28,7 +28,7 @@ function setup() {
 describe("AimBox: a sentence proposes, nothing saves until confirmed", () => {
   it("proposes chips with tier, preview and role types, and saves nothing on its own", async () => {
     const { propose, onAdd, onAllow, u } = setup();
-    await u.type(screen.getByRole("textbox", { name: "What are you open to?" }), "AI engineering, maybe FDE, grad roles");
+    await u.type(screen.getByRole("textbox", { name: "Open to" }), "AI engineering, maybe FDE, grad roles");
     await u.click(screen.getByRole("button", { name: "Propose" }));
     expect(propose).toHaveBeenCalledWith("AI engineering, maybe FDE, grad roles");
     const list = await screen.findByRole("list", { name: "Proposed interests" });
@@ -43,7 +43,7 @@ describe("AimBox: a sentence proposes, nothing saves until confirmed", () => {
 
   it("adds a chip at the tier the owner picked, the widened text when chosen, and role types one by one", async () => {
     const { onAdd, onAllow, u } = setup();
-    await u.type(screen.getByRole("textbox", { name: "What are you open to?" }), "x");
+    await u.type(screen.getByRole("textbox", { name: "Open to" }), "x");
     await u.click(screen.getByRole("button", { name: "Propose" }));
     const list = await screen.findByRole("list", { name: "Proposed interests" });
     const ai = within(list).getByRole("listitem", { name: "AI engineering" });

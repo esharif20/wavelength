@@ -1,3 +1,4 @@
+import { Help } from "../bits/Help";
 import { useId, useState } from "react";
 import { useJobs } from "./JobRadar";
 import type { Eligibility, EligibilityBand, EligibilityCheck, Pay, Verdict } from "../../lib/jobtypes";
@@ -31,15 +32,16 @@ export function EligibilityBlock({ e, onAbout }: { e: Eligibility | undefined; o
   return (
     <div className="flex flex-col gap-1" data-testid="eligibility">
       <span className="t-label">Can you apply</span>
-      <p className="t-body m-0"><span className={`pill ${BAND_CLASS[e.band]} t-label mr-2`}>{BAND_LABEL[e.band]}</span>
-        {e.band === "blocked" ? "The ad states a must-have your answers don't meet." : e.band === "have_a_chance" ? "Something the ad asks for is just out of reach; it may still be worth a try." : e.band === "eligible" ? "Nothing the ad states rules you out." : (e.checks?.length ? "Your answers don't yet cover what the ad states." : "The ad states nothing we could check.")}</p>
+      {/* The band is the answer; the sentence behind it sits behind "?" (owner: far less text). */}
+      <p className="t-body m-0"><span className={`pill ${BAND_CLASS[e.band]} t-label`}>{BAND_LABEL[e.band]}</span>
+        <Help label={BAND_LABEL[e.band]}>{e.band === "blocked" ? "The ad states a must-have your answers don't meet." : e.band === "have_a_chance" ? "Something the ad asks for is just out of reach; it may still be worth a try." : e.band === "eligible" ? "Nothing the ad states rules you out." : (e.checks?.length ? "Your answers don't yet cover what the ad states." : "The ad states nothing we could check.")}</Help></p>
       {q && <blockquote className="t-meta m-0 border-l-2 pl-2" style={{ borderColor: "var(--line)" }}>“{q}”</blockquote>}
       {checks.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="What the ad states">
           {checks.map((c, i) => <li key={i} className="t-meta"><span className="text-ink-strong">{STATUS[c.status]}</span>{c.essential ? "" : " (nice to have)"}: “{c.quote}”</li>)}
         </ul>
       )}
-      {unchecked && onAbout && <p className="t-meta m-0">Some of this isn't checked because it isn't answered yet. <button type="button" className="linkbtn" onClick={onAbout}>Answer it under About you</button></p>}
+      {unchecked && onAbout && <p className="t-meta m-0"><button type="button" className="linkbtn" onClick={onAbout}>Answer in About you</button></p>}
     </div>
   );
 }

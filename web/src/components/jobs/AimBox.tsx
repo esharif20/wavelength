@@ -1,3 +1,4 @@
+import { Help } from "../bits/Help";
 import { useId, useState } from "react";
 import type { AimChip, AimProposal, SpokePreview } from "../../lib/jobtypes";
 import { TIERS, type TierId } from "../../lib/aim";
@@ -90,14 +91,13 @@ export function AimBox({ propose, onAdd, onAllowRole, allowed }: {
   return (
     <div className="flex flex-col gap-2">
       <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-        <label htmlFor={id} className="t-label">What are you open to?</label>
+        <span className="flex items-center"><label htmlFor={id} className="t-label">Open to</label><Help label="Open to">Say it in a sentence; we propose interests and role types. Nothing is saved until you add it.</Help></span>
         <div className="flex gap-2">
           <textarea id={id} rows={3} maxLength={500} className="field t-body min-w-0 flex-1 resize-none" value={text} disabled={busy}
             placeholder="e.g. AI engineering, open to FDE and data" onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
           <button type="submit" className="btn ghost t-tab self-start" disabled={busy || !text.trim()}>Propose</button>
         </div>
-        <p className="t-meta m-0">Nothing is saved until you add it.</p>
       </form>
       {err && <p className="t-meta text-fault m-0" role="alert">{err}</p>}
       {res && res.chips.length === 0 && res.role_types.length === 0 && <p className="t-meta m-0">No phrases found. Separate them with commas.</p>}
