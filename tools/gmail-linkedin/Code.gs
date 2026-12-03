@@ -197,10 +197,33 @@ function pair_(cfg) {
   });
   var st = res.getResponseCode();
   if (st === 429) throw new Error('Too many pair requests: wait 15 minutes, then run setup again');
+  if (st === 409) throw new Error('This Gmail account is already connected to a script: press Re-pair in Connections, then run setup again');
   if (st === 401 || st === 403) throw new Error('Wavelength does not know this Gmail address: add it in Connections, then run setup again');
   if (st !== 202) throw new Error('Pairing failed (HTTP ' + st + '): run setup again shortly');
-  Logger.log('Pair code %s: approve it in Wavelength (Connections) within 15 minutes', code);
+  Logger.log('Pair code %s · script fingerprint %s: approve it in Wavelength (Connections) within 15 minutes', code, fingerprint_());
   return { pair: code };
+}
+
+/**
+ * Names this copy by the aud of its sign-in token (its Cloud project's OAuth
+ * client): the first 8 base32 characters of sha256(aud), as XXXX-XXXX. The
+ * api shows the same beside the pending request, so the owner approves only
+ * the script they just ran. Logs no part of the token.
+ */
+function fingerprint_() {
+  var part = ScriptApp.getIdentityToken().split('.')[1] || '';
+  while (part.length % 4) part += '=';
+  var aud = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(part)).getDataAsString('UTF-8')).aud;
+  if (Array.isArray(aud)) aud = aud[0];
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(aud || ''), Utilities.Charset.UTF_8);
+  var abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', out = '', bits = 0, n = 0;
+  for (var i = 0; i < bytes.length && out.length < 8; i++) {
+    n = (n << 8) | (bytes[i] & 255);
+    bits += 8;
+    while (bits >= 5 && out.length < 8) { bits -= 5; out += abc[(n >> bits) & 31]; }
+    n &= (1 << bits) - 1;
+  }
+  return out.slice(0, 4) + '-' + out.slice(4);
 }
 
 /** Six digits from a random UUID (Apps Script has no other secure source). */

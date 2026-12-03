@@ -45,10 +45,11 @@ Script Property `MAIL_MODE`:
 2. Open the "Make a copy" link while signed in to that Gmail account.
 3. Open setup: select `setup` and press Run, then Allow. `setup` sets
    `MAIL_MODE` to `dry`, makes the 15-minute trigger and logs one line:
-   `Pair code 482193: approve it in Wavelength (Connections) within 15 minutes`.
-4. Back in Connections the account says a script wants to connect. Type the
-   code from the log there. Until you do, every call from the script is
-   refused.
+   `Pair code 482193 · script fingerprint VLHJ-LDTB: approve it in Wavelength (Connections) within 15 minutes`.
+4. Back in Connections the account says a script wants to connect and shows
+   its fingerprint. Only if it matches the one in your log, and you just
+   pressed Run, type the code there. Until you do, every call from the
+   script is refused. Never type a code a website or a message gave you.
 
 There is no key to copy. Each call sends the script's Google ID token
 (`ScriptApp.getIdentityToken()`, as `Authorization: Bearer`). The api checks
@@ -57,10 +58,14 @@ verified and matches the address you typed in step 1 (on exactly one
 profile). The token's `aud` is the OAuth client of that copy's Cloud project,
 and every copy has its own. Step 4 binds that `aud` to the account, so only
 the copy you approved works, not another script signed in to the same Gmail.
-Running setup again in another copy and approving its code moves the account
-to that copy. The code is stored only as a hash, lasts 15 minutes and allows
+A connected account ignores new requests: to move it to another copy, press
+Re-pair in Connections first (it stays open 15 minutes), run setup in the new
+copy and approve its code. The fingerprint is the first 8 base32 characters of
+sha256 of the `aud`. The code is stored only as a hash, lasts 15 minutes and allows
 five wrong tries; a script may ask five times in 15 minutes. Deleting an
-account in Connections stops its copy at once and frees the address.
+account in Connections stops its copy at once and frees the address. An
+address added but not connected within a day is free for another profile to
+add.
 
 No Cloud project needs linking. The api's `MAIL_SCRIPT_CLIENT_IDS` is an
 optional extra allowlist of `aud` values; unset, any copy may ask to pair.

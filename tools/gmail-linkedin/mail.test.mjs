@@ -1,6 +1,7 @@
 // Recruiting mail (JR-70) and setup, against fake Gmail, UrlFetchApp,
 // ScriptApp and Script Properties. All mail here is synthetic.
 // node --test tools/gmail-linkedin/mail.test.mjs
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -74,6 +75,10 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
     Utilities: {
       base64DecodeWebSafe: (s) => Buffer.from(s, "base64url"),
       getUuid: () => "9f1c2b7e-0d4a-4c3e-8b1f-6a2d5e7c9b10",
+      // Apps Script gives signed bytes.
+      computeDigest: (_alg, text) => Array.from(createHash("sha256").update(text, "utf8").digest(), (b) => (b > 127 ? b - 256 : b)),
+      DigestAlgorithm: { SHA_256: "SHA_256" },
+      Charset: { UTF_8: "UTF-8" },
       newBlob: (b) => ({ getDataAsString: () => Buffer.from(b).toString("utf8") }),
     },
     Logger: { log: (f, ...a) => calls.logs.push(a.reduce((s, x) => s.replace("%s", String(x)), f)) },
@@ -236,7 +241,8 @@ test("live mode resends the mails the api lists as not read yet", () => {
 
 // Option A, keyless: the script proves which Gmail account it runs in with
 // its Google ID token; there is no token to paste.
-const ID = "eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6Im93bmVyQGdtYWlsLmNvbSJ9.c2ln";
+// An ID token whose aud the api fingerprints as VLHJ-LDTB (api test TestPendingPairingShowsTheScriptFingerprint).
+const ID = "eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6Im93bmVyQGdtYWlsLmNvbSIsImF1ZCI6ImNvcHktYS5hcHBzLmdvb2dsZXVzZXJjb250ZW50LmNvbSJ9.c2ln";
 const keyless = { WAVELENGTH_API: "https://api.example.invalid", MAIL_MODE: "live" };
 
 test("keyless: every call sends the Google ID token as Bearer and no token header", () => {
@@ -260,7 +266,8 @@ test("keyless setup asks to pair: logs only a 6-digit code and sends it with the
   assert.equal(calls.pairs.length, 1);
   const code = calls.pairs[0].code;
   assert.match(code, /^[0-9]{6}$/);
-  assert.deepEqual(calls.logs, ["Pair code " + code + ": approve it in Wavelength (Connections) within 15 minutes"]);
+  // The fingerprint lets the owner tell this script's request from a phish.
+  assert.deepEqual(calls.logs, ["Pair code " + code + " · script fingerprint VLHJ-LDTB: approve it in Wavelength (Connections) within 15 minutes"]);
   // Only the pair request: nothing is read or sent before the owner approves.
   assert.equal(calls.all.length, 1);
   assert.match(calls.all[0].url, /\/email-ingest\/pair$/);
@@ -272,6 +279,7 @@ test("keyless setup asks to pair: logs only a 6-digit code and sends it with the
 test("pair refused: setup says to add the address in Connections first", () => {
   assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 401 }).ctx.setup(), /Connections/);
   assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 429 }).ctx.setup(), /15 minutes/);
+  assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 409 }).ctx.setup(), /Re-pair/);
 });
 
 test("a token setup still runs at once and does not pair", () => {

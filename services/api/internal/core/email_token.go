@@ -66,11 +66,9 @@ func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address strin
 		// One address, one owner: email_addresses/{addr} is taken in a
 		// transaction, so two profiles cannot both add it.
 		if p, err := s.Store.GetProfile(ctx, uid); err == nil && slices.Contains(p.EmailIngestAddresses, addr) {
-			return acct, "", errf("conflict", "%s is already connected", addr)
+			return acct, "", errAddressHere
 		}
-		if err := s.Store.ClaimEmailAddress(ctx, addr, uid); errors.Is(err, store.ErrExists) {
-			return acct, "", errf("conflict", "that Gmail address is connected to another profile")
-		} else if err != nil {
+		if err := s.takeAddress(ctx, uid, addr); err != nil {
 			return acct, "", err
 		}
 	}
@@ -85,7 +83,7 @@ func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address strin
 		for _, a := range p.EmailAccounts {
 			if addr != "" && a.Address == addr {
 				had = true
-				return errf("conflict", "%s is already connected", addr)
+				return errAddressHere
 			}
 		}
 		id, err := randomHex(6)
@@ -104,7 +102,7 @@ func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address strin
 	})
 	if err != nil && addr != "" && !had {
 		// The address was not this profile's before: give the claim back.
-		_ = s.Store.ReleaseEmailAddress(ctx, addr, uid)
+		_ = s.release(ctx, addr, uid)
 	}
 	return acct, token, err
 }
@@ -328,6 +326,11 @@ func (s *Service) PairEmailScript(ctx context.Context, authorization, code strin
 		if b == nil || b.Address != c.Email {
 			return errScriptRefused
 		}
+		// A working binding is not replaced by whoever asks: a paired account
+		// takes asks only while the owner has Re-pair open.
+		if b.BoundAud != "" && (b.RepairUntil == nil || !now.Before(*b.RepairUntil)) {
+			return errf("conflict", "this Gmail account is already connected: press Re-pair in Connections, then run setup again")
+		}
 		if now.Sub(b.PairWindow) > PairWindow {
 			b.PairWindow, b.PairAsks = now, 0
 		}
@@ -335,7 +338,7 @@ func (s *Service) PairEmailScript(ctx context.Context, authorization, code strin
 			return errf("rate_limited", "too many pair requests; wait 15 minutes")
 		}
 		b.PairAsks++
-		b.Pairing = &store.Pairing{Aud: c.Audience, CodeHash: pairHash(b.ID, code), ExpiresAt: expires}
+		b.Pairing = &store.Pairing{Aud: c.Audience, CodeHash: pairHash(b.ID, code), ExpiresAt: expires, Fingerprint: googleid.Fingerprint(c.Audience)}
 		return nil
 	})
 	return expires, err
@@ -358,7 +361,7 @@ func (s *Service) ApproveEmailPair(ctx context.Context, uid, id, code string) (s
 			return errf("not_found", "no script is waiting to connect, or it waited over 15 minutes: run setup again")
 		}
 		if subtle.ConstantTimeCompare([]byte(pg.CodeHash), []byte(pairHash(a.ID, strings.TrimSpace(code)))) == 1 {
-			a.BoundAud, a.PairedAt, a.Pairing = pg.Aud, &now, nil
+			a.BoundAud, a.PairedAt, a.Pairing, a.RepairUntil = pg.Aud, &now, nil, nil
 			out = *a
 			return nil
 		}
@@ -377,6 +380,180 @@ func (s *Service) ApproveEmailPair(ctx context.Context, uid, id, code string) (s
 		return out, err
 	}
 	return out, outcome
+}
+
+// RepairEmailAccount is the owner pressing Re-pair: for PairWindow the
+// paired account takes a new script's ask (approving its code moves the
+// account to it); the current script keeps working until then.
+func (s *Service) RepairEmailAccount(ctx context.Context, uid, id string) (store.EmailAccount, error) {
+	var out store.EmailAccount
+	err := s.editEmailAccounts(ctx, uid, func(p *store.Profile) error {
+		a := findAccount(p, id)
+		if a == nil {
+			return errf("not_found", "no such Gmail account")
+		}
+		if a.Address == "" {
+			return errf("invalid", "only an account added by address pairs; rotate its token instead")
+		}
+		until := s.now().UTC().Add(PairWindow)
+		a.RepairUntil = &until
+		out = *a
+		return nil
+	})
+	return out, err
+}
+
+var errAddressHere = errf("conflict", "that Gmail address is already connected here")
+
+// Claim rules: a claim no profile lists (its release failed) is free after
+// orphanGrace (Add claims just before it writes the profile); an address
+// added but never paired is free to another profile after unpairedTTL.
+const (
+	orphanGrace = 5 * time.Minute
+	unpairedTTL = 24 * time.Hour
+)
+
+// takeAddress claims addr for uid, freeing an orphan or stale claim, and
+// refuses when another profile holds it for real (listed, with or without
+// a claim, paired or under a day old).
+func (s *Service) takeAddress(ctx context.Context, uid, addr string) error {
+	taken := errf("conflict", "that Gmail address is connected to another profile")
+	ps, err := s.Store.ProfilesByEmailAddress(ctx, addr)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if p.UID == uid {
+			continue
+		}
+		if !s.stale(p, addr) {
+			return taken
+		}
+		if err := s.dropStale(ctx, p.UID, addr); err != nil {
+			return err
+		}
+	}
+	now := s.now().UTC()
+	err = s.Store.ClaimEmailAddress(ctx, addr, uid, now)
+	if !errors.Is(err, store.ErrExists) {
+		return err
+	}
+	c, err := s.Store.EmailAddressClaim(ctx, addr)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err == nil {
+		holder, err := s.Store.GetProfile(ctx, c.UID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		lists := err == nil && holder.Status != store.ProfileDeleting && slices.Contains(holder.EmailIngestAddresses, addr)
+		switch {
+		case !lists && now.Sub(c.At) > orphanGrace:
+			if err := s.release(ctx, addr, c.UID); err != nil {
+				return err
+			}
+		case lists && s.stale(holder, addr):
+			if err := s.dropStale(ctx, c.UID, addr); err != nil {
+				return err
+			}
+		default:
+			return taken
+		}
+	}
+	if err := s.Store.ClaimEmailAddress(ctx, addr, uid, now); errors.Is(err, store.ErrExists) {
+		return taken
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// stale: p's account at addr was never paired and is over a day old.
+func (s *Service) stale(p store.Profile, addr string) bool {
+	for _, a := range p.EmailAccounts {
+		if a.Address == addr {
+			return a.BoundAud == "" && s.now().Sub(a.CreatedAt) > unpairedTTL
+		}
+	}
+	return false
+}
+
+// dropStale removes a stale unpaired account from its profile, which also
+// releases the claim; checked again under that profile's lock.
+func (s *Service) dropStale(ctx context.Context, uid, addr string) error {
+	err := s.editEmailAccounts(ctx, uid, func(p *store.Profile) error {
+		if !s.stale(*p, addr) {
+			return errf("conflict", "that Gmail address is connected to another profile")
+		}
+		kept := p.EmailAccounts[:0]
+		for _, a := range p.EmailAccounts {
+			if a.Address != addr {
+				kept = append(kept, a)
+			}
+		}
+		p.EmailAccounts = kept
+		if len(kept) > 0 && !hasCalendar(kept) {
+			kept[0].Calendar = true
+		}
+		return nil
+	})
+	var ce *Error
+	if errors.As(err, &ce) && ce.Code == "not_found" {
+		return s.release(ctx, addr, uid)
+	}
+	return err
+}
+
+// release gives up uid's claim on addr, tried three times: a claim left
+// behind would block the address (until orphanGrace frees it).
+func (s *Service) release(ctx context.Context, addr, uid string) error {
+	var err error
+	for i := range 3 {
+		if err = s.Store.ReleaseEmailAddress(ctx, addr, uid); err == nil {
+			return nil
+		}
+		if i < 2 {
+			time.Sleep(time.Duration(i+1) * 20 * time.Millisecond)
+		}
+	}
+	slog.Warn("mail address claim not released; it frees itself once unlisted", "err", err)
+	return err
+}
+
+// BackfillEmailClaims claims every listed address that has no claim (ones
+// added before claims existed). Run at start-up; safe to run again.
+func (s *Service) BackfillEmailClaims(ctx context.Context) (int, error) {
+	ps, err := s.Store.ProfilesWithEmailAccounts(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, p := range ps {
+		for _, a := range p.EmailAccounts {
+			if a.Address == "" {
+				continue
+			}
+			if _, err := s.Store.EmailAddressClaim(ctx, a.Address); err == nil {
+				continue
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return n, err
+			}
+			at := a.CreatedAt
+			if at.IsZero() {
+				at = s.now().UTC()
+			}
+			switch err := s.Store.ClaimEmailAddress(ctx, a.Address, p.UID, at); {
+			case err == nil:
+				n++
+			case errors.Is(err, store.ErrExists):
+				slog.Warn("mail address listed on two profiles; the second is refused until one is removed")
+			default:
+				return n, err
+			}
+		}
+	}
+	return n, nil
 }
 
 func pairHash(accountID, code string) string {
@@ -434,7 +611,7 @@ func (s *Service) scriptAccount(ctx context.Context, c googleid.Claims) (store.P
 	owner, err := s.Store.EmailAddressOwner(ctx, c.Email)
 	if errors.Is(err, store.ErrNotFound) {
 		// Added before claims existed: claim it now, or refuse on a race.
-		if err := s.Store.ClaimEmailAddress(ctx, c.Email, p.UID); err != nil {
+		if err := s.Store.ClaimEmailAddress(ctx, c.Email, p.UID, s.now().UTC()); err != nil {
 			return p, nil, errScriptRefused
 		}
 		owner = p.UID
@@ -558,7 +735,7 @@ func (s *Service) editEmailAccounts(ctx context.Context, uid string, f func(*sto
 	// An address no account holds any more is free for its next owner.
 	for _, a := range before {
 		if !slices.Contains(p.EmailIngestAddresses, a) {
-			if err := s.Store.ReleaseEmailAddress(ctx, a, uid); err != nil {
+			if err := s.release(ctx, a, uid); err != nil {
 				return err
 			}
 		}

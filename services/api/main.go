@@ -234,6 +234,17 @@ func main() {
 	// optional extra allowlist of auds (comma-separated); unset, any aud
 	// may ask to pair.
 	svc.IDTokens = &googleid.Verifier{Audiences: splitList(os.Getenv("MAIL_SCRIPT_CLIENT_IDS")), HTTP: &http.Client{Timeout: 10 * time.Second}}
+	// Gmail addresses added before email_addresses claims existed get one,
+	// so add's uniqueness check covers them. Off the start-up path.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if n, err := svc.BackfillEmailClaims(ctx); err != nil {
+			slog.Warn("mail address claim backfill failed; next start retries", "err", err)
+		} else if n > 0 {
+			slog.Info("mail address claims backfilled", "count", n)
+		}
+	}()
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
 	if tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {
