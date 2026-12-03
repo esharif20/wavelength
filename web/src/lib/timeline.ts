@@ -27,7 +27,7 @@ const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
  * table says so (startAssumed). A missing hop drops its segment; no timing is invented.
  */
 export function buildTimeline(d: Delivery): { segments: Segment[]; totalMs: number } {
-  const t0 = ms(d.hops.published);
+  const t0 = ms(d.hops?.published);
   const at = (iso?: string) => ms(iso) - t0;
   const segs: Segment[] = [];
   const push = (s: Omit<Segment, "possibleColdStart" | "status"> & { status?: string }) => {
@@ -35,16 +35,16 @@ export function buildTimeline(d: Delivery): { segments: Segment[]; totalMs: numb
     segs.push({ status: "ok", possibleColdStart: s.durMs >= COLD_START_MS, ...s });
   };
 
-  push({ id: "embed", from: "ingest", to: "embedder", label: "events.raw → embedded", startMs: 0, durMs: at(d.hops.embedded) });
-  push({ id: "route", from: "embedder", to: "router", label: "events.embedded → routed", startMs: at(d.hops.embedded), durMs: at(d.hops.routed) - at(d.hops.embedded) });
-  d.route.calls.forEach((c, i) =>
+  push({ id: "embed", from: "ingest", to: "embedder", label: "events.raw → embedded", startMs: 0, durMs: at(d.hops?.embedded) });
+  push({ id: "route", from: "embedder", to: "router", label: "events.embedded → routed", startMs: at(d.hops?.embedded), durMs: at(d.hops?.routed) - at(d.hops?.embedded) });
+  (d.route?.calls ?? []).forEach((c, i) =>
     push({
       id: `call-${i}`, from: "router", to: c.worker,
-      label: `Match shards ${c.shards.join(",")}`,
-      startMs: at(d.hops.routed), durMs: c.latency_us / 1000, status: c.status, startAssumed: true,
+      label: `Match shards ${(c.shards ?? []).join(",")}`,
+      startMs: at(d.hops?.routed), durMs: c.latency_us / 1000, status: c.status, startAssumed: true,
     }),
   );
-  push({ id: "deliver", from: "router", to: "api", label: "matches → delivered", startMs: at(d.hops.matched), durMs: at(d.hops.delivered) - at(d.hops.matched) });
+  push({ id: "deliver", from: "router", to: "api", label: "matches → delivered", startMs: at(d.hops?.matched), durMs: at(d.hops?.delivered) - at(d.hops?.matched) });
 
   const totalMs = segs.reduce((m, s) => Math.max(m, s.startMs + s.durMs), 0);
   return { segments: segs, totalMs };
