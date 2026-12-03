@@ -41,6 +41,9 @@ type Job struct {
 	// Stated are the ad's stated requirements (JR-60), small enough for
 	// the day packs.
 	Stated []verdict.Stated `json:"stated,omitempty"`
+	// Location is where the ad says the job is (nil when unknown); search
+	// matches place words against it. Country stays in Attrs.
+	Location *Location `json:"location,omitempty"`
 	// Pay is the ad's stated pay, nil when it states none (JR-59: sort and
 	// a "pay not stated" label only; never estimated).
 	Pay *Pay `json:"pay,omitempty"`
@@ -48,6 +51,12 @@ type Job struct {
 	// (fullTextName) and never into the job object or a pack, so the
 	// in-memory archive stays the size it was.
 	FullText string `json:"-"`
+}
+
+// Location is a posting's place as ingest parsed it.
+type Location struct {
+	City string `json:"city,omitempty"`
+	Raw  string `json:"raw,omitempty"`
 }
 
 // Pay is a stated pay range. Period is year|month|day|hour, "" when the
@@ -528,6 +537,9 @@ func mergeJobs(base, more []Job) []Job {
 			continue
 		}
 		prev.PublishedAt, prev.Company = j.PublishedAt, j.Company
+		if j.Location != nil {
+			prev.Location = j.Location
+		}
 		latest[j.EventID] = prev
 	}
 	out := make([]Job, 0, len(latest))
