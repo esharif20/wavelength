@@ -38,6 +38,13 @@ type Subscription struct {
 	// Spokes are the profile's own steering directions (JR-49), steered
 	// with like curated Concepts; their weights share Weights.
 	Spokes []Spoke `firestore:"spokes,omitempty" json:"-"`
+	// Recent marks a search the owner ran, remembered as a lightweight job
+	// subscription (JR-66): no notifications, at most a few per owner,
+	// gone at ExpiresAt unless used again. LastSeenAt is when the owner
+	// last read what arrived for it.
+	Recent     bool       `firestore:"recent,omitempty" json:"recent,omitempty"`
+	ExpiresAt  *time.Time `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+	LastSeenAt *time.Time `firestore:"last_seen_at,omitempty" json:"last_seen_at,omitempty"`
 }
 
 // Spoke is one own spoke: the owner's phrase, embedded and contrasted
