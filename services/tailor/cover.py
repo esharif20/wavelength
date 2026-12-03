@@ -6,9 +6,15 @@ Dials (warmth, technical, length, each 0..1) are fixed for one stream. A dial ch
 stream: the client closes this one, which stops generation of text it never showed, and sends
 the text it did show as `prefix`; the note continues from there.
 
-Events: chunk {text, para} (1-2 whole sentences, written ahead of display), check {para,
-sentences[]} after each paragraph, then one of done {text, dials, checks, model} or error
-{code, message}.
+Events: chunk {text, para} (1-2 whole sentences, written ahead of display), draws {para,
+start, sentences[{text, bullet_id, bullet, score}]} for those sentences once embedded, check
+{para, sentences[]} after each paragraph, then one of done {text, dials, checks, model} or
+error {code, message}.
+
+"Draws on" (JR-68b) uses our embedder, never Gemini: each finished sentence is embedded and
+compared with the owner's stored CV bullet vectors; the closest bullet is named if its cosine
+is at least DRAWS_THRESHOLD, else bullet_id is null (a soft warning in the writer). It runs on
+a worker thread so the text never waits for it; its events go out at the next chunk.
 """
 from __future__ import annotations
 
@@ -16,12 +22,14 @@ import hashlib
 import json
 import logging
 import re
+import struct
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Iterator
 
 import cvparse
 from deps import BudgetExceeded
 from llm import LLMError
-from tailoring import Deps, doc_id, screen_job
+from tailoring import DRAWS_THRESHOLD, Deps, _cos, doc_id, screen_job
 
 log = logging.getLogger("tailor.cover")
 
@@ -143,6 +151,37 @@ class Note:
         # Checks from earlier streams of this note, by sentence: a dial change must not pay
         # again for paragraphs already checked.
         self.known: dict[str, dict] = dict(t.get("cover_checks") or {})
+        self._profile_bullets = [b for b in profile.get("bullets") or []]
+        self._vecs: list[tuple[str, str, list[float]]] | None = None
+
+    def bullet_vectors(self) -> list[tuple[str, str, list[float]]]:
+        """(id, text, vector) per CV bullet: the vectors the api stored at upload
+        (private/{uid}/bullets.f32, one float32 row per profile bullet, in order), or, if that
+        file is missing or does not line up, one embedder call over the bullet texts."""
+        if self._vecs is None:
+            bs = self._profile_bullets
+            rows: list[list[float]] = []
+            raw = self.d.blob.get(f"private/{self.uid}/bullets.f32") if bs else None
+            if raw and len(raw) % (4 * len(bs)) == 0:
+                dim = len(raw) // 4 // len(bs)
+                flat = struct.unpack(f"<{len(raw) // 4}f", raw)
+                rows = [list(flat[i * dim:(i + 1) * dim]) for i in range(len(bs))]
+            if len(rows) != len(bs):
+                rows = self.d.embedder.embed([str(b.get("text") or "") for b in bs]) if bs else []
+            self._vecs = [(str(b.get("id") or ""), str(b.get("text") or ""), v)
+                          for b, v in zip(bs, rows) if b.get("text")]
+        return self._vecs
+
+    def draws_on(self, sents: list[str]) -> list[dict]:
+        """The CV bullet each sentence is closest to, if close enough to say it draws on it."""
+        bv = self.bullet_vectors()
+        out = []
+        for s, v in zip(sents, self.d.embedder.embed(sents) if bv and sents else []):
+            i, text, score = max(((i, t, _cos(v, w)) for i, t, w in bv), key=lambda x: x[2])
+            hit = score >= DRAWS_THRESHOLD
+            out.append({"text": s, "bullet_id": i if hit else None, "bullet": text if hit else None,
+                        "score": round(score, 3)})
+        return out
 
     def _data(self) -> dict:
         return {"job": {"title": self.job.get("title", ""), "company": self.job.get("company", ""),
@@ -218,6 +257,20 @@ def stream(note: Note) -> Iterator[str]:
     first = next(pieces, "")  # raises here, before any event, if the model is unavailable
     lead = " " if continuing and not note.prefix[-1:].isspace() else ""
     written: list[str] = []
+    # One worker: draws lookups queue behind each other and never hold up the text.
+    pool = ThreadPoolExecutor(max_workers=1)
+    pending: list[tuple[int, int, Future]] = []
+
+    def draws(wait: bool = False):
+        while pending and (wait or pending[0][2].done()):
+            p, start, f = pending.pop(0)
+            try:
+                got = f.result()
+            except Exception as e:  # the highlight is optional: a failed lookup just shows none
+                log.warning("cover draws %s__%s: %s", note.uid, note.event_id, type(e).__name__)
+                continue
+            if got:
+                yield _sse("draws", {"para": p, "start": start, "sentences": got})
     try:
         # Paragraphs from the prefix whose check an earlier, cancelled stream never got to.
         for i, p in enumerate(finished):
@@ -236,6 +289,8 @@ def stream(note: Note) -> Iterator[str]:
                     lead = ""
                     written.append(text)
                     yield _sse("chunk", {"text": text, "para": para})
+                    pending.append((para, len(current) - len(batch), pool.submit(note.draws_on, batch)))
+                    yield from draws()
                     batch = []
                 if end:
                     yield _sse("check", {"para": para, "sentences": note.check(current)})
@@ -248,12 +303,14 @@ def stream(note: Note) -> Iterator[str]:
             yield from emit(ready)
         ready, rest = split_ready(buf.rstrip() + "\n\nX")
         yield from emit([(s, True) for s, _ in ready])
+        yield from draws(wait=True)
     except LLMError as e:
         yield _sse("error", {"code": "error", "message": "the model stopped part-way; try again"})
         log.warning("cover %s__%s: %s", note.uid, note.event_id, e)
         return
     finally:
         pieces.close()
+        pool.shutdown(wait=False, cancel_futures=True)
 
     text = (note.prefix + "".join(written)).strip()
     checks = [{**note.known.get(key(s), {"supported": False, "unsupported": ["not checked"]}), "text": s}

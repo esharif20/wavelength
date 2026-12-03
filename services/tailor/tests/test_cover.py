@@ -256,3 +256,89 @@ def test_pasted_letter_check_outage_is_503(env):
         assert r.status_code == 503 and r.json()["code"] == "model_unavailable"
     finally:
         appmod.app.dependency_overrides.clear()
+
+
+# --- JR-68b: "draws on" highlights
+
+
+@pytest.fixture(autouse=False)
+def bag_threshold(monkeypatch):
+    # DRAWS_THRESHOLD is measured on bge-small; the bag-of-words fake scores paraphrases lower.
+    monkeypatch.setattr(cover, "DRAWS_THRESHOLD", 0.45)
+
+
+def test_each_finished_sentence_names_the_cv_bullet_it_draws_on(env, bag_threshold):
+    ev = run(env, StreamLLM(NOTE))
+    got = [s for n, d in ev if n == "draws" for s in d["sentences"]]
+    by = {s["text"]: s for s in got}
+    assert len(got) == 5  # every sentence, once
+    payments = by["My service reconciled 2k card payments per second, e.g. with exactly-once writes."]
+    assert payments["bullet"].startswith("Built a Go service") and payments["score"] >= cover.DRAWS_THRESHOLD
+    assert by["I cut ledger p99 by 38% with Redis."]["bullet"].startswith("Cut p99 latency")
+    # A sentence no bullet supports gets no bullet: the writer shows a soft warning instead.
+    assert by["I would welcome a chat."]["bullet_id"] is None
+    # Each draws event says where its sentences sit, as the check events do.
+    first = next(d for n, d in ev if n == "draws")
+    assert first["para"] == 0 and first["start"] == 0
+    assert next(i for i, (n, _) in enumerate(ev) if n == "draws") > next(i for i, (n, _) in enumerate(ev) if n == "chunk")
+
+
+def test_a_slow_embedder_never_holds_up_the_text(env):
+    import threading
+
+    gate = threading.Event()
+    inner = env.embedder
+
+    class Slow:
+        def embed(self, texts):
+            gate.wait(2)
+            return inner.embed(texts)
+
+    env.embedder = Slow()
+    env.cover_llm = deps.Budgeted(StreamLLM(NOTE), env.store, 100, name="cover")
+    it = cover.stream(cover.Note(env, UID, EID, {}, ""))
+    seen = []
+    for raw in it:
+        seen.append(raw.split("\n", 1)[0])
+        if seen.count("event: chunk") == 3:
+            break
+    # Three chunks out while every embed call is still blocked.
+    assert "event: draws" not in seen
+    gate.set()
+    rest = [raw.split("\n", 1)[0] for raw in it]
+    assert "event: draws" in rest and rest[-1] == "event: done"
+
+
+def test_stored_bullet_vectors_are_used_and_a_mismatch_falls_back(env, bag_threshold):
+    import struct
+
+    calls = []
+    inner = env.embedder
+
+    class Counting:
+        def embed(self, texts):
+            calls.append(len(texts))
+            return inner.embed(texts)
+
+    env.embedder = Counting()
+    bullets = env.store.get_profile(UID)["bullets"]
+    rows = inner.embed([b["text"] for b in bullets])
+    env.blob.objs[f"private/{UID}/bullets.f32"] = struct.pack(f"<{len(rows) * len(rows[0])}f", *[x for r in rows for x in r])
+    note = cover.Note(env, UID, EID, {}, "")
+    assert note.draws_on(["I cut ledger p99 by 38% with Redis."])[0]["bullet"].startswith("Cut p99")
+    assert calls == [1]  # only the sentence was embedded
+    env.blob.objs[f"private/{UID}/bullets.f32"] = b"\0" * 12
+    calls.clear()
+    note = cover.Note(env, UID, EID, {}, "")
+    note.draws_on(["x"])
+    assert calls == [len(bullets), 1]
+
+
+def test_an_embedder_outage_drops_highlights_not_the_note(env):
+    class Down:
+        def embed(self, texts):
+            raise RuntimeError("embedder down")
+
+    env.embedder = Down()
+    ev = run(env, StreamLLM(NOTE))
+    assert ev[-1][0] == "done" and not [n for n, _ in ev if n == "draws"]

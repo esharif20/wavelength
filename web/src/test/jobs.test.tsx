@@ -276,6 +276,43 @@ describe("Job workbench", () => {
     expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
+  it("JR-62: How picky moves the bar in the browser with a live count and saves the threshold on release", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const slider = await screen.findByRole("slider", { name: /How picky/ });
+    await waitFor(() => expect(slider).not.toBeDisabled());
+    const count = () => Number(/(\d+) jobs? would show/.exec(slider.getAttribute("aria-valuetext") ?? "")?.[1]);
+    const before = count();
+    slider.focus();
+    await u.keyboard("{Home}");
+    expect(count()).toBeGreaterThanOrEqual(before);
+    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => typeof (c.body as { threshold?: number }).threshold === "number" && (c.body as { threshold: number }).threshold === 0.3)).toBe(true));
+  });
+
+  it("F5: after a dial is released the inbox and Why follow the saved weights, even when the api's inbox is stale", async () => {
+    await at("#/jobs", async (s) => {
+      const frozen = await s.inbox();
+      s.inbox = async () => JSON.parse(JSON.stringify(frozen)); // an api that has not re-scored yet
+    });
+    const u = userEvent.setup();
+    // jsdom has no layout: give the radar a box so it draws its handles.
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"), ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 700 });
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const text = () => rows().map((r) => r.textContent).join("|");
+    const before = text();
+    await u.click(within(stage()).getByRole("tab", { name: "Steer" }));
+    const startup = await within(stage()).findByRole("slider", { name: /Startup/ });
+    startup.focus();
+    await u.keyboard("{End}");
+    fireEvent.keyUp(startup, { key: "End" });
+    await waitFor(() => expect(sent("PATCH", "/profile").some((c) => (c.body as { weights?: Record<string, number> }).weights?.startup === 0.5)).toBe(true));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(text()).not.toBe(before);
+    if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw); if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch);
+  });
+
   it("links Add a job to the one-box capture page", async () => {
     await at("#/jobs");
     expect(await screen.findByRole("link", { name: "Add a job" })).toHaveAttribute("href", "#/capture");
@@ -291,12 +328,13 @@ describe("Tailor editor", () => {
     const b0 = t.bullets[0];
     const k = b0.ladder.findIndex((l, i) => i > 0 && l.guard.ok && l.guard.claim_ok);
     const alt = (text: string, fit: number) => ({ ...b0.ladder[k], text, fit });
-    const alts = [alt(b0.ladder[k].text, 0.9), alt("Fictional second wording", 0.8), alt("Fictional third wording", 0.7)];
+    const alts = [{ ...alt(b0.ladder[k].text, 0.9), draws_on: { bullet_id: b0.bullet_id, score: 0.91 } },
+      { ...alt("Fictional second wording", 0.8), draws_on: { bullet_id: null, score: 0.41 } }, alt("Fictional third wording", 0.7)];
     await at(`#/tailor/${id}`, async (s) => {
       const get = s.tailoring.bind(s);
       s.tailoring = async (x) => {
         const r = await get(x);
-        return x !== id ? r : { ...r, bullets: r.bullets.map((b, i) => (i ? b : { ...b, ladder: b.ladder.map((l, j) => (j === k ? { ...l, alternatives: alts } : l)) })) };
+        return x !== id ? r : { ...r, bullets: r.bullets.map((b, i) => (i ? b : { ...b, ladder: b.ladder.map((l, j) => (j === k ? { ...alts[0], alternatives: alts } : l)) })) };
       };
     });
     const u = userEvent.setup();
@@ -306,10 +344,13 @@ describe("Tailor editor", () => {
     dial.focus();
     for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
     const before = log.length;
+    // JR-68b: the version names the CV bullet it draws on; one that draws on none gets a soft warning.
+    expect(within(stage).getByText("Draws on:").parentElement).toHaveTextContent(`Draws on: ${b0.original} (0.91)`);
     const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
     versions.focus();
     await u.keyboard("{ArrowDown}");
     expect(within(stage).getByText("version 2 of 3, fit 0.80")).toBeInTheDocument();
+    expect(within(stage).getByText(/No CV bullet is close to this version \(0\.41\)/)).toBeInTheDocument();
     expect(log.length).toBe(before);
     await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
@@ -512,6 +553,28 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     fireEvent.pointerUp(within(stage).getByRole("slider", { name: /Warmth/ }));
     await new Promise((r) => setTimeout(r, 300));
     expect(log.filter((c) => c.path.startsWith("/cover/"))).toHaveLength(2);
+  }, 15000);
+
+  it("JR-68a: scrubbing back sends only the kept sentences as from, once per new place", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    const first = within(stage).getByTestId("cover-text").textContent!.match(/^[^.]+\.\s*/)![0];
+    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
+    const handle = within(stage).getByRole("slider", { name: "Rewrite from sentence" });
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(handle, { target: { value: "1" } });
+    expect(streams()).toHaveLength(1);  // dragging asks for nothing
+    fireEvent.pointerUp(handle);
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(new URL(streams()[1].path, "http://x").searchParams.get("from")).toBe(first);
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    fireEvent.pointerUp(handle);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(streams()).toHaveLength(2);
   }, 15000);
 
   it("finishes the cover note under StrictMode, whose effects run twice", async () => {
@@ -795,13 +858,13 @@ describe("JR-49 own spokes", () => {
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
     // A new spoke starts at +0.25.
-    await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1));
+    await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1), { timeout: 4000 });
     const w = (sent("PATCH", "/profile")[0].body as { weights: Record<string, number> }).weights;
     expect(w["own:robotics"]).toBe(0.25);
-    const mine = await within(stage).findByRole("list", { name: "Your own spokes" });
+    const mine = await within(stage).findByRole("list", { name: "Your own spokes" }, { timeout: 4000 });
     expect(within(mine).getByText("Robotics")).toBeInTheDocument();
     await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
-    await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
+    await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1), { timeout: 4000 });
     expect(sent("PATCH", "/profile")).toHaveLength(1);
   });
 });

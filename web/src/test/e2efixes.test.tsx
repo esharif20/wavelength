@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { normActivity, normInbox, normProfile, normSearch } from "../lib/jobsapi";
+import { TECH_DIALS, partName } from "../lib/jobtypes";
+import type { Inbox, InboxItem, Profile, SearchResult } from "../lib/jobtypes";
+import techJson from "../../../radars/tech.json";
+import { createSampleStore } from "../lib/jobstore";
+
+describe("F1: dial ids are the api's (radars/tech.json)", () => {
+  it("the web's tech dials use exactly the radar's ids", () => {
+    const ids = (techJson as unknown as { concepts?: { id: string }[] }).concepts?.map((c) => c.id);
+    expect(TECH_DIALS.map((d) => d.id)).toEqual(ids);
+    expect(partName("platform")).toBe("Infra and platform");
+    expect(partName("ml_ai")).toBe("ML and AI");
+  });
+  it("maps an owner's saved legacy ids once, keeping a newer value if both exist", () => {
+    const p = normProfile({ weights: { infra: 0.2, ml: -0.1, startup: 0.3 }, bullets: [], skills: [], locations: [] } as unknown as Profile);
+    expect(p.weights).toEqual({ platform: 0.2, ml_ai: -0.1, startup: 0.3 });
+    expect(normProfile({ weights: { infra: 0.2, platform: 0.4 }, bullets: [], skills: [], locations: [] } as unknown as Profile).weights).toEqual({ platform: 0.4 });
+  });
+  it("the sample store speaks the api's ids too", async () => {
+    const s = createSampleStore();
+    const i = await s.inbox();
+    expect(i.spoke_ids).toEqual(expect.arrayContaining(["platform", "ml_ai"]));
+    expect(i.spoke_ids).not.toContain("infra");
+  });
+});
+
+describe("F3: event.company is a string from the api", () => {
+  const ev = { title: "T", company: "Wise", source: "workable", published_at: "2026-12-01T10:00:00Z" };
+  it("normInbox, normSearch and normActivity give the views {id, name} for a string, and keep an object", () => {
+    const item = { event_id: "a", contributions: {}, event: ev, score: 1, threshold: 0.5 } as unknown as InboxItem;
+    const inb = normInbox({ top: [item], below: { count: 0, items: [] } } as unknown as Inbox);
+    expect(inb.top[0].event.company).toEqual({ id: "", name: "Wise" });
+    const obj = normInbox({ top: [{ ...item, event: { ...ev, company: { id: "c1", name: "Monzo" } } }], below: { count: 0, items: [] } } as unknown as Inbox);
+    expect(obj.top[0].event.company).toEqual({ id: "c1", name: "Monzo" });
+    const s = normSearch({ results: [{ event_id: "h", title: "T", company: "Cleo" }] } as unknown as SearchResult);
+    expect(s.results[0].company).toEqual({ id: "", name: "Cleo" });
+    const a = normActivity({ events: [{ event_id: "e", title: "T", company: "Peak AI" }], sources: [] } as never);
+    expect(a.events[0].company).toEqual({ id: "", name: "Peak AI" });
+  });
+});

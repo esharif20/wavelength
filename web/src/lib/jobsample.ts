@@ -12,8 +12,8 @@ const daysAhead = (d: number): string => new Date(Date.now() + d * 86400e3).toIS
 export const SAMPLE_CONCEPTS: Concept[] = [
   { id: "startup", name: "Startup vs big company", description: "Small, fast teams where you own a lot, versus large established employers.", max_weight: 0.5 },
   { id: "research", name: "Research vs product", description: "Work close to papers and experiments, versus shipping features to customers.", max_weight: 0.5 },
-  { id: "infra", name: "Infra and platform", description: "Cloud, Kubernetes, build systems and the internal platforms other engineers rely on.", max_weight: 0.5 },
-  { id: "ml", name: "ML and AI", description: "Training, serving and evaluating machine learning models.", max_weight: 0.5 },
+  { id: "platform", name: "Infra and platform", description: "Cloud, Kubernetes, build systems and the internal platforms other engineers rely on.", max_weight: 0.5 },
+  { id: "ml_ai", name: "ML and AI", description: "Training, serving and evaluating machine learning models.", max_weight: 0.5 },
   { id: "security", name: "Security", description: "Application security, detection, and keeping systems and data safe.", max_weight: 0.5 },
   { id: "frontend", name: "Frontend", description: "Web interfaces, design systems and the browser side of products.", max_weight: 0.5 },
   { id: "data", name: "Data", description: "Pipelines, warehouses, analytics and data quality.", max_weight: 0.5 },
@@ -152,7 +152,7 @@ export const SAMPLE_PROFILE: Profile = {
   remote_ok: true,
   target_role: "ML platform engineer",
   stretch: 0.3,
-  weights: { ml: 0.3, infra: 0.2, frontend: -0.15 },
+  weights: { ml_ai: 0.3, platform: 0.2, frontend: -0.15 },
   threshold: 0.6,
   daily_cap: 8,
   sub_id: "sample-profile",
@@ -232,7 +232,7 @@ const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g,
 const r6 = (x: number): number => Math.round(x * 1e6) / 1e6;
 
 function contributions(score: number, r: Row): Record<string, number> {
-  const c: Record<string, number> = { cv: 0, target: r.t, ml: r.ml, infra: r.infra, frontend: r.fe };
+  const c: Record<string, number> = { cv: 0, target: r.t, ml_ai: r.ml, platform: r.infra, frontend: r.fe };
   c.cv = r6(score - r.t - r.ml - r.infra - r.fe);
   // Step cv by single float increments until the in-order sum equals score exactly.
   const f = new Float64Array(1);
@@ -242,7 +242,7 @@ function contributions(score: number, r: Row): Record<string, number> {
     f[0] = base;
     u[0] += BigInt((k % 2 ? 1 : -1) * Math.ceil(k / 2));
     c.cv = f[0];
-    if (c.cv + c.target + c.ml + c.infra + c.frontend === score) return c;
+    if (c.cv + c.target + c.ml_ai + c.platform + c.frontend === score) return c;
   }
   c.cv = base;
   return c;
