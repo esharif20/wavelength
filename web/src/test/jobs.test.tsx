@@ -10,6 +10,7 @@ import { SessionProvider } from "../lib/session";
 import { devAuth } from "../lib/auth";
 import type { LiveSource } from "../lib/feed";
 import { createSampleStore } from "../lib/jobstore";
+import { TYPE_PAUSE_MS } from "../components/jobs/SearchView";
 import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
@@ -629,7 +630,9 @@ describe("Search, sweep and market", () => {
     const u = userEvent.setup();
     const table = await screen.findByRole("table", { name: /Search results/ });
     // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
-    expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
+    // The table can render from the search cache (an earlier test asked the same question) before the request that
+    // revalidates it reaches the log, so wait for the request rather than read it at once.
+    await waitFor(() => expect(sent("POST", "/search")[0]?.body).toMatchObject({ text: "ML platform engineer", days: 30, all: false }));
     expect(await screen.findByText(/\d+ filtered/)).toBeInTheDocument();
     // The bar is the query's own (response.bar), shown as a number.
     expect(screen.getAllByText(/≥ 0\.\d\d/).length).toBeGreaterThan(0);
@@ -665,21 +668,28 @@ describe("Search, sweep and market", () => {
         return /engeineer/.test(b.text) ? { ...r, read: { text: "ai engineer", shown: "ai engineer", company: "Halden Systems" } } : r;
       };
     });
-    const u = userEvent.setup();
     await screen.findByRole("table", { name: /Search results/ });
-    const before = sent("POST", "/search").length;
+    const bodies = () => sent("POST", "/search").map((c) => c.body as { text: string });
+    const before = bodies().length;
     const q = screen.getByLabelText("What are you looking for?");
-    await u.clear(q);
-    await u.type(q, "halden ai engeineer");
-    // The old results stay while typing: no loader in between.
-    expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
-    // Generous timeout: under a loaded full run the pause timer and the mock's reply land late.
-    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "halden ai engeineer" })), { timeout: 5000 });
-    // A request per pause, not per key: 19 keys. A loaded run can stretch a gap between keys past the pause, so the
-    // bound is loose; without the pause it would be one per key.
-    expect(sent("POST", "/search").length - before).toBeLessThanOrEqual(6);
-    const read = await screen.findByTestId("searching-for", {}, { timeout: 5000 });
-    expect(read).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
+    // Fake timers, stepped by hand: every key lands with no time passing, so the pause is exactly TYPE_PAUSE_MS
+    // and the count does not depend on how fast the machine types (a loaded full run stretched real gaps).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const word = "halden ai engeineer";
+      for (let n = 0; n <= word.length; n++) fireEvent.change(q, { target: { value: word.slice(0, n) } });
+      // The old results stay while typing: no loader in between, and no request before the pause ends.
+      expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(TYPE_PAUSE_MS - 1); });
+      expect(bodies()).toHaveLength(before);
+      // The pause ends: one request for the whole burst of keys (the mock answers after 200 ms).
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(bodies().slice(before).map((b) => b.text)).toEqual(["halden ai engeineer"]);
+      expect(screen.getByTestId("searching-for")).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
+    } finally {
+      vi.useRealTimers();
+    }
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
   });
 
