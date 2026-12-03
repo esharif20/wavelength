@@ -42,8 +42,10 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/index"
 	"github.com/esharif20/wavelength/services/api/internal/lab"
+	"github.com/esharif20/wavelength/services/api/internal/loops"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/spokes"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
@@ -330,6 +332,7 @@ func main() {
 			Archive:  archive,
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now},
+			Spokes:   &spokes.Service{Core: svc, Profiles: profiles, Archive: archive, Embed: svc.Embed},
 		}
 		// The fill runs as its own push request (POST /push/fill), so the
 		// upload replies at once; the inbox polls until the picks land.
@@ -357,6 +360,8 @@ func main() {
 		srv.Extra = append(srv.Extra, (&emailingest.Routes{Svc: ei, Tokens: svc}).Register)
 	}
 	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
+	// JR-55 the three process-power loops (lane alerts).
+	srv.Extra = append(srv.Extra, (&loops.Routes{Svc: &loops.Service{Store: svc.Store, Sightings: loops.FirestoreSightings{C: fs}, Now: time.Now}}).Register)
 	srv.Extra = append(srv.Extra, (&baselines.Routes{Svc: &baselines.Service{Source: baselines.FirestoreSource{C: fs}, Now: time.Now}}).Register)
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))

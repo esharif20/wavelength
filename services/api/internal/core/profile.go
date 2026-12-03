@@ -333,7 +333,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	if err := s.Store.PutProfile(ctx, p); err != nil {
 		return p, err
 	}
-	p.Rules = rules
+	p.Rules, p.OwnSpokes = rules, sub.Spokes
 	return p, nil
 }
 
@@ -364,7 +364,7 @@ func (s *Service) GetProfile(ctx context.Context, uid string) (store.Profile, er
 		}
 	}
 	if sub, err := s.Store.GetSubscription(ctx, p.SubID); err == nil {
-		p.Rules = sub.Rules
+		p.Rules, p.OwnSpokes = sub.Rules, sub.Spokes
 	}
 	return p, nil
 }
@@ -414,7 +414,9 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	if in.DailyCap != nil && (*in.DailyCap < 1 || *in.DailyCap > 50) {
 		return store.Profile{}, 0, errf("invalid", "daily_cap must be 1 to 50")
 	}
-	if err := s.validate(Input{Threshold: in.Threshold, Weights: in.Weights}); err != nil {
+	// Weights are checked once the subscription is loaded: own spokes are
+	// valid weight keys for this profile only.
+	if err := s.validate(Input{Threshold: in.Threshold}); err != nil {
 		return store.Profile{}, 0, err
 	}
 	if err := validRules(in.Rules); err != nil {
@@ -434,6 +436,9 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	}
 	if err != nil {
 		return p, 0, err
+	}
+	if err := s.ConceptsFor(sub).Validate(in.Weights); err != nil {
+		return p, 0, errf("invalid", "%v", err)
 	}
 	cv, err := s.getVec(ctx, cvVecKey(uid))
 	if err != nil {
@@ -495,7 +500,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	if err := s.Store.PutProfile(ctx, p); err != nil {
 		return p, 0, err
 	}
-	p.Rules = sub.Rules
+	p.Rules, p.OwnSpokes = sub.Rules, sub.Spokes
 	return p, sub.IndexVersion, nil
 }
 
@@ -626,7 +631,7 @@ func (s *Service) forgetBullets(uid string) {
 // e·base/Z = (1−s)(e·cv)/(N·Z) + s(e·target)/(N·Z), and the parts still add
 // to the score (up to the float32 rounding of the stored base vector).
 func (s *Service) explain(ev []float64, c cached) map[string]float64 {
-	_, contrib := s.Concepts.Explain(ev, c.base, c.sub.Weights)
+	_, contrib := s.ConceptsFor(c.sub).Explain(ev, c.base, c.sub.Weights)
 	if c.sub.Kind != store.KindProfile || c.cv == nil {
 		return contrib
 	}
@@ -642,7 +647,7 @@ func (s *Service) explain(ev []float64, c cached) map[string]float64 {
 		}
 	}
 	_, n := vec.Normalize(mix)
-	_, z := s.Concepts.Steer(c.base, c.sub.Weights)
+	_, z := s.ConceptsFor(c.sub).Steer(c.base, c.sub.Weights)
 	if n == 0 || z == 0 {
 		return contrib
 	}

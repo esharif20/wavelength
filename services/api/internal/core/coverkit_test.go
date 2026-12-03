@@ -58,3 +58,36 @@ func TestCheckCoverMarksUnsupportedSentences(t *testing.T) {
 		t.Fatalf("budget: %v", err)
 	}
 }
+
+// Review JR-52 #3: limits count characters, not bytes.
+func TestCoverLimitsCountCharacters(t *testing.T) {
+	e := testutil.New()
+	profileFor(t, e)
+	cjk := strings.Repeat("我", 3000) // 9000 bytes, 3000 characters
+	if _, err := e.Core.CheckCover(ctx, "alice", "ev1", cjk); err != nil {
+		t.Fatalf("3000-character letter: %v", err)
+	}
+	if _, err := e.Core.SetCoverKit(ctx, "alice", store.CoverKit{Prompt: strings.Repeat("я", 6000), Example: strings.Repeat("我", 12000)}); err != nil {
+		t.Fatalf("kit at the character limit: %v", err)
+	}
+	if _, err := e.Core.CheckCover(ctx, "alice", "ev1", strings.Repeat("я", 8001)); codeOf(err) != "invalid" {
+		t.Fatalf("8001 characters: %v", err)
+	}
+}
+
+// Review JR-52 #4: a profile mid-deletion has no kit, like other routes.
+func TestCoverKitRefusesProfileInDeletion(t *testing.T) {
+	e := testutil.New()
+	profileFor(t, e)
+	p, _ := e.Store.GetProfile(ctx, "alice")
+	p.Status = store.ProfileDeleting
+	if err := e.Store.PutProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Core.SetCoverKit(ctx, "alice", store.CoverKit{Prompt: "x"}); codeOf(err) != "not_found" {
+		t.Fatalf("put: %v", err)
+	}
+	if _, err := e.Core.CoverKit(ctx, "alice"); codeOf(err) != "not_found" {
+		t.Fatalf("get: %v", err)
+	}
+}

@@ -11,21 +11,21 @@ const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
  * would lift over it. Opening a skill shows that what-if inline: every job it lifts, score before and after.
  * `load` is GET /market/next, injected like WhatIfPanel's.
  */
-export function NextSkills({ load }: { load(): Promise<MarketNext> }) {
+export function NextSkills({ load, bare }: { load(): Promise<MarketNext>; bare?: boolean }) {
   const [data, setData] = useState<MarketNext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    load().then((d) => { if (live) { setData(d); setOpen(d.skills[0]?.skill ?? null); } },
+    load().then((d) => { if (live) { setData(d); setOpen(bare ? null : d.skills[0]?.skill ?? null); } },
       (e) => { if (live) setError(e instanceof Error ? e.message : "Request failed"); });
     return () => { live = false; };
-  }, [load]);
+  }, [load, bare]);
 
-  return (
-    <Panel title="What to learn or put on your CV next">
+  const body = (
       <div className="flex flex-col gap-3" style={{ padding: "var(--pad)" }} aria-live="polite">
+        {bare && <h3 className="t-label m-0">What to learn or put on your CV next</h3>}
         {!data && !error && <p className="t-meta m-0">Scoring the last 30 days of jobs.</p>}
         {error && <p role="alert" className="pill fault t-meta">Couldn't rank skills: {error}</p>}
         {data && (
@@ -43,8 +43,9 @@ export function NextSkills({ load }: { load(): Promise<MarketNext> }) {
           </ol>
         )}
       </div>
-    </Panel>
   );
+  // bare: drawn inside another panel (the Market dock) under its own heading.
+  return bare ? <section aria-label="What to learn next">{body}</section> : <Panel title="What to learn or put on your CV next">{body}</Panel>;
 }
 
 function Row({ s, open, onToggle }: { s: NextSkill; open: boolean; onToggle(): void }) {
@@ -62,15 +63,15 @@ function Row({ s, open, onToggle }: { s: NextSkill; open: boolean; onToggle(): v
       </button>
       {open && (
         <div id={id} className="px-2 pt-1">
-          <table className="w-full t-data">
+          <table className="w-full">
             <caption className="t-label text-left">If your CV had a bullet naming {s.skill}</caption>
-            <thead><tr className="t-label"><th scope="col" className="text-left">Job</th><th scope="col" className="text-right">Score now</th><th scope="col" className="text-right">With the bullet</th></tr></thead>
+            <thead><tr className="t-label"><th scope="col" className="text-left">Job</th><th scope="col" className="text-right">Now</th><th scope="col" className="text-right">With it</th></tr></thead>
             <tbody>
               {s.gained.map((g) => (
                 <tr key={g.event_id}>
-                  <th scope="row" className="text-left font-normal">{g.title}{g.company ? <span className="t-meta"> · {g.company}</span> : null}</th>
-                  <td className="text-right text-soft">{g.before.toFixed(2)}</td>
-                  <td className="text-right text-match-text">{g.after.toFixed(2)}</td>
+                  <th scope="row" className="t-body text-left font-normal">{g.title}{g.company ? <span className="t-meta"> · {g.company}</span> : null}</th>
+                  <td className="t-data text-right text-soft">{g.before.toFixed(2)}</td>
+                  <td className="t-data text-right text-match-text">{g.after.toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>

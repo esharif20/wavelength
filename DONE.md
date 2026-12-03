@@ -44,3 +44,25 @@ Live: https://wavelength-es01.web.app (demo1-ff0f7, europe-west1). All services 
 - Cross-radar privacy fix (job Events reached sandbox research subs; 6,566 wrong deliveries deleted, recount 0): 2e6e0a1.
 - Streaming day packs and api at 1 GiB after two OOMs: d3af286.
 - Measured: ~90-100 genuine UK entry-level CS jobs in the archive today; title-only alert jobs clear the 0.69 bar 3 times in 8.
+
+## 2026-12-03 push
+
+| Issue | What | Verify |
+|---|---|---|
+| JR-37 | LinkedIn alert jobs reach the alert owner below the bar, in a "From LinkedIn" group; no push below the bar; refreshed when a board posting upgrades them | go test (scope, no push, refresh) + replay diff |
+| JR-38a | first_seen set once by ingest; baseline sightings for alerts and captures | go test (duplicate alert: lead > 0; new alert: missed) |
+| JR-38b | GET /baselines and the "Vs LinkedIn and Trackr" panel | go test + vitest |
+| JR-39 | Probe public ATS boards for missed and captured companies; learned and watched boards polled every 5 min | go test with fixtures |
+| JR-40, JR-42 | Jobs stage never empty; Profile shows the CV as it prints | vitest |
+| JR-41 | New-profile inbox fill from the archive, async, with fill_stats | go test |
+| JR-43 | CV parse: dates no longer read as locations; empty target_role filled from the CV | pytest (synthetic .tex) + go test + fill replay (top 20 identical at stretch 0) |
+| JR-44 | Posted-date recency and hard rules on by default in inbox, fill and search | go test + vitest |
+| JR-45 | One-box add (link or ad text) on /jobs/capture; ATS public APIs only, host allowlist, no redirects, size cap; bookmarklet and share target | go test (fixture ATS responses) + vitest + one live Greenhouse fetch |
+| JR-46 | One path through Tailor, Search and Profile; extras behind More | vitest |
+| JR-47 | Requirement spider in Tailor, no model call on drag | vitest |
+| JR-48, JR-53 | Route animation on the Jobs dock; rows move to their new place (FLIP, reduced motion respected) | vitest |
+| JR-49 | Own spokes and live in-browser re-rank, saved on release | go test + vitest |
+| JR-50 | 14-inch and phone layouts | screenshots at 1512 and 390 |
+| JR-51 | Role types allow-list through ingest, router, matcher, inbox, fill and search | go test + dry-run counts per type |
+| JR-52 | Cover letters via the owner's own Claude or ChatGPT: packet, paste-back claim check (one Gemini call), Docs copy; prompt and example private, deleted with the profile; review fixes | go test + pytest + vitest (60 KB clipboard) |
+| JR-54 | Market "What to learn next" from near-miss jobs | go test + market replay diff |

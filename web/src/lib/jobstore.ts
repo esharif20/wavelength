@@ -6,6 +6,7 @@ import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
 import type { OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
+import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
 import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
@@ -433,6 +434,7 @@ export function createSampleStore(): JobsApi {
       need();
       return delay([...watched]);
     },
+    async loops() { need(); return delay(clone(SAMPLE_LOOPS)); },
     async baselines(days) {
       need();
       return delay({ ...clone(SAMPLE_BASELINES), days });
@@ -459,7 +461,7 @@ export function createSampleStore(): JobsApi {
       need();
       // Fictional numbers in the shape of GET /market/next, from the sample jobs' own skills.
       const pool = jobs.filter((j) => !j.application || j.application.state !== "skipped");
-      const bar = 0.62;
+      const bar = profile?.threshold ?? BAR;
       const by = new Map<string, InboxItem[]>();
       for (const j of pool) for (const sk of j.event.skills ?? []) if (!covered(sk).covered) by.set(sk, [...(by.get(sk) ?? []), j]);
       const skills = [...by].map(([skill, js], i) => {

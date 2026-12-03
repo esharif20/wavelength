@@ -163,7 +163,6 @@ export function SearchView() {
           </div>
           {opened.has("more") && (
             <div {...tabPanelProps("search", "more")} hidden={tab !== "more"} tabIndex={0} className="scroll relative z-[1] flex min-h-0 flex-1 flex-col gap-6 px-4 pb-4">
-              <section aria-label="What to learn next" className="mx-auto w-full max-w-[820px]"><NextSkills load={api.marketNext} /></section>
               <section aria-labelledby="whatif-h" className="mx-auto w-full max-w-[820px]">
                 <h2 id="whatif-h" className="t-label m-0 mb-2">Try a skill of your own</h2>
                 <WhatIfPanel load={(skills) => api.whatIf(skills)} />
@@ -350,7 +349,9 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>
       <div className="min-h-0 flex-1 flex flex-col">
-      <div className="scroll min-h-0" tabIndex={0} aria-label="Skills table">
+      <div className="scroll min-h-0" tabIndex={0} aria-label="Market">
+        <NextSkills load={api.marketNext} bare />
+        <h3 className="t-label m-0 px-4 pt-2">Every skill asked for</h3>
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
         {skills.length > 0 && (
