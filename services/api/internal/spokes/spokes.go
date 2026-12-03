@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/esharif20/wavelength/services/api/internal/aim"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
@@ -158,11 +159,16 @@ type Added struct {
 	Dots     steer.SubDots `json:"dots"`
 }
 
-// Add embeds label and stores it as an own spoke. Its direction is set
-// from the phrase when the profile sub is written (steer.OwnDir, against
-// the CV base and the archive mean), so Add reads no archive scan.
-func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
+// Add embeds text (label when empty) and stores it as an own spoke named
+// label. Its direction is set from the phrase when the profile sub is
+// written (steer.OwnDir, against the CV base and the archive mean), so Add
+// reads no archive scan.
+func (s *Service) Add(ctx context.Context, uid, label, text string) (Added, error) {
 	label, err := core.SpokeLabel(label)
+	if err != nil {
+		return Added{}, err
+	}
+	text, err = embedText(label, text)
 	if err != nil {
 		return Added{}, err
 	}
@@ -173,7 +179,7 @@ func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 	if len(v.Sub.Spokes) >= core.MaxSpokes {
 		return Added{}, &core.Error{Code: "too_many_spokes", Message: fmt.Sprintf("at most %d own spokes: remove one first", core.MaxSpokes)}
 	}
-	vs, err := s.Embed.Embed(ctx, []string{label})
+	vs, err := s.Embed.Embed(ctx, []string{text})
 	if err != nil {
 		return Added{}, err
 	}
@@ -181,7 +187,7 @@ func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 		return Added{}, fmt.Errorf("embed: bad vector for spoke")
 	}
 	phrase, _ := vec.Normalize(vs[0])
-	sp, sub, err := s.Core.AddSpoke(ctx, uid, label, phrase, phrase)
+	sp, sub, err := s.Core.AddSpokeText(ctx, uid, label, text, phrase, phrase)
 	if err != nil {
 		return Added{}, err
 	}
@@ -246,15 +252,9 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	evVecs, bulletIDs := v.EvidenceBullets()
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
-	// The CV and target parts, for a live Stretch preview (lag.md R2).
-	cv, target, err := s.Profiles.MixVectors(ctx, v)
-	if err != nil {
-		return err
-	}
-	if target != nil {
-		m := v.Set.MixDots(cv, target, v.Profile.Stretch)
-		in.Mix = &m
-	}
+	// The Stretch the dots were made at, for a live Stretch preview
+	// (lag.md R2, steer.Rebase).
+	in.Mix = &steer.MixDots{Stretch: v.Sub.Stretch}
 	dot := func(items []core.InboxItem) []core.InboxItem {
 		out := items[:0]
 		for _, it := range items {
@@ -264,9 +264,6 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 			}
 			if e, ok := vecs[it.EventID]; ok {
 				ed := v.Set.EventDots(e, v.Base)
-				if in.Mix != nil {
-					ed.Mix = &[2]float64{vec.Dot(e, cv), vec.Dot(e, target)}
-				}
 				it.Dots = &ed
 				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
 				it.EvidenceScore, it.Evidence = core.Evidence(e, evVecs, bulletIDs)
@@ -302,8 +299,24 @@ type Preview struct {
 	Top   []string `json:"top"`
 }
 
+// MaxText bounds a spoke's embedded text.
+const MaxText = 200
+
+// embedText is what to embed for label: text when given, else label.
+func embedText(label, text string) (string, error) {
+	t := strings.Join(strings.Fields(text), " ")
+	if t == "" {
+		return label, nil
+	}
+	if len([]rune(t)) > MaxText {
+		return "", &core.Error{Code: "bad_label", Message: fmt.Sprintf("text is at most %d characters", MaxText)}
+	}
+	return t, nil
+}
+
 // Preview embeds label once and reads the shared archive scan; it writes
-// nothing. The web debounces it while the phrase is typed.
+// nothing. The web debounces it while the phrase is typed. The phrase is
+// previewed at the weight a typed interest starts at (aim.Open).
 func (s *Service) Preview(ctx context.Context, uid, label string) (Preview, error) {
 	label, err := core.SpokeLabel(label)
 	if err != nil {
@@ -313,44 +326,86 @@ func (s *Service) Preview(ctx context.Context, uid, label string) (Preview, erro
 	if err != nil {
 		return Preview{}, err
 	}
-	vs, err := s.Embed.Embed(ctx, []string{label})
+	ph, err := s.embed(ctx, []string{label})
 	if err != nil {
 		return Preview{}, err
 	}
-	if len(vs) != 1 || len(vs[0]) != vec.Dim {
-		return Preview{}, fmt.Errorf("embed: bad vector for preview")
+	sc, err := s.scan(ctx)
+	if err != nil {
+		return Preview{}, err
 	}
-	phrase, _ := vec.Normalize(vs[0])
+	out := sc.preview(v, ph[0], aim.Open.Weight())
+	out.Label = label
+	return out, nil
+}
+
+// embed returns the unit vectors of texts, in order.
+func (s *Service) embed(ctx context.Context, texts []string) ([][]float64, error) {
+	vs, err := s.Embed.Embed(ctx, texts)
+	if err != nil {
+		return nil, err
+	}
+	if len(vs) != len(texts) {
+		return nil, fmt.Errorf("embed: %d vectors for %d texts", len(vs), len(texts))
+	}
+	for i, x := range vs {
+		if len(x) != vec.Dim {
+			return nil, fmt.Errorf("embed: bad vector for preview")
+		}
+		vs[i], _ = vec.Normalize(x)
+	}
+	return vs, nil
+}
+
+// scanned is the archive scan one request previews against.
+type scanned struct {
+	jobs []search.Job
+	mean []float64
+	now  time.Time
+}
+
+func (s *Service) scan(ctx context.Context) (scanned, error) {
 	jobs, err := s.Archive.Recent(ctx, search.RecentDays)
 	if err != nil {
-		return Preview{}, err
+		return scanned{}, err
 	}
 	mean, err := s.Archive.Mean(ctx, search.RecentDays)
 	if err != nil {
-		return Preview{}, err
+		return scanned{}, err
 	}
-	out := Preview{Label: label, Top: []string{}}
-	g := core.NewGate(mean, []store.Spoke{{ID: "preview", Phrase: phrase}}, map[string]float64{"preview": 1})
+	return scanned{jobs: jobs, mean: mean, now: s.Archive.Now().UTC()}, nil
+}
+
+// preview is what phrase would add as an own spoke at weight w, as the
+// inbox would see it: open jobs (posted within RecentDays or undated, real
+// titles, passing the owner's rules) within the gate of the phrase AND
+// over the owner's bar once the phrase counts w·(1+stretch) along its
+// direction (core.OwnScale, steer.OwnDir). Top are the closest titles.
+func (sc scanned) preview(v search.View, phrase []float64, w float64) Preview {
+	out := Preview{Top: []string{}}
+	g := core.NewGate(sc.mean, []store.Spoke{{ID: "preview", Phrase: phrase}}, map[string]float64{"preview": 1})
 	if g == nil {
-		return out, nil
+		return out
 	}
 	rules := search.GateRules(v.Sub.Rules, g)
-	now := s.Archive.Now().UTC()
+	dir := steer.OwnDir(phrase, v.Base, sc.mean)
+	k := w * core.OwnScale(v.Sub)
+	bar := v.Sub.Threshold
 	type near struct {
 		title string
 		c     float64
 	}
 	var hits []near
 	seen := map[string]bool{}
-	for _, j := range jobs {
-		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || search.JunkTitle(j.Title) ||
-			search.Recency(j.PublishedAt, now, search.RecentDays) == search.PostedOld ||
+	for _, j := range sc.jobs {
+		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || len(v.Vector) != vec.Dim || search.JunkTitle(j.Title) ||
+			search.Recency(j.PublishedAt, sc.now, search.RecentDays) == search.PostedOld ||
 			search.Removed(rules, search.Retag(j.Title, j.Attrs)) != "" {
 			continue
 		}
 		c := g.Near(j.Vector)
 		key := strings.ToLower(strings.Join(strings.Fields(j.Title+"|"+j.Company.Name), " "))
-		if c < core.GateTau || seen[key] {
+		if c < core.GateTau || seen[key] || vec.Dot(j.Vector, v.Vector)+k*vec.Dot(j.Vector, dir) < bar {
 			continue
 		}
 		seen[key] = true
@@ -361,7 +416,7 @@ func (s *Service) Preview(ctx context.Context, uid, label string) (Preview, erro
 	for i := 0; i < len(hits) && i < PreviewTop; i++ {
 		out.Top = append(out.Top, hits[i].title)
 	}
-	return out, nil
+	return out
 }
 
 // Scorer is core.Service.LiveScore: e·v.Vector for each archived job (the

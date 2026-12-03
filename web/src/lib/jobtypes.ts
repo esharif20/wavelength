@@ -137,7 +137,7 @@ export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.r
 
 /** `older`: open jobs delivered in the last 30 days but posted before the window ("older, still open"). */
 /** `spoke_ids` is the order of every ed[] and bd[] (curated dials, then own spokes); `dots` are the profile subscription's. */
-export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots; /** CV and target parts for a live Stretch preview (rescore.ts rebase); absent without a target role. */ mix?: MixDots }
+export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots; /** The Stretch the dots were made at, for a live Stretch preview (rescore.ts rebase). */ mix?: MixDots }
 
 export interface ApplicationRow extends Application { event_id: string; event: JobEvent }
 
@@ -227,6 +227,17 @@ export interface Judged {
   outcome: OutcomeKind;
   rule?: string;
 }
+/** Connections B: a Google account connected for the Wavelength calendar and the Docs template (never Gmail). */
+export interface GoogleConnection {
+  id: string; email: string;
+  /** Which of the two the account granted on Google's screen. */
+  calendar: boolean; docs: boolean;
+  calendar_writer: boolean; calendar_id?: string;
+  template: { id: string; name: string } | null;
+  connected_at: string;
+}
+export interface GoogleConnections { client_id: string; picker_app_id: string; connections: GoogleConnection[] }
+
 export interface ActivityEvent extends Judged { lifecycle: string; arrived_at: string; index_version?: number }
 export interface SourceSweep {
   id: string;

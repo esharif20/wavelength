@@ -7,6 +7,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
 // fakeBar stands in for search's calibration: the bar encodes k so the
@@ -118,5 +119,57 @@ func TestRecalibrateMovesBarsAndIndex(t *testing.T) {
 	}
 	if n, _ := e.Core.Recalibrate(ctx); n != 0 {
 		t.Fatalf("unchanged bars rewritten: %d", n)
+	}
+}
+
+// Every change of what the profile aims at recalibrates its bar, on the
+// subscription and on the profile the web shows: adding, weighting and
+// removing an interest phrase, a Stretch change, and clearing target_role.
+// The fake bar follows the steered vector it is given.
+func TestAimChangesRecalibrate(t *testing.T) {
+	e := testutil.New()
+	c := cvVector(e)
+	p1 := testutil.Toward(c, 0, 41)
+	calls := 0
+	e.Core.Calibrate = func(_ context.Context, _ store.Subscription, v []float64, _ int) (float64, int, error) {
+		calls++
+		return 0.5 + vec.Dot(v, p1)/10, 500, nil
+	}
+	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars := func(what string, want float64) {
+		t.Helper()
+		sub, _ := e.Store.GetSubscription(ctx, p.SubID)
+		prof, _ := e.Store.GetProfile(ctx, "alice")
+		if !near(sub.Threshold, want) || !near(prof.Threshold, want) {
+			t.Fatalf("%s: sub bar %v, profile bar %v, want %v", what, sub.Threshold, prof.Threshold, want)
+		}
+	}
+	bars("upload", 0.5)
+	sp, _, err := e.Core.AddSpoke(ctx, "alice", "AI engineering", p1, p1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := calls
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: map[string]float64{sp.ID: 0.25}}); err != nil {
+		t.Fatal(err)
+	}
+	bars("weight", 0.5+0.025)
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(1.0)}); err != nil {
+		t.Fatal(err)
+	}
+	bars("stretch", 0.5+0.05)
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("")}); err != nil {
+		t.Fatal(err)
+	}
+	bars("target_role cleared", 0.5+0.05)
+	if err := e.Core.DeleteSpoke(ctx, "alice", sp.ID); err != nil {
+		t.Fatal(err)
+	}
+	bars("spoke removed", 0.5)
+	if calls-n != 4 {
+		t.Fatalf("calibrated %d times for 4 changes", calls-n)
 	}
 }

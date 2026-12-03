@@ -108,24 +108,24 @@ describe("placeChips", () => {
 });
 
 describe("Stretch preview (lag.md R2)", () => {
-  it("rebased dots score exactly what the blended base would", async () => {
+  it("rebased dots score exactly what the server would at the new stretch", async () => {
     const { rescore, rebase } = await import("../lib/rescore");
     const dot = (x: number[], y: number[]) => x.reduce((s, v, i) => s + v * y[i], 0);
     const unit = (x: number[]) => { const n = Math.sqrt(dot(x, x)); return x.map((v) => v / n); };
-    const cv = unit([1, 0.2, 0, 0.1]), t = unit([0.3, 1, 0.2, 0]), d = unit([0, 0.4, 1, 0]), e = unit([0.5, 0.6, 0.3, 0.2]);
-    const base = (s: number) => unit(cv.map((v, i) => (1 - s) * v + s * t[i]));
+    // Curated d (in Z) and an own spoke o (additive), as served at stretch s: o is scaled by 1+s.
+    const b = unit([1, 0.2, 0, 0.1]), d = unit([0, 0.4, 1, 0]), o = unit([0.1, 0, 0.2, 1]), e = unit([0.5, 0.6, 0.3, 0.2]);
     const served = (s: number): [SubDots, EventDots] => {
-      const b = base(s);
-      return [{ bb: dot(b, b), bd: [dot(b, d)], dd: [[1]] }, { eb: dot(e, b), ed: [dot(e, d)], mix: [dot(e, cv), dot(e, t)] }];
+      const os = o.map((v) => v * (1 + s));
+      return [{ bb: 1, bd: [dot(b, d), dot(b, os)], dd: [[1, dot(d, os)], [dot(d, os), dot(os, os)]], add: [false, true] },
+        { eb: dot(e, b), ed: [dot(e, d), dot(e, os)] }];
     };
-    const mix = { stretch: 0.3, cc: 1, tt: 1, ct: dot(cv, t), bd_cv: [dot(cv, d)], bd_t: [dot(t, d)] };
+    const ids = ["practical", "own:x"], w = { practical: 0.4, "own:x": 0.25 };
     const [sub0, ev0] = served(0.3);
-    const w = { practical: 0.4 };
-    const [sub1, ev1] = rebase(sub0, mix, ev0, 0.8);
     const [want1, wantEv1] = served(0.8);
-    expect(rescore(["practical"], sub1, ev1, w).score).toBeCloseTo(rescore(["practical"], want1, wantEv1, w).score, 12);
-    // At the saved stretch nothing moves; without a target part the base is kept.
-    expect(rescore(["practical"], ...rebase(sub0, mix, ev0, 0.3), w).score).toBeCloseTo(rescore(["practical"], sub0, ev0, w).score, 12);
-    expect(rebase(sub0, mix, { eb: 0.5, ed: [0.1] }, 0.8)[1].eb).toBe(0.5);
+    expect(rescore(ids, ...rebase(sub0, { stretch: 0.3 }, ev0, 0.8), w).score).toBeCloseTo(rescore(ids, want1, wantEv1, w).score, 12);
+    expect(rescore(ids, ...rebase(sub0, { stretch: 0.3 }, ev0, 0.3), w).score).toBeCloseTo(rescore(ids, sub0, ev0, w).score, 12);
+    // No own spoke weighted: Stretch moves nothing.
+    const cur = { practical: 0.4 };
+    expect(rescore(ids, ...rebase(sub0, { stretch: 0.3 }, ev0, 1), cur).score).toBeCloseTo(rescore(ids, sub0, ev0, cur).score, 12);
   });
 });

@@ -24,6 +24,11 @@
  *    "Wavelength" (made on first use), with popup reminders 1 day and 2 hours
  *    before. Each event carries its Wavelength key as a tag, so a retry
  *    updates it instead of adding another. Other accounts write nothing.
+ *    Once you connect a Google account for the calendar in Wavelength
+ *    (Profile > Connections > Google accounts), Wavelength writes the
+ *    calendar itself and no script writes it: GET /mail/calendar answers
+ *    writer false. Keep the calendar scope only while you rely on this
+ *    script's writer.
  *
  * Scopes (pinned in appsscript.json): gmail.modify (read, add labels),
  * script.external_request (the POSTs), script.scriptapp (setup makes the

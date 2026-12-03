@@ -1,7 +1,7 @@
 // JR-49: re-rank inbox items and search hits in the browser from the api's dot products (the contract in plan.md),
 // so a dial drag moves the list at once with the exact maths of the Research feed (lib/rescore.ts) and the api is
 // asked only when the drag is released.
-import { rescore, type SubDots } from "./rescore";
+import { rebase, rescore, type MixDots, type SubDots } from "./rescore";
 import { TECH_DIALS, type InboxItem, type OwnSpoke, type SearchHit } from "./jobtypes";
 import type { Concept, Weights } from "./types";
 
@@ -19,9 +19,11 @@ export const phraseConcepts = (own: OwnSpoke[] = [], fine = false): Concept[] =>
 
 /** What a re-rank needs: the id order, the subscription's dots, and at least one item carrying its own (an item with no
  *  stored vector has none and keeps its server score). */
-export interface Basis { ids: string[]; sub: SubDots }
-export function basisOf(ids: string[] | undefined, sub: SubDots | undefined, items: { dots?: unknown }[]): Basis | null {
-  return Array.isArray(ids) && ids.length && sub && Array.isArray(sub.bd) && Array.isArray(sub.dd) && items.some((x) => x.dots) ? { ids, sub } : null;
+/** `mix` is the Stretch the dots were made at (GET /inbox); with it a Stretch drag re-ranks live. */
+export interface Basis { ids: string[]; sub: SubDots; mix?: MixDots }
+export function basisOf(ids: string[] | undefined, sub: SubDots | undefined, items: { dots?: unknown }[], mix?: MixDots | null): Basis | null {
+  if (!(Array.isArray(ids) && ids.length && sub && Array.isArray(sub.bd) && Array.isArray(sub.dd) && items.some((x) => x.dots))) return null;
+  return typeof mix?.stretch === "number" ? { ids, sub, mix } : { ids, sub };
 }
 
 /** JR-67: the api ranks the top 100 by CV evidence. A drag must not undo that: those 100 (the first 100 of the order the api
@@ -47,8 +49,8 @@ export function rerankInbox(items: InboxItem[], b: Basis, w: Weights): InboxItem
  * ordered by CV evidence when the api sent it. A drag therefore moves jobs across the cut as the api's reply will, and
  * that reply lands without reshuffling the list (lag trace, .tsf/review/lag.md).
  */
-export function rerankPool(top: InboxItem[], below: InboxItem[], b: Basis, w: Weights, dated: (it: InboxItem) => boolean): { top: InboxItem[]; below: InboxItem[] } {
-  const pool = [...top, ...below].map((it) => rescoreItem(it, b, w));
+export function rerankPool(top: InboxItem[], below: InboxItem[], b: Basis, w: Weights, dated: (it: InboxItem) => boolean, stretch?: number): { top: InboxItem[]; below: InboxItem[] } {
+  const pool = [...top, ...below].map((it) => rescoreItem(it, b, w, stretch));
   const isDated = new Map(pool.map((it) => [it, dated(it)] as const));
   pool.sort((a, c) => Number(isDated.get(c)) - Number(isDated.get(a)) || c.score - a.score);
   const today = pool.slice(0, top.length);
@@ -60,9 +62,11 @@ export function rerankPool(top: InboxItem[], below: InboxItem[], b: Basis, w: We
   return { top: today, below: pool.slice(top.length) };
 }
 
-function rescoreItem(it: InboxItem, b: Basis, w: Weights): InboxItem {
+/** `stretch`: a Stretch being dragged; the dots are rebased to it first (exact: own spokes scale, nothing else moves). */
+function rescoreItem(it: InboxItem, b: Basis, w: Weights, stretch?: number): InboxItem {
   if (!it.dots) return it;
-  const r = rescore(b.ids, b.sub, it.dots, w);
+  const [sub, ev] = stretch !== undefined && b.mix ? rebase(b.sub, b.mix, it.dots, stretch) : [b.sub, it.dots];
+  const r = rescore(b.ids, sub, ev, w);
   const oldBase = (it.contributions.cv ?? 0) + (it.contributions.target ?? 0) + (it.contributions.base ?? 0);
   const k = oldBase ? r.contributions.base / oldBase : 0;
   const contributions: Record<string, number> = {};

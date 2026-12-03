@@ -39,8 +39,8 @@ export function ProfileView() {
           )}
           <Fold label="Replace your CV" bare={!p} force={uploading !== null}><UploadBox has={!!p} onStage={setUploading} /></Fold>
           {p && <Fold label="How it's going" summary="last 30 days"><LoopsPanel /></Fold>}
-          {p && <Connections calendar={<CalendarFeed />} />}
-          {p && !sample && <More><NotifyMe /><CaptureBookmarklet /></More>}
+          {p && <Connections />}
+          {p && !sample && <More><NotifyMe /><CalendarFeed /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
         </div>
       </Panel>

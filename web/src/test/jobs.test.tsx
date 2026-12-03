@@ -186,6 +186,29 @@ describe("Job workbench", () => {
     expect(dial).not.toHaveAttribute("aria-busy");
   });
 
+  it("re-ranks the list live during a Stretch drag, from the dots, before the api answers", async () => {
+    // An own interest spoke at +0.5: Stretch scales it (w·(1+s)), so rows that lean on it gain as Stretch rises.
+    let hold = false;
+    await at("#/jobs", async (s) => {
+      const { spoke } = await s.addSpoke("robotics software");
+      await s.patchProfile({ weights: { ...(await s.getProfile()).weights, [spoke.id]: 0.5 } });
+      const patch = s.patchProfile.bind(s);
+      s.patchProfile = (b) => (hold ? new Promise(() => {}) : patch(b));
+    });
+    const u = userEvent.setup();
+    await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
+    const scores = () => [...document.querySelectorAll("li[data-flip]")].map((li) => `${li.getAttribute("data-flip")}=${li.querySelector(".t-data")?.textContent}`).join(" ");
+    await waitFor(() => expect(document.querySelectorAll("li[data-flip]").length).toBeGreaterThan(2));
+    const before = scores();
+    hold = true;
+    const dial = await within(screen.getByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+    dial.focus();
+    await u.keyboard("{End}");
+    // The PATCH never answers here, so any change on screen came from the browser's own re-rank.
+    await waitFor(() => expect(scores()).not.toBe(before));
+    expect(sent("GET", "/inbox")).toHaveLength(1);
+  });
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
@@ -841,7 +864,8 @@ describe("Notify me (JR-32b)", () => {
 describe("Calendar feed (JR-27)", () => {
   it("makes a private https and webcal link, rotates it, and turns it off", async () => {
     await at("#/profile");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Set up the calendar link" }));
+    // Connections B: the .ics feed is the fallback for other calendar apps, under More.
+    await openMore();
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Make a calendar link" }));
     const input = await screen.findByLabelText("Calendar link");
@@ -856,6 +880,44 @@ describe("Calendar feed (JR-27)", () => {
     expect(sent("DELETE", "/calendar/token")).toHaveLength(1);
   });
 });
+
+describe("Connections B: Google accounts", () => {
+  it("connects an account, writes the Wavelength calendar from it, picks the Docs template and disconnects", async () => {
+    await at("#/profile");
+    const u = userEvent.setup();
+    const conn = await screen.findByRole("region", { name: "Connections" });
+    expect(within(conn).queryByText("Calendar feed")).toBeNull();
+    const connect = await within(conn).findByRole("button", { name: "Connect a Google account" });
+    await waitFor(() => expect(connect).toBeEnabled());
+    await u.click(connect);
+    const row = await within(conn).findByRole("group", { name: /^Google account .+@/ });
+    expect(sent("POST", "/google/connections")[0]?.body).toMatchObject({ code: expect.any(String) });
+    await u.click(within(row).getByRole("button", { name: "Use for calendar" }));
+    expect(await within(row).findByText(/Writing to your Wavelength calendar/)).toBeInTheDocument();
+    expect(sent("POST", `/google/connections/${sentId()}/calendar`)).toHaveLength(1);
+    await u.click(within(row).getByRole("button", { name: "Pick Docs template" }));
+    expect(await within(row).findByText(/Template: /)).toBeInTheDocument();
+    expect(sent("POST", `/google/connections/${sentId()}/template`)[0]?.body).toMatchObject({ file_id: expect.any(String) });
+    // The picked doc is also the cover kit's template, so filling a letter uses it.
+    await waitFor(() => expect(sent("PUT", "/profile/cover").at(-1)?.body).toMatchObject({ doc_template: expect.any(String) }));
+    await u.click(within(row).getByRole("button", { name: /^Disconnect / }));
+    await u.click(await within(row).findByRole("button", { name: "Yes, disconnect" }));
+    await waitFor(() => expect(within(conn).queryByRole("group", { name: /^Google account / })).toBeNull());
+    expect(sent("DELETE", `/google/connections/${sentId()}`)).toHaveLength(1);
+  });
+});
+
+describe("Connections B: not configured", () => {
+  it("hides Google accounts and keeps the paste-a-link Docs template while the api has no OAuth client", async () => {
+    await at("#/profile", async (s) => { s.googleConnections = async () => { throw new ApiRequestError(404, "not_found", "not found"); }; });
+    const conn = await screen.findByRole("region", { name: "Connections" });
+    expect(await within(conn).findByRole("button", { name: "Set the template" })).toBeInTheDocument();
+    expect(within(conn).queryByRole("button", { name: "Connect a Google account" })).toBeNull();
+  });
+});
+
+/** The connected account's id, read from the connect reply the sample store gave. */
+const sentId = () => "sample-google-1";
 
 describe("Apply queue", () => {
   const column = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name} \\d+$`) });

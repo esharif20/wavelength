@@ -112,3 +112,17 @@ describe("rerankPool: the api's own split, in the browser", () => {
     expect(r3.top.map((x) => x.event_id)).toEqual(["t2", "t1"]);
   });
 });
+
+describe("rerankPool at a dragged Stretch (exact, lib/rescore rebase)", () => {
+  // Spoke "own" is the owner's own interest: additive, scaled by (1+stretch). The dots were made at stretch 0.
+  const basis = { ids: ["own"], sub: { bb: 1, bd: [0], dd: [[0]], add: [true] }, mix: { stretch: 0 } };
+  const job = (id: string, eb: number, ed: number) => ({ event_id: id, kind: "job", score: eb + 0.5 * ed, threshold: 0.5, contributions: { base: eb, own: 0.5 * ed }, dots: { eb, ed: [ed] }, event: { published_at: "2026-12-03T00:00:00Z" } }) as unknown as InboxItem;
+  it("moves a job its own spoke favours up as Stretch rises, and is a no-op at the saved Stretch", () => {
+    const top = [job("plain", 0.7, 0), job("mine", 0.5, 0.3)];
+    const at = (s?: number) => rerankPool(top, [], basis, { own: 0.5 }, () => true, s).top.map((x) => `${x.event_id}:${x.score.toFixed(3)}`);
+    expect(at()).toEqual(["plain:0.700", "mine:0.650"]);
+    expect(at(0)).toEqual(at());
+    // At stretch 1 the own part doubles: 0.5 + 0.5·0.3·2 = 0.8.
+    expect(at(1)).toEqual(["mine:0.800", "plain:0.700"]);
+  });
+});

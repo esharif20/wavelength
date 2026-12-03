@@ -218,55 +218,32 @@ type SubDots struct {
 	Add []bool `json:"add"`
 }
 
-// EventDots are one Event's e·base and e·dᵢ in IDs order. Mix, when the
-// profile blends a target role, is [e·cv, e·target] (Rebase).
+// EventDots are one Event's e·base and e·dᵢ in IDs order.
 type EventDots struct {
-	EB  float64     `json:"eb"`
-	ED  []float64   `json:"ed"`
-	Mix *[2]float64 `json:"mix,omitempty"`
+	EB float64   `json:"eb"`
+	ED []float64 `json:"ed"`
 }
 
-// MixDots are a profile's CV and target parts, so a client can preview a
-// Stretch change from dot products (Rebase): the base is
-// m/|m| with m = (1−s)·cv + s·target (core.MixBase). BDCV and BDT are
-// cv·dᵢ and target·dᵢ in IDs order.
+// MixDots carry the Stretch a profile's dots were made at. Its own spokes
+// count w·(1+stretch) (core.OwnScale), already in their dᵢ, so a client
+// previews another Stretch by rescaling them (Rebase).
 type MixDots struct {
-	Stretch float64   `json:"stretch"`
-	CC      float64   `json:"cc"`
-	TT      float64   `json:"tt"`
-	CT      float64   `json:"ct"`
-	BDCV    []float64 `json:"bd_cv"`
-	BDT     []float64 `json:"bd_t"`
+	Stretch float64 `json:"stretch"`
 }
 
-func (s *Set) MixDots(cv, target []float64, stretch float64) MixDots {
-	m := MixDots{Stretch: stretch, CC: vec.Dot(cv, cv), TT: vec.Dot(target, target), CT: vec.Dot(cv, target),
-		BDCV: make([]float64, len(s.list)), BDT: make([]float64, len(s.list))}
-	for i, c := range s.list {
-		m.BDCV[i], m.BDT[i] = vec.Dot(cv, c.Dir), vec.Dot(target, c.Dir)
-	}
-	return m
-}
-
-// Rebase is sub and ev as they would be with the base blended at stretch
-// (web/src/lib/rescore.ts rebase mirrors it). Own spokes' directions are
-// set against the saved base, so their part is approximate until saved.
+// Rebase is sub and ev as they would be at stretch: each additive
+// (own-spoke) e·dᵢ times (1+stretch)/(1+m.Stretch). Additive concepts are
+// out of Z, so this is exact. web/src/lib/rescore.ts rebase mirrors it.
 func Rebase(sub SubDots, m MixDots, ev EventDots, stretch float64) (SubDots, EventDots) {
-	a, b := 1-stretch, stretch
-	n := math.Sqrt(max(a*a*m.CC+b*b*m.TT+2*a*b*m.CT, 1e-12))
-	out := sub
-	out.BB = (a*a*m.CC + b*b*m.TT + 2*a*b*m.CT) / (n * n)
-	out.BD = make([]float64, len(sub.BD))
-	for i := range out.BD {
-		if i < len(m.BDCV) && i < len(m.BDT) {
-			out.BD[i] = (a*m.BDCV[i] + b*m.BDT[i]) / n
+	k := (1 + max(stretch, 0)) / (1 + max(m.Stretch, 0))
+	e := ev
+	e.ED = append([]float64(nil), ev.ED...)
+	for i := range e.ED {
+		if i < len(sub.Add) && sub.Add[i] {
+			e.ED[i] *= k
 		}
 	}
-	e := ev
-	if ev.Mix != nil {
-		e.EB = (a*ev.Mix[0] + b*ev.Mix[1]) / n
-	}
-	return out, e
+	return sub, e
 }
 
 func (s *Set) SubDots(base []float64) SubDots {

@@ -70,7 +70,7 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 	f := newFixture(t)
 	phrase := testutil.RandUnit(7)
 	f.e.Embed.Vectors["robotics"] = phrase
-	got, err := f.sp.Add(ctx, "alice", "  robotics ")
+	got, err := f.sp.Add(ctx, "alice", "  robotics ", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,20 +93,20 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 		t.Fatalf("profile own_spokes %+v", p.OwnSpokes)
 	}
 	for _, bad := range []string{"x", "   ", "--", "this label is far too long to be a spoke name ok"} {
-		if _, err := f.sp.Add(ctx, "alice", bad); codeOf(err) != "bad_label" {
+		if _, err := f.sp.Add(ctx, "alice", bad, ""); codeOf(err) != "bad_label" {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
 	// Same label twice gets its own id; then the limit of 8 (JR-58).
-	if a, err := f.sp.Add(ctx, "alice", "Robotics"); err != nil || a.Spoke.ID != "own:robotics-2" {
+	if a, err := f.sp.Add(ctx, "alice", "Robotics", ""); err != nil || a.Spoke.ID != "own:robotics-2" {
 		t.Fatalf("dup %+v %v", a.Spoke, err)
 	}
 	for i := range 6 {
-		if _, err := f.sp.Add(ctx, "alice", fmt.Sprintf("spoke %d", i)); err != nil {
+		if _, err := f.sp.Add(ctx, "alice", fmt.Sprintf("spoke %d", i), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.sp.Add(ctx, "alice", "ninth"); codeOf(err) != "too_many_spokes" {
+	if _, err := f.sp.Add(ctx, "alice", "ninth", ""); codeOf(err) != "too_many_spokes" {
 		t.Fatalf("ninth: %v", err)
 	}
 	// Delete takes the spoke and its weight away.
@@ -139,7 +139,7 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 func TestRescoreOfDotsEqualsServerScore(t *testing.T) {
 	f := newFixture(t)
 	f.e.Embed.Vectors["robotics"] = testutil.RandUnit(7)
-	if _, err := f.sp.Add(ctx, "alice", "robotics"); err != nil {
+	if _, err := f.sp.Add(ctx, "alice", "robotics", ""); err != nil {
 		t.Fatal(err)
 	}
 	// A Job radar dial (radars/tech.json) and an own spoke together: the
@@ -259,7 +259,7 @@ func TestReplayDiffJR49(t *testing.T) {
 			return out
 		}
 		before := top()
-		a, err := f.sp.Add(ctx, "alice", phrase)
+		a, err := f.sp.Add(ctx, "alice", phrase, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +290,7 @@ func TestReplayDiffJR49(t *testing.T) {
 // still answer, for a profile with own spokes.
 func TestUnknownWeightIsDroppedNotRejected(t *testing.T) {
 	f := newFixture(t)
-	a, err := f.sp.Add(ctx, "alice", "robotics")
+	a, err := f.sp.Add(ctx, "alice", "robotics", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestRelevanceGate(t *testing.T) {
 	sales := testutil.Toward(v.Base, 0.6, 32)
 	f.e.Embed.Vectors["sales"] = sales
 	for _, l := range []string{"ai consulting", "sales"} {
-		if _, err := f.sp.Add(ctx, "alice", l); err != nil {
+		if _, err := f.sp.Add(ctx, "alice", l, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -513,9 +513,13 @@ func TestSaveRejudgesOnlyListedJobs(t *testing.T) {
 // score the server computes once that stretch is saved.
 func TestMixDotsPreviewStretch(t *testing.T) {
 	f := newFixture(t)
-	w := map[string]float64{f.ps.Concepts.IDs()[0]: 0.4}
-	role := "Robotics Software Engineer"
-	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &role, Stretch: ptr(0.3), Weights: w}); err != nil {
+	phrase := testutil.RandUnit(4242)
+	sp, _, err := f.e.Core.AddSpoke(ctx, "alice", "robotics software", phrase, phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := map[string]float64{f.ps.Concepts.IDs()[0]: 0.4, sp.ID: 0.25}
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.3), Weights: w}); err != nil {
 		t.Fatal(err)
 	}
 	in := core.Inbox{}
@@ -525,7 +529,7 @@ func TestMixDotsPreviewStretch(t *testing.T) {
 	if err := f.sp.Dots(ctx, "alice", &in); err != nil {
 		t.Fatal(err)
 	}
-	if in.Mix == nil || in.Mix.Stretch != 0.3 || len(in.Mix.BDCV) != len(in.SpokeIDs) {
+	if in.Mix == nil || in.Mix.Stretch != 0.3 {
 		t.Fatalf("mix %+v", in.Mix)
 	}
 	// At the saved stretch the rebased dots are the served ones.
@@ -545,18 +549,10 @@ func TestMixDotsPreviewStretch(t *testing.T) {
 	for _, it := range in.Top {
 		sub, ev := steer.Rebase(*in.Dots, *in.Mix, *it.Dots, 0.8)
 		want, _ := live(it.EventID)
+		// Own spokes sit outside Z, so the preview is exact.
 		if got := steer.Rescore(in.SpokeIDs, sub, ev, w); got-want > 1e-6 || want-got > 1e-6 {
 			t.Fatalf("%s: preview %v, server %v", it.EventID, got, want)
 		}
-	}
-	// No target role: nothing to blend, no mix.
-	empty := ""
-	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &empty}); err != nil {
-		t.Fatal(err)
-	}
-	in2 := core.Inbox{Top: in.Top[:1]}
-	if err := f.sp.Dots(ctx, "alice", &in2); err != nil || in2.Mix != nil || in2.Top[0].Dots.Mix != nil {
-		t.Fatalf("no target: mix %+v, %v", in2.Mix, err)
 	}
 }
 
