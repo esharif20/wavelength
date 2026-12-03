@@ -1,0 +1,31 @@
+{
+  "_doc": "Search eval set (search_eval_test.go). A result is relevant when its title matches every pattern in title (case-insensitive), and company, country and remote match when given. exact: the title (whitespace-collapsed, case-insensitive) must equal it. No result lists: relevance is the rule, so the set survives archive changes.",
+  "queries": [
+    {"q": "ai engineer", "kind": "role", "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|developer)\\b"]},
+    {"q": "machine learning engineer", "kind": "role", "title": ["\\b(machine learning|ml)\\b", "\\bengineer\\b"]},
+    {"q": "data engineer", "kind": "role", "title": ["\\bdata\\b", "\\bengineer"]},
+    {"q": "frontend developer", "kind": "role", "title": ["\\b(front[- ]?end|react|ui engineer|web developer)\\b"]},
+    {"q": "backend engineer", "kind": "role", "title": ["\\b(back[- ]?end|server[- ]side)\\b"]},
+    {"q": "site reliability engineer", "kind": "role", "title": ["\\b(sre|site reliability|devops|production engineer)\\b"]},
+    {"q": "product designer", "kind": "role", "title": ["\\bproduct designer\\b"]},
+    {"q": "data analyst", "kind": "role", "title": ["\\bdata analyst\\b"]},
+    {"q": "security engineer", "kind": "role", "title": ["\\bsecurity\\b", "\\bengineer"]},
+    {"q": "ai engeineer", "kind": "typo", "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|developer)\\b"]},
+    {"q": "machne learning engineer", "kind": "typo", "title": ["\\b(machine learning|ml)\\b", "\\bengineer\\b"]},
+    {"q": "data enginer", "kind": "typo", "title": ["\\bdata\\b", "\\bengineer"]},
+    {"q": "fronted developer", "kind": "typo", "title": ["\\b(front[- ]?end|react|ui engineer|web developer)\\b"]},
+    {"q": "softwre engineer", "kind": "typo", "title": ["\\bsoftware\\b", "\\b(engineer|developer)\\b"]},
+    {"q": "ai engineer london", "kind": "role+place", "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|developer)\\b"], "country": "GB"},
+    {"q": "ai engeineer london", "kind": "role+place", "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|developer)\\b"], "country": "GB"},
+    {"q": "data engineer uk", "kind": "role+place", "title": ["\\bdata\\b", "\\bengineer"], "country": "GB"},
+    {"q": "software engineer remote", "kind": "role+place", "title": ["\\bsoftware\\b", "\\b(engineer|developer)\\b"], "remote": "remote"},
+    {"q": "graduate software engineer london", "kind": "role+place", "title": ["\\b(graduate|grad|new grad|junior|entry[- ]level|early career)\\b", "\\b(software|developer|engineer)\\b"], "country": "GB"},
+    {"q": "stripe software engineer", "kind": "role+company", "title": ["\\b(engineer|developer)\\b"], "company": "Stripe"},
+    {"q": "databricks data engineer", "kind": "role+company", "title": ["\\bengineer"], "company": "Databricks"},
+    {"q": "anthropic research engineer", "kind": "role+company", "title": ["\\bresearch engineer\\b"], "company": "Anthropic"},
+    {"q": "deliveroo backend", "kind": "role+company", "title": ["\\b(back[- ]?end|software engineer)\\b"], "company": "Deliveroo"},
+    {"q": "cloudflare", "kind": "company", "title": [], "company": "Cloudflare"},
+    {"q": "model operations lead ai gateway", "kind": "exact", "exact": "Model Operations Lead, AI Gateway"},
+    {"q": "embedded sw fw engineer bringup graphcore", "kind": "exact", "exact": "Principal Embedded SW/FW Engineer (Bringup) - Multiple Vacancies"}
+  ]
+}
