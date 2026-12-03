@@ -396,9 +396,8 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
   const skills = market.state === "ready" ? market.data.skills : [];
   const top = Math.max(1, ...skills.map((s) => s.companies));
   return (
-    <Panel area="a-dock" title="Market" titleId="market-title"
+    <Panel area="a-dock" title="Market" titleId="market-title" note={sample ? <SampleNote>Sample jobs</SampleNote> : undefined}
       actions={<>
-        {sample && <SampleNote>Sample jobs</SampleNote>}
         <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>
