@@ -183,7 +183,11 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await heading("Search jobs");
     await heading("Market");
     await heading("Sweep");
-    await asked("POST /search", "GET /market?", "GET /market/next", "GET /activity");
+    await asked("POST /search", "GET /market/families", "GET /activity");
+    await settle();
+    // The Market opens on Families; its skill table loads with the Skills tab.
+    await click(screen.getByRole("tab", { name: "Skills" }));
+    await asked("GET /market?", "GET /market/next");
     await settle();
     for (const name of ["Dials", "More"]) { await click(screen.getByRole("tab", { name })); await settle(); }
     await asked("GET /baselines");

@@ -10,6 +10,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/coverage"
+	"github.com/esharif20/wavelength/services/api/internal/families"
 	"github.com/esharif20/wavelength/services/api/internal/fill"
 
 	"github.com/esharif20/wavelength/services/api/internal/activity"
@@ -37,6 +38,9 @@ type JobsRoutes struct {
 	Discover interface {
 		Names(ctx context.Context, names []string) ([]coverage.Seek, error)
 	}
+	// Families builds the role families each night (with /admin/calibrate);
+	// nil leaves GET /market/families out.
+	Families *families.Builder
 	// Companies serves GET /companies/signals (size band, hiring growth,
 	// boards); nil leaves it out.
 	Companies *companysig.Service
@@ -340,6 +344,27 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		}
 		writeJSON(w, 200, res)
 	})
+	if j.Families != nil {
+		m.HandleFunc("GET /market/families", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			// Before the first night's build the first open builds it (inside
+			// the same daily call cap).
+			set, _, err := j.Families.Daily(r.Context(), false)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			res, err := j.Market.Mine(r.Context(), uid, set)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, 200, res)
+		})
+	}
 	m.HandleFunc("POST /check-now", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := s.owner(w, r)
 		if !ok {
@@ -375,7 +400,17 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			writeErr(w, r, err)
 			return
 		}
-		writeJSON(w, 200, map[string]int{"recalibrated": n})
+		out := map[string]int{"recalibrated": n}
+		// The role families ride the same nightly call: the archive scan is
+		// warm. A failed build keeps yesterday's and does not fail the bars.
+		if j.Families != nil {
+			if set, built, err := j.Families.Daily(r.Context(), false); err != nil {
+				slog.Warn("families build", "err", err)
+			} else if built {
+				out["families"], out["family_calls"] = len(set.Families), set.Calls
+			}
+		}
+		writeJSON(w, 200, out)
 	})
 	// Cloud Scheduler calls this after each ingest tick slot (as PUSH_SA,
 	// the /admin/expire check); the owner may call it too.

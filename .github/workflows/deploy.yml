@@ -98,9 +98,10 @@ jobs:
       - run: bash deploy/build.sh ${{ matrix.image }}
 
   deploy:
-    needs: [plan, build]
-    # Runs when build succeeded or had nothing to build.
-    if: always() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    needs: [plan, test, build]
+    # Runs when tests passed and build succeeded or had nothing to build. A failed test
+    # skips build, so 'skipped' alone must not count as a pass.
+    if: always() && needs.plan.result == 'success' && needs.test.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
     env:
       # build.sh tags each image with the commit and latest; deploying

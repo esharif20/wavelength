@@ -1,4 +1,4 @@
-import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals } from "./jobtypes";
+import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
@@ -124,6 +124,7 @@ export interface JobsApi {
   market(scope: MarketScope): Promise<Market>;
   /** JR-54: skills you lack, ranked by the near-miss jobs one bullet naming them would lift. */
   marketNext(): Promise<MarketNext>;
+  marketFamilies(): Promise<MarketFamilies>;
   /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
   baselines(days: number): Promise<Baselines>;
   /** JR-55: the three process-power numbers (first to know, right for you, never invents). */
@@ -280,6 +281,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call<Market>("GET", `/market?scope=${enc(scope)}`).then(normMarket),
     marketNext: () => call<MarketNext>("GET", "/market/next").then(normMarketNext),
+    marketFamilies: () => call<MarketFamilies>("GET", "/market/families").then((r) => ({ ...r, families: (r.families ?? []).map((f) => ({ ...f, trend: f.trend ?? [], skills: f.skills ?? [] })) })),
     baselines: (days) => call<Baselines>("GET", `/baselines?days=${days}`).then(normBaselines),
     loops: () => call("GET", "/loops"),
     addSpoke: (label, text) => call<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>("POST", "/profile/spokes", text ? { label, text } : { label }).then((r) => orNone(r, "spoke_ids")),

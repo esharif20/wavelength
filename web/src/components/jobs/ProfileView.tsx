@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { aimOf, stretchText } from "../../lib/aim";
 import type { Profile } from "../../lib/jobtypes";
-import { href } from "../../lib/route";
+import { href, useRoute } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Fold, Help } from "../bits/Help";
 import { Arrow, Upload } from "../shell/Icons";
@@ -393,6 +393,10 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
   const cv = p.bullets.map((b) => b.id).join(",");
   const editor = api.cvEditor;
   const [retry, setRetry] = useState(0);
+  // A missing skill picked on Market > Families arrives as #/profile?skill=&lift=: the editor opens with it named.
+  const q = useRoute().query;
+  const ask = q?.skill ? { skill: q.skill.slice(0, 80), lift: Math.max(0, Number(q.lift) || 0), family: (q.family ?? "").slice(0, 80) } : null;
+  useEffect(() => { if (ask && !sample && editor) setView("edit"); }, [ask?.skill]); // eslint-disable-line react-hooks/exhaustive-deps
   // Profile opening starts latex and PDF.js at once, so a compile or an edit later on does not wait for either.
   useEffect(() => { if (!sample && editor) { void editor.warm(); preloadPdfJs(); } }, [sample, editor]);
   useEffect(() => {
@@ -447,6 +451,7 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
           ))}
         </p>}
       </div>
+      {ask && <SkillAsk {...ask} />}
       <div {...tabPanelProps("cvview", tab)} className="flex min-h-0 flex-1 flex-col">
       {tab === "edit" && editor ? (
         <Suspense fallback={<p className="t-meta m-0" role="status">Loading the editor.</p>}>
@@ -469,6 +474,18 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
  * toolbar), so no viewer surround shows. The paper stays white in dark mode, on the themed stage with a soft
  * shadow; color-scheme light stops the browser painting an opaque white canvas behind a light document.
  */
+/** The skill to name, from Market > Families. A suggestion, not an edit: only the owner knows where they used it. */
+function SkillAsk({ skill, lift, family }: { skill: string; lift: number; family: string }) {
+  return (
+    <p className="skill-ask t-meta m-0" role="status">
+      <span className="pill below t-label">{skill}</span>
+      {lift > 0 && <span><span className="t-data">+{lift}</span> {family ? `${family} ` : ""}{lift === 1 ? "job" : "jobs"} over your bar</span>}
+      <span>Name it in a bullet where you used it.</span>
+      <a className="linkbtn ml-auto" href={href("profile")} aria-label="Dismiss the suggestion">Dismiss</a>
+    </p>
+  );
+}
+
 export function PdfSheet({ title, url, pages }: { title: string; url: string; pages: number }) {
   const n = Math.max(1, pages || 1);
   return (

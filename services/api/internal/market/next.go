@@ -13,6 +13,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // GET /market/next answers "what should I learn or put on my CV next"
@@ -82,22 +83,31 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// Next ranks uncovered skills by how many near-miss jobs they lift.
-func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
+// basis is what the what-if maths needs for one owner: their view, the
+// recent jobs, the judge that applies their rules, and their profile vector
+// with an extra bullet added (nil: as the CV is).
+type basis struct {
+	v       search.View
+	all     []search.Job
+	vj      *verdict.Judge
+	profile func(extra []float64) []float64
+}
+
+func (s *Service) basis(ctx context.Context, uid string) (basis, error) {
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
-		return Next{}, err
+		return basis{}, err
 	}
 	if len(v.BulletVecs) == 0 {
-		return Next{}, &core.Error{Code: "not_found", Message: "no bullet vectors: upload the CV again"}
+		return basis{}, &core.Error{Code: "not_found", Message: "no bullet vectors: upload the CV again"}
 	}
 	all, err := s.Archive.Recent(ctx, NextDays)
 	if err != nil {
-		return Next{}, err
+		return basis{}, err
 	}
 	mean, err := s.Archive.Mean(ctx, search.RecentDays)
 	if err != nil {
-		return Next{}, err
+		return basis{}, err
 	}
 	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, s.Hide)
 	sum := make([]float64, vec.Dim)
@@ -122,6 +132,16 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 		q, _ := core.ConceptSet(s.Profiles.Concepts, v.Sub).Steer(base, v.Sub.Weights)
 		return q
 	}
+	return basis{v: v, all: all, vj: vj, profile: profile}, nil
+}
+
+// Next ranks uncovered skills by how many near-miss jobs they lift.
+func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
+	bs, err := s.basis(ctx, uid)
+	if err != nil {
+		return Next{}, err
+	}
+	v, all, vj, profile := bs.v, bs.all, bs.vj, bs.profile
 	bar := v.Sub.Threshold
 	q0 := profile(nil)
 	now := s.now()
