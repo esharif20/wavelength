@@ -13,6 +13,7 @@ import (
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"hash/fnv"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -89,6 +90,11 @@ type Service struct {
 	// JobConcepts are the Job radar dials; nil steers job subscriptions
 	// with Concepts.
 	JobConcepts *steer.Set
+	// Calibrate returns the score of the k-th best job of the last 30 days
+	// for a job subscription steered to vec, under its rules, and how many
+	// jobs passed (search.Service.CalibrateSub). Nil keeps every bar as set.
+	Calibrate func(ctx context.Context, sub store.Subscription, vec []float64, k int) (bar float64, n int, err error)
+
 	// LiveTwin finds an open archived job with this apply URL other than
 	// exceptID (search.Archive.LiveTwin); nil skips the re-key check (Rekey).
 	LiveTwin func(ctx context.Context, url, exceptID string) (eventID string, ok bool, err error)
@@ -191,6 +197,9 @@ type Input struct {
 	Text      *string            `json:"text"`
 	Threshold *float64           `json:"threshold"`
 	Weights   map[string]float64 `json:"weights"`
+	// PickK calibrates a job subscription's bar (k-th best of the month);
+	// a Threshold instead is a manual bar.
+	PickK *int `json:"pick_k,omitempty"`
 }
 
 func (s *Service) validate(in Input) error {
@@ -201,6 +210,12 @@ func (s *Service) validate(in Input) error {
 		if t := strings.TrimSpace(*in.Text); t == "" || len(t) > 2000 {
 			return errf("invalid", "text must be 1 to 2000 characters")
 		}
+	}
+	if in.PickK != nil && (*in.PickK < 1 || *in.PickK > MaxPickK) {
+		return errf("invalid", "pick_k must be 1..%d", MaxPickK)
+	}
+	if in.PickK != nil && in.Threshold != nil {
+		return errf("invalid", "set pick_k or threshold, not both")
 	}
 	if in.Threshold != nil && (math.IsNaN(*in.Threshold) || *in.Threshold <= 0 || *in.Threshold > 1) {
 		return errf("invalid", "threshold must be in (0, 1]")
@@ -225,6 +240,104 @@ func (s *Service) embedBase(ctx context.Context, id, text string) ([]float64, st
 	return vs[0], s.Blob.URI(baseKey(id)), nil
 }
 
+// Calibrated bars (Calibrate). Raw cosines are compressed into a narrow
+// band that differs per subscription, so one fixed bar never fires for
+// some and always for others (2026-12-03: 0 pushes to the owner in 7
+// days). A rank in the subscription's own distribution means the same for
+// every one: a new job that beats its k-th best of the month is pushed,
+// about k a month.
+const (
+	DefaultProfilePickK = 60
+	DefaultSearchPickK  = 20
+	MaxPickK            = 500
+	// ManualBar as PickK keeps the Threshold set by hand.
+	ManualBar = -1
+)
+
+// calibrate sets a job subscription's Threshold from Calibrate; it reports
+// whether the bar changed. A failure or an empty archive keeps the bar.
+func (s *Service) calibrate(ctx context.Context, sub *store.Subscription, base []float64) bool {
+	if s.Calibrate == nil || !sub.JobRadar() || sub.PickK == ManualBar {
+		return false
+	}
+	k := sub.PickK
+	if k == 0 {
+		k = DefaultSearchPickK
+		if sub.Kind == store.KindProfile {
+			k = DefaultProfilePickK
+		}
+	}
+	bar, n, err := s.Calibrate(ctx, *sub, s.entry(*sub, base).Vec, k)
+	if err != nil {
+		slog.WarnContext(ctx, "calibrate bar", "sub", sub.ID, "err", err)
+		return false
+	}
+	if n == 0 {
+		return false
+	}
+	bar = math.Round(bar*1e4) / 1e4
+	at := s.now().UTC()
+	changed := bar != sub.Threshold
+	sub.Threshold, sub.BarN, sub.BarAt = bar, n, &at
+	return changed
+}
+
+// Recalibrate recomputes every calibrated job subscription's bar against
+// the archive as it now is (nightly), moving the index with it, and the
+// profile's shown bar. It returns how many bars changed.
+func (s *Service) Recalibrate(ctx context.Context) (int, error) {
+	changed := 0
+	for _, kind := range []string{store.KindProfile, store.KindSearch} {
+		subs, err := s.Store.ListSubscriptionsByKind(ctx, kind)
+		if err != nil {
+			return changed, err
+		}
+		for _, sub := range subs {
+			if sub.PickK == ManualBar {
+				continue
+			}
+			ok, err := s.recalibrate(ctx, sub)
+			if err != nil {
+				return changed, err
+			}
+			if ok {
+				changed++
+			}
+		}
+	}
+	return changed, nil
+}
+
+func (s *Service) recalibrate(ctx context.Context, sub store.Subscription) (bool, error) {
+	defer s.lockSub(sub.ID)()
+	base, err := s.loadBase(ctx, sub.ID)
+	if err != nil {
+		slog.WarnContext(ctx, "recalibrate: no base vector", "sub", sub.ID, "err", err)
+		return false, nil
+	}
+	if !s.calibrate(ctx, &sub, base) {
+		return false, nil
+	}
+	v, err := s.Index.Apply(ctx, index.Change{Upserts: []index.Entry{s.entry(sub, base)}})
+	if err != nil {
+		return false, err
+	}
+	sub.IndexVersion, sub.UpdatedAt = v, s.now().UTC()
+	if err := s.Store.UpdateSubscription(ctx, sub); err != nil {
+		return false, err
+	}
+	s.forget(sub.ID)
+	if sub.Kind == store.KindProfile {
+		if p, err := s.Store.GetProfile(ctx, sub.OwnerUID); err == nil && p.SubID == sub.ID {
+			p.Threshold = sub.Threshold
+			if err := s.Store.PutProfile(ctx, p); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, nil
+}
+
 func (s *Service) entry(sub store.Subscription, base []float64) index.Entry {
 	st, _ := s.ConceptsFor(sub).Steer(base, sub.Weights)
 	e := index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
@@ -245,7 +358,10 @@ func (s *Service) newSub(ctx context.Context, id, owner string, in Input) (store
 	sub := store.Subscription{ID: id, OwnerUID: owner, Text: strings.TrimSpace(*in.Text), Threshold: DefaultThreshold,
 		Weights: map[string]float64{}, CreatedAt: now, UpdatedAt: now}
 	if in.Threshold != nil {
-		sub.Threshold = *in.Threshold
+		sub.Threshold, sub.PickK = *in.Threshold, ManualBar
+	}
+	if in.PickK != nil {
+		sub.PickK = *in.PickK
 	}
 	if in.Radar == "job" {
 		if owner == "" {
@@ -269,6 +385,7 @@ func (s *Service) newSub(ctx context.Context, id, owner string, in Input) (store
 		return sub, nil, err
 	}
 	sub.BaseVectorURI = uri
+	s.calibrate(ctx, &sub, base)
 	v, err := s.Index.Apply(ctx, index.Change{Upserts: []index.Entry{s.entry(sub, base)}})
 	if err != nil {
 		return sub, nil, err
@@ -407,7 +524,10 @@ func (s *Service) PatchSubscription(ctx context.Context, snap store.Subscription
 		}()
 	}
 	if in.Threshold != nil {
-		sub.Threshold = *in.Threshold
+		sub.Threshold, sub.PickK = *in.Threshold, ManualBar
+	}
+	if in.PickK != nil {
+		sub.PickK = *in.PickK
 	}
 	if in.Weights != nil {
 		// Weights replace the whole map: the radar control sends every spoke.
@@ -418,6 +538,7 @@ func (s *Service) PatchSubscription(ctx context.Context, snap store.Subscription
 			}
 		}
 	}
+	s.calibrate(ctx, &sub, base)
 	s.forget(sub.ID)
 	v, err := s.Index.Apply(ctx, index.Change{Upserts: []index.Entry{s.entry(sub, base)}})
 	if err != nil {

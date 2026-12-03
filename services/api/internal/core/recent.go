@@ -77,6 +77,7 @@ func (s *Service) RememberSearch(ctx context.Context, uid, text string, weights 
 		return "", err
 	}
 	sub.BaseVectorURI = s.Blob.URI(baseKey(id))
+	s.calibrate(ctx, &sub, base)
 	v, err := s.Index.Apply(ctx, index.Change{Upserts: []index.Entry{s.entry(sub, base)}})
 	if err != nil {
 		return "", err

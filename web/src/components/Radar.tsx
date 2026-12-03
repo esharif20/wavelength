@@ -134,6 +134,7 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
   });
   const k = 1 / Math.max(0.3, Math.min(scale || 1, 1.4));
   const fs = (compact ? 13 : 12) * k;
+  const chips = placeChips(concepts, fs, k, g);
 
   return (
     <svg
@@ -154,18 +155,11 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
       {n > 0 && (
         <polygon points={pts.map((p) => p.join(",")).join(" ")} fill="var(--active)" fillOpacity=".10" stroke="var(--active)" strokeWidth="1.75" strokeLinejoin="round" />
       )}
-      {concepts.map((c, i) => {
-        const a = spokeAngle(i, n);
-        const cos = Math.cos(a), sin = Math.sin(a);
-        const lines = splitLabel(poles(c).pos.toUpperCase());
-        const w = Math.max(...lines.map((l) => l.length)) * CHAR_W * (fs / 12) + 16 * k;
-        const h = lines.length * (fs + 4 * k) + 8 * k;
-        // Chip sits outside the outer ring, pushed out along the spoke by half its own extent.
-        const d = g.r + 12 * k + Math.abs(cos) * w / 2 + Math.abs(sin) * h / 2;
-        const x = g.cx + d * cos, y = g.cy + d * sin;
+      {chips.map(({ c, x, y, w, h, lines, pushed, cos, sin }) => {
         const lit = highlight.includes(c.id) || dragging === c.id || focus === c.id;
         return (
           <g key={c.id} aria-hidden="true">
+            {pushed && <line x1={g.cx + g.r * cos} y1={g.cy + g.r * sin} x2={x - (cos * w) / 2} y2={y - (sin * h) / 2} stroke="var(--line-mid)" />}
             <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={8 * k} fill="var(--panel)" stroke={lit ? "var(--active)" : "var(--line-soft)"} />
             <text x={x} y={y - ((lines.length - 1) * (fs + 4 * k)) / 2} textAnchor="middle" dominantBaseline="central"
               fill={lit ? "var(--ink-strong)" : "var(--ink)"} style={{ fontWeight: 700, fontSize: `${fs}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".06em" }}>
@@ -217,6 +211,31 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
       })}
     </svg>
   );
+}
+
+/**
+ * Spoke label chips outside the ring. Each sits just past the ring on its spoke; a chip that would overlap one
+ * already placed slides further out along its own spoke until it clears (then a thin tick joins it to the ring).
+ */
+export function placeChips(concepts: Concept[], fs: number, k: number, g: Geom = GEOM) {
+  const n = concepts.length;
+  const placed: { c: Concept; x: number; y: number; w: number; h: number; lines: string[]; pushed: boolean; cos: number; sin: number }[] = [];
+  const gap = 4 * k;
+  const hits = (x: number, y: number, w: number, h: number) =>
+    placed.some((p) => Math.abs(p.x - x) * 2 < p.w + w + gap && Math.abs(p.y - y) * 2 < p.h + h + gap);
+  concepts.forEach((c, i) => {
+    const a = spokeAngle(i, n);
+    const cos = Math.cos(a), sin = Math.sin(a);
+    const lines = splitLabel(poles(c).pos.toUpperCase());
+    const w = Math.max(...lines.map((l) => l.length)) * CHAR_W * (fs / 12) + 16 * k;
+    const h = lines.length * (fs + 4 * k) + 8 * k;
+    // Pushed out along the spoke by half its own extent, so the chip's near edge sits 12 units off the ring.
+    const d0 = g.r + 12 * k + Math.abs(cos) * w / 2 + Math.abs(sin) * h / 2;
+    let d = d0;
+    for (let step = 0; step < 24 && hits(g.cx + d * cos, g.cy + d * sin, w, h); step++) d += 6 * k;
+    placed.push({ c, x: g.cx + d * cos, y: g.cy + d * sin, w, h, lines, pushed: d > d0, cos, sin });
+  });
+  return placed;
 }
 
 /** Handle position in viewBox units, for callouts anchored on a spoke. */

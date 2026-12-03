@@ -1,0 +1,121 @@
+%-------------------------
+% Resume in Latex
+% Author : Jake Gutierrez
+% Based off of: https://github.com/sb2nov/resume
+% License : MIT
+% Fictional content for tests.
+%------------------------
+
+\documentclass[letterpaper,11pt]{article}
+
+\usepackage{latexsym}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage[english]{babel}
+\usepackage{tabularx}
+\input{glyphtounicode}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\addtolength{\oddsidemargin}{-0.5in}
+\addtolength{\evensidemargin}{-0.5in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-.5in}
+\addtolength{\textheight}{1.0in}
+
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+
+\titleformat{\section}{
+  \vspace{-4pt}\scshape\raggedright\large
+}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+
+\pdfgentounicode=1
+
+\newcommand{\resumeItem}[1]{
+  \item\small{
+    {#1 \vspace{-2pt}}
+  }
+}
+
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-7pt}
+}
+
+\newcommand{\resumeSubItem}[1]{\resumeItem{#1}\vspace{-4pt}}
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+
+\begin{document}
+
+\begin{center}
+    \textbf{\Huge \scshape Alex Example} \\ \vspace{1pt}
+    \small 07700 900000 $|$ \href{mailto:alex@example.org}{\underline{alex@example.org}} $|$
+    \href{https://github.com/alex-example}{\underline{github.com/alex-example}}
+\end{center}
+
+\section{Education}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {University of Exampleton}{Manchester, UK}
+      {BSc Computer Science}{2022 -- 2025}
+  \resumeSubHeadingListEnd
+
+\section{Experience}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {Fabrikam Freight}{Jun 2025 -- Present}
+      {Data Platform Intern}{London, UK}
+      \resumeItemListStart
+        \resumeItem{Built a \textbf{Go} service that reconciled 2k card payments per second with \textit{exactly-once} writes}
+        \resumeItem{Cut p99 latency of the ledger API by 38\% by adding a Redis read-through cache}
+        \resumeItem{Wrote \texttt{pytest} suites for the fraud rules engine, raising coverage to 85\%}
+      \resumeItemListEnd
+
+    \resumeSubheading
+      {Exampleton Robotics Society}{October 2023 – May 2025}
+      {Software Lead}{Remote}
+      \resumeItemListStart
+        \resumeItem{Led 6 students building a ROS 2 navigation stack in C\texttt{++} for a warehouse robot}
+      \resumeItemListEnd
+  \resumeSubHeadingListEnd
+
+\section{Projects}
+    \resumeSubHeadingListStart
+      \resumeSubheading
+        {Tiny Search}{}{Python, FastAPI, PostgreSQL}{2024}
+          \resumeItemListStart
+            \resumeItem{Indexed 1M Wikipedia abstracts with BM25 in \href{https://github.com/alex-example/tiny}{a 400-line engine}}
+            \resumeItem{Served queries in under 20 ms on a \$5 VPS using PostgreSQL full-text search}
+          \resumeItemListEnd
+    \resumeSubHeadingListEnd
+
+\section{Technical Skills}
+ \begin{itemize}[leftmargin=0.15in, label={}]
+    \small{\item{
+     \textbf{Languages}{: Go, Python, C++, SQL, TypeScript} \\
+     \textbf{Frameworks}{: FastAPI, React, ROS 2} \\
+     \textbf{Developer Tools}{: Git, Docker, Kubernetes, Redis}
+    }}
+ \end{itemize}
+
+\end{document}

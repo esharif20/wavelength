@@ -428,7 +428,22 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
-	for _, r := range dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now) {
+	ranked := dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now)
+	// The bar is the query's own: its k-th best of the month, the bar
+	// "Watch this" would push at (core.calibrate). Raw cosines differ per
+	// query, so the profile's bar meant nothing here (2026-12-03: best
+	// .682 against .69, never "above").
+	if bar, n := kthBest(ranked, jobs, core.DefaultSearchPickK, now); n > 0 {
+		res.Bar = bar
+	}
+	for _, r := range ranked {
+		r.Bar, r.Gap = res.Bar, round(r.Score-res.Bar)
+		if r.Outcome == OutcomeAbove || r.Outcome == OutcomeBelow {
+			r.Outcome = OutcomeBelow
+			if r.Score >= res.Bar {
+				r.Outcome = OutcomeAbove
+			}
+		}
 		if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
 			if res.HiddenBy == nil {
 				res.HiddenBy = map[string]int{}
@@ -456,14 +471,11 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			res.Results = append(res.Results, r)
 		}
 	}
-	// JR-67: the best shown jobs are ordered by evidence (removed ones,
-	// listed with all, keep their place).
-	if bulletIDs != nil {
-		shown := func(r Result) bool { return r.Outcome != OutcomeRemoved }
-		ev := func(r Result) float64 { return r.EvidenceScore }
-		core.ReorderByEvidence(res.Results, shown, ev)
-		core.ReorderByEvidence(res.Older, shown, ev)
-	}
+	// A typed query leads: results stay in score order (query, steered by
+	// the dials). Evidence is shown in Why but no longer reorders: JR-67's
+	// reorder of the top 100 put the same CV-evidence-rich jobs first for
+	// every query (2026-12-03: 'ai engineering grad roles' and 'compiler
+	// engineer' shared 17 of their top 20, led by an Automation Tester).
 	if q.Sort == SortPay {
 		byPay(res.Results)
 		byPay(res.Older)

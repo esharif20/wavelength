@@ -1,11 +1,11 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
 /**
  * A horizontal slider between two named ends (My CV ↔ Target role, Me ↔ Job). Continuous, or stepped when
  * `steps` is set, with a tick per step. role=slider with arrows, Page keys, Home/End; the track is the hit area.
  */
-export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, step = 0.05, steps, left, right, valueText, disabled, marks, pending }: {
-  id: string; label: string; value: number; onChange(v: number): void; onCommit?(v: number): void;
+export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onCommit, min = 0, max = 1, step = 0.05, steps, left, right, valueText, disabled, marks, pending }: {
+  id: string; label: string; /** A "?" beside the label, outside the slider's accessible name. */ help?: ReactNode; /** A one-time nudge of the thumb, to show it moves. */ ghost?: boolean; onGhostDone?(): void; value: number; onChange(v: number): void; onCommit?(v: number): void;
   min?: number; max?: number; step?: number; steps?: number; left: string; right: string; valueText: string; disabled?: boolean;
   /** Optional per-step marks (e.g. a guard failure) drawn under the ticks. */
   marks?: (null | "fault" | "warn")[];
@@ -44,7 +44,7 @@ export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, s
 
   return (
     <div className="dial">
-      <span id={`${id}-label`} className="t-label">{label}</span>
+      <span><span id={`${id}-label`} className="t-label">{label}</span>{help}</span>
       {/* One line: wrapping as the value text grows mid-drag moved the track under the pointer (lag trace). */}
       <span className="t-body block truncate font-semibold text-ink-strong" aria-hidden="true" title={valueText}>{valueText}</span>
       <div ref={track} className={`dial-track ${disabled ? "is-off" : ""}`} onPointerDown={drag}>
@@ -54,7 +54,7 @@ export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, s
         ))}
         <div role="slider" tabIndex={disabled ? -1 : 0} aria-labelledby={`${id}-label`} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
           aria-valuetext={valueText} aria-disabled={disabled || undefined} onKeyDown={key} aria-busy={pending || undefined}
-          className={`dial-thumb ${pending ? "is-pending" : ""}`} style={{ left: `${pct}%` }} />
+          className={`dial-thumb ${pending ? "is-pending" : ""} ${ghost ? "ghost-nudge" : ""}`} onAnimationEnd={ghost ? onGhostDone : undefined} style={{ left: `${pct}%` }} />
       </div>
       <div className="flex justify-between t-meta" aria-hidden="true"><span>{left}</span><span>{right}</span></div>
     </div>

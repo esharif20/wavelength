@@ -503,8 +503,8 @@ export function filterSummary(within: string, roles: string[], interests: number
 /** One line under the stage tabs saying what each one is for. */
 const STAGE_HINT: Record<"fit" | "tailor" | "cover" | "dials", string> = {
   fit: "Which of your bullets and skills match each requirement of this job.",
-  dials: "Drag a spoke: the list re-ranks live, nothing is sent until you let go.",
-  tailor: "Rewrite your CV for this job: move the Me ↔ Job dial on each bullet, or steer them all with the spider, then get a PDF.",
+  dials: "Drag a dial out to lean toward it; the list re-ranks as you move.",
+  tailor: "Move each bullet's dial from Me toward Job, then get a PDF.",
   cover: "Write a cover note for this job, or copy a prompt to have Claude write it.",
 };
 

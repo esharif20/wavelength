@@ -167,10 +167,12 @@ describe("Job workbench", () => {
 
   it("says the list is re-ranking from a Stretch release until the api's list lands (lag trace: ~4 s on live)", async () => {
     await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
     const whyPanel = await screen.findByRole("region", { name: "Why" });
     const dial = await within(whyPanel).findByRole("slider", { name: "Stretch" });
     dial.focus();
-    await userEvent.setup().keyboard("{ArrowRight}");
+    await u.keyboard("{ArrowRight}");
     await waitFor(() => expect(dial).toHaveAttribute("aria-busy", "true"));
     expect(await screen.findByTestId("rerank-status")).toHaveTextContent(/Re-ranking with your change/);
     await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
@@ -184,7 +186,8 @@ describe("Job workbench", () => {
     // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
     expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
     expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
-    // JR-67: the three CV bullets that back the job.
+    // JR-67: the three CV bullets that back the job, one click away (spaceship-gap #4).
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /More reasons and evidence/ }));
     expect(within(whyPanel).getByRole("list", { name: "Your strongest evidence" }).children).toHaveLength(3);
     await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
     const sum = await within(whyPanel).findByLabelText(/^Score \d/);
@@ -855,7 +858,7 @@ describe("JR-42 CV as it prints", () => {
   it("shows the compiled PDF by default, with What we read for the bullets", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });
     const frame = await screen.findByTitle("Your CV as it prints");
-    expect(frame.getAttribute("src")).toBe("https://files.test/cv.pdf");
+    expect(frame.getAttribute("src")).toMatch(/^https:\/\/files\.test\/cv\.pdf#toolbar=0/);
     expect(sent("POST", "/profile/cv/pdf")).toHaveLength(1);
     await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
     expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
@@ -901,11 +904,11 @@ describe("JR-47 requirement spider", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Steer with the spider" }));
-    const pane = within(stage).getByRole("region", { name: "Requirement spider" });
+    await u.click(await within(stage).findByRole("button", { name: "Lean all bullets" }));
+    const pane = within(stage).getByRole("region", { name: "Requirement dials" });
     expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
     const before = log.length;
-    await u.click(within(pane).getByRole("button", { name: "Reset spider" }));
+    await u.click(within(pane).getByRole("button", { name: "Reset dials" }));
     expect(log.length).toBe(before);
   });
 });
@@ -916,16 +919,16 @@ describe("JR-49 own spokes", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("tab", { name: "Steer" }));
-    await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
+    await u.type(within(stage).getByRole("textbox", { name: "Add a dial" }), "Robotics");
     await u.click(within(stage).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
     // A new spoke starts at +0.25.
     await waitFor(() => expect(sent("PATCH", "/profile")).toHaveLength(1), { timeout: 4000 });
     const w = (sent("PATCH", "/profile")[0].body as { weights: Record<string, number> }).weights;
     expect(w["own:robotics"]).toBe(0.25);
-    const mine = await within(stage).findByRole("list", { name: "Your own spokes" }, { timeout: 4000 });
+    const mine = await within(stage).findByRole("list", { name: "Your own dials" }, { timeout: 4000 });
     expect(within(mine).getByText("Robotics")).toBeInTheDocument();
-    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
+    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics dial" }));
     await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1), { timeout: 4000 });
     expect(sent("PATCH", "/profile")).toHaveLength(1);
   });
@@ -983,6 +986,7 @@ describe("Eligibility (JR-60)", () => {
   it("saves the About you answers privately with PUT /profile/facts, lists lower-cased", async () => {
     await at("#/profile");
     const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: /^About you:/ }));
     await u.selectOptions(await screen.findByLabelText("Degree"), "bachelor");
     await u.selectOptions(screen.getByLabelText("Class"), "2:1");
     await u.type(screen.getByLabelText("Graduation year"), "2026");

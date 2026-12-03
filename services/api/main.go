@@ -384,8 +384,12 @@ func main() {
 		// The inbox re-judges listed deliveries with the one verdict.
 		svc.Verdicts = spokesSvc.Verdicts
 		svc.LiveScore = spokesSvc.Scorer
+		searchSvc := &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch, Hide: hide}
+		// Job subscriptions' bars are calibrated to their own month of jobs
+		// (core.calibrate; nightly POST /admin/calibrate).
+		svc.Calibrate = searchSvc.CalibrateSub
 		jobs := &httpapi.JobsRoutes{
-			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch, Hide: hide},
+			Search:   searchSvc,
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
 			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed, Hide: hide},
 			Archive:  archive,

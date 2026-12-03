@@ -11,12 +11,11 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
-// JR-67: the best shown jobs are ordered by evidence (the mean of the 3
-// CV bullets matching each best), not by the profile score; scores do not
-// change. A sits on the profile vector (the mean of six bullets) and
-// scores higher; B is close to three of the bullets and comes first, with
-// those three as its evidence.
-func TestSearchOrdersByEvidence(t *testing.T) {
+// JR-67 evidence on a search: each result carries the 3 CV bullets that
+// match it best and their mean, but a typed query leads the order (score
+// first). A sits on the query and comes first; B is close to three of the
+// bullets, has more evidence, and comes second with those three.
+func TestSearchShowsEvidenceInScoreOrder(t *testing.T) {
 	ctx := context.Background()
 	e := testutil.New()
 	var bs []store.Bullet
@@ -90,14 +89,14 @@ func TestSearchOrdersByEvidence(t *testing.T) {
 		t.Fatalf("%+v %v", res.Results, err)
 	}
 	first, second := res.Results[0], res.Results[1]
-	if first.EventID != "B" || first.Score >= second.Score || first.EvidenceScore <= second.EvidenceScore {
+	if first.EventID != "A" || first.Score <= second.Score || first.EvidenceScore >= second.EvidenceScore {
 		t.Fatalf("order %s (score %v ev %v), %s (score %v ev %v)", first.EventID, first.Score, first.EvidenceScore, second.EventID, second.Score, second.EvidenceScore)
 	}
 	got := map[string]bool{}
-	for _, b := range first.Evidence {
+	for _, b := range second.Evidence {
 		got[b.BulletID] = true
 	}
-	if len(first.Evidence) != 3 || !got["b0"] || !got["b1"] || !got["b2"] {
-		t.Fatalf("evidence %+v", first.Evidence)
+	if len(second.Evidence) != 3 || !got["b0"] || !got["b1"] || !got["b2"] {
+		t.Fatalf("evidence %+v", second.Evidence)
 	}
 }

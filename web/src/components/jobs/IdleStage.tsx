@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type FillStats, type InboxItem, type OwnSpoke } from "../../lib/jobtypes";
 import { phraseConcepts } from "../../lib/live";
 import type { Weights } from "../../lib/types";
 import { Figure } from "../bits";
 import { handlePoint, Radar, RADAR_H, RADAR_W } from "../Radar";
+import { dragged } from "./FirstRun";
 import { cardsFor } from "./idle";
 
-const CW = 220, CH = 64;
+/** The compact dial list's width, and the radar's floor in px (its ring is 392/720 of this). */
+const LIST_W = 220, MIN_W = 640;
 
 /**
  * The Jobs stage when no job is open: the Research radar's dial ring with its callout boxes, bound to your real
@@ -25,6 +27,19 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const concepts = phraseConcepts(own, fine);
   const latest = useRef(weights);
   latest.current = weights;
+  // Undo (spaceship-gap #5): the weights from before a drag, offered back for a few seconds after it ends.
+  const before = useRef<Weights | null>(null);
+  const [undo, setUndo] = useState<Weights | null>(null);
+  useEffect(() => { if (!undo) return; const t = window.setTimeout(() => setUndo(null), 8000); return () => window.clearTimeout(t); }, [undo]);
+  const change = (w: Weights) => { if (!before.current) before.current = latest.current; onChange(w); };
+  const commit = (w: Weights) => {
+    const prev = before.current;
+    before.current = null;
+    onCommit(w);
+    dragged();
+    if (prev) setUndo(prev);
+  };
+  const ghost = useGhost("wl.ghost.steer");
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ cw: 0, ch: 0 });
   useLayoutEffect(() => {
@@ -37,8 +52,8 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
     return () => ro.disconnect();
   }, []);
   const aspect = RADAR_W / RADAR_H;
-  // The bottom belongs to the add-a-spoke box and the hint, stacked in one column: measured together, so the
-  // radar's lowest labels never sit under them and the two never overlap when the hint wraps on a phone.
+  // The bottom belongs to the add-a-spoke button and the hint, stacked in one column and measured together. The
+  // add-a-spoke box opens as a popover above them, so opening it never takes height from the radar.
   const [footH, setFootH] = useState(0);
   const foot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -50,87 +65,81 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // The add-a-spoke box folds to one button on a short stage, so the radar keeps its size; unmeasured (tests,
-  // first paint) it starts open. The owner's own open or close wins.
+  // Folded to one button once measured; unmeasured (tests, first paint) it starts open. The owner's choice wins.
   const [addOpen, setAddOpen] = useState<boolean | null>(null);
-  // The foot plus its 12 px offset, plus 36 px for the lowest spoke labels, which sit outside the radar box.
-  const room = Math.max(onAddSpoke ? 130 : 24, footH + 12 + 36);
+  const room = Math.max(onAddSpoke ? 64 : 24, footH + 16);
   // JR-F4: on a phone the fill counts are one line above the radar, never a card on top of it.
   const narrow = box.cw > 0 && box.cw < 600;
   const strip = fill && narrow ? 44 : 0;
-  const cards = cardsFor(hovered, weights);
-  // Callouts never sit on the radar's spoke labels (impeccable #8): beside it in their own columns when the
-  // stage is wide enough, else in one row above it, with the radar sized to what is left.
-  // Beside it only when the radar still gets 480 px between the two callout columns.
-  const side = cards.length > 0 && box.cw >= 2 * (CW + 24) + 480;
-  const perRow = Math.max(1, Math.floor((box.cw - 16) / (CW + 8)));
-  // e2e-live #13: a row of three callouts over a short stage left the radar ~110 px with its labels on top of
-  // each other. Otherwise only the strongest spoke's callout shows, unless the stage is tall; phones hide
-  // callouts (CSS), so none is placed and no row is kept for them.
-  const shown = narrow ? [] : side ? cards : cards.slice(0, box.ch >= 760 ? perRow : 1);
-  // One callout goes beside the radar, on its spoke's side, when the radar sized without a callout row leaves
-  // room for it: its leader then never crosses the radar or a spoke label.
-  const free = Math.min(box.cw - 24, (box.ch - room - strip) * aspect);
-  const beside = !side && shown.length === 1 && (box.cw - free) / 2 >= CW + 24;
-  const top = !side && !beside && shown.length ? CH + 20 : 0;
-  const wideMax = side ? box.cw - 2 * (CW + 24) : beside ? box.cw - 2 * (CW + 24) : box.cw - 24;
-  const w = Math.max(0, Math.min(wideMax, (box.ch - room - strip - top) * aspect));
+  const cards = narrow ? [] : cardsFor(hovered, weights);
+  // Polish: the dial callouts are one compact list, never boxes with leaders over the spoke labels. It sits in
+  // the stage's top-right corner when the radar leaves that column free, else on one line above the radar.
+  const fromH = (box.ch - room - strip - 12) * aspect;
+  const corner = cards.length > 0 && (box.cw - Math.min(box.cw - 24, fromH)) / 2 >= LIST_W + 16;
+  const top = cards.length > 0 && !corner ? 36 : 0;
+  // The radar never shrinks below MIN_W (its ring about 320 px across): a short stage scrolls instead.
+  const fit = Math.min(box.cw - 24, (box.ch - room - strip - top - 12) * aspect);
+  const w = Math.max(0, Math.max(fit, Math.min(box.cw - 24, MIN_W)));
   const h = w / aspect, s = w / RADAR_W;
-  const ox = (box.cw - w) / 2, oy = (box.ch - room - strip - top - h) / 2 + 12 + strip + top;
-  const placed = shown.flatMap((c, i) => {
-    const p = handlePoint(concepts, weights, c.id);
-    if (!p || !box.cw) return [];
-    if (beside) {
-      const ax = ox + p.x * s, ay = oy + p.y * s, right = ax >= box.cw / 2;
-      const x = right ? box.cw - CW - 12 : 12, y = Math.max(12 + strip, Math.min(box.ch - room - CH, ay - CH / 2));
-      return [{ ...c, x, y, ax, ay, lx: right ? x : x + CW, ly: y + CH / 2 }];
-    }
-    if (!side) {
-      // In the row above, a leader would cross the radar and its labels; the outlined spoke label and the
-      // callout's title name the same spoke instead.
-      const x = 12 + i * (CW + 8), y = 12 + strip;
-      return [{ ...c, x, y, ax: ox + p.x * s, ay: oy + p.y * s, lx: x + CW / 2, ly: y + CH, noLeader: true }];
-    }
-    const right = Math.cos(p.a) >= 0;
-    const x = right ? box.cw - CW - 12 : 12, y = 56 + i * (CH + 8);
-    return [{ ...c, x, y, ax: ox + p.x * s, ay: oy + p.y * s, lx: right ? x : x + CW, ly: y + CH / 2 }];
-  });
+  const ox = (box.cw - w) / 2;
+  const oy = Math.max(12 + strip + top, (box.ch - room - strip - top - h) / 2 + 12 + strip + top);
+  const need = Math.ceil(oy + h + room);
   return (
     <div ref={ref} className="absolute inset-0" aria-label="Your dials">
+      {/* Gives the scrolling stage its height when the radar is taller than the room left for it. */}
+      {need > box.ch && <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: need }} />}
       {w > 0 && (
         <div className="absolute" style={{ left: ox, top: oy, width: w, height: h }}>
-          <Radar concepts={concepts} weights={weights} onChange={onChange} onDragEnd={(w) => onCommit(w ?? latest.current)} scale={s} highlight={(shown.length ? shown : cards).map((c) => c.id)} />
+          <Radar concepts={concepts} weights={weights} onChange={change} onDragEnd={(w) => commit(w ?? latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
         </div>
       )}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[3]">
-        <svg className="absolute inset-0 h-full w-full overflow-visible">
-          {placed.filter((p) => !("noLeader" in p)).map((p) => (
-            <g key={p.id} className="leader">
-              <path d={`M${p.ax} ${p.ay} L${p.lx} ${p.ly}`} stroke="var(--line)" strokeDasharray="4 4" fill="none" />
-              <circle cx={p.ax} cy={p.ay} r={3} fill="var(--active)" />
-            </g>
+      {ghost.on && w > 0 && concepts.length > 0 && (() => {
+        // Teach by doing: once, a ghost handle slides out along the first dial and back, then is gone.
+        const p = handlePoint(concepts, weights, concepts[0].id);
+        if (!p) return null;
+        return <span aria-hidden="true" className="ghost-drag" onAnimationEnd={ghost.done}
+          style={{ left: ox + p.x * s, top: oy + p.y * s, ["--gx" as string]: `${Math.cos(p.a) * 40}px`, ["--gy" as string]: `${Math.sin(p.a) * 40}px` }} />;
+      })()}
+      {cards.length > 0 && (
+        <ul className={`dial-list m-0 list-none p-0 ${corner ? "corner" : "row"}`} style={corner ? { width: LIST_W } : { top: 12 + strip }}
+          aria-label={hovered ? `What each dial added to ${hovered.event.title}` : "Your strongest dials"}>
+          {cards.map((c) => (
+            <li key={c.id}><span className="t-label">{c.title}</span> <span className="t-data text-ink-strong">{c.value}</span></li>
           ))}
-        </svg>
-        {placed.map((p, i) => (
-          <div key={p.id} className="callout" style={{ left: p.x, top: p.y, width: CW, minHeight: CH, animationDelay: `${i * 60}ms` }}>
-            <div className="t-callout">{p.title}</div>
-            <div className="t-body mt-1 text-[14px] leading-[19px] text-ink">{p.body}</div>
-          </div>
-        ))}
-      </div>
-      <div ref={foot} className="absolute bottom-3 left-1/2 z-[4] flex w-[min(420px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2">
-        {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke}
-          open={addOpen ?? (box.ch === 0 || box.ch >= 760)} onToggle={(o) => setAddOpen(o)} />}
-        <p className="t-meta pointer-events-none m-0 text-center" aria-live="polite">
-          {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Select a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
+        </ul>
+      )}
+      <div ref={foot} className="absolute left-1/2 z-[4] flex w-[min(440px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2" style={{ top: need > box.ch ? need - room + 4 : undefined, bottom: need > box.ch ? undefined : 12 }}>
+        <div className="flex w-full items-end justify-center gap-2">
+          {undo && <button type="button" className="btn t-tab flex-none bg-panel" onClick={() => { onChange(undo); onCommit(undo); setUndo(null); }}>Undo drag</button>}
+          {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke}
+            open={addOpen ?? box.ch === 0} onToggle={(o) => setAddOpen(o)} />}
+          {own.length >= 3 && <button type="button" className="btn ghost t-tab flex-none bg-panel" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
+        </div>
+        {/* The stage hint above already says what to do; this line is for screen readers only. */}
+        <p className="sr-only" aria-live="polite">
+          {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Select a job to see what each added to its score." : "Your dials are all at zero. Drag one out to steer."}
         </p>
       </div>
       {fill && (narrow
         ? <div className="absolute left-2 right-2 top-2 z-[4]"><FillCounts fill={fill} compact /></div>
         : <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>)}
-      {own.length >= 3 && <button type="button" className="btn ghost t-tab absolute left-3 top-3 z-[4]" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
     </div>
   );
+}
+
+/**
+ * A one-time hint, remembered under `key`. Off under reduced motion and in tests (no matchMedia), where a moving
+ * hand teaches nothing.
+ */
+export function useGhost(key: string): { on: boolean; done(): void } {
+  const [on, setOn] = useState(() => {
+    try {
+      if (typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      return !localStorage.getItem(key);
+    } catch { return false; }
+  });
+  const done = () => { try { localStorage.setItem(key, "1"); } catch { /* private mode */ } setOn(false); };
+  return { on, done };
 }
 
 /** First run: the fill's counts, open to passed rules to above the bar to picked. */
@@ -169,20 +178,19 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
     setBusy(true); setErr(null);
     try { await onAdd(label); setText(""); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't add it."); } finally { setBusy(false); }
   };
-  if (!open) {
-    return (
-      <div>
-        <button type="button" className="btn t-tab bg-panel" aria-expanded={false} onClick={() => onToggle?.(true)}>
-          <span aria-hidden="true">+</span> Add a spoke{own.length > 0 && <span className="t-meta normal-case tracking-normal">· {own.length} of yours</span>}
-        </button>
-      </div>
-    );
-  }
+  const toggle = (
+    <button type="button" className="btn t-tab bg-panel" aria-expanded={open} onClick={() => onToggle?.(!open)}>
+      <span aria-hidden="true">{open ? "−" : "+"}</span> Add a dial{own.length > 0 && <span className="t-meta normal-case tracking-normal">· {own.length} of yours</span>}
+    </button>
+  );
+  if (!open) return <div>{toggle}</div>;
   return (
-    <div className="relative flex w-full flex-col gap-2 border bg-panel p-3" style={{ borderColor: "var(--line-soft)" }}>
-      {onToggle && <button type="button" className="linkbtn t-meta absolute right-3 top-3" aria-expanded={true} onClick={() => onToggle(false)}>Fold</button>}
-      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a spoke">
-        <label htmlFor="spoke-phrase" className="t-label">Add a spoke</label>
+    <div className="flex flex-col items-center">
+    {onToggle && toggle}
+    <div className={`${onToggle ? "spoke-pop" : "relative"} flex w-full flex-col gap-2 border bg-panel p-3`} style={{ borderColor: "var(--line-mid)" }}>
+      {onToggle && <button type="button" className="linkbtn t-meta absolute right-3 top-3" onClick={() => onToggle(false)}>Fold</button>}
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a dial">
+        <label htmlFor="spoke-phrase" className="t-label">Add a dial</label>
         <div className="flex gap-2">
           <input id="spoke-phrase" className="field t-body min-w-0 flex-1" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. robotics" disabled={busy || own.length >= 8} />
           <button type="submit" className="btn primary t-tab" disabled={busy || own.length >= 8}>{busy ? "Adding…" : "Add"}</button>
@@ -191,14 +199,15 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
         {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
       </form>
       {own.length > 0 && (
-        <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Your own spokes">
+        <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Your own dials">
           {own.map((s) => (
             <li key={s.id} className="chip t-tab">{s.label}
-              {onRemove && <button type="button" className="linkbtn" aria-label={`Remove the ${s.label} spoke`} onClick={() => void onRemove(s.id)}>×</button>}
+              {onRemove && <button type="button" className="linkbtn" aria-label={`Remove the ${s.label} dial`} onClick={() => void onRemove(s.id)}>×</button>}
             </li>
           ))}
         </ul>
       )}
+    </div>
     </div>
   );
 }

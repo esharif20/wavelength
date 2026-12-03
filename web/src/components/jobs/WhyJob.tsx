@@ -7,6 +7,7 @@ export type ExtraSkip = "wrong_industry" | "pay_too_low";
 const EXTRA_SKIP: [ExtraSkip, string][] = [["wrong_industry", "Wrong industry"], ["pay_too_low", "Pay too low"]];
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
+import { Fold } from "../bits/Help";
 import { matchLabel, reasons } from "../../lib/scorewords";
 import { phraseConcepts } from "../../lib/live";
 import { Check, Close, External } from "../shell/Icons";
@@ -68,7 +69,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               {it.score >= it.threshold && <span className="t-meta">match for you</span>}
             </p>
             <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
-              {reasons(it.contributions, own).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+              {reasons(it.contributions, own).slice(0, 2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
             </ul>
             <EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} />
             {matched && (
@@ -81,13 +82,23 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                 )}
               </div>
             )}
-            {evidence.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <span className="t-label">Your strongest evidence</span>
-                <ol className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Your strongest evidence">
-                  {evidence.map((t) => <li key={t} className="t-meta">{t}</li>)}
-                </ol>
-              </div>
+            {/* Two reasons up front; the rest and the evidence wait one click (spaceship-gap #4). */}
+            {(reasons(it.contributions, own).length > 2 || evidence.length > 0) && (
+              <Fold label="More reasons and evidence">
+                {reasons(it.contributions, own).length > 2 && (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="More reasons">
+                    {reasons(it.contributions, own).slice(2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+                  </ul>
+                )}
+                {evidence.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <span className="t-label">Your strongest evidence</span>
+                    <ol className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Your strongest evidence">
+                      {evidence.map((t) => <li key={t} className="t-meta">{t}</li>)}
+                    </ol>
+                  </div>
+                )}
+              </Fold>
             )}
             <button type="button" className="linkbtn t-meta self-start" aria-expanded={maths} onClick={() => setMaths((v) => !v)}>{maths ? "Hide the maths" : "Show the maths"}</button>
             {maths && (
@@ -131,15 +142,15 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
           </div>
         ) : <p className="t-meta m-0">Pick a job to see why it scored what it did.</p>}
 
-        {profile && (
+        {/* One dial surface per tab (spaceship-gap #2): while Steer or Tailor is open the stage holds the dials,
+            so the mini-radar and Stretch step aside here. */}
+        {profile && !steering && !tailoring && (
           <div className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
             <div className="flex items-center justify-between">
               <span className="t-label">Dials</span>
-              {!steering && (profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
+              {(profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
             </div>
-            {steering
-              ? <p className="t-meta m-0">Drag the spokes on the stage; the list re-ranks as you move.</p>
-              : <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />}
+            <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch} pending={stretchPending}
               left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
           </div>
