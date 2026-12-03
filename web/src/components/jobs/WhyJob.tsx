@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from "react";
+import { partName, SKIP_LABEL, STATE_LABEL, TECH_DIALS, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
+import type { Weights } from "../../lib/types";
+import { FitRadar } from "../FitRadar";
+import { Check, Close, External } from "../shell/Icons";
+import { Panel } from "../shell/Panel";
+import { Dial } from "./Dial";
+
+const BASE = ["cv", "target", "base"];
+
+/** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onWeights, onStretch }: {
+  it: InboxItem | null; profile: Profile | null; busy: boolean;
+  onKeep(): void; onSkip(r: SkipReason): void; onWeights(w: Weights): void; onStretch(v: number): void;
+}) {
+  const [w, setW] = useState<Weights>(profile?.weights ?? {});
+  // The drag ends after the last onChange render, so the ref holds the weights to save.
+  const wRef = useRef(w);
+  wRef.current = w;
+  const [stretch, setStretch] = useState(profile?.stretch ?? 0);
+  const [skipping, setSkipping] = useState(false);
+  useEffect(() => { if (profile) { setW(profile.weights); setStretch(profile.stretch); } }, [profile]);
+  useEffect(() => setSkipping(false), [it?.event_id]);
+
+  const parts = it ? Object.entries(it.contributions) : [];
+  const base = parts.filter(([k]) => BASE.includes(k)).reduce((a, [, v]) => a + v, 0);
+  const dials = parts.filter(([k]) => !BASE.includes(k)).reduce((a, [, v]) => a + v, 0);
+  const max = Math.max(0.05, ...parts.map(([, v]) => Math.abs(v)));
+  const state = it?.application?.state;
+  const kept = state && state !== "new" && state !== "skipped";
+  const pct = Math.round(stretch * 100);
+
+  return (
+    <Panel area="a-details" title="Why" titleId="why-job-title">
+      <div className="scroll flex flex-1 flex-col gap-4 p-4">
+        {it ? (
+          <div key={it.event_id} className="swap-in flex flex-col gap-3">
+            <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
+              <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
+            </p>
+            <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
+              {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
+                <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
+                  <span className="t-body">{partName(k)}</span>
+                  <span className="t-data">{v >= 0 ? "+" : "−"}{Math.abs(v).toFixed(3)}</span>
+                  <span className="col-span-2 mt-1 block h-[4px] bg-tint" aria-hidden="true">
+                    <span className="block h-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: BASE.includes(k) ? "var(--primary)" : v >= 0 ? "var(--active)" : "var(--ink-faint)" }} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-2">
+              {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
+                : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
+              {!skipping ? (
+                <button type="button" className="btn ghost t-tab" onClick={() => setSkipping(true)} disabled={busy}>Skip</button>
+              ) : (
+                <div role="group" aria-label="Why skip?" className="flex flex-wrap items-center gap-1">
+                  {(Object.keys(SKIP_LABEL) as SkipReason[]).map((r) => (
+                    <button key={r} type="button" className="chip t-tab" onClick={() => onSkip(r)} disabled={busy}>{SKIP_LABEL[r]}</button>
+                  ))}
+                  <button type="button" className="btn icon" aria-label="Don't skip" onClick={() => setSkipping(false)}><Close /></button>
+                </div>
+              )}
+              {(it.event.apply_url || it.event.url) && (
+                <a className="btn ghost t-tab no-underline" href={it.event.apply_url || it.event.url} target="_blank" rel="noreferrer">Posting <External /></a>
+              )}
+            </div>
+          </div>
+        ) : <p className="t-meta m-0">Pick a job to see why it scored what it did.</p>}
+
+        {profile && (
+          <div className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
+            <span className="t-label">Dials</span>
+            <FitRadar room={84} concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => onWeights(wRef.current)} />
+            <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch}
+              left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}

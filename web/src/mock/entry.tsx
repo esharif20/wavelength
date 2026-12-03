@@ -7,6 +7,11 @@ import { SessionProvider } from "../lib/session";
 import { devAuth, type AuthAdapter } from "../lib/auth";
 import type { LiveSource } from "../lib/feed";
 import { concepts, deliveries, runs, subscription } from "./data";
+import { jobHandlers } from "./jobs";
+import { createSampleStore } from "../lib/jobstore";
+
+// One store for the page, so keep/skip and moves persist until reload.
+const jobStore = createSampleStore();
 
 const q = new URLSearchParams(location.search);
 const as = q.get("as") ?? "owner"; // owner | public
@@ -48,6 +53,7 @@ const worker = setupWorker(
   http.patch(`${API}/subscriptions/:id`, async ({ request }) => HttpResponse.json({ subscription: { ...subscription, ...(await request.json() as object) }, index_version: 13 })),
   http.post(`${API}/subscriptions/:id/replay`, () => HttpResponse.json({ matches: deliveries.slice(0, 5).map((d) => ({ event: d.event, score: d.score, contributions: d.contributions })) })),
   http.post(`${API}/sandbox`, () => HttpResponse.json({ subscription: { ...subscription, owner_uid: "sandbox", weights: {} }, token: "sbx" })),
+  ...jobHandlers(API, () => jobStore),
   http.post(`${API}/lab/runs`, () => HttpResponse.json({ id: "run9", status: "pending", config: { mode: "sharded", rate_per_s: 5, count: 50 } })),
 );
 

@@ -171,3 +171,35 @@ func (s *Server) pasteJob(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 201, map[string]string{"event_id": id})
 }
+
+func (s *Server) getTailoring(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	t, err := s.Core.GetTailoring(r.Context(), uid, r.PathValue("event_id"))
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, t)
+}
+
+func (s *Server) renderTailoring(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Choices map[string]int `json:"choices"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	res, err := s.Core.RenderTailoring(r.Context(), uid, r.PathValue("event_id"), body.Choices)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}

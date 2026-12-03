@@ -1,6 +1,6 @@
 # Architecture diagrams
 
-Six diagrams of how Wavelength is built. Each one is an editable `.excalidraw` file with an exported `.svg` and `.png` next to it.
+Seven diagrams of how Wavelength is built. Each one is an editable `.excalidraw` file with an exported `.svg` and `.png` next to it.
 
 | Diagram | What it shows |
 |---|---|
@@ -10,6 +10,7 @@ Six diagrams of how Wavelength is built. Each one is an editable `.excalidraw` f
 | [04 Subscription steering](04-subscription-steering.png) | A spoke drag becomes a new index version, the next Event matches against it, and the same Concept steers the Briefing writer over a WebSocket. |
 | [05 Worker failure and recovery](05-worker-failure-recovery.png) | What happens when matcher-1 is down, when both replicas of a shard are down, and when a publish fails or a message arrives twice. |
 | [06 GCP deployment](06-gcp-deployment.png) | The project as `deploy/` and the GitHub Actions workflow create it: Cloud Run settings, Pub/Sub push with OIDC, data stores, build pipeline and budget. |
+| [07 Job Radar](07-job-radar.png) | The second Radar: Scheduler tick to job Events, matching with hard rules on the shared shards, and the tailor and LaTeX path. The signal joiner is drawn as planned. |
 
 ## Legend
 
@@ -36,6 +37,7 @@ These notes explain where the diagrams differ from earlier drafts of the design.
 - **Planned.** RSS/Atom feeds, live pollers and the daily briefing are planned and not built.
 - **Shard placement is computed, not tuned.** It comes from the contract formula (`fnv1a64("%d:%s", shard, worker)`, top 2), which gives matcher-0 10 replicas, matcher-1 10 and matcher-2 4. Primaries are 4 shards each. The diagrams show this as it is.
 - **Semantic routing is a Lab mode.** Lossless bounded pruning skipped 0.0% of partitions, and nearest-k with k = 2 of 16 recovered 70.8% of matches at a 2% match rate (`.tsf/research/pruning-check.md`). Production routing is hash sharding.
+- **Job Radar shard placement is bounded.** Diagram 07 shows 8 / 8 / 8 shard replicas (cap of ceil(12 x 2 / 3) per matcher); diagrams 03 and 05 predate that and show the plain rendezvous 10 / 10 / 4, which is what they were computed from.
 - **`ingest` is a Cloud Run service** in `deploy/services.sh`, not a job. Diagram 06 follows the scripts.
 
 ## Open and edit
@@ -50,7 +52,7 @@ The `.excalidraw` files are generated, so for large changes edit the script and 
 The diagrams are built by small Python scripts in `src/`.
 
 - `src/lib.py` holds the palette and the shapes (service, topic, cylinder, zone, arrow, legend).
-- `src/d01.py` to `src/d06.py` place every element by hand, one diagram each.
+- `src/d01.py` to `src/d07.py` place every element by hand, one diagram each.
 - `src/render.py` exports the PNG and SVG with Excalidraw's `exportToSvg` (version 0.18.0, pinned in `src/tpl-0.18.0.html`), run in headless Chrome through Playwright. The page loads Excalidraw from esm.sh, so rendering needs network access. The SVGs embed their font.
 
 ```sh

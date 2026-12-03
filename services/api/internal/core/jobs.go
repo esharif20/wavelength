@@ -417,6 +417,9 @@ func (s *Service) PasteJob(ctx context.Context, uid string, in PasteInput) (stri
 	}
 	b, _ := json.Marshal(ev)
 	defer s.lockUser(uid)()
+	if err := s.putJobText(ctx, eventID, in.Title, in.Company, text, []string{}); err != nil {
+		return "", err
+	}
 	if err := s.Events.Publish(ctx, b); err != nil {
 		return "", fmt.Errorf("publish pasted job: %w", err)
 	}

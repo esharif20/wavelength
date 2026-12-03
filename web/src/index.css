@@ -210,6 +210,8 @@ select.field { height: var(--control-h); padding: 0 8px; }
 
 /* React Bits segment: keep the caps style of our tabs. */
 .seg { font: 600 12px/16px var(--font-cond); font-stretch: 85%; letter-spacing: .05em; text-transform: uppercase; }
+/* Buttons do not inherit text-transform from the UA sheet; every option reads the same. */
+.seg [role="radio"] { text-transform: inherit; letter-spacing: inherit; }
 
 /* Motion (§7.9). Gated per component; reduced motion keeps colour and opacity that carry state. */
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -315,7 +317,7 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 @media (hover: hover) { .delivery-row:not(.is-on):hover { background: var(--tint); } }
 
 /* Briefing: the text sits in a code card on the stage, with an executing bar while the model writes. */
-.codecard { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-card, none); }
+.codecard { background: var(--panel); border: 1px solid var(--line); }
 .codecard-head { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line-soft); }
 .exec-bar { height: 2px; background: linear-gradient(90deg, transparent, var(--active), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: exec 1.4s var(--ease-out) infinite; }
 @keyframes exec { from { background-position: -40% 0; } to { background-position: 140% 0; } }
@@ -348,3 +350,128 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 
 /* The loader's stopwatch is information, so it gets full text contrast rather than the published 60% opacity. */
 .working .font-mono { opacity: 1; color: var(--ink-soft); }
+
+/* Job Radar. */
+.dial { display: flex; flex-direction: column; gap: 6px; }
+.dial-track { position: relative; height: 28px; cursor: pointer; touch-action: none; }
+.dial-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; background: var(--line-mid); }
+.dial-track.is-off { cursor: not-allowed; opacity: .55; }
+.dial-fill { position: absolute; left: 0; top: 13px; height: 2px; background: var(--active); }
+.dial-tick { position: absolute; top: 8px; width: 2px; height: 12px; margin-left: -1px; background: var(--line-mid); }
+.dial-tick.is-fault { background: var(--fault); height: 16px; }
+.dial-tick.is-warn { background: var(--route); height: 16px; }
+.dial-thumb { position: absolute; top: 4px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--primary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--primary); transition: left var(--d-instant) linear; }
+.dial-thumb:focus-visible { outline: 2px solid var(--active); outline-offset: 3px; }
+.dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 104px; padding: 16px; border: 1px dashed var(--line); background: var(--tint); color: var(--ink); cursor: pointer; text-align: center; transition: background-color var(--d-instant) linear, border-color var(--d-instant) linear; }
+.dropzone.is-over, .dropzone:hover { border-color: var(--active); background: var(--select); }
+.dropzone:focus-within { outline: 2px solid var(--active); outline-offset: 2px; }
+.paper { background: var(--panel); border: 1px solid var(--line); padding: 20px 24px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.jobcard { height: 100%; background: var(--panel); border: 1px solid var(--line); padding: 14px 16px; transition: box-shadow var(--d-instant) linear; }
+.jobcard.is-on { box-shadow: var(--ring-selected); }
+.jobtitle { all: unset; cursor: pointer; display: block; text-align: left; }
+.jobtitle:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+@media (hover: hover) { .jobtitle:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.fitbar { display: inline-flex; gap: 2px; }
+.fitbar > span { width: 10px; height: 10px; background: var(--line-soft); box-shadow: inset 0 0 0 1px var(--line-mid); }
+.fitbar > span.is-met { background: var(--match); box-shadow: none; }
+.chip { height: 28px; padding: 0 10px; border: 1px solid var(--line-mid); border-radius: var(--r-struct); background: var(--panel); color: var(--ink); cursor: pointer; }
+@media (hover: hover) { .chip:hover { background: var(--tint); border-color: var(--active); } }
+.chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.linkbtn { all: unset; cursor: pointer; color: var(--active); text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn:focus-visible { outline: 2px solid var(--active); }
+.group-toggle { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-mid); background: var(--panel); color: var(--ink); cursor: pointer; }
+.scrim { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: color-mix(in oklab, var(--ink-strong) 35%, transparent); }
+.modal { width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-float); }
+/* Job views on phones: panels grow with their content (cards, bullets) instead of a fixed stage height. */
+@media (max-width: 899px) {
+  .bench.jobs > .a-stage { height: auto; min-height: 0; }
+  .bench.jobs > .a-stage .scroll { overflow: visible; }
+  .bench.jobs > .a-list { order: 2; }
+}
+/* Narrow phones: the mark stands for the wordmark so the Radar switch fits. */
+@media (max-width: 480px) { .topbar .brand-size { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+.feed-title { text-decoration: none; }
+@media (hover: hover) { .feed-title:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.feed .title-cell .feed-title { white-space: nowrap; }
+@media (max-width: 899px) { .feed .title-cell .feed-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
+/* Apply queue: one framed panel, a column per state, horizontal scroll when the window is narrow. */
+.bench.board { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.bench.board > .panel { grid-column: 1 / -1; grid-row: 1 / -1; }
+.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 0; overflow: auto; }
+.column { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-soft); background: var(--stage); transition: background-color var(--d-instant) linear; }
+.column:last-child { border-right: 0; }
+.column.is-over { background: var(--select); }
+.column-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line-soft); }
+.qcard { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; cursor: grab; }
+.qcard:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.qcard.is-drag { opacity: .5; }
+.nudge { padding: 8px 16px; border-bottom: 1px solid var(--line-soft); background: var(--route-tint); }
+@media (max-width: 899px) { .bench.board > .panel { min-height: 70vh; } .columns { grid-auto-columns: minmax(78vw, 1fr); scroll-snap-type: x mandatory; } .column { scroll-snap-align: start; } }
+/* Job workbench. */
+.group-row-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line-soft); background: var(--tint); color: var(--ink); cursor: pointer; text-align: left; }
+.group-row-btn:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
+.fitmap-wrap { display: flex; flex-direction: column; gap: 12px; }
+.fitmap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, 120px) minmax(0, 1.2fr); align-items: center; }
+.fitmap > .fit-col:first-child { grid-column: 1; }
+.fitmap > .fit-col:last-child { grid-column: 3; }
+.fit-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.fit-col { display: flex; flex-direction: column; gap: 10px; }
+.fit-req, .fit-bullet { position: relative; z-index: 1; background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; transition: box-shadow var(--d-instant) linear; }
+.fit-req { border-left: 3px solid var(--line-mid); }
+.fit-req.is-met { border-left-color: var(--match); }
+.fit-req.is-on, .fit-bullet.is-on { box-shadow: var(--ring-selected); }
+.tripdock { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.trip { min-width: 0; }
+.tripline { display: flex; align-items: stretch; }
+.tripstep { display: flex; align-items: center; opacity: .45; transition: opacity var(--d-quick) var(--ease-out); }
+.tripstep.is-lit { opacity: 1; }
+/* Trip nodes are Inspect's node cards: panel ground, 1px frame, a hue strip on top, condensed caps name. */
+.tripnode { display: flex; flex-direction: column; gap: 2px; min-width: 104px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--route); }
+.tripstep:first-child .tripnode { border-top-color: var(--publish); }
+.tripstep:nth-child(3) .tripnode { border-top-color: var(--embed); }
+.tripstep:last-child .tripnode { border-top-color: var(--match); }
+.tripedge { position: relative; display: flex; align-items: center; justify-content: center; min-width: 76px; align-self: center; height: 28px; }
+.tripedge::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px solid var(--line-mid); }
+.tripedge.pubsub::before { border-top-style: dashed; }
+.tripedge.http::before { border-top-style: dotted; }
+.tripedge .topic { position: relative; padding: 0 4px; background: var(--panel); font-size: 12px; color: var(--ink-soft); }
+.legend { display: inline-block; width: 22px; vertical-align: middle; border-top: 1.5px solid var(--line-mid); }
+.legend.dashed { border-top-style: dashed; }
+.eventlog { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line-soft); }
+.logline { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.logline .topic { color: var(--active); }
+.logline.k-filtered { color: var(--route-text); }
+.logline.k-delivered { color: var(--match-text); }
+.logline.is-focus { background: var(--select); }
+.tailor { display: flex; flex-direction: column; gap: 12px; }
+.tailor-bar { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; }
+.chip.is-on { border-color: var(--primary); background: var(--select); color: var(--ink-strong); }
+.chip { display: inline-flex; align-items: center; gap: 6px; }
+ins.added { text-decoration: none; background: var(--match-tint); color: var(--match-text); }
+.tailor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 360px; }
+.tailor-pane { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); }
+.texsrc { flex: 1; max-height: 420px; padding: 8px 0; font-size: 12px; line-height: 18px; white-space: pre; }
+.texline { display: block; padding-right: 12px; cursor: default; }
+.texline .ln { display: inline-block; width: 36px; padding-right: 8px; text-align: right; color: var(--ink-faint); user-select: none; }
+.texline.is-changed { background: var(--match-tint); box-shadow: inset 3px 0 0 var(--match); }
+.texline.is-cur { cursor: pointer; outline: 1px dashed var(--active); outline-offset: -1px; }
+.paper li.is-changed { background: var(--match-tint); }
+@media (max-width: 1099px) { .tripdock, .tailor-split { grid-template-columns: minmax(0, 1fr); } .eventlog { border-left: 0; border-top: 1px solid var(--line-soft); } }
+/* The job bench's details hold the dials radar, which needs more than 300px for its chips. */
+@media (min-width: 1100px) { .bench.jobs:not(.no-dock) { --details-w: 360px; } }
+.tripdock { overflow: hidden; }
+.trip { overflow: auto; }
+.tripnode { min-width: 92px; padding: 6px 8px; }
+.tripedge { min-width: 58px; }
+.tripnode .t-meta { max-width: 120px; }
+.fit-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
+.fit-gaps .paper { padding: 12px 14px; }
+.tripline { flex-wrap: wrap; row-gap: 8px; }
+/* Line numbers on a changed line sit on the match tint; --ink-faint is too light there. */
+.texline .ln { color: var(--ink-soft); }
+.logline.is-focus .topic { color: inherit; }
+/* Ready ring: the ladder dial waits on the tailor with a turning arc on its thumb. */
+.dial-thumb.is-pending { background: var(--panel); box-shadow: 0 0 0 1px var(--line-mid); border: 2px solid var(--line-soft); border-top-color: var(--active); animation: ready-ring 900ms linear infinite; }
+@keyframes ready-ring { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dial-thumb.is-pending { animation: none; border-top-color: var(--line-mid); } }

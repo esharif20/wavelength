@@ -1,0 +1,43 @@
+"""FirestoreStore against the emulator (FIRESTORE_EMULATOR_HOST); skipped without it."""
+import os
+import uuid
+
+import pytest
+
+pytestmark = pytest.mark.skipif(not os.environ.get("FIRESTORE_EMULATOR_HOST"), reason="no Firestore emulator")
+
+
+@pytest.fixture
+def fs():
+    from google.cloud import firestore
+
+    import deps
+    return deps.FirestoreStore(firestore.Client(project="wavelength-local")), uuid.uuid4().hex[:8]
+
+
+def test_no_tailoring_for_a_missing_or_deleting_profile(fs):
+    s, uid = fs
+    assert s.put_tailoring(uid, uid + "__e", {"status": "pending"}) is False
+    s.db.collection("profiles").document(uid).set({"status": "deleting"})
+    assert s.put_tailoring(uid, uid + "__e", {"status": "pending"}) is False
+    s.db.collection("profiles").document(uid).set({"status": "ready"})
+    assert s.put_tailoring(uid, uid + "__e", {"status": "pending"}) is True
+    assert s.get_tailoring(uid + "__e") == {"status": "pending"}
+
+
+def test_daily_cap_counts_and_stops(fs):
+    s, day = fs
+    assert [s.take_call(day, 2) for _ in range(3)] == [True, True, False]
+
+
+def test_application_state_moves_only_from_allowed_states(fs):
+    s, uid = fs
+    ref = s.db.collection("applications").document(uid + "__e")
+    ref.set({"state": "applied"})
+    s.set_application_state(uid + "__e", {"shortlist"}, "tailoring")
+    assert ref.get().to_dict()["state"] == "applied"
+    ref.set({"state": "shortlist"})
+    s.set_application_state(uid + "__e", {"shortlist"}, "tailoring")
+    assert ref.get().to_dict()["state"] == "tailoring"
+    s.set_application_state(uid + "__missing", {"shortlist"}, "tailoring")
+    assert not s.db.collection("applications").document(uid + "__missing").get().exists

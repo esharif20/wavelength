@@ -179,10 +179,12 @@ function Row({ it, n, selected, onSelect, flash, rowRef }: {
       <td className="t-data text-soft hide-phone">{fmtTime(it.event.published_at)}</td>
       <td className="text-soft hide-phone" title={SOURCE_NAME[it.event.source] ?? it.event.source}><SourceGlyph source={it.event.source} /><span className="sr-only">{SOURCE_NAME[it.event.source] ?? it.event.source}</span></td>
       <td className="title-cell">
-        <button id={`row-${it.id}`} type="button" aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect(it.id); }}
-          className={`block w-full truncate border-0 bg-transparent p-0 text-left ${it.above ? "text-ink" : "text-soft"}`}>
-          {it.event.title}
-        </button>
+        {/* The title is the item's link (new tab); focusing or clicking it also selects the row. */}
+        <a id={`row-${it.id}`} href={it.event.url} target="_blank" rel="noreferrer" aria-current={selected || undefined}
+          onFocus={() => onSelect(it.id)} onClick={(e) => { e.stopPropagation(); onSelect(it.id); }}
+          className={`feed-title block w-full truncate ${it.above ? "text-ink" : "text-soft"}`}>
+          {it.event.title}<span className="sr-only"> (opens in a new tab)</span>
+        </a>
         {/* Phones drop the time and source columns, so they ride under the title instead. */}
         <span className="phone-meta t-meta" aria-hidden="true">{SOURCE_NAME[it.event.source] ?? it.event.source} · {fmtTime(it.event.published_at)}</span>
       </td>
