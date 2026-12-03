@@ -1,6 +1,9 @@
 """Runs pdflatex in a throwaway directory with no shell escape, a wall clock limit and a bare env."""
+import logging
 import os
 import re
+import resource
+import secrets
 import shutil
 import signal
 import subprocess
@@ -10,6 +13,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 TIMEOUT_S = 10
+# Allowed commands can still emit thousands of pages in 10 s. A CV is one or two pages.
+MAX_PAGES = 10
+MAX_PDF_BYTES = 5 * 1024 * 1024
+# Hard cap on any one file pdflatex writes (SIGXFSZ past it), so the job dir cannot fill the disk.
+MAX_FILE_BYTES = 32 * 1024 * 1024
+
+logger = logging.getLogger("latex")
 # pdflatex is CPU heavy and runs untrusted input, so cap how many run side by side.
 _slots = threading.BoundedSemaphore(2)
 
@@ -67,8 +77,14 @@ def _env(tmp: str) -> dict[str, str]:
     }
 
 
-def _tail(text: str, n: int = 20) -> str:
-    return "\n".join(text.strip().splitlines()[-n:])
+def _error_lines(text: str) -> list[str]:
+    """TeX's own "!" error lines, truncated. The l.NN context lines echo the source (CV text) and,
+    if a guard bypass ever opened a file, its contents, so they never leave this process."""
+    return [ln[:200] for ln in text.splitlines() if ln.startswith("!")][:5]
+
+
+def _limit_files() -> None:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, MAX_FILE_BYTES))
 
 
 def _parse_lines(path: Path) -> dict[str, int]:
@@ -102,7 +118,8 @@ def run(tex: str, want_lines: bool = False) -> Result:
                "-jobname=job", "job.tex"]
         proc = subprocess.Popen(cmd, cwd=tmp, env=_env(tmp), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, errors="replace", start_new_session=True)
+                                text=True, errors="replace", start_new_session=True,
+                                preexec_fn=_limit_files)
         try:
             stdout, _ = proc.communicate(timeout=TIMEOUT_S)
         except subprocess.TimeoutExpired:
@@ -114,9 +131,16 @@ def run(tex: str, want_lines: bool = False) -> Result:
         if proc.returncode != 0 or not pdf_path.exists():
             log = Path(tmp, "job.log")
             text = log.read_text(errors="replace") if log.exists() else stdout
-            raise LatexError("invalid", _tail(text), 400)
+            # Callers get a fixed message and a reference to the server log line.
+            ref = secrets.token_hex(4)
+            logger.warning("tex error ref=%s %s", ref, " | ".join(_error_lines(text)))
+            raise LatexError("invalid", f"the TeX source did not compile (ref {ref})", 400)
+        if pdf_path.stat().st_size > MAX_PDF_BYTES:
+            raise LatexError("too_large", f"output is over {MAX_PDF_BYTES // (1024 * 1024)} MB", 400)
         pdf = pdf_path.read_bytes()
         m = re.search(r"\((\d+) pages?", stdout)
         pages = int(m.group(1)) if m else len(re.findall(rb"/Type\s*/Page\b", pdf))
+        if pages > MAX_PAGES:
+            raise LatexError("too_large", f"output is over {MAX_PAGES} pages", 400)
         lines = _parse_lines(Path(tmp, "wlpos.txt")) if want_lines else {}
         return Result(pdf, pages, lines)

@@ -53,6 +53,21 @@ _GLYPHTOUNICODE = re.compile(r"\\input\s*\{glyphtounicode\}")
 _NEWCMD = re.compile(r"\\newcommand\*?\s*\{?\s*\\([A-Za-z]+)")
 
 
+# \begin{NAME} runs \csname NAME\endcsname (and \end{NAME} runs \endNAME), so an environment
+# name is a second path to any control sequence: \begin{input}{/etc/passwd} reads the file.
+# Names are allowlisted like control words, and must be written literally in braces.
+_ENVS = {"document", "center", "flushleft", "flushright", "itemize", "enumerate", "description",
+         "tabular", "tabular*", "tabularx", "minipage", "multicols", "quote"}
+_ENV_ARG = re.compile(r"\{([A-Za-z*]+)\}")
+# A document may define fresh names with \newcommand, but never one of these: if LaTeX ever
+# accepted the definition, every later use would pass the allowlist.
+_NEVER_LOCAL = {"input", "include", "InputIfFileExists", "endinput", "openin", "openout", "read",
+                "readline", "write", "immediate", "csname", "endcsname", "expandafter", "def",
+                "edef", "gdef", "xdef", "let", "futurelet", "catcode", "scantokens", "lowercase",
+                "uppercase", "directlua", "latelua", "luaescapestring", "special", "begin", "end",
+                "newcommand", "renewcommand", "providecommand", "usepackage", "RequirePackage"}
+
+
 class Rejected(ValueError):
     pass
 
@@ -71,6 +86,8 @@ def check(tex: str) -> None:
     # Names a document introduces itself with \newcommand are fresh (LaTeX refuses to redefine
     # an existing one), and their bodies are checked token by token like everything else.
     local = {m.group(1) for m in _NEWCMD.finditer(tex)}
+    if local & _NEVER_LOCAL:
+        raise Rejected("that command cannot be redefined")
     for m in _TOKEN.finditer(tex):
         word, sym, comment = m.groups()
         if comment:
@@ -78,6 +95,10 @@ def check(tex: str) -> None:
         if word is not None:
             if word not in _ALLOWED and word not in local:
                 raise Rejected(f"\\{word} is not allowed")
+            if word in ("begin", "end"):
+                env = _ENV_ARG.match(tex, m.end())
+                if not env or env.group(1) not in _ENVS:
+                    raise Rejected("that environment is not allowed")
         elif sym not in _SYMBOLS:
             raise Rejected(f"\\{sym} is not allowed")
 

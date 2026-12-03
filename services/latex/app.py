@@ -24,6 +24,58 @@ def _err(code: str, message: str, status: int) -> JSONResponse:
     return JSONResponse({"code": code, "message": message}, status_code=status)
 
 
+# JSON escaping can triple a .tex (backslashes double, non-ASCII becomes \\uXXXX), so the body
+# cap sits above the 200 KB source limit; guard.check still enforces the exact one.
+MAX_BODY_BYTES = 3 * guard.MAX_TEX_BYTES + 64 * 1024
+
+
+class BodyLimit:
+    """Refuses bodies over MAX_BODY_BYTES while they stream in, before anything buffers or parses
+    them. Content-Length is checked first; chunked bodies are counted as they arrive."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        for k, v in scope.get("headers", []):
+            if k == b"content-length" and v.isdigit() and int(v) > MAX_BODY_BYTES:
+                return await _too_large(send)
+        seen = 0
+        replied = refused = False
+
+        async def limited():
+            nonlocal seen, refused
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > MAX_BODY_BYTES and not refused:
+                    # Answer now, then tell the app the client went away: raising here would
+                    # surface as FastAPI's generic 400 for an unreadable body.
+                    refused = True
+                    if not replied:
+                        await _too_large(send)
+                    return {"type": "http.disconnect"}
+            return msg
+
+        async def guarded_send(msg):
+            nonlocal replied
+            if refused:
+                return  # the 413 already went out
+            replied = True
+            await send(msg)
+
+        await self.app(scope, limited, guarded_send)
+
+
+async def _too_large(send):
+    body = b'{"code":"too_large","message":"request body is too large"}'
+    await send({"type": "http.response.start", "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+    await send({"type": "http.response.body", "body": body})
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="wavelength-latex")
 
@@ -64,7 +116,7 @@ def create_app() -> FastAPI:
     return app
 
 
-app = create_app()
+app = BodyLimit(create_app())
 
 if __name__ == "__main__":
     import uvicorn

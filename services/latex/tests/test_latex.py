@@ -110,10 +110,10 @@ def test_too_large():
     assert r.status_code == 400 and r.json()["code"] == "invalid"
 
 
-def test_tex_error_has_log():
-    r = client.post("/compile", json={"tex": mini("\\begin{nosuchenv}")})
+def test_tex_error_gives_a_fixed_message_with_a_ref():
+    r = client.post("/compile", json={"tex": mini("\\begin{itemize}\\end{center}")})
     assert r.status_code == 400 and r.json()["code"] == "invalid"
-    assert "nosuchenv" in r.json()["message"]
+    assert re.fullmatch(r"the TeX source did not compile \(ref [0-9a-f]{8}\)", r.json()["message"])
 
 
 def test_timeout():
@@ -164,3 +164,60 @@ def test_run_uses_empty_fresh_dir_with_only_our_files(monkeypatch):
 def test_allowed_syntax(body):
     r = client.post("/compile", json={"tex": mini(body)})
     assert r.status_code == 200, r.text
+
+
+# --- review JR-8 fixes: each case below passed the guard or the HTTP layer before.
+
+ENV_BYPASSES = [
+    "\\begin{input}{/etc/passwd}\\end{input}",
+    "\\begin {input}{/etc/passwd}",
+    "\\begin{ input }{/etc/passwd}",
+    "\\end{input}",
+    "\\begin{openin}",
+    "\\newcommand{\\e}[1]{\\begin{#1}}\\e{input}{/etc/passwd}",
+    "\\newcommand{\\n}{input}\\begin\\n{/etc/passwd}",
+    "\\begin",
+    # A document-defined name must never re-open a blocked primitive.
+    "\\newcommand{\\input}{x}\\input{/etc/passwd}",
+    "\\newcommand*{\\csname}{x}\\csname input\\endcsname{/etc/passwd}",
+]
+
+
+@pytest.mark.parametrize("body", ENV_BYPASSES)
+def test_guard_rejects_environment_and_shadow_bypasses(body):
+    with pytest.raises(guard.Rejected):
+        guard.check(mini(body))
+
+
+def test_guard_allows_the_environments_cvs_use():
+    for env in ["center", "itemize", "enumerate", "tabular*", "tabularx", "minipage"]:
+        guard.check(mini("\\begin{%s}{l}x\\end{%s}" % (env, env)))
+
+
+def test_oversized_body_is_refused_before_parsing(monkeypatch):
+    seen = []
+    monkeypatch.setattr(guard, "check", lambda tex: seen.append(len(tex)))
+    big = '{"tex": "' + "a" * (2 * 1024 * 1024) + '"}'
+    r = client.post("/compile", content=big, headers={"content-type": "application/json"})
+    assert r.status_code == 413 and r.json()["code"] == "too_large"
+    assert seen == []  # the handler never ran
+    # Same without a Content-Length (chunked upload).
+    r = client.post("/compile", content=iter([big.encode()[i:i + 65536] for i in range(0, len(big), 65536)]),
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 413 and seen == []
+
+
+def test_output_page_cap():
+    many = ("\\newcommand{\\p}{x\\newpage}\\newcommand{\\q}{\\p\\p\\p\\p\\p\\p\\p\\p\\p\\p}"
+            "\\q\\q\\q")
+    r = client.post("/compile", json={"tex": mini(many)})
+    assert r.status_code == 400 and r.json()["code"] == "too_large"
+
+
+def test_tex_errors_do_not_echo_the_log(caplog):
+    marker = "SECRETMARKER7781"
+    r = client.post("/compile", json={"tex": mini("\\begin{itemize} %s \\end{center}" % marker)})
+    assert r.status_code == 400 and r.json()["code"] == "invalid"
+    assert marker not in r.text and "l." not in r.json()["message"]
+    # Server-side the log keeps only TeX's "!" lines, never the source context.
+    assert marker not in caplog.text
