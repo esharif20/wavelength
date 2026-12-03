@@ -3,7 +3,19 @@ import type { EmailAccount } from "../../lib/jobtypes";
 import { useJobs } from "./JobRadar";
 
 /** Where the shared Apps Script copy lives until lane mail sends its "Make a copy" link. */
-export const SCRIPT_SETUP_URL = "https://github.com/esharif20/wavelength/tree/main/tools/gmail-linkedin";
+/** The written owner steps, used until the build names the shared script. */
+export const SETUP_DOC_URL = "https://github.com/esharif20/wavelength/blob/main/tools/gmail-linkedin/SETUP.md";
+
+/** The owner's shared Apps Script "make a copy" link (VITE_GMAIL_SCRIPT_URL, see SETUP.md); only an https script.google.com link is used. */
+export function scriptSetupUrl(v: string | undefined): string {
+  try {
+    const u = new URL((v ?? "").trim());
+    if (u.protocol === "https:" && u.hostname === "script.google.com") return u.href;
+  } catch { /* unset or not a URL */ }
+  return SETUP_DOC_URL;
+}
+
+export const SCRIPT_SETUP_URL = scriptSetupUrl(import.meta.env.VITE_GMAIL_SCRIPT_URL as string | undefined);
 
 const ago = (iso: string | null) => {
   if (!iso) return "nothing yet";
