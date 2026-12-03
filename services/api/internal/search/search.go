@@ -456,14 +456,11 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			res.Results = append(res.Results, r)
 		}
 	}
-	// JR-67: the best shown jobs are ordered by evidence (removed ones,
-	// listed with all, keep their place).
-	if bulletIDs != nil {
-		shown := func(r Result) bool { return r.Outcome != OutcomeRemoved }
-		ev := func(r Result) float64 { return r.EvidenceScore }
-		core.ReorderByEvidence(res.Results, shown, ev)
-		core.ReorderByEvidence(res.Older, shown, ev)
-	}
+	// A typed query leads: results stay in score order (query, steered by
+	// the dials). Evidence is shown in Why but no longer reorders: JR-67's
+	// reorder of the top 100 put the same CV-evidence-rich jobs first for
+	// every query (2026-12-03: 'ai engineering grad roles' and 'compiler
+	// engineer' shared 17 of their top 20, led by an Automation Tester).
 	if q.Sort == SortPay {
 		byPay(res.Results)
 		byPay(res.Older)
