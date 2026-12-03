@@ -11,6 +11,12 @@ export const dialConcepts = (own: OwnSpoke[] = []): Concept[] => [
   ...own.map((s) => ({ id: s.id, name: s.label, description: s.label, max_weight: 0.5 })),
 ];
 
+/** JR-58: the owner's phrases first. With three or more of them the seven fixed dials fold away until "Fine-tune" opens them. */
+export const phraseConcepts = (own: OwnSpoke[] = [], fine = false): Concept[] => {
+  const phrases = dialConcepts(own).filter((c) => own.some((s) => s.id === c.id));
+  return own.length >= 3 && !fine ? phrases : [...phrases, ...TECH_DIALS];
+};
+
 /** What a re-rank needs: the id order, the subscription's dots, and at least one item carrying its own (an item with no
  *  stored vector has none and keeps its server score). */
 export interface Basis { ids: string[]; sub: SubDots }

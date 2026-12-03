@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { type FillStats, type InboxItem, type OwnSpoke } from "../../lib/jobtypes";
-import { dialConcepts } from "../../lib/live";
+import { phraseConcepts } from "../../lib/live";
 import type { Weights } from "../../lib/types";
 import { Figure } from "../bits";
 import { handlePoint, Radar, RADAR_H, RADAR_W } from "../Radar";
@@ -21,7 +21,8 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   fill?: FillStats | null; own?: OwnSpoke[];
   onAddSpoke?(label: string): Promise<void>; onRemoveSpoke?(id: string): Promise<void>;
 }) {
-  const concepts = dialConcepts(own);
+  const [fine, setFine] = useState(false);
+  const concepts = phraseConcepts(own, fine);
   const latest = useRef(weights);
   latest.current = weights;
   const ref = useRef<HTMLDivElement>(null);
@@ -76,6 +77,7 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
         {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Hover a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
       </p>
       {fill && <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>}
+      {own.length >= 3 && <button type="button" className="btn ghost t-tab absolute left-3 top-3 z-[4]" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
       {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke} />}
     </div>
   );
@@ -97,7 +99,7 @@ export function FillCounts({ fill }: { fill: FillStats }) {
   );
 }
 
-/** "Add a spoke": type a phrase, the api embeds it as a new direction on the radar. Up to 6; each can be removed. */
+/** "Add a spoke": type a phrase, the api embeds it as a new direction on the radar. Up to 8; each can be removed. */
 function AddSpoke({ own, onAdd, onRemove }: { own: OwnSpoke[]; onAdd(label: string): Promise<void>; onRemove?(id: string): Promise<void> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,10 +116,10 @@ function AddSpoke({ own, onAdd, onRemove }: { own: OwnSpoke[]; onAdd(label: stri
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a spoke">
         <label htmlFor="spoke-phrase" className="t-label">Add a spoke</label>
         <div className="flex gap-2">
-          <input id="spoke-phrase" className="field t-body min-w-0 flex-1" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. robotics" disabled={busy || own.length >= 6} />
-          <button type="submit" className="btn primary t-tab" disabled={busy || own.length >= 6}>{busy ? "Adding…" : "Add"}</button>
+          <input id="spoke-phrase" className="field t-body min-w-0 flex-1" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. robotics" disabled={busy || own.length >= 8} />
+          <button type="submit" className="btn primary t-tab" disabled={busy || own.length >= 8}>{busy ? "Adding…" : "Add"}</button>
         </div>
-        {own.length >= 6 && <p className="t-meta m-0">Six spokes is the most. Remove one to add another.</p>}
+        {own.length >= 8 && <p className="t-meta m-0">Eight phrases is the most. Remove one to add another.</p>}
         {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
       </form>
       {own.length > 0 && (
