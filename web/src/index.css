@@ -413,7 +413,13 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .qcard:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 .qcard.is-drag { opacity: .5; }
 .nudge { padding: 8px 16px; border-bottom: 1px solid var(--line-soft); background: var(--route-tint); }
-@media (max-width: 899px) { .bench.board > .panel { min-height: 70vh; } .columns { grid-auto-columns: minmax(78vw, 1fr); scroll-snap-type: x mandatory; } .column { scroll-snap-align: start; } }
+/* Phone: a stacked list grouped by state, no sideways scroll; states with no cards are left out. */
+@media (max-width: 899px) {
+  .bench.board > .panel { min-height: 70vh; }
+  .columns { display: flex; flex-direction: column; overflow: visible; }
+  .column { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+  .column.col-empty { display: none; }
+}
 /* Job workbench. */
 .group-row-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line-soft); background: var(--tint); color: var(--ink); cursor: pointer; text-align: left; }
 .group-row-btn:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
@@ -496,6 +502,7 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .statusstrip[data-live] [data-field="rate"] b { font-weight: 700; box-shadow: inset 0 -2px 0 var(--active); }
 /* The job dock carries the readings strip above the trip, so it is a row taller than the research dock. */
 @media (min-width: 1100px) { .bench.jobs { --dock-h: 272px; } }
+@media (min-width: 1100px) and (min-height: 900px) { .bench.jobs { --dock-h: 316px; } }
 /* With the sound switch in the top bar, the tour's step bar gives way below 1280px; its count stays. */
 @media (max-width: 1279px) { .tourcard > .flex { display: none; } }
 /* The market dock holds the skills table and, beside it, What if I add a skill (JR-28). */
