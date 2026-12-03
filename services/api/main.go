@@ -32,6 +32,7 @@ import (
 	wavelengthv1 "github.com/esharif20/wavelength/gen/go/wavelength/v1"
 	"github.com/esharif20/wavelength/services/api/internal/activity"
 	"github.com/esharif20/wavelength/services/api/internal/auth"
+	"github.com/esharif20/wavelength/services/api/internal/baselines"
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
@@ -341,6 +342,8 @@ func main() {
 		}
 		srv.Extra = append(srv.Extra, (&emailingest.Routes{Svc: ei, Tokens: svc}).Register)
 	}
+	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
+	srv.Extra = append(srv.Extra, (&baselines.Routes{Svc: &baselines.Service{Source: baselines.FirestoreSource{C: fs}, Now: time.Now}}).Register)
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {

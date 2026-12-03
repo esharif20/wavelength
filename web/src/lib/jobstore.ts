@@ -3,6 +3,7 @@
 import { ApiRequestError } from "./api";
 import type { JobsApi } from "./jobsapi";
 import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { parseBullets } from "./tex";
 import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
@@ -351,6 +352,10 @@ export function createSampleStore(): JobsApi {
     async watchedCompanies() {
       need();
       return delay([...watched]);
+    },
+    async baselines(days) {
+      need();
+      return delay({ ...clone(SAMPLE_BASELINES), days });
     },
     async market(scope) {
       need();
