@@ -26,6 +26,7 @@ from tailoring import Deps, doc_id, screen_job
 log = logging.getLogger("tailor.cover")
 
 MAX_PREFIX = 4000
+MAX_LETTER = 8000  # a pasted-back letter (JR-52)
 MAX_BULLETS = 40
 MAX_OUTPUT_TOKENS = 1024  # ~700 words, over twice the longest note the dial asks for
 
@@ -176,6 +177,15 @@ class Note:
                 for s in todo:
                     self.known.setdefault(key(s), {"text": s, "supported": False, "unsupported": [reason]})
         return [{**self.known[key(s)], "text": s} for s in para]
+
+
+def check_letter(note: Note, text: str) -> list[dict]:
+    """JR-52 paste-back: a letter written elsewhere (the owner's own Claude or ChatGPT) gets the
+    same per-paragraph claim check as one written here. No generation, only the check."""
+    out: list[dict] = []
+    for para in sentences(text.replace("\r", "")):
+        out.extend(note.check(para))
+    return out
 
 
 def _sse(event: str, data: dict) -> str:

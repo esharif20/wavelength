@@ -184,3 +184,26 @@ def test_live_cover_note_first_token_latency(env):
               f"words={len(done['text'].split())} sentences={len(done['checks'])} "
               f"unsupported={sum(not c['supported'] for c in done['checks'])}")
     assert ev[-1][0] == "done"
+
+
+# JR-52 paste-back: a letter from the owner's own Claude or ChatGPT gets the
+# same claim check, with no generation; a made-up employer is flagged.
+def test_pasted_letter_is_checked_not_rewritten(env):
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        llm = StreamLLM([], false=["Google"])
+        env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+        c = TestClient(appmod.app)
+        letter = "I build payment systems in Go. I led a team at Google.\n\nI would welcome a chat."
+        r = c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": letter})
+        assert r.status_code == 200, r.text
+        checks = r.json()["checks"]
+        assert [ch["supported"] for ch in checks] == [True, False, True]
+        assert checks[1]["unsupported"] == ["Google"]
+        assert llm.pulled == 0 and llm.prompts == []  # nothing generated
+        assert c.post("/cover/check", json={"uid": UID, "event_id": "nope", "text": letter}).status_code == 404
+        assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": " "}).status_code == 400
+        env.cover_llm = deps.Budgeted(StreamLLM([]), env.store, 0, name="cover")
+        assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": "A new sentence here."}).status_code == 429
+    finally:
+        appmod.app.dependency_overrides.clear()
