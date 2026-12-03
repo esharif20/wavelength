@@ -16,6 +16,9 @@ const (
 	RuleVisa      = "visa"
 	RuleField     = "field"
 	RuleRoleType  = "role_type"
+	// RuleInterest: the relevance gate (core.Gate) found the job near none
+	// of the profile's positively weighted own spokes, with no tech title.
+	RuleInterest = "interest"
 )
 
 // Retag applies the JR-35 title rules to a job's stored tags: the title's

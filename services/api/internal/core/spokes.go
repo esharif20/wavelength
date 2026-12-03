@@ -14,7 +14,7 @@ import (
 
 // MaxSpokes bounds a profile's own spokes (JR-49 contract): each adds a
 // row and a column to the dots every inbox and search response carries.
-const MaxSpokes = 6
+const MaxSpokes = 8
 
 // OwnWeight bounds an own spoke's weight, as the contract's -1..1.
 const OwnWeight = 1.0
@@ -84,7 +84,7 @@ func (s *Service) ProfileSub(ctx context.Context, uid string) (store.Profile, st
 // AddSpoke stores a new own spoke with unit direction dir and writes the
 // subscription into a new index version. Its weight starts at 0, so no
 // score changes until the owner moves it.
-func (s *Service) AddSpoke(ctx context.Context, uid, label string, dir []float64) (store.Spoke, store.Subscription, error) {
+func (s *Service) AddSpoke(ctx context.Context, uid, label string, dir, phrase []float64) (store.Spoke, store.Subscription, error) {
 	label, err := SpokeLabel(label)
 	if err != nil {
 		return store.Spoke{}, store.Subscription{}, err
@@ -105,7 +105,7 @@ func (s *Service) AddSpoke(ctx context.Context, uid, label string, dir []float64
 	for n := 2; taken(id); n++ {
 		id = OwnPrefix + slug + "-" + itoa(n)
 	}
-	sp := store.Spoke{ID: id, Label: label, CreatedAt: s.now().UTC(), Dir: dir}
+	sp := store.Spoke{ID: id, Label: label, CreatedAt: s.now().UTC(), Dir: dir, Phrase: phrase}
 	sub.Spokes = append(sub.Spokes, sp)
 	sub, err = s.rewriteProfileSub(ctx, sub)
 	return sp, sub, err

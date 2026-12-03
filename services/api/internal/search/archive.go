@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
 	"io"
 	"slices"
 	"sort"
@@ -120,6 +121,12 @@ type Archive struct {
 	flights map[int]*flight
 	recent  map[int]recentResult
 	gen     uint64
+	means   map[int]meanResult
+}
+
+type meanResult struct {
+	gen  uint64
+	mean []float64
 }
 
 // RecentTTL is how long a Recent result is reused.
@@ -444,4 +451,45 @@ func (a *Archive) get(ctx context.Context, name string) (Job, error) {
 	var j Job
 	err = json.Unmarshal(raw, &j)
 	return j, err
+}
+
+// Mean is the mean vector of the open, non-junk jobs that arrived in the
+// last days days: the centre the relevance gate (core.Gate) measures from.
+// It reuses Recent's shared scan and is kept until a Put.
+func (a *Archive) Mean(ctx context.Context, days int) ([]float64, error) {
+	a.mu.Lock()
+	gen := a.gen
+	if m, ok := a.means[days]; ok && m.gen == gen {
+		a.mu.Unlock()
+		return m.mean, nil
+	}
+	a.mu.Unlock()
+	jobs, err := a.Recent(ctx, days)
+	if err != nil {
+		return nil, err
+	}
+	var mean []float64
+	n := 0
+	for _, j := range jobs {
+		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || JunkTitle(j.Title) {
+			continue
+		}
+		if mean == nil {
+			mean = make([]float64, vec.Dim)
+		}
+		for i, x := range j.Vector {
+			mean[i] += x
+		}
+		n++
+	}
+	for i := range mean {
+		mean[i] /= float64(n)
+	}
+	a.mu.Lock()
+	if a.means == nil {
+		a.means = map[int]meanResult{}
+	}
+	a.means[days] = meanResult{gen: gen, mean: mean}
+	a.mu.Unlock()
+	return mean, nil
 }

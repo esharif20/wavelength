@@ -20,6 +20,7 @@ import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import { RoleChips } from "./RoleChips";
+import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
 const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
@@ -216,6 +217,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <Panel area="a-list" title="Today" titleId="today-title"
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
+        <p className="t-meta m-0 px-4 pt-3" data-testid="today-help">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</p>
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
@@ -232,7 +234,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="scroll flex-1" ref={listRef}>
           {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
-          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing posted in the last {WITHIN_LABEL[within]}. Widen the window, or add a job you found.</p>}
+          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing fits your rules from the last {WITHIN_LABEL[within]}. Pick a longer window above, loosen the role types, or <a href={href("capture")}>add a job you found</a>.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
             {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
           </ol>
@@ -353,12 +355,15 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   return (
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
       <button type="button" aria-pressed={on} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
-        <span className="t-meta flex gap-2"><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
+        <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
+          <MatchBadge score={it.score} bar={it.threshold} />
+          <RoleBadge title={it.event.title} seniority={it.event.seniority} />
+          <SourceMark source={it.event.source} compact />
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}
           {it.replayed && <span className="pill below t-label" title="Delivered by the 7-day replay after your first CV upload">Replayed</span>}

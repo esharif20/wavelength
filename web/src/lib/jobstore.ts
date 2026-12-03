@@ -353,7 +353,7 @@ export function createSampleStore(): JobsApi {
       };
       const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
       const judge = (event_id: string, e: JobEvent, score: number, rule?: string): SearchHit => ({
-        event_id, title: e.title, company: e.company ?? { id: "", name: "" }, url: e.url, published_at: e.published_at, skills: e.skills,
+        event_id, title: e.title, company: e.company ?? { id: "", name: "" }, url: e.url, published_at: e.published_at, source: e.source, skills: e.skills,
         score: r4(score), bar: p.threshold, gap: r4(score - p.threshold),
         // Rules first, as in the matcher: a removed job shows its score but is never above the bar.
         outcome: e.lifecycle === "closed" ? "closed" : rule ? "removed" : score >= p.threshold ? "above_bar" : "below_bar", ...(rule ? { rule } : {}),

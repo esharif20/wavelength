@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
@@ -60,7 +61,8 @@ func (s *Service) Add(ctx context.Context, uid, label string) (Added, error) {
 		return Added{}, err
 	}
 	dir := Contrast(vs[0], TopVectors(jobs, v, ContrastTop))
-	sp, sub, err := s.Core.AddSpoke(ctx, uid, label, dir)
+	phrase, _ := vec.Normalize(vs[0])
+	sp, sub, err := s.Core.AddSpoke(ctx, uid, label, dir, phrase)
 	if err != nil {
 		return Added{}, err
 	}
@@ -131,15 +133,109 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 			vecs[j.EventID] = j.Vector
 		}
 	}
+	mean, err := s.Archive.Mean(ctx, search.RecentDays)
+	if err != nil {
+		return err
+	}
+	// Deliveries made before the owner's phrases (or by the live matcher,
+	// which has no gate) are hidden here when the gate refuses them.
+	// Jobs the owner captured (FromLinkedIn) are theirs and always shown.
+	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
-	for _, items := range [][]core.InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items} {
-		for i := range items {
-			if e, ok := vecs[items[i].EventID]; ok {
-				ed := v.Set.EventDots(e, v.Base)
-				items[i].Dots = &ed
+	dot := func(items []core.InboxItem, filter bool) []core.InboxItem {
+		out := items[:0]
+		for _, it := range items {
+			e, ok := vecs[it.EventID]
+			if filter && ok && !gate.Pass(it.Event.Title, e) {
+				continue
 			}
+			if ok {
+				ed := v.Set.EventDots(e, v.Base)
+				it.Dots = &ed
+				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
+			}
+			out = append(out, it)
 		}
+		return out
 	}
+	in.Top = dot(in.Top, true)
+	in.Below.Items = dot(in.Below.Items, true)
+	in.Older.Items = dot(in.Older.Items, true)
+	in.FromLinkedIn.Items = dot(in.FromLinkedIn.Items, false)
 	return nil
+}
+
+// PreviewTop is how many titles a preview lists.
+const PreviewTop = 3
+
+// Preview is what a phrase would add as an own spoke: Count open jobs
+// (posted within RecentDays or undated, real titles, passing the owner's
+// rules) within the gate of the phrase, and the Top closest titles.
+type Preview struct {
+	Label string   `json:"label"`
+	Count int      `json:"count"`
+	Top   []string `json:"top"`
+}
+
+// Preview embeds label once and reads the shared archive scan; it writes
+// nothing. The web debounces it while the phrase is typed.
+func (s *Service) Preview(ctx context.Context, uid, label string) (Preview, error) {
+	label, err := core.SpokeLabel(label)
+	if err != nil {
+		return Preview{}, err
+	}
+	v, err := s.Profiles.Load(ctx, uid)
+	if err != nil {
+		return Preview{}, err
+	}
+	vs, err := s.Embed.Embed(ctx, []string{label})
+	if err != nil {
+		return Preview{}, err
+	}
+	if len(vs) != 1 || len(vs[0]) != vec.Dim {
+		return Preview{}, fmt.Errorf("embed: bad vector for preview")
+	}
+	phrase, _ := vec.Normalize(vs[0])
+	jobs, err := s.Archive.Recent(ctx, search.RecentDays)
+	if err != nil {
+		return Preview{}, err
+	}
+	mean, err := s.Archive.Mean(ctx, search.RecentDays)
+	if err != nil {
+		return Preview{}, err
+	}
+	out := Preview{Label: label, Top: []string{}}
+	g := core.NewGate(mean, []store.Spoke{{ID: "preview", Phrase: phrase}}, map[string]float64{"preview": 1})
+	if g == nil {
+		return out, nil
+	}
+	rules := search.GateRules(v.Sub.Rules, g)
+	now := s.Archive.Now().UTC()
+	type near struct {
+		title string
+		c     float64
+	}
+	var hits []near
+	seen := map[string]bool{}
+	for _, j := range jobs {
+		if j.Lifecycle == "closed" || len(j.Vector) != vec.Dim || search.JunkTitle(j.Title) ||
+			search.Recency(j.PublishedAt, now, search.RecentDays) == search.PostedOld ||
+			search.Removed(rules, search.Retag(j.Title, j.Attrs)) != "" {
+			continue
+		}
+		c := g.Near(j.Vector)
+		key := strings.ToLower(strings.Join(strings.Fields(j.Title+"|"+j.Company.Name), " "))
+		if c < core.GateTau || seen[key] {
+			continue
+		}
+		seen[key] = true
+		hits = append(hits, near{strings.Join(strings.Fields(j.Title), " "), c})
+	}
+	sort.Slice(hits, func(i, k int) bool { return hits[i].c > hits[k].c })
+	out.Count = len(hits)
+	for i := 0; i < len(hits) && i < PreviewTop; i++ {
+		out.Top = append(out.Top, hits[i].title)
+	}
+	return out, nil
 }

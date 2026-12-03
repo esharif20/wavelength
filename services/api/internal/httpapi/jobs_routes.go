@@ -54,6 +54,21 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			}
 			writeJSON(w, 201, res)
 		})
+		// GET /profile/spokes/preview?label= is the live preview while a
+		// phrase is typed (JR-58): how many open jobs the phrase would let
+		// through the gate under the owner's rules, and the closest three.
+		m.HandleFunc("GET /profile/spokes/preview", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			res, err := j.Spokes.Preview(r.Context(), uid, r.URL.Query().Get("label"))
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, 200, res)
+		})
 		m.HandleFunc("DELETE /profile/spokes/{id}", func(w http.ResponseWriter, r *http.Request) {
 			uid, ok := s.owner(w, r)
 			if !ok {
