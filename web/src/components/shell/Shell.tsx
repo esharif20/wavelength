@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { href, navigate, radarOf, RADAR_LABEL, RADAR_VIEWS, RADARS, VIEW_LABEL, type Radar, type View } from "../../lib/route";
 import { setTheme, useTheme } from "../../lib/theme";
+import { SoundToggle } from "../stream";
 import { TOUR, useTour } from "../../lib/tour";
 import { Segment } from "../bits";
 import { AccountBar } from "../Account";
@@ -52,6 +53,7 @@ export function TopBar({ view }: { view: View }) {
       <div className="ml-auto flex items-center gap-3">
         {radarOf(view) === "research" && <TourCard />}
         <span className="hide-phone"><AccountBar /></span>
+        <SoundToggle />
         <ThemeSwitch />
       </div>
     </header>

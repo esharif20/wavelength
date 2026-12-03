@@ -4,6 +4,7 @@ import { useConcepts } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import type { Concept, Subscription, Weights } from "../lib/types";
 import { Working } from "./bits";
+import { StatusStrip, StreamText } from "./stream";
 import { FitRadar } from "./FitRadar";
 import { IsoGrid, Panel } from "./shell/Panel";
 
@@ -20,6 +21,15 @@ export function Briefing({ sub, factory, demo, concepts: given }: { sub: Subscri
   const exhausted = state.error?.code === "budget_exhausted";
   const [last, setLast] = useState<string | null>(() => { try { return localStorage.getItem(cacheKey(sub.id)); } catch { return null; } });
   const text = state.tokens.join("");
+  // Timings for the status strip, measured here: when the request started and when the first token came.
+  const timing = useRef<{ start?: number; first?: number; last?: number }>({});
+  if (state.status === "connecting" && timing.current.start === undefined) timing.current = { start: performance.now() };
+  if (state.tokens.length > 0 && timing.current.first === undefined) timing.current.first = performance.now();
+  if (state.status === "streaming") timing.current.last = performance.now();
+  if (state.status === "idle") timing.current = {};
+  const t = timing.current;
+  const liveRate = t.first !== undefined && t.last !== undefined && t.last - t.first > 300 ? ((state.tokens.length - 1) * 1000) / (t.last - t.first) : undefined;
+  const rate = state.status === "done" && state.tokPerS !== null ? state.tokPerS : liveRate;
 
   // Keep the last finished briefing, so a return visit opens on text rather than an empty card.
   useEffect(() => {
@@ -76,6 +86,16 @@ export function Briefing({ sub, factory, demo, concepts: given }: { sub: Subscri
                 {exhausted && <span className="text-soft"> {state.error.message} {state.cachedText ? "Showing the last briefing." : ""}</span>}
               </div>
             )}
+            <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
+              <StatusStrip label="Briefing readings" live={state.status === "streaming"} readings={[
+                { name: "state", label: "state", title: "Model state", value: state.status === "idle" ? "ready" : state.status },
+                { name: "rate", label: "rate", title: "Tokens per second", value: rate === undefined ? undefined : rate.toFixed(1), suffix: "tok/s" },
+                { name: "latency", label: "first", title: "Time to first token", value: t.start !== undefined && t.first !== undefined ? Math.round(t.first - t.start) : undefined, suffix: "ms" },
+                { name: "tokens", label: "tokens", title: "Tokens written", value: state.tokens.length },
+                { name: "steers", label: "steers", title: "Steering changes applied mid-stream", value: state.markers.length },
+                ...(state.budgetRemainingS !== null ? [{ name: "gpu", label: "gpu", title: "GPU minutes left today", value: Math.floor(state.budgetRemainingS / 60), suffix: "min" }] : []),
+              ]} />
+            </div>
             <div role="log" tabIndex={0} aria-live="polite" aria-label="Briefing text" className="briefing-text scroll min-h-[200px] flex-1 px-4 py-4">
               {state.tokens.length === 0 && !exhausted && state.status === "idle" && (
                 last ? <><p className="t-label m-0 mb-2">Last briefing</p><p className="m-0 whitespace-pre-wrap text-soft">{last}</p></>
@@ -85,7 +105,7 @@ export function Briefing({ sub, factory, demo, concepts: given }: { sub: Subscri
               {segments(state.tokens, state.markers).map((s, i) => (
                 <span key={i}>
                   {s.marker && <MarkerChip at={s.marker.atToken} w={s.marker.weights} prev={i > 0 ? state.markers[state.markers.indexOf(s.marker) - 1]?.weights ?? sub.weights ?? {} : sub.weights ?? {}} concepts={concepts} />}
-                  <span className="whitespace-pre-wrap">{s.text}</span>
+                  <StreamText className="whitespace-pre-wrap" text={s.text} />
                 </span>
               ))}
             </div>
