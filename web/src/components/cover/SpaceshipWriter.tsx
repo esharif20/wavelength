@@ -54,6 +54,8 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
   baseRef.current = base;
   const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
   const cap = useRef<Cap | null>(null);
+  /** Sentences the claim check backed (the fact-check reader draws them green). */
+  const backed = useRef(new Set<number>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [i] : []))));
   const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -68,6 +70,23 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
   const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
   useEffect(() => onSoundChange(setSound), []);
 
+  // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
+  // top layer without moving it in the DOM, so the letter, the knob and any stream stay as they are; Esc leaves.
+  const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    const f = frame.current;
+    if (!f || typeof f.showPopover !== "function") return;
+    // The attribute only while in focus: an unopened popover is display: none.
+    if (focus) { f.popover = "manual"; if (!f.matches(":popover-open")) f.showPopover(); }
+    else if (f.popover) { if (f.matches(":popover-open")) f.hidePopover(); f.removeAttribute("popover"); }
+  }, [focus]);
+  useEffect(() => {
+    if (!focus) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setFocus(false); } };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [focus]);
+
   useEffect(() => {
     const r = root.current, f = frame.current;
     if (!r || !f) return;
@@ -77,7 +96,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
     const w = createWriter({
       root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
-      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"),
+      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"),
     }, {
       dimensions: DIMENSIONS,
       initial,
@@ -85,6 +104,10 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
       unsupported: () => {
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
+      },
+      backed: () => {
+        const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
+        return [...backed.current].flatMap((i) => (spans[i] && !claims.current.has(i) ? [spans[i]] : []));
       },
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full, shown) => {
@@ -109,9 +132,11 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
                 setFacts({ facts: e.facts, unverified: e.unverified, ...(e.error ? { error: e.error } : {}) });
               } else if (e.type === "cancel") {
                 for (const k of [...claims.current.keys()]) if (k >= e.from) claims.current.delete(k);
+                for (const k of [...backed.current]) if (k >= e.from) backed.current.delete(k);
                 flag();
               } else if (e.type === "claim") {
-                if (e.ok) claims.current.delete(e.sentence); else claims.current.set(e.sentence, e.reason ?? "Not supported by your CV or the job ad");
+                if (e.ok) { claims.current.delete(e.sentence); backed.current.add(e.sentence); }
+                else { claims.current.set(e.sentence, e.reason ?? "Not supported by your CV or the job ad"); backed.current.delete(e.sentence); }
                 flag();
                 w.mark();
               } else if (e.type === "done") {
@@ -150,10 +175,12 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
     URL.revokeObjectURL(a.href);
   };
   return (
-    <section ref={frame} className="sp" aria-label="Cover note">
+    <section ref={frame} className={`sp${focus ? " sp-focus" : ""}`} aria-label="Cover note">
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note</h2>
         <div className="flex gap-1">
+          <button type="button" className="btn ghost t-tab" aria-pressed={focus} onClick={() => setFocus((v) => !v)}
+            title={focus ? "Leave focus (Esc)" : "Full screen, dark"}>{focus ? "Leave focus" : "Focus"}</button>
           <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
           <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.txt`, toTxt(text(), frameOf), "text/plain")}>Download .txt</button>
           <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
@@ -166,6 +193,7 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, initialLe
         </div>
       )}
       <div ref={root} className="sp-page">
+        <div className="sp-boxes" aria-hidden="true" />
         <div className="sp-text" data-testid="cover-text" />
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">

@@ -148,3 +148,10 @@ hold, carry a future knob through the gate and swing it (about 310 frames): 2 to
 and the gate (knob added, HUD built, take sound); p95 16.7 ms. Before the per-frame box cache and the page's layout
 boundary (contain: size layout) the same gestures had 5 to 14 long frames, one of 283 ms. Clip:
 .tsf/review/cover-v2/side-by-side.webm (Spaceship sim mode left, Wavelength right, the same scripted gestures).
+
+## Cover v2 focus boxes (fact-check reader): 6x CPU, HEAVY=1, 1512
+
+Drawing the boxes on every word cost a layout per word: the pull went to 37 frames of 33 to 50 ms. The boxes are now
+hidden while the knob moves and drawn once at rest (100 ms dwell), on new checks and on resize. After, 3 runs: drag
+0 to 3 long frames (at the press), pull 0 to 4, future knob 2 to 16 frames of 33 ms (spread over the 5 s gesture,
+same order as before the boxes in 2 of 3 runs); p95 16.8 ms throughout. Shot: .tsf/review/cover-v2/focus-boxes.png.

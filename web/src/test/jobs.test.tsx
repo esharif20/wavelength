@@ -867,6 +867,21 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
 
+  it("Cover v2: Focus fills the screen and Esc leaves it", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const focus = within(stage).getByRole("button", { name: "Focus" });
+    await u.click(focus);
+    const leave = within(stage).getByRole("button", { name: "Leave focus" });
+    expect(leave).toHaveAttribute("aria-pressed", "true");
+    expect(within(stage).getByRole("region", { name: "Cover note" })).toHaveClass("sp-focus");
+    await u.keyboard("{Escape}");
+    expect(within(stage).getByRole("button", { name: "Focus" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(stage).getByRole("region", { name: "Cover note" })).not.toHaveClass("sp-focus");
+  }, 15000);
+
   it("Cover v2: an uploaded example letter fills the example (style only), and can be removed", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
