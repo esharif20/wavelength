@@ -322,3 +322,10 @@ lane alerts: JR-37, JR-38a, JR-39 (owns services/api/internal/emailingest/**, de
 lane capture: JR-45 (merges JR-36), JR-43, JR-52 (api fields + its UI: web/src/components/cover/** handoff/paste-back/Docs, web capture route, bookmarklet).
 lane baselines: JR-50, JR-53, JR-47 UI.
 Every ranking/rule/prompt change: replay diff in the ready line. Every lane hands off per issue; lane jobs deploys after each landing.
+
+### JR-49 contract (Lead, binding for lanes jobs + baselines; reuses web/src/lib/rescore.ts SubDots/EventDots)
+- Profile: `own_spokes: [{id: "own:<slug>", label: string, created_at}]` max 6, label 2..40 chars; weights stay in the existing profile `weights` map keyed by spoke id (curated ids and own ids share one map, range -1..1).
+- POST /profile/spokes {label} -> 201 {spoke, dots: SubDots} (embeds the phrase on embedder-live, contrast = phrase minus mean of the profile's current top 50 results, normalised; recomputes the sub's dots). 400 bad_label, 409 too_many_spokes. DELETE /profile/spokes/{id} -> 204.
+- PATCH /profile {weights} (existing) saves on release; the server re-scores and re-delivers as today.
+- GET /inbox and GET /search add: top-level `spoke_ids: string[]` (curated + own, the order of every ed[] and bd[]), `dots: SubDots` (bb, bd[], dd[][]), and per item `dots: EventDots` (eb, ed[]). The client re-ranks with rescore(spoke_ids, dots, item.dots, weights): instant, no request on drag.
+- Tests: rescore of the API's dots equals the server score to 1e-6 for the fixed fictional profile.
