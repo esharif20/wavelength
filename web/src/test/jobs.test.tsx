@@ -693,6 +693,22 @@ describe("Search, sweep and market", () => {
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
   });
 
+  it("puts the company's size and hiring chip on job rows, from one fetch", async () => {
+    await at("#/search", async (s) => {
+      const real = s.companySignals.bind(s);
+      s.companySignals = async () => {
+        const all = await real();
+        for (const k of Object.keys(all)) all[k] = { ...all[k], band: "scale-up", employees: 300, growth: "up" };
+        return all;
+      };
+    });
+    const table = await screen.findByRole("table", { name: /Search results/ });
+    await waitFor(() => expect(within(table).getAllByTestId("company-chip").length).toBeGreaterThan(1));
+    expect(within(table).getAllByTestId("company-chip")[0]).toHaveTextContent("Scale-up ↑");
+    expect(within(table).getAllByTestId("company-chip")[0].title).toMatch(/about 300 employees \(Wikidata\)/);
+    expect(sent("GET", "/companies/signals")).toHaveLength(1);
+  });
+
   it("overrides role types for one search", async () => {
     await at("#/search");
     await screen.findByRole("table", { name: /Search results/ });

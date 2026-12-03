@@ -31,6 +31,7 @@ import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes }
 import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
+import { CompanyChip } from "./CompanyChip";
 import { CompanyMark, MATCH_TEXT, MatchBadge, matchLevel, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
@@ -560,6 +561,7 @@ const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: { it: 
           {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-label">Shown anyway</span>}
           <BandBadge e={it.eligibility} />
           <RoleBadge title={it.event.title} seniority={it.event.seniority} />
+          <CompanyChip id={it.event.company?.id} />
           <SourceMark source={it.event.source} compact />
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}

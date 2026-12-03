@@ -7,7 +7,7 @@ import type { CoverKit, JobsApi } from "./jobsapi";
 import type { CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
-import { NO_FACTS, type Facts } from "./jobtypes";
+import { NO_FACTS, type CompanyFacts, type Facts } from "./jobtypes";
 import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, DiscoverResult, DiscoverSeek, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
@@ -718,6 +718,29 @@ export function createSampleStore(): JobsApi {
     async watchedCompanies() {
       need();
       return delay([...watched]);
+    },
+    async companySignals() {
+      need();
+      // Sample: counts from the sample jobs; sizes are fictional, fixed per name.
+      const out: Record<string, CompanyFacts> = {};
+      const now = Date.now();
+      for (const j of jobs) {
+        const c = j.event.company;
+        if (!c?.id) continue;
+        const s = (out[c.id] ??= { id: c.id, name: c.name, open: 0, posted_30d: 0, posted_prev_30d: 0, boards: [], band: "unknown" });
+        s.open++;
+        const age = (now - Date.parse(j.event.published_at)) / 86400e3;
+        if (age <= 30) s.posted_30d++; else if (age <= 60) s.posted_prev_30d++;
+        if (j.event.source && !s.boards.includes(j.event.source)) s.boards.push(j.event.source);
+      }
+      const bands = ["startup", "scale-up", "large", "unknown"] as const;
+      for (const s of Object.values(out)) {
+        const h = [...s.name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+        s.band = bands[h % 4];
+        if (s.band !== "unknown") { s.employees = s.band === "startup" ? 30 : s.band === "scale-up" ? 400 : 5000; s.founded = 2000 + (h % 24); }
+        if (s.posted_30d >= 2 && s.posted_30d >= 2 * s.posted_prev_30d) s.growth = "up";
+      }
+      return delay(out);
     },
     async loops() { need(); return delay(clone(SAMPLE_LOOPS)); },
     async baselines(days) {
