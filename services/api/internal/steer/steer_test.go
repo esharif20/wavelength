@@ -141,3 +141,12 @@ func TestRescoreMatchesExplain(t *testing.T) {
 		t.Fatalf("rescore %v explain %v", got, want)
 	}
 }
+
+// Dot lists go out as [] (a Set with no concepts), never null.
+func TestDotsJSONNoNull(t *testing.T) {
+	b1, _ := json.Marshal(SubDots{})
+	b2, _ := json.Marshal(EventDots{})
+	if string(b1) != `{"bb":0,"bd":[],"dd":[]}` || string(b2) != `{"eb":0,"ed":[]}` {
+		t.Fatalf("%s %s", b1, b2)
+	}
+}

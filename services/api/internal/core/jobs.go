@@ -208,7 +208,7 @@ type InboxItem struct {
 type Inbox struct {
 	// SpokeIDs (curated then own) is the order of Dots.BD and every item's
 	// dots.ed; Dots are the profile's unsteered base against them (JR-49).
-	SpokeIDs []string       `json:"spoke_ids,omitempty"`
+	SpokeIDs []string       `json:"spoke_ids"`
 	Dots     *steer.SubDots `json:"dots,omitempty"`
 	Top      []InboxItem    `json:"top"`
 	Below    struct {
@@ -270,7 +270,7 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 // jobs the current threshold or rules exclude are left out.
 func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) {
 	var in Inbox
-	in.Top, in.Below.Items, in.FromLinkedIn.Items = []InboxItem{}, []InboxItem{}, []InboxItem{}
+	in.Top, in.Below.Items, in.FromLinkedIn.Items, in.SpokeIDs = []InboxItem{}, []InboxItem{}, []InboxItem{}, []string{}
 	in.Older.Items = []InboxItem{}
 	if within == "" {
 		within = "30d"

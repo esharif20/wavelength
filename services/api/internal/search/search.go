@@ -188,7 +188,7 @@ type Response struct {
 	Hidden  int      `json:"hidden"`
 	// SpokeIDs (curated then own) is the order of Dots.BD and every
 	// result's dots.ed; Dots are the query's, before steering.
-	SpokeIDs []string       `json:"spoke_ids,omitempty"`
+	SpokeIDs []string       `json:"spoke_ids"`
 	Dots     *steer.SubDots `json:"dots,omitempty"`
 }
 
@@ -250,7 +250,7 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		r.RoleTypes = *q.RoleTypes
 		rules = &r
 	}
-	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}}
+	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{}}
 	vecs := map[string][]float64{}
 	if set != nil {
 		res.SpokeIDs = set.IDs()

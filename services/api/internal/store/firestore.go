@@ -119,6 +119,7 @@ func (f Firestore) RefreshDelivery(ctx context.Context, d Delivery) error {
 func (f Firestore) GetDelivery(ctx context.Context, id string) (Delivery, error) {
 	d, err := get[Delivery](ctx, f.C.Collection("deliveries").Doc(id))
 	d.ID = id
+	d.normalize()
 	return d, err
 }
 
@@ -126,7 +127,7 @@ func (f Firestore) GetDelivery(ctx context.Context, id string) (Delivery, error)
 func (f Firestore) ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error) {
 	it := f.C.Collection("deliveries").Where("sub_id", "==", subID).
 		OrderBy("hops.delivered", firestore.Desc).Limit(limit).Documents(ctx)
-	return all(it, func(d *Delivery, id string) { d.ID = id })
+	return all(it, func(d *Delivery, id string) { d.ID = id; d.normalize() })
 }
 
 func (f Firestore) SetFeedback(ctx context.Context, id string, v int) error {

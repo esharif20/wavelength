@@ -192,3 +192,25 @@ func Rescore(ids []string, sub SubDots, ev EventDots, w map[string]float64) floa
 	}
 	return score
 }
+
+// Dot lists go out as [] (never null): the web reads them by index.
+func (d SubDots) MarshalJSON() ([]byte, error) {
+	type plain SubDots
+	q := plain(d)
+	if q.BD == nil {
+		q.BD = []float64{}
+	}
+	if q.DD == nil {
+		q.DD = [][]float64{}
+	}
+	return json.Marshal(q)
+}
+
+func (d EventDots) MarshalJSON() ([]byte, error) {
+	type plain EventDots
+	q := plain(d)
+	if q.ED == nil {
+		q.ED = []float64{}
+	}
+	return json.Marshal(q)
+}
