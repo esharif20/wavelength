@@ -1,3 +1,4 @@
+import { Help } from "../bits/Help";
 import { useEffect, useId, useState } from "react";
 import { NO_FACTS, type Facts } from "../../lib/jobtypes";
 import { useJobs } from "./JobRadar";
@@ -29,7 +30,7 @@ export function AboutYou() {
     <form className="flex flex-col gap-3" aria-labelledby={id("h")} onSubmit={save}>
       <div className="flex flex-col gap-1">
         <h3 id={id("h")} className="t-label m-0">About you</h3>
-        <p className="t-meta m-0">Private: only used to check what each ad says it needs, and never shown anywhere else. Leave a box blank and that check is skipped, never counted against you.</p>
+        <p className="t-meta m-0">Private, used only to check what each ad needs.<Help label="About you">Never shown anywhere else. Leave a box blank and that check is skipped, never counted against you.</Help></p>
       </div>
       <div className="flex flex-col gap-1"><label htmlFor={id("lvl")} className="t-label">Degree</label>
         <select id={id("lvl")} className="field" value={f.degree_level} onChange={(e) => set("degree_level", e.target.value as Facts["degree_level"])}>

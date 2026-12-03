@@ -843,7 +843,7 @@ describe("JR-42 CV as it prints", () => {
   it("shows the compiled PDF by default, with What we read for the bullets", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });
     const frame = await screen.findByTitle("Your CV as it prints");
-    expect(frame.getAttribute("src")).toBe("https://files.test/cv.pdf");
+    expect(frame.getAttribute("src")).toMatch(/^https:\/\/files\.test\/cv\.pdf#toolbar=0/);
     expect(sent("POST", "/profile/cv/pdf")).toHaveLength(1);
     await userEvent.setup().click(screen.getByRole("tab", { name: "What we read" }));
     expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
@@ -971,6 +971,7 @@ describe("Eligibility (JR-60)", () => {
   it("saves the About you answers privately with PUT /profile/facts, lists lower-cased", async () => {
     await at("#/profile");
     const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: /^About you:/ }));
     await u.selectOptions(await screen.findByLabelText("Degree"), "bachelor");
     await u.selectOptions(screen.getByLabelText("Class"), "2:1");
     await u.type(screen.getByLabelText("Graduation year"), "2026");

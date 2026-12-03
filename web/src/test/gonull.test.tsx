@@ -215,6 +215,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await at("#/profile", mode);
     await heading("Your CV");
     await heading("Aim");
+    await click(await screen.findByRole("button", { name: /How it's going/ }));
     await heading("How Wavelength is doing for you");
     await asked("GET /profile", "GET /loops");
     await openMore();
