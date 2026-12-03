@@ -96,7 +96,10 @@ def push_tailor(body: PushIn, d: tailoring.Deps = Depends(get_deps)):
     except (ValueError, KeyError, TypeError):
         log.warning("tailor.requests: malformed message %s", body.message.get("messageId"))
         return {"outcome": "malformed"}
-    outcome = tailoring.handle(d, uid, event_id, body.deliveryAttempt or 1)
+    try:
+        outcome = tailoring.handle(d, uid, event_id, body.deliveryAttempt or 1)
+    except tailoring.Leased:
+        return error(503, "leased", "another delivery of this request is running")
     return {"outcome": outcome}
 
 

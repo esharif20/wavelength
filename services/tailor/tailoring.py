@@ -19,6 +19,7 @@ from typing import Callable
 
 import injection
 import texedit
+from texedit import Unrenderable
 from deps import Blob, BudgetExceeded, Embedder, Guard, Latex, LatexError, Store
 from llm import LLM, LLMError
 
@@ -132,6 +133,13 @@ class Deps:
     cover_llm: LLM | None = None  # cover notes have their own daily cap
 
 
+class Leased(RuntimeError):
+    """Another delivery of this request holds the lease; Pub/Sub should retry later."""
+
+
+LEASE = dt.timedelta(seconds=300)  # the push subscription's ack deadline
+
+
 @dataclass
 class Version:
     text: str
@@ -169,7 +177,7 @@ def _cos(a: list[float], b: list[float]) -> float:
 _INVISIBLE = re.compile("[​-‏⁠-⁤﻿­]")
 
 
-def screen_job(job: dict) -> tuple[list[str], str, list[str]]:
+def screen_job(job: dict, limit: int | None = JOB_CHARS) -> tuple[list[str], str, list[str]]:
     """Posting guard on the job text before any prompt: ingest already strips hidden text and
     injection lines (JR-2), but pasted jobs skip ingest's cleaning, so lines that address the
     model are dropped here too and reported."""
@@ -192,7 +200,7 @@ def screen_job(job: dict) -> tuple[list[str], str, list[str]]:
             flags.append(f"job text line dropped: {why}")
             continue
         lines.append(line)
-    return reqs, "\n".join(lines)[:JOB_CHARS], flags
+    return reqs, "\n".join(lines)[:limit], flags
 
 
 def select(bullets: list[dict], reqs: list[str], job_text: str, embedder: Embedder):
@@ -241,8 +249,10 @@ def _claims(llm: LLM, pairs: dict[str, tuple[str, str]]) -> dict[str, bool]:
     out = {}
     for c in got.get("checks") or []:
         if isinstance(c, dict) and c.get("key") in pairs:
-            # Any unsupported claim fails the pair even if the model also said supported.
-            out[c["key"]] = c.get("supported") is True and not c.get("unsupported")
+            # Any unsupported claim fails the pair even if the model also said supported, and a
+            # second verdict for the same pair can only refuse, never overturn a refusal.
+            ok = c.get("supported") is True and not c.get("unsupported")
+            out[c["key"]] = out.get(c["key"], True) and ok
     return out  # a pair the model skipped is absent, so it fails
 
 
@@ -256,6 +266,11 @@ def _shorten(llm: LLM, items: dict[str, tuple[str, int]]) -> dict[str, str]:
 def _check(d: Deps, original: str, v: Version, job_text: str) -> None:
     if not v.text:
         v.reasons.append("empty")
+        return
+    try:
+        texedit.escape(v.text)
+    except Unrenderable:
+        v.reasons.append("unrenderable")
         return
     if len(v.text) > 2 * len(original) + 40:
         v.reasons.append("too_long")
@@ -279,6 +294,9 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     """Everything after the inputs are loaded. Raises LLMError, LatexError or an HTTP error
     for the caller to retry; returns the tailoring fields."""
     reqs, job_text, flags = screen_job(job)
+    # The echo trap gets every requirement and the whole ad: the model sees the requirements in
+    # full, and they come last in the ad, past the prompt's cut.
+    guard_text = "\n".join(reqs) + "\n" + screen_job(job, limit=200_000)[1]
     spans = texedit.locate(tex)
     bullets = [b for b in profile.get("bullets") or [] if b.get("id") in spans and b.get("text")]
     if not bullets:
@@ -300,7 +318,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                         adds_facts=s.get("adds_facts") is not False,  # missing means unknown: refuse
                         addresses=sorted({int(a) for a in s.get("addresses") or []
                                           if isinstance(a, int) and 0 <= a < len(reqs)}))
-            _check(d, b["text"], v, job_text)
+            _check(d, b["text"], v, guard_text)
             vs.append(v)
         versions[b["id"]] = vs
 
@@ -319,11 +337,22 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     claim_check([f"{i}:{k}" for i in ids for k in range(STEPS) if versions[i][k].ok])
 
     def over_budget(keys) -> list[str]:
+        """Measures each step's versions in one compile; if that compile fails, each version
+        alone, so one that breaks TeX is refused by itself instead of failing the job."""
         over = []
         for k in range(STEPS):
             texts = {i: versions[i][k].text for i in ids if f"{i}:{k}" in keys}
-            lines = _measure(d, tex, spans, texts)
-            over += [f"{i}:{k}" for i in texts if budget[i] and lines.get(i, budget[i] + 1) > budget[i]]
+            try:
+                lines = _measure(d, tex, spans, texts)
+            except LatexError:
+                lines = {}
+                for i, t in texts.items():
+                    try:
+                        lines.update(_measure(d, tex, spans, {i: t}))
+                    except LatexError:
+                        versions[i][k].reasons.append("latex")
+            over += [f"{i}:{k}" for i in texts if versions[i][k].ok and budget[i]
+                     and lines.get(i, budget[i] + 1) > budget[i]]
         return over
 
     over = over_budget({f"{i}:{k}" for i in ids for k in range(STEPS) if versions[i][k].ok})
@@ -343,7 +372,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                 v.reasons.append("over_budget")
                 continue
             v.text = short[key]
-            _check(d, original[i], v, job_text)
+            _check(d, original[i], v, guard_text)
             if v.ok:
                 retry.append(key)
         claim_check(retry)
@@ -412,20 +441,29 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
     except (ValueError, UnicodeDecodeError):
         return fail("bad_input")
 
-    if not d.store.put_tailoring(uid, did, {**base, "status": "pending"}):
+    claim = d.store.claim_tailoring(uid, did, {**base, "status": "pending"}, d.now(), LEASE)
+    if claim == "no_profile":
         return "no_profile"
+    if claim == "leased":
+        # A duplicate or early redelivery while another run is in flight: no second spend.
+        # Nack so Pub/Sub tries again after backoff, by when the first run has finished (ready,
+        # so skipped) or died (lease expired, so this run takes over); the last attempt acks.
+        if attempt >= MAX_ATTEMPTS:
+            return "leased"
+        raise Leased(did)
     d.store.set_application_state(did, {"shortlist"}, "tailoring")
     try:
         got = build(d, uid, event_id, tex, profile, job)
     except BudgetExceeded:
         return fail("budget")
     except LatexError as e:
-        # The owner's CV did not compile under the guard: retrying will not change that.
+        # The owner's own CV did not compile under the guard: retrying will not change that.
         return fail("latex_" + str(e))
     except Exception as e:
         if attempt >= MAX_ATTEMPTS:
             return fail("error")
         log.warning("tailoring %s attempt %d: %s", did, attempt, type(e).__name__)
+        d.store.merge_tailoring(uid, did, {"lease_until": d.now()})  # the retry may start at once
         raise
     if not d.store.put_tailoring(uid, did, {**base, **got, "status": "ready"}):
         return "no_profile"
