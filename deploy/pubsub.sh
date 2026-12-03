@@ -47,6 +47,10 @@ push api-matches matches api /push/matches "$API_PUSH_AUDIENCE" matches.dlq
 push api-job-vectors events.embedded api /push/job-vectors "$API_PUSH_AUDIENCE"
 # Company signals; the api delivers hiring_soon to each company's watchers.
 push api-signals signals api /push/signals "$API_PUSH_AUDIENCE"
+# JR-41: the inbox fill after a CV upload runs as its own push request (the
+# api's CPU is throttled after a reply, so a goroutine would crawl). It
+# reads up to 30 archive days, so allow 300 s.
+push api-fill profile.fill api /push/fill "$API_PUSH_AUDIENCE" "" 300
 # A Lab run's push returns only after the replay is published, which takes
 # count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
 push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600

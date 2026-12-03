@@ -206,6 +206,20 @@ func (m *Mem) SetFeedback(_ context.Context, id string, v int) error {
 	return nil
 }
 
+func (m *Mem) SetRequirementFit(_ context.Context, id string, fit []RequirementFit) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	d, ok := m.dels[id]
+	if !ok {
+		return ErrNotFound
+	}
+	d.RequirementFit = append([]RequirementFit(nil), fit...)
+	m.dels[id] = d
+	return nil
+}
+
 func (m *Mem) DeleteDeliveries(_ context.Context, subID, owner string) (int, error) {
 	defer m.lock()()
 	if m.Fail != nil {

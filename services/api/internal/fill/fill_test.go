@@ -88,6 +88,8 @@ func TestFillRulesBarCapAndStats(t *testing.T) {
 		t.Fatalf("dry run delivered %d", len(ds))
 	}
 
+	// Like the Firestore store, report the ID even for a missing delivery.
+	e.Core.Store = idOnMiss{e.Core.Store}
 	res, err := f.Run(ctx, "alice", true)
 	if err != nil || res.Delivered != 3 {
 		t.Fatalf("%+v %v", res, err)
@@ -139,4 +141,12 @@ func ids(ps []Pick) string {
 		s += p.EventID
 	}
 	return s
+}
+
+type idOnMiss struct{ store.Store }
+
+func (s idOnMiss) GetDelivery(ctx context.Context, id string) (store.Delivery, error) {
+	d, err := s.Store.GetDelivery(ctx, id)
+	d.ID = id
+	return d, err
 }
