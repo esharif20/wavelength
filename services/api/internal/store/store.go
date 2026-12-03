@@ -312,6 +312,9 @@ type Store interface {
 	// CloseEvent sets closed_at on every delivery and application for the
 	// event that does not have one yet.
 	CloseEvent(ctx context.Context, eventID string, at time.Time) error
+	// ReopenEvent clears closed_at on the deliveries and applications of
+	// eventID: a close is reversible (an 'opened' for a closed id).
+	ReopenEvent(ctx context.Context, eventID string) error
 	// RefreshEvent sets the posted date and company on every delivery of
 	// eventID (a "refreshed" job: same ad, card fixed).
 	RefreshEvent(ctx context.Context, eventID, publishedAt, company string) error
@@ -328,9 +331,14 @@ type Store interface {
 	// account at address (lower case): more than one is refused by callers.
 	ProfilesByEmailAddress(ctx context.Context, address string) ([]Profile, error)
 	// ClaimEmailAddress makes uid the one owner of address
-	// (email_addresses/{address}), in a transaction: ErrExists when another
-	// uid holds it; a no-op when uid already does.
-	ClaimEmailAddress(ctx context.Context, address, uid string) error
+	// (email_addresses/{address}) as of at, in a transaction: ErrExists when
+	// another uid holds it; a no-op when uid already does.
+	ClaimEmailAddress(ctx context.Context, address, uid string, at time.Time) error
+	// EmailAddressClaim is address's claim; ErrNotFound when none.
+	EmailAddressClaim(ctx context.Context, address string) (EmailClaim, error)
+	// ProfilesWithEmailAccounts lists profiles with any Gmail account (the
+	// start-up claim backfill).
+	ProfilesWithEmailAccounts(ctx context.Context) ([]Profile, error)
 	// ReleaseEmailAddress drops uid's claim on address; another uid's claim
 	// is left alone.
 	ReleaseEmailAddress(ctx context.Context, address, uid string) error

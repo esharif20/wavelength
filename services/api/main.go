@@ -234,6 +234,17 @@ func main() {
 	// optional extra allowlist of auds (comma-separated); unset, any aud
 	// may ask to pair.
 	svc.IDTokens = &googleid.Verifier{Audiences: splitList(os.Getenv("MAIL_SCRIPT_CLIENT_IDS")), HTTP: &http.Client{Timeout: 10 * time.Second}}
+	// Gmail addresses added before email_addresses claims existed get one,
+	// so add's uniqueness check covers them. Off the start-up path.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if n, err := svc.BackfillEmailClaims(ctx); err != nil {
+			slog.Warn("mail address claim backfill failed; next start retries", "err", err)
+		} else if n > 0 {
+			slog.Info("mail address claims backfilled", "count", n)
+		}
+	}()
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
 	if tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {
@@ -338,13 +349,17 @@ func main() {
 		svc.Mean = cachedMean(archive, 10*time.Minute)
 		// Re-keyed postings (core.Rekey) are matched against this archive,
 		// the one the job-vectors push writes.
-		svc.LiveByURL = archive.LiveByURL
+		svc.LiveTwin = archive.LiveTwin
+		svc.OpenByURL = archive.OpenTwin
 		// Start the shared scan with the instance: it takes about 100 s
 		// cold (e2e-live #6), and the first owner request then joins it
 		// rather than starting it. Instances usually start on a push.
 		go func() {
 			_, err := archive.Recent(context.WithoutCancel(ctx), search.RecentDays)
-			slog.Info("archive scan warmed", "err", err)
+			if err == nil {
+				err = archive.WarmURLs(context.WithoutCancel(ctx))
+			}
+			slog.Info("archive scan and url index warmed", "err", err)
 		}()
 		// Own spokes made before steer.OwnDir pulled every job down
 		// (e2e-live P0 #4): rewrite them once, in the background.

@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"strings"
 )
 
 // Rekey decides what a job push means when ingest has re-keyed a posting.
@@ -20,16 +19,24 @@ import (
 func (s *Service) Rekey(ctx context.Context, eventID, lifecycle, url string) (string, string, bool, error) {
 	switch lifecycle {
 	case "opened":
-		if s.LiveByURL == nil {
+		if s.LiveTwin == nil {
 			return eventID, lifecycle, false, nil
 		}
-		twin, ok, err := s.LiveByURL(ctx, url)
+		// The job itself is no twin: its archive push often lands before
+		// its matches push, and a self-"refresh" would never deliver it.
+		twin, ok, err := s.LiveTwin(ctx, url, eventID)
 		if err != nil || !ok {
 			return eventID, lifecycle, false, err
 		}
 		return twin, LifecycleRefreshed, false, nil
 	case "closed":
-		open, err := s.Store.OpenTwinByURL(ctx, strings.TrimSpace(url), eventID)
+		open, err := s.Store.OpenTwinByURL(ctx, url, eventID)
+		if err != nil || open || s.OpenByURL == nil {
+			return eventID, lifecycle, open, err
+		}
+		// Ingest's query matches the stored URL's known forms only; the
+		// archive's index normalises both sides (NormURL).
+		open, err = s.OpenByURL(ctx, url, eventID)
 		return eventID, lifecycle, open, err
 	}
 	return eventID, lifecycle, false, nil

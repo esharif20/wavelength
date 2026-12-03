@@ -313,11 +313,21 @@ type EmailAccount struct {
 	BoundAud string `firestore:"bound_aud,omitempty" json:"-"`
 	// PairedAt is when the owner approved that script.
 	PairedAt *time.Time `firestore:"paired_at,omitempty" json:"paired_at,omitempty"`
+	// RepairUntil: a paired account takes a new pair ask only before this,
+	// a window the owner opens with Re-pair.
+	RepairUntil *time.Time `firestore:"repair_until,omitempty" json:"repair_until,omitempty"`
 	// Pairing is a script waiting for the owner to enter its code.
 	Pairing *Pairing `firestore:"pairing,omitempty" json:"pairing,omitempty"`
 	// PairAsks counts pair requests since PairWindow (at most 5 per 15 min).
 	PairAsks   int       `firestore:"pair_asks,omitempty" json:"-"`
 	PairWindow time.Time `firestore:"pair_window,omitempty" json:"-"`
+}
+
+// EmailClaim is email_addresses/{address}: the one profile that may use the
+// address, since At.
+type EmailClaim struct {
+	UID string    `firestore:"uid"`
+	At  time.Time `firestore:"at"`
 }
 
 // Pairing is a pending script: its aud and a hash of the code it logged.
@@ -326,7 +336,10 @@ type Pairing struct {
 	Aud       string    `firestore:"aud" json:"-"`
 	CodeHash  string    `firestore:"code_hash" json:"-"`
 	ExpiresAt time.Time `firestore:"expires_at" json:"expires_at"`
-	Tries     int       `firestore:"tries" json:"-"`
+	// Fingerprint names the asking script (googleid.Fingerprint of its
+	// aud); its setup log shows the same, so the owner can tell it is theirs.
+	Fingerprint string `firestore:"fingerprint" json:"fingerprint"`
+	Tries       int    `firestore:"tries" json:"-"`
 }
 
 // MailCounts tallies recruiting mail by how it was (or would be) settled.

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -37,7 +38,7 @@ func (f Firestore) ProfilesByEmailAddress(ctx context.Context, address string) (
 	}
 	docs, err := f.C.Collection("profiles").Where("email_ingest_addresses", "array-contains", address).Limit(2).Documents(ctx).GetAll()
 	if err != nil {
-		return nil, err
+		return nil, claimErr(err)
 	}
 	out := make([]Profile, 0, len(docs))
 	for _, d := range docs {
@@ -51,17 +52,23 @@ func (f Firestore) ProfilesByEmailAddress(ctx context.Context, address string) (
 	return out, nil
 }
 
-// emailAddress is email_addresses/{address}: the one profile that may use it.
-type emailAddress struct {
-	UID string `firestore:"uid"`
+// claimErr maps a claim's error to the store's sentinels or to its gRPC
+// code alone: Firestore's text names the document, whose id is the address.
+func claimErr(err error) error {
+	switch err := mapErr(err); {
+	case err == nil, errors.Is(err, ErrExists), errors.Is(err, ErrNotFound):
+		return err
+	default:
+		return fmt.Errorf("store: email address claim: %s", status.Code(err))
+	}
 }
 
-func (f Firestore) ClaimEmailAddress(ctx context.Context, address, uid string) error {
+func (f Firestore) ClaimEmailAddress(ctx context.Context, address, uid string, at time.Time) error {
 	ref := f.C.Collection("email_addresses").Doc(address)
-	return mapErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+	return claimErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		snap, err := tx.Get(ref)
 		if err == nil {
-			var a emailAddress
+			var a EmailClaim
 			if err := snap.DataTo(&a); err != nil {
 				return err
 			}
@@ -73,13 +80,13 @@ func (f Firestore) ClaimEmailAddress(ctx context.Context, address, uid string) e
 		if status.Code(err) != codes.NotFound {
 			return err
 		}
-		return tx.Create(ref, emailAddress{UID: uid})
+		return tx.Create(ref, EmailClaim{UID: uid, At: at})
 	}))
 }
 
 func (f Firestore) ReleaseEmailAddress(ctx context.Context, address, uid string) error {
 	ref := f.C.Collection("email_addresses").Doc(address)
-	return mapErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+	return claimErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		snap, err := tx.Get(ref)
 		if status.Code(err) == codes.NotFound {
 			return nil
@@ -87,7 +94,7 @@ func (f Firestore) ReleaseEmailAddress(ctx context.Context, address, uid string)
 		if err != nil {
 			return err
 		}
-		var a emailAddress
+		var a EmailClaim
 		if err := snap.DataTo(&a); err != nil || a.UID != uid {
 			return err
 		}
@@ -96,8 +103,30 @@ func (f Firestore) ReleaseEmailAddress(ctx context.Context, address, uid string)
 }
 
 func (f Firestore) EmailAddressOwner(ctx context.Context, address string) (string, error) {
-	a, err := get[emailAddress](ctx, f.C.Collection("email_addresses").Doc(address))
+	a, err := f.EmailAddressClaim(ctx, address)
 	return a.UID, err
+}
+
+func (f Firestore) EmailAddressClaim(ctx context.Context, address string) (EmailClaim, error) {
+	a, err := get[EmailClaim](ctx, f.C.Collection("email_addresses").Doc(address))
+	return a, claimErr(err)
+}
+
+func (f Firestore) ProfilesWithEmailAccounts(ctx context.Context) ([]Profile, error) {
+	docs, err := f.C.Collection("profiles").Where("email_ingest_on", "==", true).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Profile, 0, len(docs))
+	for _, d := range docs {
+		var p Profile
+		if err := d.DataTo(&p); err != nil {
+			return nil, err
+		}
+		p.UID = d.Ref.ID
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // profileByMember is the one profile whose array field holds v.
@@ -289,6 +318,24 @@ func (f Firestore) CloseEvent(ctx context.Context, eventID string, at time.Time)
 				continue // keep the first close time on a redelivered message
 			}
 			if _, err := s.Ref.Update(ctx, []firestore.Update{{Path: "closed_at", Value: at}}); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (f Firestore) ReopenEvent(ctx context.Context, eventID string) error {
+	for _, coll := range []string{"deliveries", "applications"} {
+		snaps, err := f.C.Collection(coll).Where("event_id", "==", eventID).Documents(ctx).GetAll()
+		if err != nil {
+			return err
+		}
+		for _, s := range snaps {
+			if v, err := s.DataAt("closed_at"); err != nil || v == nil {
+				continue
+			}
+			if _, err := s.Ref.Update(ctx, []firestore.Update{{Path: "closed_at", Value: firestore.Delete}}); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
 				return err
 			}
 		}

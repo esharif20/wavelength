@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fictional jobs in the live feed's padded form (2026-12-03): values
+     wrapped in a newline and indentation, not CDATA. -->
+<source>
+  <job>
+    <title>
+      Graduate Software Engineer
+    </title>
+    <date>
+      Tue, 01 Dec 2026 09:12:00 UTC
+    </date>
+    <referencenumber>
+      AB12CD34EF
+    </referencenumber>
+    <url>
+      https://apply.workable.com/j/AB12CD34EF
+    </url>
+    <company>
+      Contoso Health
+    </company>
+    <city>
+      Leeds
+    </city>
+    <country>
+      GB
+    </country>
+    <remote>
+      false
+    </remote>
+    <description><![CDATA[<p>Build things.</p><h3>Requirements</h3><ul><li>Python</li></ul>]]></description>
+    <jobtype>
+      Full-time
+    </jobtype>
+  </job>
+  <job>
+    <title>
+      Data Engineer
+    </title>
+    <date>
+      Tue, 01 Dec 2026 09:12:00 UTC
+    </date>
+    <referencenumber>
+      0011223344
+    </referencenumber>
+    <url>
+      https://apply.workable.com/j/0011223344
+    </url>
+    <company>
+      Fabrikam Labs
+    </company>
+    <city>
+      London
+    </city>
+    <country>
+      GB
+    </country>
+    <remote>
+      false
+    </remote>
+    <description><![CDATA[<p>Build things.</p><h3>Requirements</h3><ul><li>Python</li></ul>]]></description>
+    <jobtype>
+      Full-time
+    </jobtype>
+  </job>
+</source>

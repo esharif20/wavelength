@@ -249,3 +249,18 @@ func TestConcurrentCallsShareOneFetch(t *testing.T) {
 		t.Fatalf("%d fetches", f.hits)
 	}
 }
+
+// R2-5: a caller that goes away does not fail the shared fetch (and so put
+// every caller into backoff).
+func TestCancelledCallerDoesNotFailTheFetch(t *testing.T) {
+	f := newFlaky(t)
+	f.delay = 30 * time.Millisecond
+	v := &googleid.Verifier{CertsURL: f.srv.URL, HTTP: f.srv.Client(), Now: func() time.Time { return now }}
+	tok := sign(f.is.key, "k1", "RS256", claims(nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = v.Verify(ctx, tok)
+	if _, err := v.Verify(context.Background(), tok); err != nil {
+		t.Fatalf("after a cancelled caller: %v", err)
+	}
+}

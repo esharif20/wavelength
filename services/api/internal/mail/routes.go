@@ -30,6 +30,8 @@ type Accounts interface {
 	// logged; ApproveEmailPair is the owner entering that code.
 	PairEmailScript(ctx context.Context, authorization, code string) (time.Time, error)
 	ApproveEmailPair(ctx context.Context, uid, id, code string) (store.EmailAccount, error)
+	// RepairEmailAccount opens a paired account to a new script's ask.
+	RepairEmailAccount(ctx context.Context, uid, id string) (store.EmailAccount, error)
 	RotateEmailAccount(ctx context.Context, uid, id string) (string, error)
 	EditEmailAccount(ctx context.Context, uid, id string, e core.EmailAccountEdit) (store.EmailAccount, error)
 	DeleteEmailAccount(ctx context.Context, uid, id string) error
@@ -190,6 +192,20 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 			return
 		}
 		a, err := rt.Accounts.ApproveEmailPair(r.Context(), uid, r.PathValue("id"), in.Code)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, a)
+	})
+	// The owner presses Re-pair: for 15 minutes a paired account takes a
+	// new script's ask; otherwise asks are refused (no phish can queue one).
+	m.HandleFunc("POST /email-ingest/accounts/{id}/repair", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := owner(identify, w, r)
+		if !ok {
+			return
+		}
+		a, err := rt.Accounts.RepairEmailAccount(r.Context(), uid, r.PathValue("id"))
 		if err != nil {
 			writeErr(w, r, err)
 			return
