@@ -41,7 +41,7 @@ export function Why({ item, concepts, area = "a-details", onFollow }: { item: Fe
             {tab === "why" && <WhyTab item={item} concepts={concepts} />}
             {tab === "route" && (item.delivery ? <RouteTab d={item.delivery} /> : <p className="t-meta">This item came from a replay, so it has no recorded route. Delivered items carry one.</p>)}
             {tab === "raw" && (
-              <pre className="t-data scroll m-0 mt-3 max-h-[420px] border p-3 text-[12px] leading-[18px]" tabIndex={0} aria-label="Raw delivery JSON" style={{ borderColor: "var(--line-soft)" }}>
+              <pre className="t-data scroll m-0 mt-3 max-h-[420px] border p-3 text-[13px] leading-[20px]" tabIndex={0} aria-label="Raw delivery JSON" style={{ borderColor: "var(--line-soft)" }}>
                 {JSON.stringify(item.delivery ?? item, null, 2)}
               </pre>
             )}

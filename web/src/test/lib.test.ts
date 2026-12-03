@@ -1,6 +1,6 @@
 import { shardRuns, shardsByWorker } from "../lib/placement";
 import { hopSpans } from "../lib/hops";
-import { pointToWeight, spokeAngle, splitLabel, weightToRadius } from "../components/Radar";
+import { placeChips, pointToWeight, spokeAngle, splitLabel, weightToRadius } from "../components/Radar";
 import { debounce } from "../lib/debounce";
 import { delivery } from "./fixtures";
 
@@ -88,5 +88,20 @@ describe("shard placement", () => {
       "matcher-2": [2, 3, 6, 7],
     });
     expect(shardRuns([0, 1, 3, 4, 5, 7, 8, 9, 10, 11])).toBe("0-1, 3-5, 7-11");
+  });
+});
+
+describe("placeChips", () => {
+  it("slides crowded spoke labels out along their spokes until none overlap", () => {
+    const names = ["ML and AI", "Infra and platform", "Data", "Robotics software", "Compilers", "Security", "Frontend", "Research", "Startup", "Data platforms", "Distributed systems", "Developer tooling", "Embedded firmware", "Climate tech"];
+    const all = [...names, ...names.map((n) => `${n} two`)];
+    const cs = all.map((name, i) => ({ id: `c${i}`, name, description: "", max_weight: 1 })) as never[];
+    const chips = placeChips(cs, 12, 1);
+    for (let i = 0; i < chips.length; i++) for (let j = 0; j < i; j++) {
+      const a = chips[i], b = chips[j];
+      const overlap = Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h;
+      expect(overlap, `${all[i]} over ${all[j]}`).toBe(false);
+    }
+    expect(chips.some((c) => c.pushed)).toBe(true);
   });
 });

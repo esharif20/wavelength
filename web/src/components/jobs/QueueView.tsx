@@ -203,14 +203,14 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Suggestions from your mail">
         {(more ? data.proposals : data.proposals.slice(0, SHOW_PROPOSALS)).map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <div className="flex min-w-[260px] flex-1 flex-col gap-0.5">
+            <div className="flex min-w-[min(260px,100%)] flex-1 flex-col gap-0.5">
             <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
             <span className="t-meta">“{p.sentence}” {p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}{p.link && <> <a href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a></>}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             {p.reason === "ambiguous" && (p.candidates?.length ?? 0) > 0 && (
-              <label className="t-meta flex items-center gap-2">Which application?
-                <select className="field" style={{ width: "auto", maxWidth: 280 }} value={pick[p.id] ?? ""} onChange={(e) => setPick({ ...pick, [p.id]: e.target.value })} aria-label={`Which application is the ${p.company || "mail"} suggestion about`}>
+              <label className="t-meta flex min-w-0 flex-wrap items-center gap-2">Which application?
+                <select className="field" style={{ width: "auto", maxWidth: "min(280px, 100%)" }} value={pick[p.id] ?? ""} onChange={(e) => setPick({ ...pick, [p.id]: e.target.value })} aria-label={`Which application is the ${p.company || "mail"} suggestion about`}>
                   <option value="">Choose one</option>
                   {p.candidates!.map((c) => <option key={c.id} value={c.id}>{c.company}, {c.title} ({STATE_LABEL[c.state as AppState] ?? c.state})</option>)}
                 </select>

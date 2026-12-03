@@ -118,7 +118,7 @@ export function createSampleStore(): JobsApi {
   let accounts: EmailAccount[] = [
     { id: "acc-main", label: "Personal Gmail", address: "alex.example@gmail.com", paired_at: new Date(Date.now() - 8 * 86400e3).toISOString(), created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), last_written_at: new Date(Date.now() - 5 * 3600e3).toISOString(), calendar: true,
       dry_run: { received: 14, by_rules: 11, needs_model: 3, by_label: { applied: 6, assessment: 2, interview: 1, rejected: 2 }, since: new Date(Date.now() - 5 * 86400e3).toISOString(), latest_at: new Date(Date.now() - 3 * 3600e3).toISOString() } },
-    { id: "acc-uni", label: "University", address: "alex.uni@gmail.com", pairing: { expires_at: new Date(Date.now() + 11 * 60000).toISOString() }, created_at: new Date(Date.now() - 4 * 86400e3).toISOString(), last_received_at: null, calendar: false, dry_run: null },
+    { id: "acc-uni", label: "University", address: "alex.uni@gmail.com", pairing: { expires_at: new Date(Date.now() + 11 * 60000).toISOString(), fingerprint: "VLHJ-LDTB" }, created_at: new Date(Date.now() - 4 * 86400e3).toISOString(), last_received_at: null, calendar: false, dry_run: null },
   ];
   // JR-70: what the sample mailbox suggests. Confirming applies it (a rejection sets the outcome); dismissing drops it.
   let proposals: MailProposals["proposals"] | null = null;
@@ -481,7 +481,15 @@ export function createSampleStore(): JobsApi {
       const a = accounts.find((x) => x.id === id);
       if (!a?.pairing) throw new ApiRequestError(404, "not_found", "Nothing is waiting to connect. Run setup in the script again.");
       if (code !== "123456") { tries += 1; if (tries >= 5) throw new ApiRequestError(409, "rate_limited", "Too many wrong codes. Run setup in the script again."); throw new ApiRequestError(400, "invalid", `That code is wrong. ${5 - tries} tries left.`); }
-      a.pairing = null; a.paired_at = new Date().toISOString();
+      a.pairing = null; a.paired_at = new Date().toISOString(); a.repair_until = null;
+      return delay(clone(a));
+    },
+    async repairEmailAccount(id) {
+      need();
+      const a = accounts.find((x) => x.id === id);
+      if (!a) throw new ApiRequestError(404, "not_found", "No such account.");
+      if (!a.address) throw new ApiRequestError(400, "invalid", "Only an account added by address pairs.");
+      a.repair_until = new Date(Date.now() + 15 * 60000).toISOString();
       return delay(clone(a));
     },
     async editEmailAccount(id, b) {

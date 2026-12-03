@@ -9,9 +9,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     const e = this.state.error;
     if (!e) return this.props.children;
     return (
-      <div role="alert" className="mx-auto mt-24 max-w-xl rounded-lg border border-white/10 p-6 text-sm">
+      <div role="alert" className="mx-auto mt-24 max-w-xl rounded-lg border border-white/10 p-6 text-[15px]">
         <p className="font-medium">Something on this page failed to draw.</p>
-        <pre className="mt-3 whitespace-pre-wrap text-xs opacity-70">{e.message}</pre>
+        <pre className="mt-3 whitespace-pre-wrap text-[13px] opacity-70">{e.message}</pre>
         <button className="mt-4 rounded border border-white/20 px-3 py-1" onClick={() => location.reload()}>Reload</button>
       </div>
     );

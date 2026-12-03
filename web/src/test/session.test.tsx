@@ -66,7 +66,14 @@ describe("sign-in and sandbox", () => {
     expect(screen.getByText(/me@example.com · sandbox/)).toBeInTheDocument();
   });
 
+  it("allowlisted owner lands on Jobs when no page is named", async () => {
+    location.hash = "";
+    render(<SessionProvider auth={devAuth} live={live}><App /></SessionProvider>);
+    await waitFor(() => expect(location.hash).toBe("#/jobs"));
+  });
+
   it("allowlisted owner sees saved subscriptions and reads feed by owner uid", async () => {
+    location.hash = "#/steer";
     render(<SessionProvider auth={devAuth} live={live}><App /></SessionProvider>);
     expect(await screen.findByLabelText("Subscription")).toHaveValue("efficient inference");
     expect(screen.getByText(/dev-user@dev.local · allowlisted/)).toBeInTheDocument();
