@@ -376,3 +376,18 @@ func quote(s string) string {
 	}
 	return string(r)
 }
+
+// MinYears is the smallest essential years-of-experience the ad states, or
+// -1 when it states none. A preferred years ask never decides a role type.
+func MinYears(st []Requirement) int {
+	min := -1
+	for _, s := range st {
+		if s.Kind != Years || !s.Essential {
+			continue
+		}
+		if n, err := strconv.Atoi(s.Value); err == nil && (min < 0 || n < min) {
+			min = n
+		}
+	}
+	return min
+}

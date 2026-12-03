@@ -76,7 +76,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             } else if (e.type === "requirements") reqs = e.list;
             // As the tailor service sends them: positions within the paragraph, the requirements alongside.
             else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) }] }));
-            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap }));
+            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter }));
           }
           c.close();
         },
@@ -121,6 +121,12 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.get(`${base}/inbox`, () => run("GET", "/inbox", undefined, () => store().inbox())),
     http.get(`${base}/profile/cover`, () => run("GET", "/profile/cover", undefined, () => store().coverKit())),
     http.put(`${base}/profile/cover`, async ({ request }) => { const b = await json(request); return run("PUT", "/profile/cover", b, () => store().setCoverKit(b)); }),
+    http.put(`${base}/profile/cover/example`, async ({ request }) => {
+      const name = new URL(request.url).searchParams.get("name") ?? "";
+      const file = new File([await request.arrayBuffer()], name);
+      return run("PUT", "/profile/cover/example", { name, size: file.size }, () => store().setCoverExample(file));
+    }),
+    http.delete(`${base}/profile/cover/example`, () => run("DELETE", "/profile/cover/example", undefined, () => store().deleteCoverExample())),
     http.post(`${base}/cover/:id/check`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/check`, b, () => store().checkCover(String(params.id), b.text)); }),
     http.post(`${base}/jobs/capture`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/capture", b, () => store().captureJob(b)); }),
     http.post(`${base}/jobs/paste`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/paste", b, () => store().paste(b)); }),

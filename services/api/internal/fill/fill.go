@@ -165,7 +165,7 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 			continue
 		}
 		res.Stats.Open++
-		attrs := Retag(j.Title, j.Attrs)
+		attrs := search.RetagJob(j)
 		if res.Stats.ByRoleType == nil {
 			res.Stats.ByRoleType = map[string]int{}
 		}

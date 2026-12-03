@@ -3,7 +3,7 @@
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
-import type { JobsApi } from "./jobsapi";
+import type { CoverKit, JobsApi } from "./jobsapi";
 import type { CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
@@ -112,7 +112,7 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
 }
 
 export function createSampleStore(): JobsApi {
-  let kit = { prompt: "", example: "", doc_template: "" };
+  let kit: CoverKit = { prompt: "", example: "", doc_template: "" };
   let profile: Profile | null = clone(SAMPLE_PROFILE);
   let tex = SAMPLE_TEX;
   let facts: Facts = { ...NO_FACTS };
@@ -204,6 +204,20 @@ export function createSampleStore(): JobsApi {
   let coverCalls = 0, rewrites = 0;
   const coverCap = () => ({ left: Math.max(0, 16 - coverCalls), limit: 16 });
   const sentencesOf = (t: string) => t.match(/[^.!?]+(?:[.!?]+["')\]]*)?\s*/g)?.filter((x) => x.trim()) ?? [];
+  /** Cover v2: the sample letter's frame, as tailor makes it (a fictional applicant; the body's lengths as checked). */
+  const sampleFrame = (j: InboxItem | undefined, body: string, length: number) => {
+    const d = new Date();
+    const f = 0.75 + 0.5 * length, r = (x: number) => Math.round((x * f) / 5) * 5;
+    const ranges: [string, number, number][] = [["Opening", 60, 90], ["Why this company", 140, 180], ["Why this role", 60, 80], ["Why I fit", 110, 150], ["Closing", 40, 60]];
+    const paras = body.trim().split(/\n{2,}/).filter(Boolean);
+    return {
+      header: ["Sam Sample", "07700 900123 | sam@example.org | github.com/sam-sample", "", `${d.getDate()} ${d.toLocaleString("en-GB", { month: "long" })} ${d.getFullYear()}`, "", "Hiring Manager",
+        ...(j?.event.company?.name ? [j.event.company.name] : []), "", `Subject: Application for ${j?.event.title ?? "the role"}`],
+      salutation: "Dear Hiring Manager,", sign_off: ["Kind regards,", "Sam Sample"],
+      words: body.split(/\s+/).filter(Boolean).length, lint: [],
+      lengths: paras.map((p, i) => { const [name, lo, hi] = ranges[i] ?? ["Extra", 0, 0]; const n = p.split(/\s+/).filter(Boolean).length; return { para: i, name, words: n, min: r(lo), max: r(hi), ok: n >= r(lo) && n <= r(hi) }; }),
+    };
+  };
   async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false): AsyncGenerator<CoverEvent> {
     // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
     const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
@@ -218,7 +232,7 @@ export function createSampleStore(): JobsApi {
     const save = () => {
       if (!tailorings[id]) return;
       const kept = all.slice(0, Math.min(n, all.length));
-      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials },
+      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials }, letter: sampleFrame(j, kept.map((s) => s.text).join(""), dials.length),
         checks: kept.map((s) => ({ text: s.text, supported: !s.unsupported, unsupported: s.unsupported ? [s.unsupported] : [] })), created_at: new Date().toISOString() };
     };
     // The sample writes at roughly the real model's pace, so the word landing can be seen.
@@ -239,7 +253,7 @@ export function createSampleStore(): JobsApi {
     if (persist) save();
     // Like the tailor service: one write call and one check call per paragraph (the sample is one paragraph).
     coverCalls += 2;
-    yield { type: "done" as const, cap: coverCap() };
+    yield { type: "done" as const, cap: coverCap(), letter: sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length) };
   }
 
   return {
@@ -632,9 +646,20 @@ export function createSampleStore(): JobsApi {
       need();
       const m = k.doc_template.match(/docs\.google\.com\/document\/d\/([\w-]{20,100})/);
       if (k.doc_template && !m && !/^[\w-]{20,100}$/.test(k.doc_template)) throw new ApiRequestError(400, "invalid", "doc_template is a Google Docs link (https://docs.google.com/document/d/...)");
-      kit = { prompt: k.prompt.trim(), example: k.example.trim(), doc_template: m ? m[1] : k.doc_template };
+      kit = { prompt: k.prompt.trim(), example: k.example.trim(), doc_template: m ? m[1] : k.doc_template, ...(kit.example_file && k.example.trim() === kit.example ? { example_file: kit.example_file } : {}) };
       return delay({ ...kit });
     },
+    async setCoverExample(file) {
+      need();
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (file.size > 1 << 20) throw new ApiRequestError(413, "invalid", "the example letter is at most 1 MB");
+      if (!["txt", "md"].includes(ext)) throw new ApiRequestError(400, "invalid", ext === "docx" ? "the sample reads .txt and .md only" : "the example letter is a .txt, .md or .docx file");
+      const text = (await file.text()).replace(/\r/g, "").trim();
+      if (!text) throw new ApiRequestError(400, "invalid", "no text found in the example letter");
+      kit = { ...kit, example: text, example_file: file.name };
+      return delay({ ...kit });
+    },
+    async deleteCoverExample() { need(); kit = { ...kit, example: "", example_file: undefined }; return delay({ ...kit }); },
     async checkCover(_id, text) {
       need();
       if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");

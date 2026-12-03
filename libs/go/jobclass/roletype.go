@@ -57,3 +57,19 @@ func RoleType(title, seniority string) string {
 	}
 	return RoleUnstated
 }
+
+// StatedYearsFloor is the stated minimum experience that rules out an entry
+// role: an ad asking "2-4 years of experience" is not Junior or Graduate,
+// whatever its title or the board's tag says (owner report, 2026-12-03).
+const StatedYearsFloor = 2
+
+// WithStatedYears corrects a role type by the minimum years the ad itself
+// states as essential (minYears < 0: none stated). Junior and Graduate
+// become Experienced at StatedYearsFloor or more; internships and
+// placements keep their type (a placement may ask for a year of coding).
+func WithStatedYears(roleType string, minYears int) string {
+	if minYears >= StatedYearsFloor && (roleType == RoleJunior || roleType == RoleGraduate) {
+		return RoleExperienced
+	}
+	return roleType
+}

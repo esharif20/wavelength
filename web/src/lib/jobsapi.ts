@@ -13,7 +13,7 @@ import type { Route, Weights } from "./types";
 import type { CvEditorApi } from "../components/editor/client";
 
 /** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
-export interface CoverKit { prompt: string; example: string; doc_template: string }
+export interface CoverKit { prompt: string; example: string; doc_template: string; /** The uploaded file the example came from. */ example_file?: string }
 export interface SentenceCheck { text: string; supported: boolean; unsupported: string[] }
 
 /** JR-45: a link, pasted ad text, or both. A Greenhouse, Lever, Ashby or Workable link is read through that ATS's API. */
@@ -114,6 +114,9 @@ export interface JobsApi {
   /** JR-52: GET/PUT /profile/cover and the paste-back claim check. */
   coverKit(): Promise<CoverKit>;
   setCoverKit(k: CoverKit): Promise<CoverKit>;
+  /** Cover v2: upload an example letter (.txt, .md, .docx, up to 1 MB); its text becomes the kit's example. */
+  setCoverExample(file: File): Promise<CoverKit>;
+  deleteCoverExample(): Promise<CoverKit>;
   checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
@@ -250,6 +253,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     captureJob: (b) => call("POST", "/jobs/capture", b),
     coverKit: () => call("GET", "/profile/cover"),
     setCoverKit: (k) => call("PUT", "/profile/cover", k),
+    setCoverExample: (file) => call("PUT", `/profile/cover/example?name=${encodeURIComponent(file.name)}`, file),
+    deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
     checkCover: (id, text) => call<{ checks: SentenceCheck[] | null }>("POST", `/cover/${enc(id)}/check`, { text }).then((r) => ({ checks: list(r.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) })),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call<ApplicationRow[] | null>("GET", "/applications").then((rows) => list(rows).map((r) => ({ ...r, event: normEvent(r.event) }))),
