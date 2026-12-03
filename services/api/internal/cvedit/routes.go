@@ -6,12 +6,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -86,6 +88,11 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 	m.HandleFunc("GET /profile/cv/versions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if uid, ok := owner(w, r); ok {
 			rt.view(w, r, uid, r.PathValue("id"))
+		}
+	})
+	m.HandleFunc("GET /tailorings/{event_id}/pdf", func(w http.ResponseWriter, r *http.Request) {
+		if uid, ok := owner(w, r); ok {
+			rt.tailoredPDF(w, r, uid, r.PathValue("event_id"))
 		}
 	})
 	m.HandleFunc("POST /profile/cv/versions/{id}/restore", func(w http.ResponseWriter, r *http.Request) {
@@ -259,6 +266,32 @@ func (rt *Routes) restore(w http.ResponseWriter, r *http.Request, uid, id string
 		return
 	}
 	writeJSON(w, 200, map[string]any{"active": id, "profile": p})
+}
+
+var eventIDOK = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// tailoredPDF returns the bytes the last POST /tailorings/{id}/render stored,
+// so Tailor's stage can draw them in place (the bucket has no CORS, so the
+// browser cannot fetch the signed URL itself). The key is core's
+// tailoredPDFKey; it sits under private/{uid}/, so only the owner reaches it.
+func (rt *Routes) tailoredPDF(w http.ResponseWriter, r *http.Request, uid, eventID string) {
+	if !eventIDOK.MatchString(eventID) {
+		fail(w, 400, "invalid", "bad event id")
+		return
+	}
+	b, _, err := rt.Versions.Blob.Get(r.Context(), "private/"+uid+"/tailored/"+eventID+".pdf")
+	if errors.Is(err, blob.ErrNotFound) {
+		fail(w, 404, "not_found", "render this tailoring first")
+		return
+	}
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+	_, _ = w.Write(b)
 }
 
 var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "budget_exhausted": 429, "model_unavailable": 503}
