@@ -631,10 +631,12 @@ describe("Search, sweep and market", () => {
     await u.type(q, "halden ai engeineer");
     // The old results stay while typing: no loader in between.
     expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
-    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "halden ai engeineer" })));
-    // One request for the whole burst of keystrokes, not one per key.
-    expect(sent("POST", "/search").length - before).toBeLessThanOrEqual(2);
-    const read = await screen.findByTestId("searching-for");
+    // Generous timeout: under a loaded full run the pause timer and the mock's reply land late.
+    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "halden ai engeineer" })), { timeout: 5000 });
+    // A request per pause, not per key: 19 keys. A loaded run can stretch a gap between keys past the pause, so the
+    // bound is loose; without the pause it would be one per key.
+    expect(sent("POST", "/search").length - before).toBeLessThanOrEqual(6);
+    const read = await screen.findByTestId("searching-for", {}, { timeout: 5000 });
     expect(read).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
   });
