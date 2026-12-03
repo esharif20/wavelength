@@ -20,7 +20,10 @@ export function Figure({ value, decimals = 2, prefix, suffix, className }: {
   const [shown, setShown] = useState(value);
   const [rolling, setRolling] = useState(false);
   const timer = useRef(0);
+  // Whole numbers (counts) are always written out: a digit strip caught between 0 and 1 reads as a "-" (e2e-live).
+  const roll = decimals > 0;
   useEffect(() => {
+    if (!roll) { setShown(value); return; }
     if (value === shown) return;
     setRolling(true);
     // Mount on the old value first, then hand it the new one, so the digits roll rather than appear.
@@ -30,7 +33,7 @@ export function Figure({ value, decimals = 2, prefix, suffix, className }: {
     return () => cancelAnimationFrame(raf);
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  if (!rolling) {
+  if (!roll || !rolling) {
     const text = value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     return <span className={`t-num inline-flex items-baseline ${className ?? ""}`}>{prefix}{text}{suffix}</span>;
   }

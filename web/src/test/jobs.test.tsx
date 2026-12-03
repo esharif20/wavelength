@@ -1154,7 +1154,10 @@ describe("Queue and mail (JR-70)", () => {
     const list = within(box).getByRole("list", { name: "Suggestions from your mail" });
     expect(list).toHaveTextContent("Unfortunately we will not be taking your application further.");
     expect(list).toHaveTextContent("It could be about more than one of your applications.");
-    expect(list).toHaveTextContent("confirming adds it as a new one");
+    // Two show at once; the third is behind "1 more suggestion".
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    await u.click(within(box).getByRole("button", { name: "1 more suggestion" }));
+    expect(within(box).getByRole("list", { name: "Suggestions from your mail" })).toHaveTextContent("confirming adds it as a new one");
     await u.click(within(list).getAllByRole("button", { name: "Confirm" })[0]);
     await waitFor(() => expect(sent("POST", "/mail/proposals/pr-1/confirm")).toHaveLength(1));
     expect(await screen.findByText("Rejected", { selector: ".pill" })).toBeInTheDocument();
