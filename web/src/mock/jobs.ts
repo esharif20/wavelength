@@ -20,8 +20,14 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/profile/cv`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/cv", b, () => store().uploadCv(b.tex)); }),
     http.get(`${base}/profile`, () => run("GET", "/profile", undefined, () => store().getProfile())),
     http.get(`${base}/profile/cv`, () => run("GET", "/profile/cv", undefined, async () => ({ tex: await store().cvSource() }))),
+    http.post(`${base}/search`, async ({ request }) => { const b = await json(request); return run("POST", "/search", b, () => store().search(b)); }),
+    http.post(`${base}/check-now`, () => run("POST", "/check-now", undefined, () => store().checkNow())),
+    http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity`, () => run("GET", "/activity", undefined, () => store().activity())),
-    http.get(`${base}/market`, ({ request }) => run("GET", "/market", undefined, () => store().market((new URL(request.url).searchParams.get("scope") ?? "seen") as "seen"))),
+    http.get(`${base}/market`, ({ request }) => {
+      const scope = (new URL(request.url).searchParams.get("scope") ?? "seen") as "seen";
+      return run("GET", `/market?scope=${scope}`, undefined, () => store().market(scope));
+    }),
     http.patch(`${base}/profile`, async ({ request }) => { const b = await json(request); return run("PATCH", "/profile", b, () => store().patchProfile(b)); }),
     http.delete(`${base}/profile`, () => run("DELETE", "/profile", undefined, () => store().deleteProfile())),
     http.get(`${base}/inbox`, () => run("GET", "/inbox", undefined, () => store().inbox())),

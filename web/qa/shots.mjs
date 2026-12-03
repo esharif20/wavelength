@@ -12,7 +12,7 @@ const sizes = (process.env.SIZES ?? "1440x900,1100x800,768x1024,390x844").split(
 const views = [
   ["steer", "owner", ""], ["inspect", "owner", "#/inspect"], ["lab", "owner", "#/lab"], ["briefing", "owner", "#/briefing"],
   ["public-demo", "public", ""], ["public-sandbox", "public", "sandbox"], ["public-lab", "public", "#/lab"],
-  ["jobs-tailor", "owner", "#/jobs"], ["jobs-fit", "owner", "fit"], ["queue", "owner", "#/queue"], ["profile", "owner", "#/profile"], ["public-jobs", "public", "#/jobs"],
+  ["jobs-tailor", "owner", "#/jobs"], ["jobs-fit", "owner", "fit"], ["search", "owner", "#/search"], ["queue", "owner", "#/queue"], ["profile", "owner", "#/profile"], ["public-jobs", "public", "#/jobs"],
 ].filter(([n]) => !process.env.ONLY || process.env.ONLY.split(",").includes(n));
 const themes = (process.env.THEMES ?? "light,dark").split(",");
 

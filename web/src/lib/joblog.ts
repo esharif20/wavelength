@@ -20,16 +20,19 @@ export function tripOf(it: InboxItem): TripStep[] {
   ];
 }
 
-export interface LogLine { at: string; topic: string; text: string; kind: "arrived" | "delivered" | "below" | "removed"; event_id?: string }
+export interface LogLine { at: string; topic: string; text: string; kind: "delivered" | "below" | "removed" | "closed"; event_id?: string }
 
-/** GET /activity events as log lines, oldest first: where each posting came from and what became of it. */
+/** GET /activity events as log lines, oldest first: each posting and what became of it. */
 export function logOf(events: ActivityEvent[]): LogLine[] {
   return events.map((e): LogLine => {
-    const what = `${e.title}${e.company ? ` · ${e.company}` : ""}`;
-    const o = e.outcome;
-    if (!o) return { at: e.at, topic: "events.raw", text: `← ${e.source} ${e.kind === "arrived" ? "" : `${e.kind}: `}${what}`, kind: "arrived", event_id: e.event_id };
-    if (o.kind === "delivered") return { at: e.at, topic: "matches", text: `matched${o.index_version ? ` v${o.index_version}` : ""} ${o.score.toFixed(2)}, delivered: ${what}`, kind: "delivered", event_id: e.event_id };
-    if (o.kind === "below_bar") return { at: e.at, topic: "matcher", text: `below bar by ${o.gap.toFixed(2)} (${o.score.toFixed(2)}): ${what}`, kind: "below", event_id: e.event_id };
-    return { at: e.at, topic: "matcher", text: `removed: ${o.rule}: ${what}`, kind: "removed", event_id: e.event_id };
+    const what = `${e.title}${e.company?.name ? ` · ${e.company.name}` : ""}`;
+    const base = { at: e.arrived_at, event_id: e.event_id };
+    switch (e.outcome) {
+      case "delivered": return { ...base, topic: "matches", text: `matched${e.index_version ? ` v${e.index_version}` : ""} ${e.score.toFixed(2)}, delivered: ${what}`, kind: "delivered" };
+      case "above_bar": return { ...base, topic: "matcher", text: `above bar ${e.score.toFixed(2)}, over the daily cap: ${what}`, kind: "delivered" };
+      case "removed": return { ...base, topic: "router", text: `removed: ${e.rule ?? "rule"}: ${what}`, kind: "removed" };
+      case "closed": return { ...base, topic: "events.raw", text: `closed: ${what}`, kind: "closed" };
+      default: return { ...base, topic: "matcher", text: `below bar by ${Math.abs(e.gap).toFixed(2)} (${e.score.toFixed(2)}): ${what}`, kind: "below" };
+    }
   }).sort((a, b) => a.at.localeCompare(b.at));
 }

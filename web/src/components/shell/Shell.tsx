@@ -4,7 +4,7 @@ import { setTheme, useTheme } from "../../lib/theme";
 import { TOUR, useTour } from "../../lib/tour";
 import { Segment } from "../bits";
 import { AccountBar } from "../Account";
-import { BriefIcon, InboxIcon, InspectIcon, LabIcon, Moon, ProfileIcon, QueueIcon, SteerIcon, Sun, TailorIcon } from "./Icons";
+import { BriefIcon, InboxIcon, InspectIcon, LabIcon, Moon, ProfileIcon, QueueIcon, SearchIcon, SteerIcon, Sun, TailorIcon } from "./Icons";
 
 /** 28px mark: a two-cycle sine (the wavelength) inside PE-style crop marks. */
 export function BrandMark({ size = 28 }: { size?: number }) {
@@ -18,7 +18,7 @@ export function BrandMark({ size = 28 }: { size?: number }) {
 
 const VIEW_ICON: Record<View, (p: { size?: number }) => ReactNode> = {
   steer: SteerIcon, inspect: InspectIcon, lab: LabIcon, briefing: BriefIcon,
-  jobs: InboxIcon, queue: QueueIcon, tailor: TailorIcon, profile: ProfileIcon,
+  jobs: InboxIcon, search: SearchIcon, queue: QueueIcon, tailor: TailorIcon, profile: ProfileIcon,
 };
 const SUBTITLE: Record<Radar, string> = {
   research: "Subscribe to meaning. Steer it. See why it reached you.",

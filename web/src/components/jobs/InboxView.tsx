@@ -141,7 +141,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           </div>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {!current ? <p className="t-meta">{inbox.state === "loading" ? "Loading." : "Pick a job."}</p>
-              : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []} />
+              : tab === "tailor" && canTailor ? <TailorEditor key={current.event_id} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
+                  requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} />
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
           </div>
         </div>
@@ -158,20 +159,32 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   );
 }
 
+/** "first seen N min ago, reached you in M" from hop times: ingest's first sight and the delivery. */
+export function freshness(it: InboxItem, now = Date.now()): string | null {
+  const seen = it.hops?.published, got = it.hops?.delivered;
+  if (!seen) return null;
+  const took = got ? Date.parse(got) - Date.parse(seen) : null;
+  const span = (ms: number) => (ms < 60e3 ? `${(ms / 1000).toFixed(1)} s` : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${Math.round(ms / 3600e3)} h`);
+  return `first seen ${age(seen, now)}${took !== null && !it.replayed ? `, reached you in ${span(took)}` : ""}`;
+}
+
 function JobRow({ it, on, onSelect, below }: { it: InboxItem; on: boolean; onSelect(): void; below?: boolean }) {
   const fits = it.requirement_fit ?? [];
   const st = it.application?.state;
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
+  const fresh = freshness(it);
   return (
     <li className="border-b" style={{ borderColor: "var(--line-soft)" }}>
       <button type="button" aria-pressed={on} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex gap-2"><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
+        {fresh && <span className="t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}
+          {it.replayed && <span className="pill below t-label" title="Delivered by the 7-day replay after your first CV upload">Replayed</span>}
           {below && <span className="t-meta">{it.score >= it.threshold ? "over the daily cap" : "below the bar"}</span>}
         </span>
       </button>

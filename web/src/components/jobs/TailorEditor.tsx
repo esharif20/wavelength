@@ -14,7 +14,7 @@ const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%.+#-]+/gu) ?? []
 const linesOf = (s: string) => Math.ceil(s.length / 95);
 
 /** The tailor editor: a Me ↔ Job dial per bullet (instant, no network), the .tex with changes marked, and a preview. */
-export function TailorEditor({ eventId, title, bullets }: { eventId: string; title: string; bullets: Bullet[] }) {
+export function TailorEditor({ eventId, title, bullets, requirements = [] }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[] }) {
   const { api, sample } = useJobs();
   const [t, setT] = useState<Tailoring | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -66,7 +66,17 @@ export function TailorEditor({ eventId, title, bullets }: { eventId: string; tit
 
   if (err) return <p role="alert" className="t-body m-0 p-4 text-fault">{err}</p>;
   if (!t || t.status === "pending") {
-    return <div className="p-4"><Working status="working" label="Writing tailored bullets for this job" /><p className="t-meta">Each bullet gets five versions, from your wording to the job's. This takes under a minute.</p></div>;
+    // The dial is drawn but held, with a ready ring, until the ladder lands; then every step is local.
+    return (
+      <div className="tailor-bar">
+        <Working status="working" label="Writing tailored bullets for this job" />
+        <p className="t-meta">Each bullet gets five versions, from your wording to the job's. This takes under a minute.</p>
+        <div className="max-w-[240px]">
+          <Dial id="ladder" label="Me ↔ Job" value={0} min={0} max={4} steps={5} onChange={() => {}} disabled pending
+            left="Me" right="Job" valueText="Writing the five versions" />
+        </div>
+      </div>
+    );
   }
   if (t.status === "failed" || tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time. Your CV stays as it is.</p>;
 
@@ -109,6 +119,16 @@ export function TailorEditor({ eventId, title, bullets }: { eventId: string; tit
               {step.text.split(/(\s+)/).map((w, i) => (w.trim() && !orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? <ins key={i} className="added">{w}</ins> : <span key={i}>{w}</span>))}
             </p>
             <p className="t-meta m-0 mt-1">{step.why}</p>
+            {requirements.length > 0 && step.addresses && (
+              <div className="mt-2 flex flex-wrap items-center gap-1">
+                <span className="t-meta">Addresses {step.addresses.length} of {requirements.length}:</span>
+                {step.addresses.length === 0 ? <span className="t-meta">none of the job's requirements</span> : (
+                  <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Requirements this version addresses">
+                    {step.addresses.filter((i) => requirements[i]).map((i) => <li key={i} className="pill match t-data max-w-[260px] truncate" title={requirements[i]}>{requirements[i]}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>
               {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}

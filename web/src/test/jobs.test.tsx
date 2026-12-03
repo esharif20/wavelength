@@ -67,7 +67,7 @@ describe("Profile onboarding", () => {
     expect(dial).toHaveAttribute("aria-valuetext", "30% toward ML platform engineer");
     dial.focus();
     await u.keyboard("{ArrowRight}");
-    await waitFor(() => expect(sent("PATCH", "/profile")[0]?.body).toEqual({ stretch: 0.35 }));
+    await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ stretch: 0.35 }));
     const role = screen.getByLabelText("Target role");
     await u.clear(role);
     await u.type(role, "Data engineer{Enter}");
@@ -159,6 +159,8 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
     await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Tailor" })).toHaveAttribute("aria-selected", "true"));
     expect(await within(stage()).findByText("Writing tailored bullets for this job")).toBeInTheDocument();
+    // The ladder dial is held with a ready ring until the tailoring lands.
+    expect(within(stage()).getByRole("slider", { name: "Me ↔ Job" })).toHaveAttribute("aria-busy", "true");
   });
 
   it("skips with a one-tap reason, removes the row, and Undo brings it back", async () => {
@@ -239,6 +241,7 @@ describe("Tailor editor", () => {
     for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
     expect(log.length).toBe(before);
     expect(within(stage).getByText(t.bullets[bi].ladder[bad].why)).toBeInTheDocument();
+    expect(within(stage).getByText(/^Addresses \d+ of \d+:$/)).toBeInTheDocument();
     expect(within(stage).getByRole("button", { name: `Accept step ${bad + 1}` })).toBeDisabled();
     // Back to a clean step: accept it, and the .tex marks the changed line.
     dial.focus();
@@ -253,6 +256,78 @@ describe("Tailor editor", () => {
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)[0]?.body).toEqual({ choices: { [t.bullets[bi].bullet_id]: ok } }));
     expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
     expect(within(stage).getByRole("link", { name: ".tex" })).toHaveAttribute("download", "cv-tailored.tex");
+  });
+});
+
+describe("Search, sweep and market", () => {
+  it("searches recent jobs exactly, including ones that never reached me, and watches a company", async () => {
+    await at("#/search");
+    const u = userEvent.setup();
+    const table = await screen.findByRole("table", { name: /Search results/ });
+    await waitFor(() => expect(within(table).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
+    expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 7 });
+    expect(within(table).getAllByText(/^Below bar by 0\.\d\d$/).length).toBeGreaterThan(0);
+    const q = screen.getByLabelText("What are you looking for?");
+    await u.clear(q);
+    await u.type(q, "Kubernetes{Enter}");
+    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "Kubernetes" })));
+    await u.click(within(table).getByRole("button", { name: "Staff Platform Engineer" }));
+    const det = screen.getByRole("region", { name: "Result" });
+    expect(within(det).getByText(/hard rule "too senior" removed it/)).toBeInTheDocument();
+    await u.click(within(det).getByRole("button", { name: "Watch this" }));
+    await waitFor(() => expect(sent("POST", "/companies/halden-systems/watch")).toHaveLength(1));
+    expect(await within(det).findByText(/Watching Halden Systems/)).toBeInTheDocument();
+  });
+
+  it("shows each source's sweep and checks now at most once per 5 minutes", async () => {
+    await at("#/search");
+    const u = userEvent.setup();
+    const sweep = await screen.findByRole("region", { name: "Sweep" });
+    await waitFor(() => expect(within(sweep).getAllByRole("row").length).toBeGreaterThan(2));
+    expect(within(sweep).getByLabelText("Next check")).toHaveTextContent(/next in \d+:\d\d/);
+    await u.click(within(sweep).getByRole("button", { name: "Check now" }));
+    await waitFor(() => expect(sent("POST", "/check-now")).toHaveLength(1));
+    expect(await within(sweep).findByText(/Checked\. Again in 5:00|Checked\. Again in 4:5\d/)).toBeInTheDocument();
+    expect(within(sweep).getByRole("button", { name: "Check now" })).toBeDisabled();
+  });
+
+  it("ranks skills by companies asking, marks CV coverage, and a skill searches the jobs asking", async () => {
+    await at("#/search");
+    const u = userEvent.setup();
+    const market = await screen.findByRole("table", { name: /Skills by companies asking/ });
+    const m = await store.market("seen");
+    const rows = within(market).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(m.skills.length);
+    expect(rows[0]).toHaveTextContent(m.skills[0].skill);
+    expect(within(market).getAllByText(/^(Covered|Not covered)$/)).toHaveLength(m.skills.length);
+    // A skill narrows the results to the postings asking for it (its event_ids).
+    await waitFor(() => expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument());
+    const sk = m.skills[0];
+    await u.click(within(market).getByRole("button", { name: `Show the ${sk.jobs} jobs asking for ${sk.skill}` }));
+    const res = await store.search({ text: "ML platform engineer", days: 7 });
+    const want = res.results.filter((h) => sk.event_ids.includes(h.event_id)).length;
+    await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByRole("row").slice(1)).toHaveLength(want));
+    await u.click(screen.getByRole("button", { name: `Show all results, not only ${sk.skill}` }));
+    await u.click(screen.getByRole("radio", { name: "Kept" }));
+    await waitFor(() => expect(log.some((c) => c.path.startsWith("/market") && c.path.includes("kept"))).toBe(true));
+  });
+
+  it("shows freshness from hop times, and marks the 7-day replay after the first CV upload", async () => {
+    await at("#/profile", (s) => s.deleteProfile());
+    const u = userEvent.setup();
+    await screen.findByText("No CV yet");
+    await u.upload(screen.getByLabelText("CV file (.tex)"), new File([SAMPLE_TEX], "cv.tex"));
+    await screen.findByText(/Read 10 bullets/);
+    location.hash = "#/jobs";
+    const list = await screen.findByRole("list", { name: "Picked for you" });
+    await waitFor(() => expect(within(list).getAllByText("Replayed").length).toBeGreaterThan(0));
+    expect(within(list).getAllByText(/^first seen \d+ (min|h) ago$/).length).toBeGreaterThan(0);
+  });
+
+  it("says how fast a live delivery reached me", async () => {
+    await at("#/jobs");
+    const list = await screen.findByRole("list", { name: "Picked for you" });
+    await waitFor(() => expect(within(list).getAllByText(/^first seen .+ ago, reached you in [\d.]+ s$/).length).toBeGreaterThan(0));
   });
 });
 

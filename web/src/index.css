@@ -471,3 +471,7 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 /* Line numbers on a changed line sit on the match tint; --ink-faint is too light there. */
 .texline .ln { color: var(--ink-soft); }
 .logline.is-focus .topic { color: inherit; }
+/* Ready ring: the ladder dial waits on the tailor with a turning arc on its thumb. */
+.dial-thumb.is-pending { background: var(--panel); box-shadow: 0 0 0 1px var(--line-mid); border: 2px solid var(--line-soft); border-top-color: var(--active); animation: ready-ring 900ms linear infinite; }
+@keyframes ready-ring { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dial-thumb.is-pending { animation: none; border-top-color: var(--line-mid); } }

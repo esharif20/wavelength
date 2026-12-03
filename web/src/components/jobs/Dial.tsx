@@ -4,11 +4,13 @@ import { useRef } from "react";
  * A horizontal slider between two named ends (My CV ↔ Target role, Me ↔ Job). Continuous, or stepped when
  * `steps` is set, with a tick per step. role=slider with arrows, Page keys, Home/End; the track is the hit area.
  */
-export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, step = 0.05, steps, left, right, valueText, disabled, marks }: {
+export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, step = 0.05, steps, left, right, valueText, disabled, marks, pending }: {
   id: string; label: string; value: number; onChange(v: number): void; onCommit?(v: number): void;
   min?: number; max?: number; step?: number; steps?: number; left: string; right: string; valueText: string; disabled?: boolean;
   /** Optional per-step marks (e.g. a guard failure) drawn under the ticks. */
   marks?: (null | "fault" | "warn")[];
+  /** A ready ring on the thumb while what the dial moves through is still being written. */
+  pending?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const st = steps ? (max - min) / (steps - 1) : step;
@@ -48,7 +50,8 @@ export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, s
           <span key={i} className={`dial-tick ${marks?.[i] ? `is-${marks[i]}` : ""}`} style={{ left: `${(i / (steps - 1)) * 100}%` }} aria-hidden="true" />
         ))}
         <div role="slider" tabIndex={disabled ? -1 : 0} aria-labelledby={`${id}-label`} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
-          aria-valuetext={valueText} aria-disabled={disabled || undefined} onKeyDown={key} className="dial-thumb" style={{ left: `${pct}%` }} />
+          aria-valuetext={valueText} aria-disabled={disabled || undefined} onKeyDown={key} aria-busy={pending || undefined}
+          className={`dial-thumb ${pending ? "is-pending" : ""}`} style={{ left: `${pct}%` }} />
       </div>
       <div className="flex justify-between t-meta" aria-hidden="true"><span>{left}</span><span>{right}</span></div>
     </div>

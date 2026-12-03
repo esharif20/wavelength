@@ -6,7 +6,7 @@ export type Radar = (typeof RADARS)[number];
 export const RADAR_LABEL: Record<Radar, string> = { job: "Job", research: "Research" };
 export const RADAR_VIEWS = {
   research: ["steer", "inspect", "lab", "briefing"],
-  job: ["jobs", "queue", "profile"],
+  job: ["jobs", "search", "queue", "profile"],
 } as const;
 
 /** #/tailor/<event id> opens the Job workbench on that job's Tailor tab; it has no nav link of its own. */
@@ -14,7 +14,7 @@ export const VIEWS = [...RADAR_VIEWS.research, ...RADAR_VIEWS.job, "tailor"] as 
 export type View = (typeof VIEWS)[number];
 export const VIEW_LABEL: Record<View, string> = {
   steer: "Steer", inspect: "Inspect", lab: "Lab", briefing: "Briefing",
-  jobs: "Jobs", queue: "Queue", tailor: "Tailor", profile: "Profile",
+  jobs: "Jobs", search: "Search", queue: "Queue", tailor: "Tailor", profile: "Profile",
 };
 export const radarOf = (v: View): Radar => ((RADAR_VIEWS.job as readonly string[]).includes(v) || v === "tailor" ? "job" : "research");
 

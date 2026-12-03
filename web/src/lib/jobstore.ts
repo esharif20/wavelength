@@ -2,7 +2,7 @@
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
 import type { JobsApi } from "./jobsapi";
-import type { Activity, ActivityEvent, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { parseBullets } from "./tex";
 import { placement } from "./placement";
 import { SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS, SAMPLE_TEX, hoursAgo } from "./jobsample";
@@ -75,7 +75,15 @@ export function createSampleStore(): JobsApi {
     ...j, threshold: BAR,
     event: { ...j.event, skills: skillsIn([j.event.title, ...(j.event.requirements ?? []), ...(j.event.responsibilities ?? [])].join(" ")) },
   }));
-  const sweepStart = Date.now();
+  let sweepStart = Date.now();
+  let lastCheckNow = 0;
+  const watched = new Set<string>();
+  // Postings the router's hard rules removed: they never reach the inbox, but search and the log show them.
+  const removed = REMOVED.map(([title, co, rule], i) => ({
+    event_id: `removed-${i}`, rule, score: 0.6 + (seed(title) % 200) / 1000,
+    event: { title, url: `https://apply.workable.com/sample/${i}`, source: "workable", published_at: new Date(Date.now() - (i * 47 + 12) * 60e3).toISOString(),
+      company: { id: co.toLowerCase().replace(/\W+/g, "-"), name: co }, requirements: [] } as JobEvent,
+  }));
   const covered = (skill: string) => {
     const p = profile;
     if (!p) return { covered: false, bullet_id: null, score: null };
@@ -103,7 +111,12 @@ export function createSampleStore(): JobsApi {
       const bullets = parseBullets(t);
       if (bullets.length === 0) throw new ApiRequestError(400, "invalid", "No bullets found. Expected \\resumeItem{...} or \\item lines.");
       tex = t;
-      const next: Profile = { ...(profile ?? clone(SAMPLE_PROFILE)), bullets };
+      // The first upload replays the last 7 days into the inbox, so it isn't empty on day one.
+      if (!profile) {
+        const cut = Date.now() - 7 * 86400e3;
+        jobs = jobs.map((j) => ({ ...j, replayed: Date.parse(j.event.published_at) >= cut }));
+      }
+      const next: Profile = { ...(profile ?? { ...clone(SAMPLE_PROFILE), threshold: BAR }), bullets };
       profile = next;
       return delay(clone(next), 400);
     },
@@ -172,7 +185,16 @@ export function createSampleStore(): JobsApi {
     async tailoring(id) {
       const t = tailorings[id];
       if (!t) throw notFound("Tailoring");
-      return delay(clone(t));
+      // The tailor marks which requirements each version addresses; the sample infers it from shared words.
+      const reqs = jobs.find((j) => j.event_id === id)?.event.requirements ?? [];
+      const words = (x: string) => new Set(x.toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) ?? []);
+      const out = clone(t);
+      for (const b of out.bullets) for (const step of b.ladder) {
+        if (step.addresses) continue;
+        const w = words(step.text);
+        step.addresses = reqs.flatMap((r, i) => ([...words(r)].some((x) => w.has(x)) ? [i] : []));
+      }
+      return delay(out);
     },
     async render(id, choices) {
       const t = tailorings[id];
@@ -188,36 +210,83 @@ export function createSampleStore(): JobsApi {
     },
     async cvSource() { need(); return delay(tex); },
     async activity() {
-      need();
-      const now = Date.now();
-      const p = profile!;
-      const events: ActivityEvent[] = jobs.map((j): ActivityEvent => ({
-        at: j.hops?.published ?? j.event.published_at, event_id: j.event_id, title: j.event.title, company: j.event.company?.name, source: j.event.source,
-        kind: j.event.lifecycle === "edited" ? "edited" : "arrived",
-        outcome: j.score >= p.threshold ? { kind: "delivered", score: j.score, index_version: j.index_version } : { kind: "below_bar", score: j.score, gap: +(p.threshold - j.score).toFixed(3) },
-      }));
-      REMOVED.forEach(([title, co, rule], i) => events.push({
-        at: new Date(now - (i * 47 + 12) * 60e3).toISOString(), event_id: `removed-${i}`, title, company: co, source: "workable", kind: "arrived", outcome: { kind: "removed", rule },
-      }));
+      const p = need();
+      const co = (j: { company?: { id: string; name: string } }) => j.company ?? { id: "", name: "" };
+      const events: ActivityEvent[] = jobs.map((j): ActivityEvent => {
+        const above = j.score >= p.threshold;
+        return {
+          event_id: j.event_id, title: j.event.title, company: co(j.event), url: j.event.url, lifecycle: j.event.lifecycle ?? "opened",
+          arrived_at: j.hops?.published ?? j.event.published_at, outcome: above ? "delivered" : "below_bar",
+          score: j.score, bar: p.threshold, gap: +(j.score - p.threshold).toFixed(4), ...(above ? { index_version: j.index_version } : {}),
+        };
+      });
+      for (const r of removed) events.push({
+        event_id: r.event_id, title: r.event.title, company: co(r.event), url: r.event.url, lifecycle: "opened", arrived_at: r.event.published_at,
+        outcome: "removed", rule: r.rule, score: r.score, bar: p.threshold, gap: +(r.score - p.threshold).toFixed(4),
+      });
       // Sources sweep every 15 minutes, staggered; the countdown in the UI runs against next_due.
-      const sources: SourceSweep[] = SOURCES.map(([id, name, n], i) => {
+      const sources: SourceSweep[] = SOURCES.map(([id, , n], i) => {
         const period = SWEEP_MIN * 60e3, phase = (i * 97e3) % period;
         const last = sweepStart - phase;
-        return { id, name, last_check: new Date(last).toISOString(), result: n ? { new: n } : { unchanged: true }, next_due: new Date(last + period).toISOString() };
+        return { id, last_check: new Date(last).toISOString(), outcome: n ? "published" : "unchanged", published: n, next_due: new Date(last + period).toISOString() };
       });
-      return delay<Activity>({ events: events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50), sources });
+      return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
+    },
+    async search({ text, weights, days = 7 }) {
+      const p = need();
+      const w = weights ?? p.weights;
+      const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
+      const cut = Date.now() - days * 86400e3;
+      // A stand-in for the query vector: how many of the query's words the posting uses.
+      const qpart = (e: JobEvent) => {
+        if (!words.length) return 0;
+        const body = [e.title, e.company?.name, ...(e.requirements ?? []), ...(e.skills ?? [])].join(" ").toLowerCase();
+        return (words.filter((x) => body.includes(x)).length / words.length) * 0.16 - 0.05;
+      };
+      const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
+      const judge = (event_id: string, e: JobEvent, score: number, rule?: string): SearchHit => ({
+        event_id, title: e.title, company: e.company ?? { id: "", name: "" }, url: e.url, published_at: e.published_at, skills: e.skills,
+        score: r4(score), bar: p.threshold, gap: r4(score - p.threshold),
+        // Rules first, as in the matcher: a removed job shows its score but is never above the bar.
+        outcome: e.lifecycle === "closed" ? "closed" : rule ? "removed" : score >= p.threshold ? "above_bar" : "below_bar", ...(rule ? { rule } : {}),
+      });
+      const results: SearchHit[] = [];
+      for (const j of jobs) {
+        if (Date.parse(j.event.published_at) < cut) continue;
+        const a = aff.get(j.event_id) ?? affinities(j, w);
+        let score = (j.contributions.cv ?? 0) + qpart(j.event);
+        for (const d of DIALS) score += (w[d] ?? 0) * a[d];
+        results.push(judge(j.event_id, j.event, score));
+      }
+      for (const r of removed) if (Date.parse(r.event.published_at) >= cut) results.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
+      return delay<SearchResult>({ bar: p.threshold, days, results: results.sort((a, b) => b.score - a.score) }, 200);
+    },
+    async checkNow() {
+      need();
+      const now = Date.now();
+      if (now - lastCheckNow < 5 * 60e3) throw new ApiRequestError(429, "rate_limited", "One check every 5 minutes.");
+      lastCheckNow = now;
+      sweepStart = now;
+      return delay({ started: true }, 500);
+    },
+    async watchCompany(id) {
+      need();
+      watched.add(id);
+      return delay(undefined);
     },
     async market(scope) {
       need();
       const pool = jobs.filter((j) => scope === "seen" ? true : scope === "kept" ? !!j.application && j.application.state !== "skipped" && j.application.state !== "new" : j.application?.state === "shortlist");
-      const by = new Map<string, { cos: Set<string>; n: number }>();
+      const by = new Map<string, { cos: Set<string>; ids: string[] }>();
       for (const j of pool) for (const sk of j.event.skills ?? []) {
-        const e = by.get(sk) ?? { cos: new Set<string>(), n: 0 };
-        e.cos.add(j.event.company?.id ?? j.event_id); e.n += 1; by.set(sk, e);
+        const e = by.get(sk) ?? { cos: new Set<string>(), ids: [] };
+        e.cos.add(j.event.company?.id ?? j.event_id); e.ids.push(j.event_id); by.set(sk, e);
       }
-      const skills: MarketSkill[] = [...by].map(([skill, e]) => ({ skill, companies: e.cos.size, repeats: e.n, ...covered(skill) }))
-        .sort((a, b) => b.companies - a.companies || b.repeats - a.repeats || a.skill.localeCompare(b.skill));
-      return delay({ scope, skills });
+      const skills: MarketSkill[] = [...by].map(([skill, e]) => {
+        const c = covered(skill);
+        return { skill, companies: e.cos.size, jobs: e.ids.length, repeat: e.cos.size >= 2, covered: c.covered, ...(c.bullet_id ? { bullet_id: c.bullet_id } : {}), best_score: c.score ?? 0.4, event_ids: e.ids };
+      }).sort((a, b) => b.companies - a.companies || b.jobs - a.jobs || a.skill.localeCompare(b.skill));
+      return delay({ scope, jobs: pool.length, skills });
     },
   };
 }

@@ -73,6 +73,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   event: JobEvent;
   requirement_fit?: RequirementFit[];
   application?: Application | null;
+  /** Delivered by the 7-day replay that runs on the first CV upload, not live. */
+  replayed?: boolean;
 }
 
 export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] } }
@@ -83,6 +85,8 @@ export interface LadderStep {
   text: string;
   why: string;
   adds_facts: boolean;
+  /** Indexes into the job's requirements that this version addresses. */
+  addresses?: number[];
   guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean };
   fit: number;
 }
@@ -115,7 +119,7 @@ export const SENIORITY: Seniority[] = ["intern", "grad", "junior", "mid", "senio
 
 /** Names for the parts of a job score: the base split by Stretch, then the tech Radar's dials (radars/tech.json). */
 export const PART_NAMES: Record<string, string> = {
-  cv: "Your CV", target: "Target role", base: "Your CV",
+  cv: "Your CV", target: "Target role", base: "Your CV", query: "Your search",
   startup: "Startup", research: "Research", infra: "Infra and platform", ml: "ML and AI",
   security: "Security", frontend: "Frontend", data: "Data",
 };
@@ -132,38 +136,48 @@ export const TECH_DIALS: Concept[] = [
   { id: "data", name: "Data", description: "Data engineering and analytics.", max_weight: 0.5 },
 ];
 
-// GET /activity and GET /market (lane jobs, JR-20). Field names are provisional until JR-20 lands; the
-// Lead's rule: every job event carries an outcome of delivered | below bar (with its gap) | removed: <rule>.
-export type Outcome = { kind: "delivered"; score: number; index_version?: number } | { kind: "below_bar"; score: number; gap: number } | { kind: "removed"; rule: string };
-export interface ActivityEvent {
-  at: string;
+// JR-20 (services/api/internal/{search,activity,market}). Outcomes: above_bar would be delivered,
+// delivered did reach you (activity only), removed names the hard rule, closed is a closed posting.
+export type OutcomeKind = "above_bar" | "below_bar" | "removed" | "closed" | "delivered";
+export interface Judged {
   event_id: string;
   title: string;
-  company?: string;
-  source: string;
-  /** "arrived" for a new posting; lifecycle changes say edited or closed. */
-  kind: "arrived" | "edited" | "closed";
-  outcome?: Outcome;
+  company: { id: string; name: string };
+  url: string;
+  score: number;
+  bar: number;
+  /** score - bar: negative below the bar. */
+  gap: number;
+  outcome: OutcomeKind;
+  rule?: string;
 }
+export interface ActivityEvent extends Judged { lifecycle: string; arrived_at: string; index_version?: number }
 export interface SourceSweep {
   id: string;
-  name: string;
-  last_check: string | null;
-  /** null while it has never run. */
-  result: { unchanged: true } | { new: number } | null;
-  next_due: string | null;
+  last_check: string;
+  outcome: "unchanged" | "published" | "error";
+  published: number;
+  next_due: string;
+  error?: string;
 }
-export interface Activity { events: ActivityEvent[]; sources: SourceSweep[]; deliveries?: InboxItem[] }
+export interface Activity { events: ActivityEvent[]; sources: SourceSweep[]; deliveries?: unknown[] }
 
 export type MarketScope = "seen" | "kept" | "shortlist";
 export interface MarketSkill {
   skill: string;
   /** Distinct companies asking for it in scope. */
   companies: number;
-  /** Postings asking for it (repeats across and within companies). */
-  repeats: number;
+  jobs: number;
+  /** Asked by two or more companies. */
+  repeat: boolean;
   covered: boolean;
-  bullet_id?: string | null;
-  score?: number | null;
+  bullet_id?: string;
+  best_score: number;
+  event_ids: string[];
 }
-export interface Market { scope: MarketScope; skills: MarketSkill[] }
+export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[] }
+
+export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number }
+export interface SearchHit extends Judged { published_at: string; skills?: string[] }
+export interface SearchResult { bar: number; days: number; results: SearchHit[] }
+export interface CheckNow { started: boolean }

@@ -41,6 +41,7 @@ export const ProfileIcon = (p: P) => <I {...p}><circle cx="12" cy="8" r="4" /><p
 export const Upload = (p: P) => <I {...p}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></I>;
 export const Download = (p: P) => <I {...p}><path d="M12 4v12M7 11l5 5 5-5M4 20h16" /></I>;
 export const Check = (p: P) => <I {...p}><path d="M5 12l5 5 9-10" /></I>;
+export const SearchIcon = (p: P) => <I {...p}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></I>;
 export const Plus = (p: P) => <I {...p}><path d="M12 5v14M5 12h14" /></I>;
 export const BriefIcon = (p: P) => <I {...p}><path d="M5 3h10l4 4v14H5z" /><path d="M9 11h6M9 15h6" /></I>;
 

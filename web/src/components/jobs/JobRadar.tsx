@@ -6,6 +6,7 @@ import { Panel } from "../shell/Panel";
 import { ProfileView } from "./ProfileView";
 import { InboxView } from "./InboxView";
 import { QueueView } from "./QueueView";
+import { SearchView } from "./SearchView";
 
 export interface JobsCtx {
   api: JobsApi;
@@ -33,6 +34,7 @@ export function JobRadar({ view, arg }: { view: View; arg?: string }) {
   let body: ReactNode;
   if (view === "profile" || noProfile(profile)) body = <ProfileView />;
   else if (view === "queue") body = <QueueView />;
+  else if (view === "search") body = <SearchView />;
   else body = <InboxView selected={arg} tab={view === "tailor" ? "tailor" : undefined} />;
   return <Ctx.Provider value={ctx}>{body}</Ctx.Provider>;
 }
