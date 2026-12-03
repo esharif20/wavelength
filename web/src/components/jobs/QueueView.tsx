@@ -168,6 +168,8 @@ function MailNote({ m }: { m: NonNullable<ApplicationRow["mail"]> }) {
   );
 }
 
+/** The panel shows this many at once so the board stays high on the page; the rest are one tap away. */
+const SHOW_PROPOSALS = 2;
 const WHY_PROPOSAL: Record<string, string> = {
   model: "Read by the model: check it.",
   sender: "Read by rules, but the sender isn't a known job site: check it.",
@@ -184,6 +186,7 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
   const [data, , , setData] = useLoadMail();
   const [err, setErr] = useState<string | null>(null);
   const [pick, setPick] = useState<Record<string, string>>({});
+  const [more, setMore] = useState(false);
   if (!data || (data.proposals.length === 0 && data.unsettled.length === 0)) return null;
   const act = async (id: string, what: "confirm" | "dismiss", text: string) => {
     setErr(null);
@@ -197,8 +200,8 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
     <section aria-label="From your mail" className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
       <span className="t-label">From your mail</span>
       {data.proposals.length > 0 && <p className="t-meta m-0">Your mail suggests these. Nothing changes until you confirm.</p>}
-      <ul className="scroll m-0 flex max-h-[200px] list-none flex-col gap-3 overflow-y-auto p-0" aria-label="Suggestions from your mail" tabIndex={0}>
-        {data.proposals.map((p) => (
+      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Suggestions from your mail">
+        {(more ? data.proposals : data.proposals.slice(0, SHOW_PROPOSALS)).map((p) => (
           <li key={p.id} className="flex flex-col gap-1">
             <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
             <span className="t-meta">“{p.sentence}”</span>
@@ -219,6 +222,10 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
           </li>
         ))}
       </ul>
+      {data.proposals.length > SHOW_PROPOSALS && (
+        <button type="button" className="linkbtn t-meta self-start" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? "Show fewer" : `${data.proposals.length - SHOW_PROPOSALS} more ${data.proposals.length - SHOW_PROPOSALS === 1 ? "suggestion" : "suggestions"}`}</button>
+      )}
       {data.unsettled.length > 0 && <p className="t-meta m-0" aria-live="polite">{data.unsettled.length} {data.unsettled.length === 1 ? "email" : "emails"} not read yet ({[...new Set(data.unsettled.map((u) => u.reason.replace(/_/g, " ")))].join(", ")}). They are kept as a count only.</p>}
       {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
     </section>
