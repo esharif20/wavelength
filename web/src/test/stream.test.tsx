@@ -47,6 +47,13 @@ describe("Stream feel (JR-23)", () => {
     expect([...container.querySelectorAll(".land")].map((e) => e.textContent)).toEqual(["internal"]);
   });
 
+  it("under reduced motion still marks the changed words on a swap, with no animation (spaceship gap #3)", () => {
+    reduceMotion(true);
+    const { container } = render(<DiffText prev="Moved three services" text="Moved three internal services" />);
+    expect(container.querySelectorAll(".land")).toHaveLength(0);
+    expect([...container.querySelectorAll(".landed")].map((e) => e.textContent)).toEqual(["internal"]);
+  });
+
   it("shows real readings with a dash for what is not measured yet, and flashes a changed one", () => {
     const r = (tokens: number) => [{ name: "tokens", label: "tokens", title: "Tokens written", value: tokens }, { name: "rate", label: "rate", title: "Tokens per second", suffix: "tok/s" }];
     const { container, rerender } = render(<StatusStrip label="Readings" readings={r(3)} />);

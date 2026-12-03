@@ -428,7 +428,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <JobsTour ready={!!data && !!p} />
 
-      <TripDock open={dockOpen} onFold={foldDock} latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <TripDock open={dockOpen} onFold={foldDock} items={all} latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );

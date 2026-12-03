@@ -36,13 +36,13 @@ func Retag(title string, attrs map[string]string) map[string]string {
 	for k, v := range attrs {
 		out[k] = v
 	}
-	if s := jobclass.TitleSeniority(title); s != "" {
+	if s := titleSeniority(title); s != "" {
 		out["seniority"] = s
 	}
-	if f := jobclass.Field(title, ""); f != "" {
+	if f := titleField(title); f != "" {
 		out["field"] = f
 	}
-	out["role_type"] = jobclass.RoleType(title, out["seniority"])
+	out["role_type"] = roleType(title, out["seniority"])
 	return out
 }
 

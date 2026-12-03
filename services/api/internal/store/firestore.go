@@ -87,18 +87,29 @@ func (f Firestore) ListSubscriptionsByKind(ctx context.Context, kind string) ([]
 func (f Firestore) UpdateSubscription(ctx context.Context, s Subscription) error {
 	// Update, not Set: it fails on a missing document, so a PATCH racing a
 	// DELETE cannot resurrect the subscription.
-	_, err := f.C.Collection("subscriptions").Doc(s.ID).Update(ctx, []firestore.Update{
+	_, err := f.C.Collection("subscriptions").Doc(s.ID).Update(ctx, subUpdates(s))
+	return mapErr(err)
+}
+
+// subUpdates is every mutable stored field of s
+// (TestUpdateSubscriptionWritesEveryMutableField).
+func subUpdates(s Subscription) []firestore.Update {
+	return []firestore.Update{
 		{Path: "text", Value: s.Text},
 		{Path: "weights", Value: s.Weights},
 		{Path: "threshold", Value: s.Threshold},
+		{Path: "pick_k", Value: s.PickK},
+		{Path: "bar_n", Value: s.BarN},
+		{Path: "bar_at", Value: s.BarAt},
 		{Path: "base_vector_uri", Value: s.BaseVectorURI},
 		{Path: "index_version", Value: s.IndexVersion},
 		{Path: "updated_at", Value: s.UpdatedAt},
 		{Path: "rules", Value: s.Rules},
 		{Path: "stretch", Value: s.Stretch},
 		{Path: "spokes", Value: s.Spokes},
-	})
-	return mapErr(err)
+		{Path: "expires_at", Value: s.ExpiresAt},
+		{Path: "last_seen_at", Value: s.LastSeenAt},
+	}
 }
 
 func (f Firestore) DeleteSubscription(ctx context.Context, id string) error {

@@ -74,7 +74,40 @@ type Profiles struct {
 
 func notFound(msg string) error { return &core.Error{Code: "not_found", Message: msg} }
 
+// viewCache holds the views one request loaded (WithViewCache).
+type viewCache struct {
+	mu sync.Mutex
+	m  map[string]View
+}
+
+type viewCacheKey struct{}
+
+// WithViewCache makes Load answer a uid it already loaded in ctx from
+// memory. One GET /inbox loaded the view three times (verdicts, live
+// scores, dots), 2 Firestore and 2 GCS reads each, 200-600 ms per load
+// (lag.md R1). Scope it to one request: a save must be seen by the next.
+func WithViewCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, viewCacheKey{}, &viewCache{m: map[string]View{}})
+}
+
 func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
+	c, _ := ctx.Value(viewCacheKey{}).(*viewCache)
+	if c == nil {
+		return p.load(ctx, uid)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v, ok := c.m[uid]; ok {
+		return v, nil
+	}
+	v, err := p.load(ctx, uid)
+	if err == nil {
+		c.m[uid] = v
+	}
+	return v, err
+}
+
+func (p *Profiles) load(ctx context.Context, uid string) (View, error) {
 	prof, err := p.Store.GetProfile(ctx, uid)
 	if errors.Is(err, store.ErrNotFound) {
 		return View{}, core.ErrNoProfile
@@ -110,6 +143,25 @@ func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 		v.BulletVecs = nil
 	}
 	return v, nil
+}
+
+// MixVectors are the profile's CV vector and target-role vector, the two
+// parts its base blends by Stretch (core.MixBase); target is nil without
+// a target role.
+func (p *Profiles) MixVectors(ctx context.Context, v View) (cv, target []float64, err error) {
+	if v.Profile.TargetRole == "" {
+		return nil, nil, nil
+	}
+	uid := v.Profile.UID
+	c, err := p.vectors(ctx, "private/"+uid+"/cv.f32")
+	if err != nil || len(c) != 1 {
+		return nil, nil, err
+	}
+	t, err := p.vectors(ctx, "private/"+uid+"/target.f32")
+	if err != nil || len(t) != 1 {
+		return nil, nil, err
+	}
+	return c[0], t[0], nil
 }
 
 func (p *Profiles) vectors(ctx context.Context, key string) ([][]float64, error) {

@@ -42,8 +42,12 @@ func TestFirestoreEmulator(t *testing.T) {
 		t.Fatalf("list %d", len(subs))
 	}
 	got.IndexVersion = 7
+	got.PickK, got.BarN, got.BarAt, got.ExpiresAt, got.LastSeenAt = -1, 300, &now, &now, &now
 	if err := f.UpdateSubscription(ctx, got); err != nil {
 		t.Fatal(err)
+	}
+	if back, _ := f.GetSubscription(ctx, "s1"); back.PickK != -1 || back.BarN != 300 || back.BarAt == nil || back.ExpiresAt == nil || back.LastSeenAt == nil {
+		t.Fatalf("update lost fields: %+v", back)
 	}
 	if err := f.UpdateSubscription(ctx, Subscription{ID: "missing"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update missing: %v", err)

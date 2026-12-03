@@ -386,7 +386,9 @@ export function createSampleStore(): JobsApi {
       const sources: SourceSweep[] = SOURCES.map(([id, , n], i) => {
         const period = SWEEP_MIN * 60e3, phase = (i * 97e3) % period;
         const last = sweepStart - phase;
-        return { id, last_check: new Date(last).toISOString(), outcome: n ? "published" : "unchanged", published: n, next_due: new Date(last + period).toISOString() };
+        // One source shows ingest's close breaker holding a mass close (the Engineering view lists it first).
+        const outcome: SourceSweep["outcome"] = id === "ashby:meridian" ? "held" : n ? "published" : "unchanged";
+        return { id, last_check: new Date(last).toISOString(), outcome, published: n, next_due: new Date(last + period).toISOString() };
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },

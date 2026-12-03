@@ -134,9 +134,18 @@ func describe(sentence string, n *store.MailNote) string {
 }
 
 // CalendarRoutes are the script's calendar endpoints (token auth).
+// ServerCalendar is a calendar the api writes itself with the owner's Google
+// grant (Connections option B). When the owner has one, no script writes:
+// a script's poll only runs the server's sync, on the script's own cadence.
+type ServerCalendar interface {
+	Owns(ctx context.Context, uid string) (bool, error)
+	SyncNow(ctx context.Context, uid string) error
+}
+
 type CalendarRoutes struct {
 	Accounts Accounts
 	Apps     Calendar
+	Server   ServerCalendar
 	Now      func() time.Time
 	// Limit caps the script's calls (httpapi.Server.Script); nil: none.
 	Limit func(http.HandlerFunc) http.HandlerFunc
@@ -213,6 +222,20 @@ func (c *CalendarRoutes) writer(w http.ResponseWriter, r *http.Request) (uid, ac
 	if err != nil {
 		writeErr(w, r, err)
 		return "", "", false
+	}
+	if c.Server != nil {
+		owns, err := c.Server.Owns(r.Context(), uid)
+		if err != nil {
+			writeErr(w, r, err)
+			return "", "", false
+		}
+		if owns {
+			if err := c.Server.SyncNow(r.Context(), uid); err != nil {
+				// The cause can come from Google and is not logged (gconnect logs its own class).
+				slog.Warn("server calendar sync failed")
+			}
+			return uid, "", true
+		}
 	}
 	for _, a := range as {
 		if a.ID == id && a.Calendar {

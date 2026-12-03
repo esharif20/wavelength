@@ -9,6 +9,14 @@ export function matchLabel(score: number, bar: number): MatchLabel {
   return over >= 0.1 ? "Strong" : over >= 0.03 ? "Good" : over >= 0 ? "Stretch" : "Below your bar";
 }
 
+export type FitWord = "Strong" | "Partial" | "Weak";
+
+/** A requirement's fit (its best CV bullet) in a word. Strong is "met" (0.6 and up, FitMap's MET); the number
+ *  stays in a tooltip and for screen readers. */
+export function fitWord(score: number): FitWord {
+  return score >= 0.6 ? "Strong" : score >= 0.45 ? "Partial" : "Weak";
+}
+
 export interface Reason { sign: "+" | "−"; text: string }
 
 /** What raised or lowered the score, in plain sentences, biggest first; the numbers stay behind "Show the maths". */

@@ -64,6 +64,9 @@ type Service struct {
 	// MailDelete removes the owner's mail records (JR-70) in the profile
 	// cascade; nil when mail is not wired.
 	MailDelete func(ctx context.Context, uid string) error
+	// GoogleDelete revokes and removes the owner's connected Google accounts
+	// (Connections, package gconnect) in the profile cascade; nil: none.
+	GoogleDelete func(ctx context.Context, uid string) error
 	// Mean returns the archive mean the verdict centres on (the same
 	// RecentDays mean search and fill use); nil turns the interest gate
 	// and avoid list off on the push path.
@@ -74,7 +77,7 @@ type Service struct {
 	// every archived job for uid's profile, so an avoid phrase, facts or
 	// rule change applies to deliveries already made. Nil: the inbox uses
 	// the verdict each delivery was made with.
-	Verdicts func(ctx context.Context, uid string) (map[string]store.Verdict, error)
+	Verdicts func(ctx context.Context, uid string, eventIDs []string) (map[string]store.Verdict, error)
 	// LiveScore scores archived jobs against uid's profile as it is now
 	// (current CV and weights), so the inbox judges a delivery by the
 	// score the client shows and the radar counts, not the one it was
