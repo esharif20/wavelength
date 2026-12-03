@@ -8,6 +8,7 @@ import { devAuth } from "../../lib/auth";
 import type { LiveSource } from "../../lib/feed";
 import { createSampleStore } from "../../lib/jobstore";
 import type { JobsApi } from "../../lib/jobsapi";
+import { openMore } from "../../test/more";
 import { jobHandlers } from "../../mock/jobs";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
@@ -27,6 +28,7 @@ describe("LinkedIn alerts (JR-34)", () => {
 
   it("makes a token, shows the 6 setup steps, rotates it and turns it off", async () => {
     await profile();
+    await openMore();
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Make token" }));
     const input = (await screen.findByLabelText("Email-ingest token")) as HTMLInputElement;
@@ -58,6 +60,7 @@ describe("LinkedIn alerts (JR-34)", () => {
 
   it("has no axe violations with the token and steps shown (contrast needs a real browser)", async () => {
     const { container } = await profile();
+    await openMore();
     await userEvent.setup().click(await screen.findByRole("button", { name: "Make token" }));
     await screen.findByLabelText("Email-ingest token");
     const axe = (await import("axe-core")).default;
