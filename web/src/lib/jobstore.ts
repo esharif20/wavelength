@@ -217,9 +217,9 @@ export function createSampleStore(): JobsApi {
       // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
       const matchOf = (j: InboxItem) => {
         const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase();
-        return own.find((s) => s.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, "")).every((w) => hay.includes(w)))?.label;
+        return own.find((s) => s.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, "")).every((w) => hay.includes(w)))?.id;
       };
-      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...(matchOf(j) ? { matched_interest: matchOf(j) } : {}) });
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
       return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {

@@ -105,6 +105,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   replayed?: boolean;
   /** JR-58: the own spoke (phrase) with the largest contribution to this job: "matches your interest: X". */
   matched_interest?: string;
+  /** JR-58 (api): the id of the own spoke nearest this job; map it to a label through profile.own_spokes. */
+  matched_spoke?: string;
 }
 
 export type SignalType = "funding" | "launch" | "first_eng_post" | "github_spike";

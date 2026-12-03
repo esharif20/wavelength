@@ -195,7 +195,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       void act(current, "shortlist").then((ok) => { if (ok) setTab(t); }).finally(() => setKeeping(false));
     }
   };
-  const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules }) => {
+  const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules; threshold?: number }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
     catch (e) { setErr(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
     finally { setLive(null); }
