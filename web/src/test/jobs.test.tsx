@@ -281,6 +281,26 @@ describe("Tailor editor", () => {
 });
 
 describe("Search, sweep and market", () => {
+  it("shows progress while a search is out, then a plain error with Retry (JR-56)", async () => {
+    let release: () => void = () => {};
+    let fail = true;
+    await at("#/search");
+    await screen.findByRole("table", { name: /Search results/ });
+    server.use(http.post(`${API}/search`, async () => {
+      await new Promise<void>((r) => { release = r; });
+      return fail ? HttpResponse.json({ error: "boom" }, { status: 500 }) : HttpResponse.json({ results: [], older: [], days: 30, bar: 0.5, hidden: 0 });
+    }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("status", { name: "Search progress" })).toHaveTextContent(/embedding your query/);
+    expect(screen.getByLabelText("Search readings")).toBeInTheDocument();
+    release();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Couldn't search/);
+    fail = false;
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }));
+    release();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
   it("searches recent jobs exactly, including ones that never reached me, and watches a company", async () => {
     await at("#/search");
     const u = userEvent.setup();

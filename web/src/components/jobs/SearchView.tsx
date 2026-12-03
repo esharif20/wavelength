@@ -13,6 +13,7 @@ import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
 import { NextSkills } from "../whatif/NextSkills";
+import { SearchError, SearchProgress, SkeletonRows } from "./SearchProgress";
 import { RoleChips } from "./RoleChips";
 import type { RoleType } from "../../lib/roletype";
 
@@ -69,7 +70,7 @@ export function SearchView() {
     try {
       const data = await api.search({ text: q, weights, days: Number(d), all: everything, ...(rolesRef.current ? { role_types: rolesRef.current } : {}) });
       // Only the newest request may land; an older, slower one must not overwrite it.
-      if (n === seq.current) { setLiveW(null); setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
+      if (n === seq.current) { sounds.ladderReady(innerWidth / 2); setLiveW(null); setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
     } catch (e) {
       if (n === seq.current) setRes({ state: "error", message: e instanceof Error ? e.message : "Search failed." });
     }
@@ -135,16 +136,19 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Scoring." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `, ${res.data.hidden} removed by your rules` : ""}</> : null}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `, ${res.data.hidden} removed by your rules` : ""}</> : null}
             </p>
             <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}
           <div {...tabPanelProps("search", "results")} hidden={tab !== "results"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
-            {res.state === "error" ? <p role="alert" className="t-body text-fault">Couldn't search: {res.message}</p>
+            {res.state === "error" ? <SearchError message={res.message} onRetry={() => void run()} />
               : <>
-                <Results hits={hits} sel={sel} onSelect={setSel} by={sortBy} />
+                {res.state === "loading" && <SearchProgress days={Number(days)} asked={text.trim()} />}
+                {res.state === "loading" && !res.data && <SkeletonRows />}
+                {!(res.state === "loading" && !res.data) &&
+                <Results hits={hits} sel={sel} onSelect={setSel} by={sortBy} />}
                 {older.length > 0 && (
                   <>
                     <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
