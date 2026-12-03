@@ -6,6 +6,7 @@ import { Figure } from "../bits";
 import { handlePoint, Radar, RADAR_H, RADAR_W } from "../Radar";
 import { dragged } from "./FirstRun";
 import { cardsFor } from "./idle";
+import { DialEffects } from "./DialEffects";
 
 /** The compact dial list's width, and the radar's floor in px (its ring is 392/720 of this). */
 const LIST_W = 220, MIN_W = 640;
@@ -201,6 +202,8 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
         {own.length >= 8 && <p className="t-meta m-0">Eight phrases is the most. Remove one to add another.</p>}
         {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
       </form>
+      {/* Spaceship S4 (lane mail): which dial would change the top 10 most, measured locally. */}
+      <DialEffects own={own} />
       {own.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Your own dials">
           {own.map((s) => (

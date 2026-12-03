@@ -97,6 +97,23 @@ describe("Profile onboarding", () => {
     await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ stretch: 0.35 }));
   });
 
+  it("S4: the Add a dial popover ranks dials by how many of the top 10 each would move, with no model call", async () => {
+    await at("#/jobs");
+    // The dials live under the stage's Steer tab once a job is picked.
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    fireEvent.click(await within(stage).findByRole("tab", { name: "Steer" }, { timeout: 6000 }));
+    const add = await within(stage).findByRole("button", { name: /Add a dial/ });
+    if (add.getAttribute("aria-expanded") === "false") fireEvent.click(add);
+    const box = await screen.findByRole("region", { name: "Dials that would change your top 10" }, { timeout: 6000 });
+    const rows = await within(box).findAllByRole("listitem", {}, { timeout: 6000 });
+    const n = rows.map((r) => Number(r.textContent!.match(/moves (\d+) of 10/)![1]));
+    expect(n.length).toBeGreaterThan(0);
+    expect(n.every((x) => x > 0 && x <= 10)).toBe(true);
+    expect([...n].sort((a, b) => b - a)).toEqual(n);
+    // Measured from the inbox's dots: nothing but reads was sent for it.
+    expect(log.filter((c) => c.m !== "GET" && /inbox|spokes|cover|tailor/.test(c.path))).toEqual([]);
+  });
+
   it("proposes interests from a sentence and saves one only when it is added", async () => {
     await at("#/profile");
     const u = userEvent.setup();
