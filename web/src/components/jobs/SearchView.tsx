@@ -11,7 +11,7 @@ import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
 
 const DAYS = ["3", "7", "14"] as const;
-type StageTab = "results" | "dials" | "baselines";
+type StageTab = "results" | "dials" | "more";
 
 /**
  * Search: the Steer workbench pointed at jobs. A query and the dials score every recent posting exactly,
@@ -28,6 +28,8 @@ export function SearchView() {
   const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string }>({ state: "idle" });
   const [sel, setSel] = useState<string | null>(null);
   const [tab, setTab] = useState<StageTab>("results");
+  const [opened, setOpened] = useState<Set<StageTab>>(new Set(["results"]));
+  const pick = (t: StageTab) => { setTab(t); setOpened((o) => (o.has(t) ? o : new Set(o).add(t))); };
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
   const seq = useRef(0);
   const [watching, setWatching] = useState<{ state: "idle" | "busy" | "done" | "error"; text?: string; msg?: string }>({ state: "idle" });
@@ -92,22 +94,35 @@ export function SearchView() {
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={setTab}
-              tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "baselines", label: "Vs LinkedIn" }]} />
+            <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
+              tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             <p className="t-meta m-0" aria-live="polite">
               {res.state === "loading" ? "Scoring." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}</> : null}
             </p>
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
-          <div {...tabPanelProps("search", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
-            {tab === "baselines" ? <BaselinesTab /> : tab === "dials" ? (
-              <div className="mx-auto max-w-[560px]">
-                <FitRadar concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => void run(text, days, wRef.current)} />
-                <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
-              </div>
-            ) : res.state === "error" ? <p role="alert" className="t-body text-fault">Couldn't search: {res.message}</p>
+          {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}
+          <div {...tabPanelProps("search", "results")} hidden={tab !== "results"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            {res.state === "error" ? <p role="alert" className="t-body text-fault">Couldn't search: {res.message}</p>
               : <Results hits={hits} sel={sel} onSelect={setSel} />}
           </div>
+          <div {...tabPanelProps("search", "dials")} hidden={tab !== "dials"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            <div className="mx-auto max-w-[560px]">
+              <FitRadar concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => void run(text, days, wRef.current)} />
+              <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
+            </div>
+          </div>
+          {opened.has("more") && (
+            <div {...tabPanelProps("search", "more")} hidden={tab !== "more"} tabIndex={0} className="scroll relative z-[1] flex min-h-0 flex-1 flex-col gap-6 px-4 pb-4">
+              <section aria-labelledby="whatif-h" className="mx-auto w-full max-w-[820px]">
+                <h2 id="whatif-h" className="t-label m-0 mb-2">What if your CV named a skill</h2>
+                <WhatIfPanel load={(skills) => api.whatIf(skills)} />
+              </section>
+              <section aria-label="Versus LinkedIn and Trackr" className="mx-auto w-full max-w-[820px]">
+                <BaselinesTab />
+              </section>
+            </div>
+          )}
         </div>
       </section>
 
@@ -282,7 +297,7 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
         <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>
-      <div className="market-split min-h-0 flex-1">
+      <div className="min-h-0 flex-1 flex flex-col">
       <div className="scroll min-h-0" tabIndex={0} aria-label="Skills table">
         {market.state === "error" && <p role="alert" className="t-meta m-0 p-4 text-fault">Couldn't load the market: {market.message}</p>}
         {market.state === "ready" && skills.length === 0 && <p className="t-meta m-0 p-4">No skills yet in this set of jobs.</p>}
@@ -308,9 +323,6 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
           </table>
         )}
       </div>
-        <div className="scroll min-h-0 border-l" style={{ borderColor: "var(--line-soft)" }}>
-          <WhatIfPanel load={(skills) => api.whatIf(skills)} />
-        </div>
       </div>
     </Panel>
   );

@@ -444,12 +444,13 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 .logline.k-filtered { color: var(--route-text); }
 .logline.k-delivered { color: var(--match-text); }
 .logline.is-focus { background: var(--select); }
-.tailor { display: flex; flex-direction: column; gap: 12px; }
+.tailor { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
 .tailor-bar { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; }
 .chip.is-on { border-color: var(--primary); background: var(--select); color: var(--ink-strong); }
 .chip { display: inline-flex; align-items: center; gap: 6px; }
 ins.added { text-decoration: none; background: var(--match-tint); color: var(--match-text); }
-.tailor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 360px; }
+.tailor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 360px; flex: 1; }
+.tailor-split.one { grid-template-columns: minmax(0, 1fr); }
 .tailor-pane { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); }
 .texsrc { flex: 1; max-height: 420px; padding: 8px 0; font-size: 12px; line-height: 18px; white-space: pre; }
 .texline { display: block; padding-right: 12px; cursor: default; }

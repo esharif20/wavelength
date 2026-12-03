@@ -26,11 +26,12 @@ export function SubscriptionPanel({ area = "a-list" }: { area?: string }) {
         <div className="flex flex-col gap-3 p-4">
           <label htmlFor="sub-text" className="sr-only">Subscription</label>
           <textarea
-            id="sub-text" rows={3} value={wb.text}
+            id="sub-text" rows={2} value={wb.text}
             onChange={(e) => { wb.setText(e.target.value); if (!textEdited.current) { textEdited.current = true; mark("describe"); } }}
             className="field t-body resize-none"
             aria-describedby={wb.mode === "demo" && wb.text !== wb.sub.text ? "text-note" : undefined}
           />
+          <p className="t-meta m-0">Your text sets where you start. The spokes are fixed directions we measured, so dragging one moves you along it.</p>
           {wb.mode === "demo" && wb.text !== wb.sub.text && <DemoTextNote />}
           {wb.mode === "demo" && <KeepYourOwn />}
           <Threshold

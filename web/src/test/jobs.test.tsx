@@ -14,6 +14,7 @@ import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
 import { SAMPLE_TAILORINGS, SAMPLE_TEX } from "../lib/jobsample";
+import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
@@ -247,6 +248,8 @@ describe("Tailor editor", () => {
     await u.click(await within(stage).findByRole("button", { name: new RegExp(`Bullet ${bi + 1}$`) }));
     const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
     expect(dial).toHaveAttribute("aria-valuetext", "Step 1 of 5, closest to you");
+    // The centre renders the compiled CV by itself once the ladder is ready; the dial then adds no calls.
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
     const before = log.length;
     dial.focus();
     for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
@@ -261,12 +264,16 @@ describe("Tailor editor", () => {
     for (let i = 0; i < ok; i++) await u.keyboard("{ArrowRight}");
     await u.click(within(stage).getByRole("button", { name: `Accept step ${ok + 1}` }));
     expect(within(stage).getByText(/^1 of \d+ decided$/)).toBeInTheDocument();
+    await u.click(within(stage).getByRole("button", { name: "Show .tex" }));
     const src = within(stage).getByLabelText("CV source with changes");
     expect(src.querySelectorAll(".texline.is-changed").length).toBeGreaterThan(0);
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
-    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)[0]?.body).toEqual({ choices: { [t.bullets[bi].bullet_id]: ok } }));
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [t.bullets[bi].bullet_id]: ok } }));
     expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
-    expect(within(stage).getByRole("link", { name: ".tex" })).toHaveAttribute("download", "cv-tailored.tex");
+    expect(within(stage).getByRole("link", { name: "Download .tex" })).toHaveAttribute("download", "cv-tailored.tex");
+    await u.click(within(stage).getByRole("button", { name: "Mark applied" }));
+    await waitFor(() => expect(sent("POST", `/applications/${id}`).at(-1)?.body).toEqual({ state: "applied" }));
+    expect(await within(stage).findByText("Applied")).toBeInTheDocument();
   });
 });
 
@@ -397,11 +404,13 @@ describe("Mounted panels (JR-25, JR-28)", () => {
 
   it("asks What if beside the market, and Taste accepts a proposal into the profile's dials", async () => {
     await at("#/search");
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "More" }));
     const u = userEvent.setup();
     await u.type(await screen.findByLabelText("Skills to add"), "Rust");
     await u.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(sent("POST", "/whatif")[0]?.body).toEqual({ skills: ["Rust"] }));
     location.hash = "#/profile";
+    await openMore();
     await u.click(await screen.findByRole("button", { name: /^Accept change to / }));
     await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual(expect.objectContaining({ weights: expect.objectContaining({ Systems: 0.45 }) })));
   });
@@ -434,6 +443,7 @@ describe("Watch and Taste fixes (integration QA)", () => {
     const before = sent("GET", "/taste").length;
     await userEvent.setup().upload(screen.getByLabelText("CV file (.tex)"), new File([SAMPLE_TEX], "cv.tex"));
     await screen.findByText("Read 10 bullets from cv.tex.");
+    await openMore();
     await waitFor(() => expect(sent("GET", "/taste").length).toBe(before + 1));
     await new Promise((r) => setTimeout(r, 300));
     expect(sent("GET", "/taste").length).toBe(before + 1);
@@ -475,6 +485,7 @@ describe("Notify me (JR-32b)", () => {
     const ask = vi.spyOn(push, "requestPermission");
     setPushPlatform(push);
     await at("#/profile");
+    await openMore();
     const u = userEvent.setup();
     const btn = await screen.findByRole("button", { name: "Notify me on this device" });
     expect(ask).not.toHaveBeenCalled();
@@ -492,6 +503,7 @@ describe("Notify me (JR-32b)", () => {
   it("says how to unblock when permission is denied, and sends nothing", async () => {
     setPushPlatform(fakePush("default", "denied"));
     await at("#/profile");
+    await openMore();
     await userEvent.setup().click(await screen.findByRole("button", { name: "Notify me on this device" }));
     expect(await screen.findByText(/blocked for this site/)).toBeInTheDocument();
     expect(sent("POST", "/push/devices")).toHaveLength(0);
@@ -501,6 +513,7 @@ describe("Notify me (JR-32b)", () => {
 describe("Calendar feed (JR-27)", () => {
   it("makes a private https and webcal link, rotates it, and turns it off", async () => {
     await at("#/profile");
+    await openMore();
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Make a calendar link" }));
     const input = await screen.findByLabelText("Calendar link");
@@ -573,5 +586,20 @@ describe("JR-42 CV as it prints", () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => { throw new ApiRequestError(422, "invalid", "did not compile"); }; });
     expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
     expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
+  });
+});
+
+describe("JR-46 Search tabs", () => {
+  it("switches Results, Dials and More without a new request", async () => {
+    await at("#/search");
+    const u = userEvent.setup();
+    await screen.findByRole("table", { name: /Search results/ });
+    const n = () => log.filter((c) => c.path === "/search" || c.path === "/activity").length;
+    const more = await screen.findByRole("tab", { name: "More" });
+    await u.click(more);
+    await screen.findByLabelText("Skills to add");
+    const before = n();
+    for (const name of ["Dials", "Results", "More", "Results"]) await u.click(screen.getByRole("tab", { name }));
+    expect(n()).toBe(before);
   });
 });

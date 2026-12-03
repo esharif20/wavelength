@@ -16,7 +16,7 @@ const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%.+#-]+/gu) ?? []
 const linesOf = (s: string) => Math.ceil(s.length / 95);
 
 /** The tailor editor: a Me ↔ Job dial per bullet (instant, no network), the .tex with changes marked, and a preview. */
-export function TailorEditor({ eventId, title, bullets, requirements = [] }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[] }) {
+export function TailorEditor({ eventId, title, bullets, requirements = [], onApplied }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[]; onApplied?(): void }) {
   const { api, sample } = useJobs();
   const [t, setT] = useState<Tailoring | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -26,7 +26,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
   const [sel, setSel] = useState(0);
   const [pos, setPos] = useState<Record<string, number>>({});
   const [choice, setChoice] = useState<Record<string, Choice>>({});
-  const [view, setView] = useState<"page" | "pdf">("page");
+  const [view, setView] = useState<"page" | "pdf">("pdf");
+  const [showTex, setShowTex] = useState(false);
+  const [applied, setApplied] = useState<{ busy: boolean; done: boolean; err?: string }>({ busy: false, done: false });
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
 
   const root = useRef<HTMLDivElement>(null);
@@ -55,6 +57,19 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
     api.cvSource().then((s) => { if (!off) { setTex(s); setPartial(false); } }, () => { if (!off) { setTex(bulletsAsTex(bullets)); setPartial(true); } });
     return () => { off = true; };
   }, [api, bullets]);
+
+  // The centre is the compiled CV: render once the ladder is ready, then again a second after each accepted step.
+  // (The sample has no latex service, so it only renders on the button.)
+  const renderRef = useRef<() => void>(() => {});
+  const chosenKey = JSON.stringify(choice);
+  const ready = t?.status === "ready" && (t.bullets?.length ?? 0) > 0;
+  const auto = useRef(0);
+  useEffect(() => {
+    if (!ready || sample) return;
+    window.clearTimeout(auto.current);
+    auto.current = window.setTimeout(() => renderRef.current(), 1000);
+    return () => window.clearTimeout(auto.current);
+  }, [ready, chosenKey, sample]);
 
   const tb = t?.bullets ?? [];
   const cur: TailoredBullet | undefined = tb[sel];
@@ -114,6 +129,12 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
     try { setRender({ busy: false, out: await api.render(eventId, chosen) }); if (!sample) setView("pdf"); }
     catch (e) { setRender({ busy: false, err: e instanceof Error ? e.message : "Render failed." }); }
   };
+  renderRef.current = () => void doRender();
+  const markApplied = async () => {
+    setApplied({ busy: true, done: false });
+    try { await api.setApplication(eventId, { state: "applied" }); setApplied({ busy: false, done: true }); onApplied?.(); }
+    catch (e) { setApplied({ busy: false, done: false, err: e instanceof Error ? e.message : "That didn't save." }); }
+  };
   const texOut = source.map((l) => l.text).join("\n");
 
   return (
@@ -170,8 +191,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
         </div>
       </div>
 
-      <div className="tailor-split">
-        <section aria-label="CV source" className="tailor-pane">
+      <div className={`tailor-split ${showTex ? "" : "one"}`}>
+        {showTex && <section aria-label="CV source" className="tailor-pane">
           <h3 className="t-label m-0 px-3 py-2">{partial ? "Your bullet lines (.tex)" : "cv.tex"} <span className="t-meta normal-case">· read only</span></h3>
           <pre className="texsrc scroll t-data m-0" tabIndex={0} aria-label="CV source with changes">
             {source.map((l) => (
@@ -181,13 +202,14 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
               </span>
             ))}
           </pre>
-        </section>
+        </section>}
         <section aria-label="Preview" className="tailor-pane">
           <div className="flex items-center gap-2 px-3 py-2">
             <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
-              tabs={[{ id: "page", label: "Page" }, { id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }]} />
+              tabs={[{ id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }, { id: "page", label: "Text" }]} />
             <span className="ml-auto" />
-            <button type="button" className="btn primary t-tab" onClick={() => void doRender()} disabled={render.busy}>{render.busy ? "Rendering…" : "Render PDF"}</button>
+            <button type="button" className="btn ghost t-tab" aria-pressed={showTex} onClick={() => setShowTex((v) => !v)}>{showTex ? "Hide .tex" : "Show .tex"}</button>
+            <button type="button" className="btn primary t-tab" onClick={() => void doRender()} disabled={render.busy} aria-label="Render PDF">{render.busy ? "Rendering…" : "Render PDF"}</button>
           </div>
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
@@ -215,9 +237,12 @@ export function TailorEditor({ eventId, title, bullets, requirements = [] }: { e
             )}
             {render.err && <span role="alert" className="t-meta text-fault">{render.err}</span>}
             {sample && render.out && <SampleNote>No PDF in the sample</SampleNote>}
+            {applied.err && <span role="alert" className="t-meta text-fault">{applied.err}</span>}
             <span className="ml-auto" />
-            <a className="btn ghost t-tab no-underline" download="cv-tailored.tex" href={`data:text/x-tex;charset=utf-8,${encodeURIComponent(texOut)}`}><Download />.tex</a>
-            {render.out?.pdf_url && <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />PDF</a>}
+            {applied.done ? <span className="pill match t-label">Applied</span>
+              : <button type="button" className="btn t-tab" onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
+            <a className="btn ghost t-tab no-underline" download="cv-tailored.tex" href={`data:text/x-tex;charset=utf-8,${encodeURIComponent(texOut)}`}><Download />Download .tex</a>
+            {render.out?.pdf_url && <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />Download PDF</a>}
           </div>
         </section>
       </div>
