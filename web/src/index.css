@@ -709,3 +709,45 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   .tailor-split > .pane-spider { min-height: 400px; }
   .tailor-split > .pane-preview { min-height: 420px; }
 }
+
+/* Progressive disclosure (polish): "?" help popovers and one-line folds share one look across Profile and Search. */
+.help { position: relative; display: inline-flex; vertical-align: middle; margin-left: 6px; }
+.help-btn { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--line-mid); border-radius: var(--r-dot); background: var(--panel); color: var(--ink-soft); font: 700 12px/1 var(--font-cond); }
+.help-btn:hover, .help-btn[aria-expanded="true"] { border-color: var(--active); color: var(--active); }
+.help-pop { position: absolute; top: calc(100% + 6px); left: -8px; z-index: var(--z-popover); width: min(300px, 80vw); padding: 10px 12px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); color: var(--ink); text-transform: none; letter-spacing: normal; font-weight: 400; white-space: normal; animation: callout-in 180ms var(--ease-callout) both; }
+.fold { display: flex; flex-direction: column; border-top: var(--rule); }
+.fold-btn { display: flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; min-width: 0; }
+.fold-btn > .t-label { white-space: nowrap; }
+.fold-btn > .t-meta { margin-left: auto; }
+.fold-btn:hover .t-label { color: var(--active); }
+.fold-chev { display: inline-block; width: 12px; color: var(--ink-soft); transition: transform var(--d-quick) var(--ease-out); }
+.fold-chev.is-open { transform: rotate(90deg); }
+.fold-body { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s1) 0 var(--s4); }
+@media (prefers-reduced-motion: reduce) { .help-pop { animation: none; } .fold-chev { transition: none; } }
+/* Compiled CV pages: white paper at every theme, sitting on the stage with a soft lift, never a white field. */
+.pdf-sheet { width: 100%; max-width: 816px; margin: 0 auto; flex: none; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 12px 32px -12px rgb(0 20 80 / .35); }
+:root[data-theme="dark"] .pdf-sheet { box-shadow: 0 1px 2px rgb(0 0 0 / .5), 0 16px 40px -12px rgb(0 0 0 / .7); }
+.pdf-sheet iframe { display: block; width: 100%; height: 100%; border: 0; color-scheme: light; background: #fff; }
+/* Search results: two lines a row. The title truncates (full title on hover and in Result) before the company
+   does; badges and pay share the second line and clip rather than wrap. Phones wrap both lines. */
+.result-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.result-line { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
+.result-tags { display: flex; align-items: center; gap: var(--s2); min-width: 0; overflow: hidden; white-space: nowrap; }
+.result-tags:empty { display: none; }
+.result-line > button { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-line > .t-meta { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-tags > * { flex: none; }
+.result-tags > .t-meta { flex: 0 1 auto; flex-wrap: nowrap; overflow: hidden; }
+.result-tags * { white-space: nowrap; }
+@media (max-width: 899px) { .result-line, .result-tags { flex-wrap: wrap; } .result-line > button, .result-tags * { white-space: normal; } }
+/* Short screens: the Market dock gives Search its rows (about six results at 1280x800). */
+@media (min-width: 900px) and (max-height: 899px) { .bench.search { --dock-h: 168px; } }
+/* Fixed layout so the one-line rows clip inside their column instead of widening the table past the panel. */
+@media (min-width: 900px) {
+  .results-table { table-layout: fixed; width: 100%; }
+  .results-table th:first-child { width: 56px; }
+  .results-table th:nth-child(2) { width: auto; }
+  .results-table th:nth-child(3) { width: clamp(150px, 28%, 340px); }
+}
+/* Below 1440 the outcome pill says it alone; the score-against-bar strip needs room the titles need more. */
+@media (min-width: 900px) and (max-width: 1439px) { .results-table td:nth-child(3) .bg-tint { display: none; } }

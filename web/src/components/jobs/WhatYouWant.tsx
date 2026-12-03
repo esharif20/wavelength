@@ -1,3 +1,4 @@
+import { Help } from "../bits/Help";
 import { useId, useState } from "react";
 import type { OwnSpoke } from "../../lib/jobtypes";
 import { Close } from "../shell/Icons";
@@ -56,8 +57,7 @@ export function WhatYouWant() {
   return (
     <section aria-labelledby="want-title" className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 id="want-title" className="t-label m-0">What you want</h3>
-        <p className="t-meta m-0">Interests pull jobs up. Avoid phrases fold matching jobs away, counted, never deleted. Skills to learn add a note to jobs that use them.</p>
+        <h3 id="want-title" className="t-label m-0">What you want<Help label="What you want">Interests pull jobs up. Avoid phrases fold matching jobs away, counted, never deleted. Skills to learn add a note to jobs that use them.</Help></h3>
       </div>
       <RoleChips label="Role types" value={p.rules?.role_types ?? []} onChange={(v) => void api.patchProfile({ rules: { ...p.rules, role_types: v } }).then((r) => setProfile(r.profile))} />
       <SpokeChips own={p.own_spokes ?? []} preview={(l) => api.previewSpoke(l)}

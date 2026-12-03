@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Profile } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
+import { Fold, Help } from "../bits/Help";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
 import { STAGES, UploadProgress, type UploadStage } from "./UploadProgress";
@@ -26,11 +27,9 @@ export function ProfileView() {
     <div className="bench no-dock jobs">
       <Panel area="a-list" title="Your CV" titleId="cv-title">
         <SampleLine />
-        <p className="t-meta m-0 px-4 pt-3" data-testid="profile-help">Your CV is what every job is scored against. It is read in your browser, and you can replace or delete it any time.</p>
-        <div className="scroll flex flex-1 flex-col gap-5 p-4">
-          {p && <LoopsPanel />}
+        <div className="scroll flex flex-1 flex-col gap-4 p-4">
+          <p className="t-meta m-0" data-testid="profile-help">Every job is scored against this CV.<Help label="your CV">It is read in your browser, and you can replace or delete it any time.</Help></p>
           <Steps p={p} />
-          <UploadBox has={!!p} onStage={setUploading} />
           {p && (
             <dl className="facts" aria-label="What we hold">
               <dt>Bullets</dt><dd>{p.bullets.length} in {new Set(p.bullets.map((b) => b.section)).size} section{new Set(p.bullets.map((b) => b.section)).size === 1 ? "" : "s"}</dd>
@@ -38,6 +37,8 @@ export function ProfileView() {
               <dt>Aim</dt><dd>{p.target_role || "not set"}</dd>
             </dl>
           )}
+          <Fold label="Replace your CV" bare={!p} force={uploading !== null}><UploadBox has={!!p} onStage={setUploading} /></Fold>
+          {p && <Fold label="How it's going" summary="last 30 days"><LoopsPanel /></Fold>}
           {p && <Connections calendar={<CalendarFeed />} />}
           {p && !sample && <More><NotifyMe /><CaptureBookmarklet /></More>}
           {p && <DeleteData />}
@@ -52,7 +53,7 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><div className="flex flex-col gap-6 px-4 pb-4"><WhatYouWant /><AboutYou /></div><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on.<Help label="Aim">It tilts which jobs rise to the top: the role you aim for, how far to stretch toward it, and how many jobs a day.</Help></p><Aim p={p} /><div className="flex flex-col gap-4 px-4 pb-4"><WhatYouWant /><Fold label="About you" summary="private, for eligibility checks"><AboutYou /></Fold><More label="More: taste"><Taste /></More></div></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
   );
@@ -95,6 +96,8 @@ function Steps({ p }: { p: Profile | null }) {
     ["Check what we read", !!p && p.bullets.length > 0],
     ["Set the role you want", !!p && !!p.target_role],
   ] as const;
+  // Once every step is done the checklist has nothing to say: only the way on stays.
+  if (steps.every(([, done]) => done)) return <a className="btn primary t-tab self-start no-underline" href={href("jobs")}>Open your inbox <Arrow /></a>;
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Setup">
       {steps.map(([t, done]) => (
@@ -148,7 +151,7 @@ function UploadBox({ has, onStage }: { has: boolean; onStage?(s: UploadStage | n
   };
   return (
     <div className="flex flex-col gap-2">
-      <span className="t-label">{has ? "Replace your CV" : "Upload your CV"}</span>
+      {!has && <span className="t-label">Upload your CV</span>}
       <label className={`dropzone ${over ? "is-over" : ""}`}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); void send(e.dataTransfer.files[0]); }}>
@@ -158,8 +161,8 @@ function UploadBox({ has, onStage }: { has: boolean; onStage?(s: UploadStage | n
           onChange={(e) => void send(e.target.files?.[0])} />
       </label>
       <p className="t-meta m-0">
-        {sample ? "Read in your browser; nothing is sent. " : "Stored privately; only you and the server read it. "}
-        The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.
+        {sample ? "Read in your browser; nothing is sent." : "Stored privately."}
+        <Help label="how your CV is stored">{sample ? "" : "Only you and the server read it. "}The LaTeX is read as text and never run. Deleted 90 days after you last use Job Radar.</Help>
       </p>
       {devTools(sample) && <button type="button" className="btn ghost t-tab self-start" onClick={simulate}>Simulate upload</button>}
       {stage && <UploadProgress stage={stage} skills={got?.skills} bullets={got?.bullets} fill={fill} error={failed} onRetry={() => void send(last.current)} />}
@@ -346,10 +349,24 @@ function CvStage({ p }: { p: Profile }) {
       <div {...tabPanelProps("cvview", showPdf ? "pdf" : "read")} className="flex min-h-0 flex-1 flex-col">
       {showPdf ? (
         pdf.state === "ready"
-          ? <iframe title="Your CV as it prints" src={pdf.url} className="min-h-[420px] w-full flex-1 border bg-panel" style={{ borderColor: "var(--line)" }} />
+          ? <PdfSheet title="Your CV as it prints" url={pdf.url} pages={pdf.pages} />
           : <p className="t-meta m-0">Compiling your CV.</p>
       ) : <Bullets p={p} />}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A compiled PDF shown as paper: the frame is sized to the pages themselves (US letter, fit to width, no viewer
+ * toolbar), so no viewer surround shows. The paper stays white in dark mode, on the themed stage with a soft
+ * shadow; color-scheme light stops the browser painting an opaque white canvas behind a light document.
+ */
+export function PdfSheet({ title, url, pages }: { title: string; url: string; pages: number }) {
+  const n = Math.max(1, pages || 1);
+  return (
+    <div className="pdf-sheet" style={{ aspectRatio: `8.5 / ${11 * n}` }}>
+      <iframe title={title} src={`${url}#toolbar=0&navpanes=0&view=FitH`} />
     </div>
   );
 }
@@ -397,28 +414,24 @@ function Aim({ p }: { p: Profile }) {
             onBlur={() => { if (role.trim() && role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }} placeholder="e.g. ML platform engineer" />
         </div>
       </form>}
-      <Dial id="stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
+      <Dial id="stretch" label="Stretch" help={<Help label="Stretch">Matching uses a mix of your CV and the target role. Higher stretch surfaces jobs you are growing into.</Help>} value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
         left="My CV as it is" right={p.target_role || "Target role"}
         valueText={pct === 0 ? "My CV only" : `${pct}% toward ${p.target_role || "the target"}`} />
-      <p className="t-meta -mt-3 m-0">Matching uses a mix of your CV and the target role. Higher stretch surfaces jobs you are growing into.</p>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <span className="t-label" id="cap-label">Jobs per day</span>
         <Scrub label="Cap" suffix="" value={cap} min={1} max={30} step={1} onChange={(v) => setCap(Math.round(v))} onCommit={(v) => void patch({ daily_cap: Math.round(v) }, "Jobs per day")} />
       </div>
       <p className={saved ? "t-meta -mt-3 m-0" : "sr-only"} role="status" aria-label="Profile save status">{saved}</p>
-      <dl className="facts">
-        <dt>Seniority</dt><dd>{p.seniority}</dd>
-        <dt>Locations</dt><dd>{p.locations.join(", ") || "not found"}</dd>
-        <dt>Visa</dt><dd>{p.visa_needed ? "needs sponsorship" : "no sponsorship needed"}</dd>
-        <dt>Remote</dt><dd>{p.remote_ok ? "open to remote" : "on site only"}</dd>
-        {p.rules?.seniority_max && <><dt>Up to</dt><dd>{p.rules.seniority_max} roles</dd></>}
-      </dl>
-      <div>
-        <span className="t-label">Skills</span>
-        <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Skills">
-          {p.skills.map((s) => <li key={s} className="pill below t-data">{s}</li>)}
-        </ul>
-      </div>
+      <Fold label="From your CV" summary={`${p.seniority} · ${p.skills.length} skills`}>
+        <dl className="facts">
+          <dt>Seniority</dt><dd>{p.seniority}</dd>
+          <dt>Locations</dt><dd>{p.locations.join(" · ") || "not found"}</dd>
+          <dt>Visa</dt><dd>{p.visa_needed ? "needs sponsorship" : "no sponsorship needed"}</dd>
+          <dt>Remote</dt><dd>{p.remote_ok ? "open to remote" : "on site only"}</dd>
+          {p.rules?.seniority_max && <><dt>Up to</dt><dd>{p.rules.seniority_max} roles</dd></>}
+        </dl>
+        <Skills skills={p.skills} />
+      </Fold>
       {/* What the aim above is working against right now. */}
       <dl className="facts" aria-label="Where you stand">
         <dt>Your bar</dt><dd>{p.threshold.toFixed(2)}</dd>
@@ -426,6 +439,22 @@ function Aim({ p }: { p: Profile }) {
         <dt>Above your bar</dt><dd>{p.fill_stats.above_bar === 0 ? "none yet" : `${p.fill_stats.above_bar} open ${p.fill_stats.above_bar === 1 ? "job" : "jobs"}`}; {p.fill_stats.picked === 0 ? "none picked for today" : `${p.fill_stats.picked} picked for today`}</dd></>}
         {p.index_version !== undefined && <><dt>Index</dt><dd>v{p.index_version}</dd></>}
       </dl>
+    </div>
+  );
+}
+
+/** The first dozen skills, then the rest on request: a real CV lists forty. */
+function Skills({ skills }: { skills: string[] }) {
+  const [all, setAll] = useState(false);
+  const FIRST = 12;
+  const shown = all ? skills : skills.slice(0, FIRST);
+  return (
+    <div>
+      <span className="t-label">Skills</span>
+      <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Skills">
+        {shown.map((s) => <li key={s} className="pill below t-data">{s}</li>)}
+        {skills.length > FIRST && <li><button type="button" className="linkbtn t-meta h-[22px]" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Fewer" : `+${skills.length - FIRST} more`}</button></li>}
+      </ul>
     </div>
   );
 }

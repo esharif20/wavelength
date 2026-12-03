@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PdfSheet } from "./ProfileView";
 import type { Bullet, RenderResult, TailoredBullet, Tailoring } from "../../lib/jobtypes";
 import { bulletsAsTex, substitute } from "../../lib/tex";
 import { Mark, Working } from "../bits";
@@ -296,7 +297,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           </div>
           <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
             {view === "pdf" && render.out?.pdf_url ? (
-              <iframe title={`Tailored CV for ${title}`} src={`${render.out.pdf_url}#zoom=page-fit`} className="h-full min-h-[240px] w-full border" style={{ borderColor: "var(--line)" }} />
+              <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
             ) : (
               <div className="paper">
                 {[...new Set(bullets.map((b) => b.section))].map((s) => (
