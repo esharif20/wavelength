@@ -166,7 +166,8 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : sortBy === "pay" ? "highest stated pay first, pay not stated last" : "newest first"}. {hits.length - missed} above this search's bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `; ${num(res.data.hidden)} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
+              {/* Numbers, not sentences (owner, distill pass). */}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} · {res.data.days} d{res.data.all ? " · no rules" : ""}{asking ? ` · ${asking.skill}` : ""} · <span className="t-num text-ink-strong">{hits.length - missed}</span> ≥ {res.data.bar.toFixed(2)}{res.data.hidden ? ` · ${num(res.data.hidden)} filtered` : ""}{res.data.cached ? <span className="t-meta text-soft"> · cached</span> : res.data.took_ms ? <span className="t-meta text-soft"> · {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type, then Search."}
             </p>}
             {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
@@ -222,8 +223,8 @@ export function SearchView() {
 
 export function outcomeText(h: Judged): string {
   if (h.outcome === "delivered") return "Reached you";
-  if (h.outcome === "above_bar") return "Above this search's bar";
-  if (h.outcome === "below_bar") return `Below bar by ${Math.abs(h.gap).toFixed(2)}`;
+  if (h.outcome === "above_bar") return "Above bar";
+  if (h.outcome === "below_bar") return `−${Math.abs(h.gap).toFixed(2)} under bar`;
   if (h.outcome === "closed") return "Closed";
   return `Removed: ${h.rule ?? "rule"}`;
 }
@@ -316,12 +317,7 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
             )}
             <div className="border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
               <span className={`pill t-label ${outcomePill(hit)}`}>{outcomeText(hit)}</span>
-              <p className="t-meta m-0 mt-2">
-                {hit.outcome === "above_bar" ? "Over this search's bar."
-                  : hit.outcome === "below_bar" ? `Under this search's bar of ${hit.bar.toFixed(2)}.`
-                  : hit.outcome === "closed" ? "The posting has closed."
-                  : `The router's hard rule "${hit.rule}" removed it before scoring, so it never reached you.`}
-              </p>
+              {hit.outcome === "removed" && <p className="t-meta m-0 mt-2">Removed before scoring</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {canWatch && co && (watched.has(co.id)

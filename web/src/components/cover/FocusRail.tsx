@@ -56,7 +56,7 @@ export const FocusRail = memo(function FocusRail({ area, draws, requirements }: 
   const near = (d?.near ?? []).slice(0, NEAR_ROWS);
   const nearLit = withContrast(near.map((n) => n.score)).map(litOf);
   const reqLit = d?.reqs ? withContrast(d.reqs).map(litOf) : [];
-  const head = !focus ? "Point at a sentence or a requirement"
+  const head = !focus ? "Point at one"
     : "sentence" in focus ? `Sentence ${focus.sentence + 1}`
     : (() => { const by = addressedBy(focus.req); return `${requirements[focus.req]}: ${by.length ? `sentence${by.length > 1 ? "s" : ""} ${by.map((i) => i + 1).join(", ")}` : "no sentence addresses it yet"}`; })();
 

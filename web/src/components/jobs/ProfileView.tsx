@@ -42,7 +42,7 @@ export function ProfileView() {
       <Panel area="a-list" title="Your CV" titleId="cv-title" className={foldCv ? "hidden!" : ""} actions={foldBtn("cv")}>
         <SampleLine />
         <div className="scroll flex flex-1 flex-col gap-4 p-4">
-          <p className="t-meta m-0" data-testid="profile-help">Every job is scored against this CV.<Help label="your CV">It is read in your browser, and you can replace or delete it any time.</Help></p>
+          <p className="t-meta m-0" data-testid="profile-help">Your CV<Help label="your CV">It is read in your browser, and you can replace or delete it any time.</Help></p>
           <Steps p={p} />
           {p && (
             <dl className="facts" aria-label="What we hold">
@@ -68,7 +68,7 @@ export function ProfileView() {
       </section>
       {foldAim && <RailTab area="a-details" label="Aim" onOpen={() => setUnfold({ ...unfold, aim: true })} />}
       <Panel area="a-details" title="Aim" titleId="aim-title" className={foldAim ? "hidden!" : ""} actions={foldBtn("aim")}>
-        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on.<Help label="Aim">It tilts which jobs rise to the top: the role you aim for, how far to stretch toward it, and how many jobs a day.</Help></p><Aim p={p} /><div className="flex flex-col gap-4 px-4 pb-4"><WhatYouWant /><Fold label="About you" summary="private, for eligibility checks"><AboutYou /></Fold><More label="More: taste"><Taste /></More></div></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">Aim<Help label="Aim">It tilts which jobs rise to the top: the role you aim for, how far to stretch toward it, and how many jobs a day.</Help></p><Aim p={p} /><div className="flex flex-col gap-4 px-4 pb-4"><WhatYouWant /><Fold label="About you" summary="private, for eligibility checks"><AboutYou /></Fold><More label="More: taste"><Taste /></More></div></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
   );
@@ -398,8 +398,8 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
           tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" },
             { id: "edit", label: "Edit source", disabled: sample || !editor }]} />
         {tab !== "edit" && <p className="t-meta m-0" role="status">
-          {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.`
-            : pdf.state === "paper" && showPdf ? (pdf.fresh ? (pages ? `${pages} page${pages === 1 ? "" : "s"}, compiled from your .tex.` : "") : "Your last compiled CV; compiling the current one.") : ""}
+          {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}`
+            : pdf.state === "paper" && showPdf ? (pdf.fresh ? (pages ? `${pages} page${pages === 1 ? "" : "s"}` : "") : "Updating…") : ""}
           {pdf.state === "error" && (sample ? <span>The sample has no PDF. Showing what we read.</span> : (
             // A dropped request said "No PDF: Failed to fetch Showing what we read." (final-live P1): plain words,
             // full stops, and the one action that helps.
@@ -445,7 +445,7 @@ function Bullets({ p }: { p: Profile }) {
   const sections = [...new Set(p.bullets.map((b) => b.section))];
   return (
     <div className="paper mx-auto max-w-[72ch]">
-      <p className="t-meta m-0">Read from your CV · {p.bullets.length} bullets. Each one is matched against job requirements on its own.</p>
+      <p className="t-meta m-0">{p.bullets.length} bullets<Help label="what we read">Read from your CV. Each bullet is matched against job requirements on its own.</Help></p>
       {sections.map((s) => (
         <section key={s} aria-labelledby={`sec-${s}`} className="mt-4">
           <h3 id={`sec-${s}`} className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>

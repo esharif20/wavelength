@@ -85,13 +85,13 @@ describe("CoverWriter", () => {
     fireEvent.change(handle, { target: { value: "1" } });
     expect(log).toHaveLength(0);
     expect(screen.getByText(/I would like to bring/)).toHaveStyle({ textDecoration: "line-through" });
-    expect(screen.getByText("Release to keep 1 sentence and rewrite from sentence 2")).toBeInTheDocument();
+    expect(screen.getByText("Rewrite from 2")).toBeInTheDocument();
     fireEvent.pointerUp(handle);
     expect(log).toEqual([[1, expect.objectContaining({ length: 1 })]]);
     // The kept sentence stays verbatim and the rest streams back in.
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Checked:/));
     expect(screen.getByTestId("cover-text").textContent).toMatch(/^I am applying for the Backend Engineer role at Acme\. At Beta/);
-    expect(screen.getByText("Pinned at sentence 2: a dial change rewrites from here")).toBeInTheDocument();
+    expect(screen.getByText("Pinned at 2")).toBeInTheDocument();
     // Released again where it already is, with the same dials: no new stream.
     fireEvent.change(handle, { target: { value: "1" } });
     fireEvent.pointerUp(handle);
@@ -146,7 +146,7 @@ describe("Requirement pins (Spaceship S2)", () => {
   it("pins a requirement beside the sentence that addresses it, solid only after the claim check passes", async () => {
     render(<Harness log={[]} />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Checked:/));
-    expect(pins()).toHaveTextContent("Covers 2 of 3");
+    expect(pins()).toHaveTextContent("Covers 2/3");
     expect(pin(/^Go services at scale/)).toHaveAttribute("data-state", "met");
     expect(pin(/^Go services at scale/)).toHaveAccessibleName(/sentence 2, checked against your CV/);
     expect(pin(/^Platform team experience/)).toHaveAttribute("data-state", "met");
@@ -162,7 +162,7 @@ describe("Requirement pins (Spaceship S2)", () => {
     }
     render(<CoverWriter source={noCheck()} dials={DEFAULT_DIALS} onDials={() => {}} onRestart={() => {}} />);
     await waitFor(() => expect(pin(/^Go services at scale/)).toHaveAttribute("data-state", "pending"));
-    expect(pins()).toHaveTextContent("Covers 0 of 1");
+    expect(pins()).toHaveTextContent("Covers 0/1");
   });
 
   it("unpins when the timeline is scrubbed back before the sentence", async () => {
@@ -170,7 +170,7 @@ describe("Requirement pins (Spaceship S2)", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Checked:/));
     fireEvent.change(screen.getByLabelText("Rewrite from sentence"), { target: { value: "1" } });
     expect(pin(/^Go services at scale/)).toHaveAttribute("data-state", "open");
-    expect(pins()).toHaveTextContent("Covers 0 of 3");
+    expect(pins()).toHaveTextContent("Covers 0/3");
   });
 });
 
@@ -181,7 +181,7 @@ describe("Focus rail (Spaceship S1)", () => {
   it("hovering a sentence lights the bullets it draws on and the requirements it addresses", async () => {
     render(<Harness log={[]} />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Checked:/));
-    expect(rail()).toHaveTextContent("Point at a sentence or a requirement");
+    expect(rail()).toHaveTextContent("Point at one");
     fireEvent.pointerOver(screen.getByText(/At Beta I built a Go service/));
     expect(rail()).toHaveTextContent("Sentence 2");
     const bullets = within(rail()).getByRole("list", { name: "Draws on" });
@@ -310,7 +310,7 @@ describe("Dwell prefetch (Spaceship batch 2b)", () => {
 describe("final-live P2 fixes", () => {
   it("says what the check found instead of a bare Done, and lists flagged sentences once when the page renders the note", async () => {
     render(<Harness log={[]} />);
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Checked: 1 sentence has nothing behind it in your CV or the ad."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Checked: 1 unbacked"));
     expect(screen.getByText(/Kubernetes migration/)).toHaveClass("cover-unsupported");
     cleanup();
     render(<CoverWriter source={mockCoverSource(DEFAULT_DIALS)} dials={DEFAULT_DIALS} onDials={() => {}} onRestart={() => {}}

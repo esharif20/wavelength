@@ -22,7 +22,7 @@ describe("What to learn next", () => {
     expect(rows[0].textContent).toContain("Kubernetes");
     expect(rows[0].textContent).toContain("Graduate Engineer a at Acme");
     expect(rows[1].textContent).toContain("1 job now over it would drop under");
-    expect(screen.getByText(/40 jobs from the last 30 days/)).toBeTruthy();
+    expect(screen.getByText(/40 jobs ·/)).toBeTruthy();
     // The top skill opens by default: its preview lists every gained job.
     expect(rows[0].getAttribute("aria-expanded")).toBe("true");
     expect(within(screen.getByRole("table", { name: /naming Kubernetes/ })).getAllByRole("row")).toHaveLength(5);

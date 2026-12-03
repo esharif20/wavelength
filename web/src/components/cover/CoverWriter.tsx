@@ -296,7 +296,7 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
               onChange={(e) => setDrag(Number(e.target.value))}
               onPointerUp={(e) => release(Number(e.currentTarget.value))}
               onKeyUp={(e) => { if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End" || e.key.startsWith("Page")) release(Number(e.currentTarget.value)); }} />
-            <span className="t-meta">{drag !== null && drag < total ? `Release to keep ${drag} sentence${drag === 1 ? "" : "s"} and rewrite from sentence ${drag + 1}` : pin !== null ? `Pinned at sentence ${pin + 1}: a dial change rewrites from here` : "Drag back to rewrite the note from a sentence"}</span>
+            <span className="t-meta">{drag !== null && drag < total ? `Rewrite from ${drag + 1}` : pin !== null ? `Pinned at ${pin + 1}` : ""}</span>
           </label>
         )}
         {empty ? <p className="t-meta" aria-live="off">{source && !error ? "Writing…" : "No note yet."}</p> : (
@@ -325,7 +325,7 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
               <button type="button" className="btn ghost t-tab" aria-label={`Undo the rewrite of sentence ${undo.index + 1}`} onClick={undoRewrite}>Undo</button>
             )}
             <span className="t-meta" aria-live="polite">
-              {rewrite ? `Rewriting sentence ${rewrite.index + 1} with the current dials…` : undo ? `Sentence ${undo.index + 1} rewritten and checked.` : "Only that sentence is rewritten, in the current tone."}
+              {rewrite ? `Rewriting ${rewrite.index + 1}…` : undo ? `${undo.index + 1} rewritten` : ""}
             </span>
           </div>
         )}
@@ -405,7 +405,7 @@ function RequirementPins({ pins, textKey, draws, requirements, children }: {
         <>
           <div className="flex items-baseline justify-between gap-2">
             <span className="t-label">Requirements</span>
-            <span className="t-meta" aria-live="polite">Covers {met} of {pins.length}</span>
+            <span className="t-meta" aria-live="polite">Covers {met}/{pins.length}</span>
           </div>
           <ul className="req-open m-0 flex list-none flex-wrap gap-1 p-0">{pins.filter((p) => p.sentence === undefined).map(chip)}</ul>
         </>
@@ -424,5 +424,5 @@ const empty0 = (s: CoverState) => !s.text.trim();
 export const sentenceClass = (p: SentenceProps) => `${p.selected ? "is-selected" : ""} ${p.rewriting ? "is-rewriting" : ""}`.trim() || undefined;
 
 /** What the finished note's check found, said plainly (final-live: a bare "Done" said nothing). */
-export const checkedLine = (flagged: number) => flagged === 0 ? "Checked: every sentence is backed by your CV or the ad."
-  : `Checked: ${flagged} sentence${flagged === 1 ? " has" : "s have"} nothing behind ${flagged === 1 ? "it" : "them"} in your CV or the ad.`;
+// Numbers, not sentences (owner, distill pass): "backed" means by the CV or the ad.
+export const checkedLine = (flagged: number) => flagged === 0 ? "Checked: all backed" : `Checked: ${flagged} unbacked`;
