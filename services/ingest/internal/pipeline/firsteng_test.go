@@ -60,3 +60,16 @@ func TestTitleWhitespaceCollapsed(t *testing.T) {
 		t.Fatalf("%+v", pub.msgs)
 	}
 }
+
+// JR-51: every job Event carries its role type for the matcher's filter.
+func TestEventCarriesRoleType(t *testing.T) {
+	pl, pub, _ := newPL()
+	process(t, pl, gh, false, ghPosting("6", "Graduate Software Engineer", "Body"), ghPosting("7", "Software Engineer", "Body"))
+	got := map[string]string{}
+	for _, m := range pub.msgs {
+		got[m.Title] = m.RoleType
+	}
+	if got["Graduate Software Engineer"] != "graduate" || got["Software Engineer"] != "unstated" {
+		t.Fatalf("%v", got)
+	}
+}

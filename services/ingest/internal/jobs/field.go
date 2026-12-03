@@ -17,3 +17,7 @@ const (
 
 // Field tags a job from its title, then its source category.
 func Field(title, category string) string { return jobclass.Field(title, category) }
+
+// RoleType tags a job internship, placement, graduate, junior, unstated or
+// experienced from its title and the level Seniority gave it (JR-51).
+func RoleType(title, seniority string) string { return jobclass.RoleType(title, seniority) }

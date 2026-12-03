@@ -25,6 +25,7 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 		Remote    string   `json:"remote"`
 		Sponsor   *bool    `json:"sponsor"`
 		Field     string   `json:"field"`
+		RoleType  string   `json:"role_type"`
 		Skills    []string `json:"skills"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
@@ -52,6 +53,7 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 	put("seniority", e.Seniority)
 	put("remote", e.Remote)
 	put("field", e.Field)
+	put("role_type", e.RoleType)
 	if e.Sponsor != nil {
 		put("sponsor", strconv.FormatBool(*e.Sponsor))
 	}
