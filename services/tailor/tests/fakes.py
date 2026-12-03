@@ -13,6 +13,7 @@ class MemStore:
     def __init__(self):
         self.docs: dict[str, dict] = {}
         self.calls: dict[str, int] = {}
+        self.months: dict[str, dict] = {}
 
     def get_profile(self, uid):
         return self.docs.get("profiles/" + uid)
@@ -53,11 +54,23 @@ class MemStore:
         if a and a.get("state") in from_states:
             a["state"] = to
 
-    def take_call(self, day, cap):
-        if self.calls.get(day, 0) >= cap:
-            return False
-        self.calls[day] = self.calls.get(day, 0) + 1
-        return True
+    def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
+        m = self.months.get(month_key, {"micro_usd": 0, "pending": {}})
+        if self.calls.get(day_key, 0) >= cap:
+            return "daily"
+        if m["micro_usd"] + worst > ceiling:
+            return "month"
+        self.calls[day_key] = self.calls.get(day_key, 0) + 1
+        self.months[month_key] = {"micro_usd": m["micro_usd"] + worst,
+                                  "pending": {**m["pending"], call_id: worst}}
+        return "ok"
+
+    def settle(self, month_key, call_id, actual):
+        m = self.months.get(month_key)
+        if not m or call_id not in m["pending"]:
+            return
+        worst = m["pending"].pop(call_id)
+        m["micro_usd"] += actual - worst
 
 
 class MemBlob:

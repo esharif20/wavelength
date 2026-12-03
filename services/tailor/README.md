@@ -13,7 +13,8 @@ Environment variables:
 | `VERTEX_LOCATION` | `eu` | Vertex endpoint (EU multi-region) |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Model used for every Gemini call |
 | `GEMINI_DAILY_CALLS` | `14` | Daily cap on Gemini calls for tailoring and `/parse` |
-| `COVER_DAILY_CALLS` | `16` | Separate daily cap for cover notes |
+| `COVER_DAILY_CALLS` | `16` | Separate daily cap for cover notes (deploy sets 40) |
+| `GEMINI_MONTHLY_MICRO_USD` | `5000000` | Monthly spend ceiling on every Gemini call, in micro-USD (USD 5, about GBP 4) |
 | `GEMINI_STREAM_THINKING` | `MINIMAL` | Thinking level for streamed notes |
 | `GEMINI_THINKING` | `LOW` | Thinking level |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `4096` | Output cap per call |
@@ -104,6 +105,15 @@ The worst single call is 8k input tokens plus the 4096-token output cap, which c
 - The cap is 14 calls a day ($0.126).
 - That covers 3 to 7 tailored jobs a day, plus CV uploads (one call each).
 - `/parse` counts against the same cap. When the cap is spent, `/parse` falls back to fields from the source alone, and tailorings fail with `reason: budget`.
+
+### The monthly ceiling
+
+Every Gemini call (tailoring, `/parse`, cover notes) also counts against one monthly ceiling of `GEMINI_MONTHLY_MICRO_USD`, USD 5 (about GBP 4) by default. The daily caps alone allow more than that (cover notes at 40 a day can reach about $4.70 a month on their own).
+
+- Before a call, one Firestore transaction counts the daily call and reserves the call's worst case on `usage/gemini_month_{YYYY-MM}.micro_usd`. The worst case is the prompt, system text and schema in UTF-8 bytes as input tokens (a token is at least a byte) plus the output cap. If the total would pass the ceiling the call is refused: tailorings fail with `reason: budget`, `/cover/stream` returns 429 `budget_exhausted`, `/parse` falls back to source fields.
+- After the call the reservation is settled to the actual cost from the response's usage metadata (thinking billed as output). Settling is keyed by a call id, so a retried settle adds nothing. A call that errors, or a stream closed before its usage arrived, keeps the worst case.
+- Prices live in `llm.PRICES` next to the default model, as micro-USD per token (the same number as USD per 1M tokens). A model missing from it is refused, so changing `GEMINI_MODEL` needs a price first.
+- A new month is a new document, so the ceiling resets at 00:00 UTC on the 1st.
 
 ### Live check
 

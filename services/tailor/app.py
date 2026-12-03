@@ -143,6 +143,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
         # The first event runs the cap check and the model's first token, so a spent cap or a
         # dead model is an HTTP error the api can map, not a half-open stream.
         first = next(events)
+    except deps.MonthlyBudgetExceeded:
+        return error(429, "budget_exhausted", "this month's model budget is spent")
     except deps.BudgetExceeded:
         return error(429, "budget", "the daily cover note budget is spent")
     except deps.LLMError:

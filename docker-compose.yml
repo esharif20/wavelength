@@ -83,7 +83,7 @@ services:
     profiles: [cv]
     build: {context: ., dockerfile: services/tailor/Dockerfile}
     environment: {<<: *gcp-env, LATEX_URL: "http://latex:8006", EMBEDDER_URL: "http://embedder:8001",
-      VERTEX_LOCATION: eu, GEMINI_MODEL: gemini-3.1-flash-lite, GEMINI_DAILY_CALLS: "14", COVER_DAILY_CALLS: "16"}
+      VERTEX_LOCATION: eu, GEMINI_MODEL: gemini-3.1-flash-lite, GEMINI_DAILY_CALLS: "14", COVER_DAILY_CALLS: "40", GEMINI_MONTHLY_MICRO_USD: "5000000"}
     ports: ["8005:8005"]
     networks: [default, texnet]
     mem_limit: 512m
