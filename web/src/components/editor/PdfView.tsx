@@ -20,8 +20,15 @@ const loadPdfJs = () => (lib ??= Promise.all([
 ]).then(([pdfjs, url, renderer]) => {
   pdfjs.GlobalWorkerOptions.workerSrc = url.default;
   pdfjs.GlobalWorkerOptions.rendererSrc = renderer.default;
-  return { pdfjs, worker: new pdfjs.PDFWorker() };
+  const worker = new pdfjs.PDFWorker();
+  // A worker that cannot start (no Worker support, a blocked script) rejects its ready promise with no reader;
+  // each getDocument on it fails and is handled where the paper is drawn.
+  worker.promise.catch(() => undefined);
+  return { pdfjs, worker };
 }));
+
+/** Starts loading PDF.js (and its workers) ahead of the first paper, e.g. as Profile opens. */
+export const preloadPdfJs = () => { void loadPdfJs().catch(() => { lib = null; }); };
 
 export const pdfjsRenderer: PageRenderer = async (pdf, into, width, signal) => {
   const { pdfjs, worker } = await loadPdfJs();

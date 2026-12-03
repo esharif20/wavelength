@@ -330,3 +330,63 @@ func TestTailoredPDFBytes(t *testing.T) {
 	x.json(x.do("GET", "/tailorings/ev..1/pdf", nil, "alice"), 400, nil)
 	x.json(x.do("GET", "/tailorings/ev-1/pdf", nil, ""), 401, nil)
 }
+
+func TestProfilePDFIsCachedPerSource(t *testing.T) {
+	x := newH(t)
+	x.json(x.do("POST", "/profile/cv", map[string]string{"tex": tex1}, "alice"), 200, nil)
+	// Nothing compiled yet: the client compiles.
+	x.json(x.do("GET", "/profile/cv/pdf/cached", nil, "alice"), 404, nil)
+	w := x.do("POST", "/profile/cv/pdf/fresh", nil, "alice")
+	if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "%PDF") || w.Header().Get("X-Cv-Pdf") != "fresh" {
+		t.Fatalf("fresh: %d %v", w.Code, w.Header())
+	}
+	n := len(x.latex.texts)
+	// The next open reads the cache and compiles nothing.
+	w = x.do("GET", "/profile/cv/pdf/cached", nil, "alice")
+	if w.Code != 200 || w.Header().Get("X-Cv-Pdf") != "fresh" || !strings.HasPrefix(w.Body.String(), "%PDF") {
+		t.Fatalf("cached: %d %v", w.Code, w.Header())
+	}
+	if !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "X-Cv-Pdf") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("headers: %v", w.Header())
+	}
+	if len(x.latex.texts) != n {
+		t.Fatal("a cached open compiled")
+	}
+	// A plain upload changes the source: the last paper is served as stale until a fresh compile.
+	x.json(x.do("POST", "/profile/cv", map[string]string{"tex": tex2}, "alice"), 200, nil)
+	if w := x.do("GET", "/profile/cv/pdf/cached", nil, "alice"); w.Code != 200 || w.Header().Get("X-Cv-Pdf") != "stale" {
+		t.Fatalf("after upload: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestSavingAVersionCachesItsPDF(t *testing.T) {
+	x := newH(t)
+	x.save(tex1, "")
+	// The compile runs after the reply; wait for it.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		w := x.do("GET", "/profile/cv/pdf/cached", nil, "alice")
+		if w.Code == 200 && w.Header().Get("X-Cv-Pdf") == "fresh" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("save did not cache the PDF: %d %v", w.Code, w.Header())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if w := x.do("DELETE", "/profile", nil, "alice"); w.Code != 204 {
+		t.Fatalf("%d", w.Code)
+	}
+	if _, _, err := x.e.Blob.Get(context.Background(), "private/alice/cv_pdf/latest.json"); err == nil {
+		t.Fatal("a cached CV PDF outlived DELETE /profile")
+	}
+}
+
+func TestCachedPDFRefusesStrangers(t *testing.T) {
+	x := newH(t)
+	for user, code := range map[string]int{"": 401, "eve": 403, "sbx:1": 403} {
+		if w := x.do("GET", "/profile/cv/pdf/cached", nil, user); w.Code != code {
+			t.Errorf("%q: %d, want %d", user, w.Code, code)
+		}
+	}
+}
