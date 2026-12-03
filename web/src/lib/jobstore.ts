@@ -6,7 +6,7 @@ import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
-import type { Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
@@ -113,6 +113,12 @@ export function createSampleStore(): JobsApi {
   let tex = SAMPLE_TEX;
   let facts: Facts = { ...NO_FACTS };
   // JR-59: phrases that fold jobs away, and skills the owner wants to learn.
+  // JR-70: two sample Gmail accounts, one with a dry-run count, so the panel can be seen without a backend.
+  let accounts: EmailAccount[] = [
+    { id: "acc-main", label: "Personal Gmail", created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), calendar: true,
+      dry_run: { received: 14, by_rules: 11, needs_model: 3, by_label: { applied: 6, assessment: 2, interview: 1, rejected: 2 }, since: new Date(Date.now() - 5 * 86400e3).toISOString(), latest_at: new Date(Date.now() - 3 * 3600e3).toISOString() } },
+    { id: "acc-uni", label: "University", created_at: new Date(Date.now() - 4 * 86400e3).toISOString(), last_received_at: null, calendar: false, dry_run: null },
+  ];
   let avoid: OwnSpoke[] = [];
   let learn: string[] = [];
   const avoidOf = (e: JobEvent) => { const hay = `${e.title} ${e.company?.name ?? ""} ${(e.requirements ?? []).join(" ")}`.toLowerCase(); return avoid.find((a) => a.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).every((w) => hay.includes(w.replace(/(ing|ers|er|s)$/, "")))); };
@@ -437,6 +443,26 @@ export function createSampleStore(): JobsApi {
       return { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length, removed_by_reason: by };
     },
     async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
+    async emailAccounts() { need(); return delay({ max: 3, accounts: clone(accounts) }); },
+    async addEmailAccount(label) {
+      need();
+      const l = label.trim();
+      if (!l) throw new ApiRequestError(400, "invalid", "Give the account a label.");
+      if (accounts.length >= 3) throw new ApiRequestError(409, "too_many_spokes", "Up to 3 Gmail accounts.");
+      const account: EmailAccount = { id: hex(8), label: l, created_at: new Date().toISOString(), last_received_at: null, calendar: accounts.length === 0, dry_run: null };
+      accounts = [...accounts, account];
+      return delay({ account: clone(account), token: hex(24) + hex(24) });
+    },
+    async editEmailAccount(id, b) {
+      need();
+      if (!accounts.some((x) => x.id === id)) throw new ApiRequestError(404, "not_found", "No such account.");
+      // One calendar writer: turning it on for one turns it off for the rest.
+      accounts = accounts.map((x) => (x.id === id ? { ...x, ...(b.label !== undefined ? { label: b.label } : {}), ...(b.calendar !== undefined ? { calendar: b.calendar } : {}) } : b.calendar ? { ...x, calendar: false } : x));
+      return delay(clone(accounts.find((x) => x.id === id)!));
+    },
+    async deleteEmailAccount(id) { need(); accounts = accounts.filter((x) => x.id !== id); return delay(undefined); },
+    async rotateEmailAccountToken(id) { need(); if (!accounts.some((x) => x.id === id)) throw new ApiRequestError(404, "not_found", "No such account."); return delay({ token: hex(24) + hex(24) }); },
+    async resetDryRun(id) { need(); accounts = accounts.map((x) => (x.id === id ? { ...x, dry_run: null } : x)); return delay(undefined); },
     async emailIngestToken() { need(); return delay({ token: hex(24) + hex(24) }); },
     async deleteEmailIngestToken() { need(); return delay(undefined); },
     async whatIf(skills) { need(); return delay(await mockWhatIf(skills), 300); },
