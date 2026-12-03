@@ -272,6 +272,10 @@ type Inbox struct {
 	// dots.ed; Dots are the profile's unsteered base against them (JR-49).
 	SpokeIDs []string       `json:"spoke_ids"`
 	Dots     *steer.SubDots `json:"dots,omitempty"`
+	// Mix is the profile's CV and target parts (with each item's
+	// dots.mix), so the client previews Stretch exactly (steer.Rebase);
+	// nil without a target role.
+	Mix *steer.MixDots `json:"mix,omitempty"`
 	Top      []InboxItem    `json:"top"`
 	Below    struct {
 		Count int         `json:"count"`
