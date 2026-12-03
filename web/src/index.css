@@ -789,3 +789,11 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .pipe-table tbody th { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
 .pipe-table tr.is-held { background: var(--route-tint); }
 .pipe-table tr.is-error { background: var(--fault-tint); }
+
+/* The Why column's rhythm: 20 px between blocks, 8 px inside them; the action row stays one line where it fits. */
+.why-flow { display: flex; flex-direction: column; gap: var(--s5); }
+.why-flow > * { margin: 0; }
+.why-flow > div, .why-flow > section { display: flex; flex-direction: column; gap: var(--s2); }
+.why-flow > .why-actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.why-flow > div:has(> .fold) { gap: 0; }
+.why-flow > div:has(> .fold) > .fold:last-child { border-bottom: var(--rule); }

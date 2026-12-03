@@ -36,7 +36,6 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const [stretch, setStretch] = useState(profile?.stretch ?? 0);
   const [skipping, setSkipping] = useState(false);
   const [fine, setFine] = useState(false);
-  const [maths, setMaths] = useState(false);
   useEffect(() => { if (profile) { setW(profile.weights); setStretch(profile.stretch); } }, [profile]);
   useEffect(() => setSkipping(false), [it?.event_id]);
 
@@ -63,7 +62,8 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
     <Panel area="a-details" title="Why" titleId="why-job-title">
       <div className="scroll flex flex-1 flex-col gap-4 p-4">
         {it ? (
-          <div key={it.event_id} className="swap-in flex flex-col gap-3">
+          <div key={it.event_id} className="why-flow swap-in">
+            <div>
             <p className="m-0 flex items-baseline gap-2" data-testid="match-label">
               <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
               {it.score >= it.threshold && <span className="t-meta">match for you</span>}
@@ -71,18 +71,21 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
               {reasons(it.contributions, own).slice(0, 2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
             </ul>
+            </div>
             <EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} />
             {matched && (
               <div className="flex flex-col gap-1">
                 <p className="t-meta m-0">Matches your interest: <strong>{matched}</strong></p>
                 {nearest.length > 0 && (
                   <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Requirements nearest ${matched}`}>
-                    {nearest.map((r) => <li key={r} className="t-meta bg-match-tint px-2 py-1" style={{ boxShadow: "inset 3px 0 0 var(--match)" }}>{r}</li>)}
+                    {nearest.map((r) => <li key={r} className="t-meta bg-match-tint px-2 py-1 text-match-text">{r}</li>)}
                   </ul>
                 )}
               </div>
             )}
-            {/* Two reasons up front; the rest and the evidence wait one click (spaceship-gap #4). */}
+            {/* Two reasons up front; the rest, the evidence and the maths wait one click each (spaceship-gap #4),
+                stacked as one ruled list of folds. */}
+            <div className="flex flex-col">
             {(reasons(it.contributions, own).length > 2 || evidence.length > 0) && (
               <Fold label="More reasons and evidence">
                 {reasons(it.contributions, own).length > 2 && (
@@ -100,8 +103,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                 )}
               </Fold>
             )}
-            <button type="button" className="linkbtn t-meta self-start" aria-expanded={maths} onClick={() => setMaths((v) => !v)}>{maths ? "Hide the maths" : "Show the maths"}</button>
-            {maths && (
+            <Fold label="The maths" summary={`${it.score.toFixed(2)} against a bar of ${it.threshold.toFixed(2)}`}>
               <div className="flex flex-col gap-3">
                 <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
                   <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
@@ -119,8 +121,9 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                   ))}
                 </ul>
               </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
+            </Fold>
+            </div>
+            <div className="why-actions">
               {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
               {kept && onApplied && state !== "applied" && state !== "interview" && <button type="button" className={`btn t-tab ${tailoring ? "show-phone" : ""}`} onClick={onApplied} disabled={busy}>Mark applied</button>}

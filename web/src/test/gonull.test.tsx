@@ -130,7 +130,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await heading("Today's radar");
     await asked("GET /inbox", "GET /activity", "GET /market", "GET /profile");
     await waitFor(() => expect(screen.getByRole("list", { name: "Why this score" })).toBeInTheDocument());
-    await click(screen.getByRole("button", { name: "Show the maths" }));
+    await click(screen.getByRole("button", { name: /^The maths/ }));
     expect(screen.getByRole("list", { name: "Score parts" })).toBeInTheDocument();
     for (const name of [/Below the line/, /Older, still open/, /^\+\d+ more/]) await click(screen.queryByRole("button", { name }));
     await click(screen.queryByRole("radio", { name: "Engineering view" }));
