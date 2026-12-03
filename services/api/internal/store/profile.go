@@ -307,6 +307,26 @@ type EmailAccount struct {
 	// DryRun counts what the rules made of mail posted with the dry-run
 	// header: nothing else is kept from those posts.
 	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`
+	// BoundAud is the OAuth client (the ID token's aud) of the one script
+	// copy the owner approved for a keyless account; empty until paired.
+	// Never sent to the page.
+	BoundAud string `firestore:"bound_aud,omitempty" json:"-"`
+	// PairedAt is when the owner approved that script.
+	PairedAt *time.Time `firestore:"paired_at,omitempty" json:"paired_at,omitempty"`
+	// Pairing is a script waiting for the owner to enter its code.
+	Pairing *Pairing `firestore:"pairing,omitempty" json:"pairing,omitempty"`
+	// PairAsks counts pair requests since PairWindow (at most 5 per 15 min).
+	PairAsks   int       `firestore:"pair_asks,omitempty" json:"-"`
+	PairWindow time.Time `firestore:"pair_window,omitempty" json:"-"`
+}
+
+// Pairing is a pending script: its aud and a hash of the code it logged.
+// The page sees only when it expires.
+type Pairing struct {
+	Aud       string    `firestore:"aud" json:"-"`
+	CodeHash  string    `firestore:"code_hash" json:"-"`
+	ExpiresAt time.Time `firestore:"expires_at" json:"expires_at"`
+	Tries     int       `firestore:"tries" json:"-"`
 }
 
 // MailCounts tallies recruiting mail by how it was (or would be) settled.

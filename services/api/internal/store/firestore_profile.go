@@ -31,8 +31,73 @@ func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (
 	return p, err
 }
 
-func (f Firestore) ProfileByEmailAddress(ctx context.Context, address string) (Profile, error) {
-	return f.profileByMember(ctx, "email_ingest_addresses", address)
+func (f Firestore) ProfilesByEmailAddress(ctx context.Context, address string) ([]Profile, error) {
+	if address == "" {
+		return nil, nil
+	}
+	docs, err := f.C.Collection("profiles").Where("email_ingest_addresses", "array-contains", address).Limit(2).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Profile, 0, len(docs))
+	for _, d := range docs {
+		var p Profile
+		if err := d.DataTo(&p); err != nil {
+			return nil, err
+		}
+		p.UID = d.Ref.ID
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// emailAddress is email_addresses/{address}: the one profile that may use it.
+type emailAddress struct {
+	UID string `firestore:"uid"`
+}
+
+func (f Firestore) ClaimEmailAddress(ctx context.Context, address, uid string) error {
+	ref := f.C.Collection("email_addresses").Doc(address)
+	return mapErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(ref)
+		if err == nil {
+			var a emailAddress
+			if err := snap.DataTo(&a); err != nil {
+				return err
+			}
+			if a.UID != uid {
+				return ErrExists
+			}
+			return nil
+		}
+		if status.Code(err) != codes.NotFound {
+			return err
+		}
+		return tx.Create(ref, emailAddress{UID: uid})
+	}))
+}
+
+func (f Firestore) ReleaseEmailAddress(ctx context.Context, address, uid string) error {
+	ref := f.C.Collection("email_addresses").Doc(address)
+	return mapErr(f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(ref)
+		if status.Code(err) == codes.NotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var a emailAddress
+		if err := snap.DataTo(&a); err != nil || a.UID != uid {
+			return err
+		}
+		return tx.Delete(ref)
+	}))
+}
+
+func (f Firestore) EmailAddressOwner(ctx context.Context, address string) (string, error) {
+	a, err := get[emailAddress](ctx, f.C.Collection("email_addresses").Doc(address))
+	return a.UID, err
 }
 
 // profileByMember is the one profile whose array field holds v.

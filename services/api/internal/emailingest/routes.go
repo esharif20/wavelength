@@ -76,7 +76,7 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		}
 		w.WriteHeader(204)
 	})
-	m.HandleFunc("POST /jobs/email", rt.email)
+	m.HandleFunc("POST /jobs/email", s.Script(rt.email))
 }
 
 // email takes one alert email's HTML as the raw body. It needs no sign-in:
@@ -125,7 +125,7 @@ func owner(s *httpapi.Server, w http.ResponseWriter, r *http.Request) (string, b
 	return "", false
 }
 
-var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400}
+var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "unavailable": 503}
 
 func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var ce *core.Error

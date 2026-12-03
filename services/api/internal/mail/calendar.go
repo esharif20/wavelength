@@ -138,10 +138,16 @@ type CalendarRoutes struct {
 	Accounts Accounts
 	Apps     Calendar
 	Now      func() time.Time
+	// Limit caps the script's calls (httpapi.Server.Script); nil: none.
+	Limit func(http.HandlerFunc) http.HandlerFunc
 }
 
 func (c *CalendarRoutes) Register(m *http.ServeMux) {
-	m.HandleFunc("GET /mail/calendar", func(w http.ResponseWriter, r *http.Request) {
+	limit := c.Limit
+	if limit == nil {
+		limit = func(h http.HandlerFunc) http.HandlerFunc { return h }
+	}
+	m.HandleFunc("GET /mail/calendar", limit(func(w http.ResponseWriter, r *http.Request) {
 		uid, acct, ok := c.writer(w, r)
 		if !ok {
 			return
@@ -156,8 +162,8 @@ func (c *CalendarRoutes) Register(m *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, CalendarView{Writer: true, Events: Pending(apps, acct, c.Now())})
-	})
-	m.HandleFunc("POST /mail/calendar/ack", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	m.HandleFunc("POST /mail/calendar/ack", limit(func(w http.ResponseWriter, r *http.Request) {
 		uid, acct, ok := c.writer(w, r)
 		if !ok {
 			return
@@ -192,7 +198,7 @@ func (c *CalendarRoutes) Register(m *http.ServeMux) {
 		}
 		slog.Info("mail calendar written", "account", acct, "kind", kind, "deleted", in.Deleted)
 		w.WriteHeader(204)
-	})
+	}))
 }
 
 // writer resolves the token; acct is "" when the account is not the

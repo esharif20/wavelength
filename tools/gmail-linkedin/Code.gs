@@ -176,8 +176,37 @@ function setup() {
   if (!props.getProperty('MAIL_MODE')) props.setProperty('MAIL_MODE', 'dry');
   var have = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'run'; });
   if (!have) ScriptApp.newTrigger('run').timeBased().everyMinutes(15).create();
-  Logger.log('wavelength: set up. Mail mode: %s', props.getProperty('MAIL_MODE'));
-  return run();
+  var cfg = config_();
+  if (cfg.token.length >= 40) {
+    Logger.log('wavelength: set up. Mail mode: %s', cfg.mailMode);
+    return run();
+  }
+  // Keyless: ask Wavelength to connect this copy. The owner types the code
+  // below in Connections; until then every call is refused. Only the code
+  // is logged, never the sign-in token.
+  return pair_(cfg);
+}
+
+/** Sends a new pair code with this script's Google sign-in; logs the code. */
+function pair_(cfg) {
+  checkConfig_(cfg);
+  var code = pairCode_();
+  var res = UrlFetchApp.fetch(cfg.api + '/email-ingest/pair', {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify({ code: code }),
+    headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
+  });
+  var st = res.getResponseCode();
+  if (st === 429) throw new Error('Too many pair requests: wait 15 minutes, then run setup again');
+  if (st === 401 || st === 403) throw new Error('Wavelength does not know this Gmail address: add it in Connections, then run setup again');
+  if (st !== 202) throw new Error('Pairing failed (HTTP ' + st + '): run setup again shortly');
+  Logger.log('Pair code %s: approve it in Wavelength (Connections) within 15 minutes', code);
+  return { pair: code };
+}
+
+/** Six digits from a random UUID (Apps Script has no other secure source). */
+function pairCode_() {
+  var hex = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+  return String(parseInt(hex, 16) % 1000000 + 1000000).slice(1);
 }
 
 /** The trigger's entry point: alerts, recruiting mail, then calendar events. */

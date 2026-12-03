@@ -31,6 +31,8 @@ var (
 	ErrAudience   = errors.New("googleid: wrong audience")
 	ErrExpired    = errors.New("googleid: expired")
 	ErrUnverified = errors.New("googleid: email not verified")
+	// ErrUnavailable: Google's keys could not be had; the caller says 503.
+	ErrUnavailable = errors.New("googleid: signing keys unavailable")
 )
 
 // GoogleCerts is where Google publishes its ID-token signing keys (JWKS).
@@ -43,22 +45,36 @@ const skew = 30 * time.Second
 type Claims struct {
 	Email   string
 	Subject string
+	// Audience is the token's aud: the OAuth client of the script's project.
+	Audience string
 }
 
-// Verifier checks tokens against Google's published keys. Audiences are
-// the OAuth client ids of the owner's script projects; with none, every
-// token is refused.
+// Verifier checks tokens against Google's published keys. Audiences is an
+// optional allowlist of OAuth client ids; empty, any non-empty aud passes
+// and the caller binds the one it approved (Claims.Audience).
 type Verifier struct {
 	Audiences []string
 	CertsURL  string // GoogleCerts when empty
 	HTTP      *http.Client
 	Now       func() time.Time
 
-	mu      sync.Mutex
-	keys    map[string]*rsa.PublicKey
-	until   time.Time // the keys' cache lifetime
-	fetched time.Time
+	mu       sync.Mutex
+	keys     map[string]*rsa.PublicKey
+	until    time.Time     // the keys' max-age
+	nextTry  time.Time     // no fetch before this (backoff, unknown-kid gate)
+	backoff  time.Duration // after a failed fetch
+	inflight chan struct{} // closed when the running fetch ends
 }
+
+// Key-cache tuning: keys are served this long past their max-age while
+// Google cannot be reached; failed fetches back off from minBackoff to
+// maxBackoff; an unknown kid refetches at most once per kidGate.
+const (
+	grace      = 24 * time.Hour
+	minBackoff = 5 * time.Second
+	maxBackoff = 5 * time.Minute
+	kidGate    = time.Minute
+)
 
 // Verify returns the token's claims, or an error wrapping one of the Err
 // values above.
@@ -75,7 +91,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, ErrMalformed
 	}
 	if head.Alg != "RS256" {
-		return Claims{}, fmt.Errorf("%w: alg %q", ErrSignature, head.Alg)
+		// Never echo alg: it is the caller's text.
+		return Claims{}, ErrSignature
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
@@ -105,7 +122,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 	if c.Iss != "https://accounts.google.com" && c.Iss != "accounts.google.com" {
 		return Claims{}, ErrIssuer
 	}
-	if !v.audienceOK(c.Aud) {
+	aud, ok := v.audience(c.Aud)
+	if !ok {
 		return Claims{}, ErrAudience
 	}
 	now := v.now()
@@ -117,26 +135,32 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 	if c.Email == "" || !verified {
 		return Claims{}, ErrUnverified
 	}
-	return Claims{Email: strings.ToLower(c.Email), Subject: c.Sub}, nil
+	return Claims{Email: strings.ToLower(c.Email), Subject: c.Sub, Audience: aud}, nil
 }
 
-// audienceOK accepts aud as a string or a list holding one configured id.
-func (v *Verifier) audienceOK(raw json.RawMessage) bool {
+// audience is the token's single aud (Google ID tokens carry one), if it is
+// non-empty and, when an allowlist is set, on it.
+func (v *Verifier) audience(raw json.RawMessage) (string, bool) {
 	var one string
-	var many []string
-	if json.Unmarshal(raw, &one) == nil {
-		many = []string{one}
-	} else if json.Unmarshal(raw, &many) != nil {
-		return false
+	if json.Unmarshal(raw, &one) != nil {
+		var many []string
+		if json.Unmarshal(raw, &many) != nil || len(many) != 1 {
+			return "", false
+		}
+		one = many[0]
 	}
-	for _, a := range many {
-		for _, want := range v.Audiences {
-			if a != "" && a == want {
-				return true
-			}
+	if one == "" {
+		return "", false
+	}
+	if len(v.Audiences) == 0 {
+		return one, true
+	}
+	for _, want := range v.Audiences {
+		if one == want {
+			return one, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func (v *Verifier) now() time.Time {
@@ -146,19 +170,60 @@ func (v *Verifier) now() time.Time {
 	return time.Now()
 }
 
-// key is the public key for kid. The key set is cached for its max-age; an
-// unknown kid refetches it at most once a minute (Google rotates keys).
+// key is the public key for kid. Keys are cached for their max-age and
+// served up to grace longer while a refresh fails. One fetch runs at a time,
+// outside the lock; others wait for it. Failures back off.
 func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	now := v.now()
-	if k, ok := v.keys[kid]; ok && now.Before(v.until) {
-		return k, nil
-	}
-	if v.keys == nil || now.After(v.until) || now.Sub(v.fetched) > time.Minute {
-		if err := v.fetch(ctx, now); err != nil {
-			return nil, err
+	for {
+		v.mu.Lock()
+		now := v.now()
+		k, have := v.keys[kid]
+		if have && now.Before(v.until) {
+			v.mu.Unlock()
+			return k, nil
 		}
+		if wait := v.inflight; wait != nil {
+			v.mu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, ErrUnavailable
+			}
+		}
+		if now.Before(v.nextTry) {
+			// No fetch now: serve last-good keys, or say why not.
+			defer v.mu.Unlock()
+			return v.fallback(kid, now)
+		}
+		done := make(chan struct{})
+		v.inflight = done
+		v.mu.Unlock()
+
+		keys, life, err := v.fetch(ctx)
+
+		v.mu.Lock()
+		now = v.now()
+		if err != nil {
+			v.backoff = min(max(2*v.backoff, minBackoff), maxBackoff)
+			v.nextTry = now.Add(v.backoff)
+		} else {
+			v.keys, v.until, v.backoff, v.nextTry = keys, now.Add(life), 0, now.Add(kidGate)
+		}
+		v.inflight = nil
+		close(done)
+		k, ok := v.fallback(kid, now)
+		v.mu.Unlock()
+		return k, ok
+	}
+}
+
+// fallback is kid's key within the grace period; ErrSignature for a kid
+// the current key set lacks; ErrUnavailable when there are no usable keys.
+// Called with v.mu held.
+func (v *Verifier) fallback(kid string, now time.Time) (*rsa.PublicKey, error) {
+	if v.keys == nil || now.After(v.until.Add(grace)) {
+		return nil, ErrUnavailable
 	}
 	if k, ok := v.keys[kid]; ok {
 		return k, nil
@@ -168,7 +233,7 @@ func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) 
 
 var maxAge = regexp.MustCompile(`max-age=(\d+)`)
 
-func (v *Verifier) fetch(ctx context.Context, now time.Time) error {
+func (v *Verifier) fetch(ctx context.Context) (map[string]*rsa.PublicKey, time.Duration, error) {
 	url := v.CertsURL
 	if url == "" {
 		url = GoogleCerts
@@ -179,15 +244,15 @@ func (v *Verifier) fetch(ctx context.Context, now time.Time) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	res, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("googleid: fetch keys: %w", err)
+		return nil, 0, fmt.Errorf("googleid: fetch keys: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return fmt.Errorf("googleid: fetch keys: HTTP %d", res.StatusCode)
+		return nil, 0, fmt.Errorf("googleid: fetch keys: HTTP %d", res.StatusCode)
 	}
 	var set struct {
 		Keys []struct {
@@ -195,7 +260,7 @@ func (v *Verifier) fetch(ctx context.Context, now time.Time) error {
 		} `json:"keys"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&set); err != nil {
-		return fmt.Errorf("googleid: keys: %w", err)
+		return nil, 0, fmt.Errorf("googleid: keys: %w", err)
 	}
 	keys := map[string]*rsa.PublicKey{}
 	for _, k := range set.Keys {
@@ -209,14 +274,16 @@ func (v *Verifier) fetch(ctx context.Context, now time.Time) error {
 		}
 		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
 	}
+	if len(keys) == 0 {
+		return nil, 0, errors.New("googleid: no RSA keys")
+	}
 	life := time.Hour
 	if m := maxAge.FindStringSubmatch(res.Header.Get("Cache-Control")); m != nil {
 		if s, err := strconv.Atoi(m[1]); err == nil {
 			life = time.Duration(s) * time.Second
 		}
 	}
-	v.keys, v.until, v.fetched = keys, now.Add(life), now
-	return nil
+	return keys, life, nil
 }
 
 func decodePart(s string, v any) error {

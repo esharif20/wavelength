@@ -22,15 +22,53 @@ func (m *Mem) ProfileByEmailIngestToken(_ context.Context, hash string) (Profile
 	}, hash)
 }
 
-func (m *Mem) ProfileByEmailAddress(_ context.Context, address string) (Profile, error) {
-	return m.profileBy(func(p Profile) string {
+func (m *Mem) ProfilesByEmailAddress(_ context.Context, address string) ([]Profile, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	var out []Profile
+	for uid, p := range m.profs {
 		for _, a := range p.EmailIngestAddresses {
-			if a == address {
-				return a
+			if address != "" && a == address && len(out) < 2 {
+				q := cp(p)
+				q.UID = uid
+				out = append(out, q)
 			}
 		}
-		return ""
-	}, address)
+	}
+	return out, nil
+}
+
+func (m *Mem) ClaimEmailAddress(_ context.Context, address, uid string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	if m.addrs == nil {
+		m.addrs = map[string]string{}
+	}
+	if owner, ok := m.addrs[address]; ok && owner != uid {
+		return ErrExists
+	}
+	m.addrs[address] = uid
+	return nil
+}
+
+func (m *Mem) ReleaseEmailAddress(_ context.Context, address, uid string) error {
+	defer m.lock()()
+	if m.addrs[address] == uid {
+		delete(m.addrs, address)
+	}
+	return nil
+}
+
+func (m *Mem) EmailAddressOwner(_ context.Context, address string) (string, error) {
+	defer m.lock()()
+	if owner, ok := m.addrs[address]; ok {
+		return owner, nil
+	}
+	return "", ErrNotFound
 }
 
 func (m *Mem) AlertOwners(_ context.Context) ([]Profile, error) {

@@ -265,6 +265,23 @@ func (s *Server) subFor(w http.ResponseWriter, r *http.Request, sandboxOK bool) 
 }
 
 // wake is public, so it is throttled twice: each client once a minute, and
+// ScriptLimit is the cap on the Gmail script routes per client address
+// (/jobs/email, /mail/*, /email-ingest/pair): they take no sign-in, so a
+// flood of bad credentials stops here before any key or Firestore work.
+// Apps Script calls leave from Google's shared addresses, so it is loose.
+const ScriptLimit = 300
+
+// Script wraps a Gmail script route in ScriptLimit per minute per client.
+func (s *Server) Script(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Limits != nil && !s.Limits.Allow("script:"+auth.ClientKey(r), ScriptLimit, time.Minute) {
+			fail(w, "rate_limited", "too many requests; try again in a minute")
+			return
+		}
+		h(w, r)
+	}
+}
+
 // the pings themselves at most once a minute overall (services woken a
 // moment ago are still warm, so a second ping would only cost money).
 func (s *Server) wake(w http.ResponseWriter, r *http.Request) {

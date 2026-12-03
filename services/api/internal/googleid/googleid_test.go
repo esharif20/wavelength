@@ -135,11 +135,117 @@ func TestKeysAreCached(t *testing.T) {
 	}
 }
 
-func TestNoAudienceConfiguredRefusesAll(t *testing.T) {
+func TestNoAllowlistAcceptsAnyAudienceAndReturnsIt(t *testing.T) {
 	is := newIssuer(t)
 	v := is.verifier()
 	v.Audiences = nil
-	if _, err := v.Verify(context.Background(), sign(is.key, "k1", "RS256", claims(nil))); !errors.Is(err, googleid.ErrAudience) {
+	c, err := v.Verify(context.Background(), sign(is.key, "k1", "RS256", claims(func(c map[string]any) { c["aud"] = "copy-42.apps.googleusercontent.com" })))
+	if err != nil || c.Audience != "copy-42.apps.googleusercontent.com" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	// An empty or missing aud is still refused.
+	for _, a := range []any{"", nil} {
+		if _, err := v.Verify(context.Background(), sign(is.key, "k1", "RS256", claims(func(c map[string]any) { c["aud"] = a }))); !errors.Is(err, googleid.ErrAudience) {
+			t.Fatalf("aud %v: %v", a, err)
+		}
+	}
+	// With an allowlist, only its ids pass.
+	v.Audiences = []string{aud}
+	if _, err := v.Verify(context.Background(), sign(is.key, "k1", "RS256", claims(func(c map[string]any) { c["aud"] = "copy-42.apps.googleusercontent.com" }))); !errors.Is(err, googleid.ErrAudience) {
 		t.Fatal(err)
+	}
+}
+
+func TestAttackerAlgIsNotInTheError(t *testing.T) {
+	is := newIssuer(t)
+	alg := strings.Repeat("A", 500)
+	_, err := is.verifier().Verify(context.Background(), sign(is.key, "k1", alg, claims(nil)))
+	if !errors.Is(err, googleid.ErrSignature) || strings.Contains(err.Error(), "AAAA") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// flaky serves the key set, or fails while down is set; it counts fetches.
+type flaky struct {
+	is    *issuer
+	down  bool
+	hits  int
+	srv   *httptest.Server
+	delay time.Duration
+}
+
+func newFlaky(t *testing.T) *flaky {
+	f := &flaky{is: newIssuer(t)}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.hits++
+		time.Sleep(f.delay)
+		if f.down {
+			w.WriteHeader(500)
+			return
+		}
+		b64 := func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+		w.Header().Set("Cache-Control", "max-age=60")
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{"kty": "RSA", "kid": "k1", "n": b64(f.is.key.N.Bytes()), "e": b64(big.NewInt(int64(f.is.key.E)).Bytes())}}})
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func TestKeysDownIsUnavailableAndBacksOff(t *testing.T) {
+	f := newFlaky(t)
+	f.down = true
+	clock := now
+	v := &googleid.Verifier{CertsURL: f.srv.URL, HTTP: f.srv.Client(), Now: func() time.Time { return clock }}
+	tok := sign(f.is.key, "k1", "RS256", claims(nil))
+	for range 5 {
+		if _, err := v.Verify(context.Background(), tok); !errors.Is(err, googleid.ErrUnavailable) {
+			t.Fatalf("keys down: %v", err)
+		}
+	}
+	if f.hits != 1 {
+		t.Fatalf("no backoff: %d fetches", f.hits)
+	}
+	f.down = false
+	clock = clock.Add(10 * time.Minute)
+	if _, err := v.Verify(context.Background(), tok); err != nil {
+		t.Fatalf("after backoff: %v", err)
+	}
+}
+
+func TestLastGoodKeysServeWhileGoogleIsDown(t *testing.T) {
+	f := newFlaky(t)
+	clock := now
+	v := &googleid.Verifier{CertsURL: f.srv.URL, HTTP: f.srv.Client(), Now: func() time.Time { return clock }}
+	mk := func() string {
+		return sign(f.is.key, "k1", "RS256", claims(func(c map[string]any) {
+			c["iat"], c["exp"] = clock.Add(-time.Minute).Unix(), clock.Add(time.Hour).Unix()
+		}))
+	}
+	if _, err := v.Verify(context.Background(), mk()); err != nil {
+		t.Fatal(err)
+	}
+	f.down = true
+	clock = clock.Add(2 * time.Hour) // past max-age, inside the grace period
+	if _, err := v.Verify(context.Background(), mk()); err != nil {
+		t.Fatalf("last-good keys not served: %v", err)
+	}
+}
+
+func TestConcurrentCallsShareOneFetch(t *testing.T) {
+	f := newFlaky(t)
+	f.delay = 50 * time.Millisecond
+	v := &googleid.Verifier{CertsURL: f.srv.URL, HTTP: f.srv.Client(), Now: func() time.Time { return now }}
+	tok := sign(f.is.key, "k1", "RS256", claims(nil))
+	done := make(chan error, 8)
+	for range 8 {
+		go func() { _, err := v.Verify(context.Background(), tok); done <- err }()
+	}
+	for range 8 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.hits != 1 {
+		t.Fatalf("%d fetches", f.hits)
 	}
 }
