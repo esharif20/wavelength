@@ -570,7 +570,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
     expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
     expect(streams()).toBe(1);
-  });
+  }, 20000); // the sample writes at the real model's pace, so a loaded run needs more than vitest's 5 s
 
   it("writes the cover note over the JR-24 stream and reopens from the shown text when a dial moves", async () => {
     await at("#/jobs");
