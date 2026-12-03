@@ -324,9 +324,18 @@ type Store interface {
 	ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error)
 	// ProfileByEmailIngestToken finds the profile whose email_ingest_token_hash is hash.
 	ProfileByEmailIngestToken(ctx context.Context, hash string) (Profile, error)
-	// ProfileByEmailAddress finds the profile with a keyless Gmail account
-	// at address (lower case).
-	ProfileByEmailAddress(ctx context.Context, address string) (Profile, error)
+	// ProfilesByEmailAddress lists up to two profiles with a keyless Gmail
+	// account at address (lower case): more than one is refused by callers.
+	ProfilesByEmailAddress(ctx context.Context, address string) ([]Profile, error)
+	// ClaimEmailAddress makes uid the one owner of address
+	// (email_addresses/{address}), in a transaction: ErrExists when another
+	// uid holds it; a no-op when uid already does.
+	ClaimEmailAddress(ctx context.Context, address, uid string) error
+	// ReleaseEmailAddress drops uid's claim on address; another uid's claim
+	// is left alone.
+	ReleaseEmailAddress(ctx context.Context, address, uid string) error
+	// EmailAddressOwner is the uid holding address; ErrNotFound when none.
+	EmailAddressOwner(ctx context.Context, address string) (string, error)
 	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by.
 	// With a name, a watch creates a company ingest never seeded (name,
 	// watched_by, watched_at); an existing company keeps its own fields.

@@ -10,8 +10,8 @@ const source = readFileSync(new URL("./Code.gs", import.meta.url), "utf8");
 const TOKEN = "t".repeat(43);
 const b64 = (s) => Buffer.from(s).toString("base64url");
 
-function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [], retry = [], idToken = "" } = {}) {
-  const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [], acks: [], calendars: [], deleted: [], all: [] };
+function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules","label":"applied"}', source: src = source, calendar = { writer: false, events: [] }, events = [], retry = [], idToken = "", pairStatus = 202 } = {}) {
+  const calls = { fetch: [], modify: [], logs: [], queries: [], created: [], triggers: [], acks: [], calendars: [], deleted: [], all: [], pairs: [] };
   const mkEvent = (title, start, end, o) => {
     const ev = { id: "cal" + (events.length + 1), title, start, end, description: o?.description, tags: {}, reminders: [] };
     ev.getId = () => ev.id;
@@ -61,6 +61,7 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
         calls.all.push({ url, headers: { ...(o.headers || {}) } });
         if (url.endsWith("/mail/calendar")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify(calendar) };
         if (url.endsWith("/mail/retry")) return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ message_ids: retry }) };
+        if (url.endsWith("/email-ingest/pair")) { calls.pairs.push(JSON.parse(o.payload)); return { getResponseCode: () => pairStatus, getContentText: () => '{"expires_at":"2026-12-03T10:15:00Z"}' }; }
         if (url.endsWith("/mail/calendar/ack")) { calls.acks.push(JSON.parse(o.payload)); return { getResponseCode: () => 204, getContentText: () => "" }; }
         calls.fetch.push({ url, o, body: JSON.parse(o.payload) });
         return { getResponseCode: () => status, getContentText: () => answer };
@@ -72,6 +73,7 @@ function load({ props = {}, mail = {}, status = 200, answer = '{"settled":"rules
     },
     Utilities: {
       base64DecodeWebSafe: (s) => Buffer.from(s, "base64url"),
+      getUuid: () => "9f1c2b7e-0d4a-4c3e-8b1f-6a2d5e7c9b10",
       newBlob: (b) => ({ getDataAsString: () => Buffer.from(b).toString("utf8") }),
     },
     Logger: { log: (f, ...a) => calls.logs.push(a.reduce((s, x) => s.replace("%s", String(x)), f)) },
@@ -249,13 +251,34 @@ test("keyless: every call sends the Google ID token as Bearer and no token heade
   assert.ok(!calls.logs.join("\n").includes(ID), "the ID token is never logged");
 });
 
-test("keyless setup: Run, Allow; no token is asked for or stored", () => {
+test("keyless setup asks to pair: logs only a 6-digit code and sends it with the ID token", () => {
   const { ctx, calls, store } = load({ props: {}, mail: { a: mail.a }, idToken: ID });
   ctx.setup();
   assert.equal(store.WAVELENGTH_TOKEN, undefined);
   assert.equal(store.MAIL_MODE, "dry");
   assert.deepEqual(calls.triggers, ["run/15"]);
+  assert.equal(calls.pairs.length, 1);
+  const code = calls.pairs[0].code;
+  assert.match(code, /^[0-9]{6}$/);
+  assert.deepEqual(calls.logs, ["Pair code " + code + ": approve it in Wavelength (Connections) within 15 minutes"]);
+  // Only the pair request: nothing is read or sent before the owner approves.
+  assert.equal(calls.all.length, 1);
+  assert.match(calls.all[0].url, /\/email-ingest\/pair$/);
   assert.equal(calls.all[0].headers.Authorization, "Bearer " + ID);
+  assert.equal(calls.all[0].headers["X-Wavelength-Token"], undefined);
+  assert.equal(calls.queries.length, 0);
+});
+
+test("pair refused: setup says to add the address in Connections first", () => {
+  assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 401 }).ctx.setup(), /Connections/);
+  assert.throws(() => load({ props: {}, idToken: ID, pairStatus: 429 }).ctx.setup(), /15 minutes/);
+});
+
+test("a token setup still runs at once and does not pair", () => {
+  const { ctx, calls } = load({ props: { ...props }, mail: { a: mail.a }, idToken: ID });
+  ctx.setup();
+  assert.equal(calls.pairs.length, 0);
+  assert.ok(calls.all.length > 0);
 });
 
 test("a script set up with a token keeps sending it (fallback for one release)", () => {

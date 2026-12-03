@@ -20,6 +20,8 @@ type Mem struct {
 	evs   map[string]Event
 	runs  map[string]Run
 	profs map[string]Profile
+	// addrs is email_addresses: Gmail address -> the uid that claimed it.
+	addrs map[string]string
 	apps  map[string]Application
 	// companies maps company id to the uids watching it.
 	companies    map[string]map[string]bool

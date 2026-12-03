@@ -44,20 +44,26 @@ Script Property `MAIL_MODE`:
    account's Gmail address (and a label if you like).
 2. Open the "Make a copy" link while signed in to that Gmail account.
 3. Open setup: select `setup` and press Run, then Allow. `setup` sets
-   `MAIL_MODE` to `dry`, makes the 15-minute trigger and runs once.
+   `MAIL_MODE` to `dry`, makes the 15-minute trigger and logs one line:
+   `Pair code 482193: approve it in Wavelength (Connections) within 15 minutes`.
+4. Back in Connections the account says a script wants to connect. Type the
+   code from the log there. Until you do, every call from the script is
+   refused.
 
 There is no key to copy. Each call sends the script's Google ID token
 (`ScriptApp.getIdentityToken()`, as `Authorization: Bearer`). The api checks
-Google's signature, that it was made for this script's OAuth client, that it
-has not expired and that its email is verified, then matches the email to the
-address you typed in step 1. A token for any other address is refused, so
-deleting an account in Connections stops that copy at once.
+Google's signature, the issuer, that it has not expired and that its email is
+verified and matches the address you typed in step 1 (on exactly one
+profile). The token's `aud` is the OAuth client of that copy's Cloud project,
+and every copy has its own. Step 4 binds that `aud` to the account, so only
+the copy you approved works, not another script signed in to the same Gmail.
+Running setup again in another copy and approving its code moves the account
+to that copy. The code is stored only as a hash, lasts 15 minutes and allows
+five wrong tries; a script may ask five times in 15 minutes. Deleting an
+account in Connections stops its copy at once and frees the address.
 
-The owner of the shared project sets `DEFAULT_API` once before sharing, and
-links every copy to the same Google Cloud project (Project Settings > Google
-Cloud Platform project), whose OAuth client id is in the api's
-`MAIL_SCRIPT_CLIENT_IDS`. A copy on its own default project has a different
-client id, and its calls are refused until it is linked or that id is added.
+No Cloud project needs linking. The api's `MAIL_SCRIPT_CLIENT_IDS` is an
+optional extra allowlist of `aud` values; unset, any copy may ask to pair.
 
 A script set up before keyless setup keeps its `WAVELENGTH_TOKEN` and keeps
 working for one release; delete that property to switch it to keyless.

@@ -228,14 +228,12 @@ func main() {
 		// Captured ATS links are read through public APIs only (JR-45).
 		Capture: capture.NewClient()}
 	idx.Drop = svc.SandboxExpired
-	// Keyless Gmail scripts send ScriptApp.getIdentityToken() as Bearer; its
-	// aud is the OAuth client id of the script's Cloud project (one id per
-	// project, comma-separated). Unset: only token-header scripts work.
-	if ids := splitList(os.Getenv("MAIL_SCRIPT_CLIENT_IDS")); len(ids) > 0 {
-		svc.IDTokens = &googleid.Verifier{Audiences: ids, HTTP: &http.Client{Timeout: 10 * time.Second}}
-	} else {
-		slog.Info("MAIL_SCRIPT_CLIENT_IDS unset: keyless Gmail scripts are refused")
-	}
+	// Keyless Gmail scripts send ScriptApp.getIdentityToken() as Bearer.
+	// Each copy's aud differs, so the owner approves one by its pair code
+	// and that aud is bound to the account. MAIL_SCRIPT_CLIENT_IDS is an
+	// optional extra allowlist of auds (comma-separated); unset, any aud
+	// may ask to pair.
+	svc.IDTokens = &googleid.Verifier{Audiences: splitList(os.Getenv("MAIL_SCRIPT_CLIENT_IDS")), HTTP: &http.Client{Timeout: 10 * time.Second}}
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
 	if tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {

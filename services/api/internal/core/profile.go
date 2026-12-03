@@ -597,6 +597,12 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 			return err
 		}
 	}
+	// Its Gmail addresses are free for whoever proves them next.
+	for _, a := range p.EmailIngestAddresses {
+		if err := s.Store.ReleaseEmailAddress(ctx, a, uid); err != nil {
+			return err
+		}
+	}
 	s.forgetBullets(uid)
 	if err := s.Store.DeleteProfile(ctx, uid); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err

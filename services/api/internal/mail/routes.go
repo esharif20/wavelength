@@ -26,6 +26,10 @@ type Publisher interface {
 type Accounts interface {
 	EmailAccounts(ctx context.Context, uid string) ([]store.EmailAccount, error)
 	AddEmailAccount(ctx context.Context, uid, label, address string) (store.EmailAccount, string, error)
+	// PairEmailScript is a keyless script asking to connect with a code it
+	// logged; ApproveEmailPair is the owner entering that code.
+	PairEmailScript(ctx context.Context, authorization, code string) (time.Time, error)
+	ApproveEmailPair(ctx context.Context, uid, id, code string) (store.EmailAccount, error)
 	RotateEmailAccount(ctx context.Context, uid, id string) (string, error)
 	EditEmailAccount(ctx context.Context, uid, id string, e core.EmailAccountEdit) (store.EmailAccount, error)
 	DeleteEmailAccount(ctx context.Context, uid, id string) error
@@ -156,9 +160,45 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 		}
 		w.WriteHeader(204)
 	})
-	m.HandleFunc("POST /mail/events", rt.events)
+	// A keyless script's setup: its Google ID token and the code it logged.
+	m.HandleFunc("POST /email-ingest/pair", s.Script(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Code string `json:"code"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			fail(w, 400, "invalid", err.Error())
+			return
+		}
+		exp, err := rt.Accounts.PairEmailScript(r.Context(), r.Header.Get("Authorization"), in.Code)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 202, map[string]time.Time{"expires_at": exp})
+	}))
+	// The owner enters the code the script logged; a match connects it.
+	m.HandleFunc("POST /email-ingest/accounts/{id}/pair", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := owner(identify, w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Code string `json:"code"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			fail(w, 400, "invalid", err.Error())
+			return
+		}
+		a, err := rt.Accounts.ApproveEmailPair(r.Context(), uid, r.PathValue("id"), in.Code)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, a)
+	})
+	m.HandleFunc("POST /mail/events", s.Script(rt.events))
 	if rt.Calendar != nil {
-		(&CalendarRoutes{Accounts: rt.Accounts, Apps: rt.Calendar, Now: rt.now}).Register(m)
+		(&CalendarRoutes{Accounts: rt.Accounts, Apps: rt.Calendar, Now: rt.now, Limit: s.Script}).Register(m)
 	}
 	if rt.Consumer == nil {
 		return
@@ -167,7 +207,7 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 	// The account's script asks which mails to send again: those the model
 	// could not read yet (budget spent or a failed call). Nothing of the
 	// mail was kept, so only the script, reading Gmail, can resend it.
-	m.HandleFunc("GET /mail/retry", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /mail/retry", s.Script(func(w http.ResponseWriter, r *http.Request) {
 		uid, acct, err := rt.Accounts.EmailIngestCaller(r.Context(), r.Header.Get("Authorization"), r.Header.Get(TokenHeader))
 		if err != nil {
 			writeErr(w, r, err)
@@ -185,7 +225,7 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 			}
 		}
 		writeJSON(w, 200, map[string][]string{"message_ids": ids})
-	})
+	}))
 	m.HandleFunc("GET /mail/proposals", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := owner(identify, w, r)
 		if !ok {
@@ -468,7 +508,7 @@ func owner(identify func(*http.Request) (auth.Identity, error), w http.ResponseW
 	return "", false
 }
 
-var statusOf = map[string]int{"conflict": 409, "not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "limit": 409}
+var statusOf = map[string]int{"conflict": 409, "not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "limit": 409, "rate_limited": 429, "unavailable": 503}
 
 func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var ce *core.Error

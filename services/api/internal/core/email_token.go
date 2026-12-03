@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
@@ -10,10 +11,13 @@ import (
 	"fmt"
 	"log/slog"
 	netmail "net/mail"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
@@ -53,17 +57,20 @@ func (s *Service) EmailAccounts(ctx context.Context, uid string) ([]store.EmailA
 func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address string) (store.EmailAccount, string, error) {
 	var acct store.EmailAccount
 	var token string
+	had := false // the address was already this profile's: keep its claim
 	addr, err := cleanAddress(address)
 	if err != nil {
 		return acct, "", err
 	}
 	if addr != "" {
-		// One address, one owner: otherwise a verified token could name two
-		// profiles. Checked again inside the edit for this profile.
-		other, err := s.Store.ProfileByEmailAddress(ctx, addr)
-		if err == nil && other.UID != uid {
+		// One address, one owner: email_addresses/{addr} is taken in a
+		// transaction, so two profiles cannot both add it.
+		if p, err := s.Store.GetProfile(ctx, uid); err == nil && slices.Contains(p.EmailIngestAddresses, addr) {
+			return acct, "", errf("conflict", "%s is already connected", addr)
+		}
+		if err := s.Store.ClaimEmailAddress(ctx, addr, uid); errors.Is(err, store.ErrExists) {
 			return acct, "", errf("conflict", "that Gmail address is connected to another profile")
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		} else if err != nil {
 			return acct, "", err
 		}
 	}
@@ -77,6 +84,7 @@ func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address strin
 		}
 		for _, a := range p.EmailAccounts {
 			if addr != "" && a.Address == addr {
+				had = true
 				return errf("conflict", "%s is already connected", addr)
 			}
 		}
@@ -94,6 +102,10 @@ func (s *Service) AddEmailAccount(ctx context.Context, uid, label, address strin
 		p.EmailAccounts = append(p.EmailAccounts, acct)
 		return nil
 	})
+	if err != nil && addr != "" && !had {
+		// The address was not this profile's before: give the claim back.
+		_ = s.Store.ReleaseEmailAddress(ctx, addr, uid)
+	}
 	return acct, token, err
 }
 
@@ -254,35 +266,190 @@ func (s *Service) EmailIngestAccount(ctx context.Context, token string) (uid, ac
 
 // EmailIngestCaller names the owner and account behind a script's request:
 // a Google ID token sent as "Authorization: Bearer" (keyless accounts), or
-// else the X-Wavelength-Token header (token accounts, the fallback).
+// else the X-Wavelength-Token header (token accounts, the fallback). A
+// keyless account answers only to the script copy the owner approved: the
+// token's email is its address and its aud the bound one.
 func (s *Service) EmailIngestCaller(ctx context.Context, authorization, token string) (uid, accountID string, err error) {
 	raw, bearer := strings.CutPrefix(authorization, "Bearer ")
 	if !bearer {
 		return s.EmailIngestAccount(ctx, token)
 	}
-	refused := errf("unauthenticated", "bad Google ID token")
-	if s.IDTokens == nil {
-		return "", "", refused
-	}
-	c, err := s.IDTokens.Verify(ctx, strings.TrimSpace(raw))
-	if err != nil {
-		// The reason only (a sentinel), never the token.
-		slog.Info("mail id token refused", "reason", err.Error())
-		return "", "", refused
-	}
-	p, err := s.Store.ProfileByEmailAddress(ctx, c.Email)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
-		return "", "", refused
-	}
+	c, err := s.verifyScript(ctx, raw)
 	if err != nil {
 		return "", "", err
 	}
-	for _, a := range p.EmailAccounts {
-		if a.Address != "" && a.Address == c.Email {
-			return p.UID, a.ID, s.markReceived(ctx, p.UID, a)
+	p, a, err := s.scriptAccount(ctx, c)
+	if err != nil {
+		return "", "", err
+	}
+	if a.BoundAud == "" || subtle.ConstantTimeCompare([]byte(a.BoundAud), []byte(c.Audience)) != 1 {
+		return "", "", errScriptRefused
+	}
+	return p.UID, a.ID, s.markReceived(ctx, p.UID, *a)
+}
+
+var errScriptRefused = errf("unauthenticated", "this script is not connected: run setup and approve its code in Connections")
+
+// PairWindow is how long a script's pair code waits for the owner, and the
+// span its address may ask PairAsksMax times in.
+const (
+	PairWindow  = 15 * time.Minute
+	PairAsksMax = 5
+	pairTries   = 5
+)
+
+var pairCode = regexp.MustCompile(`^[0-9]{6}$`)
+
+// PairEmailScript is a script's setup asking to connect: its ID token names
+// the address (registered on exactly one profile) and its aud; the 6-digit
+// code it logged waits, hashed, for the owner to enter it in Connections.
+// A new request replaces a pending one; the bound aud changes only when
+// the owner approves.
+func (s *Service) PairEmailScript(ctx context.Context, authorization, code string) (time.Time, error) {
+	if !pairCode.MatchString(code) {
+		return time.Time{}, errf("invalid", "the pair code is 6 digits")
+	}
+	raw, bearer := strings.CutPrefix(authorization, "Bearer ")
+	if !bearer {
+		return time.Time{}, errScriptRefused
+	}
+	c, err := s.verifyScript(ctx, raw)
+	if err != nil {
+		return time.Time{}, err
+	}
+	p, a, err := s.scriptAccount(ctx, c)
+	if err != nil {
+		return time.Time{}, err
+	}
+	now := s.now().UTC()
+	expires := now.Add(PairWindow)
+	err = s.editEmailAccounts(ctx, p.UID, func(q *store.Profile) error {
+		b := findAccount(q, a.ID)
+		if b == nil || b.Address != c.Email {
+			return errScriptRefused
+		}
+		if now.Sub(b.PairWindow) > PairWindow {
+			b.PairWindow, b.PairAsks = now, 0
+		}
+		if b.PairAsks >= PairAsksMax {
+			return errf("rate_limited", "too many pair requests; wait 15 minutes")
+		}
+		b.PairAsks++
+		b.Pairing = &store.Pairing{Aud: c.Audience, CodeHash: pairHash(b.ID, code), ExpiresAt: expires}
+		return nil
+	})
+	return expires, err
+}
+
+// ApproveEmailPair is the owner entering the code a script logged. The
+// right code binds that script's aud to the account; five wrong ones drop
+// the request.
+func (s *Service) ApproveEmailPair(ctx context.Context, uid, id, code string) (store.EmailAccount, error) {
+	var out store.EmailAccount
+	var outcome error
+	err := s.editEmailAccounts(ctx, uid, func(p *store.Profile) error {
+		a := findAccount(p, id)
+		if a == nil {
+			return errf("not_found", "no such Gmail account")
+		}
+		pg := a.Pairing
+		now := s.now().UTC()
+		if pg == nil || !now.Before(pg.ExpiresAt) {
+			return errf("not_found", "no script is waiting to connect, or it waited over 15 minutes: run setup again")
+		}
+		if subtle.ConstantTimeCompare([]byte(pg.CodeHash), []byte(pairHash(a.ID, strings.TrimSpace(code)))) == 1 {
+			a.BoundAud, a.PairedAt, a.Pairing = pg.Aud, &now, nil
+			out = *a
+			return nil
+		}
+		// A wrong code is saved (the try counts), then reported.
+		pg.Tries++
+		if pg.Tries >= pairTries {
+			a.Pairing = nil
+			outcome = errf("limit", "five wrong codes: run setup again for a new one")
+		} else {
+			outcome = errf("invalid", "that code does not match; %d tries left", pairTries-pg.Tries)
+		}
+		out = *a
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+	return out, outcome
+}
+
+func pairHash(accountID, code string) string {
+	h := sha256.Sum256([]byte("wavelength-pair:" + accountID + ":" + code))
+	return hex.EncodeToString(h[:])
+}
+
+// verifyScript checks a Bearer ID token. Keys Google cannot serve are 503,
+// not 401; a refusal logs its kind only, never the token or its text.
+func (s *Service) verifyScript(ctx context.Context, raw string) (googleid.Claims, error) {
+	if s.IDTokens == nil {
+		return googleid.Claims{}, errScriptRefused
+	}
+	c, err := s.IDTokens.Verify(ctx, strings.TrimSpace(raw))
+	if errors.Is(err, googleid.ErrUnavailable) {
+		return c, errf("unavailable", "Google's sign-in keys are unavailable; try again shortly")
+	}
+	if err != nil {
+		slog.Info("mail id token refused", "reason", refusal(err))
+		return c, errScriptRefused
+	}
+	return c, nil
+}
+
+func refusal(err error) string {
+	for _, k := range []struct {
+		e    error
+		name string
+	}{{googleid.ErrMalformed, "malformed"}, {googleid.ErrSignature, "signature"}, {googleid.ErrIssuer, "issuer"},
+		{googleid.ErrAudience, "audience"}, {googleid.ErrExpired, "expired"}, {googleid.ErrUnverified, "unverified"}} {
+		if errors.Is(err, k.e) {
+			return k.name
 		}
 	}
-	return "", "", refused
+	return "other"
+}
+
+// scriptAccount is the keyless account at a verified email: exactly one
+// profile lists it and that profile holds its email_addresses claim.
+func (s *Service) scriptAccount(ctx context.Context, c googleid.Claims) (store.Profile, *store.EmailAccount, error) {
+	ps, err := s.Store.ProfilesByEmailAddress(ctx, c.Email)
+	if err != nil {
+		return store.Profile{}, nil, err
+	}
+	if len(ps) != 1 {
+		if len(ps) > 1 {
+			slog.Warn("mail id token: address listed on more than one profile; refused")
+		}
+		return store.Profile{}, nil, errScriptRefused
+	}
+	p := ps[0]
+	if p.Status == store.ProfileDeleting {
+		return p, nil, errScriptRefused
+	}
+	owner, err := s.Store.EmailAddressOwner(ctx, c.Email)
+	if errors.Is(err, store.ErrNotFound) {
+		// Added before claims existed: claim it now, or refuse on a race.
+		if err := s.Store.ClaimEmailAddress(ctx, c.Email, p.UID); err != nil {
+			return p, nil, errScriptRefused
+		}
+		owner = p.UID
+	} else if err != nil {
+		return p, nil, err
+	}
+	if owner != p.UID {
+		return p, nil, errScriptRefused
+	}
+	for i := range p.EmailAccounts {
+		if a := &p.EmailAccounts[i]; a.Address != "" && a.Address == c.Email {
+			return p, a, nil
+		}
+	}
+	return p, nil, errScriptRefused
 }
 
 // markReceived records that the account just sent mail, at most once per
@@ -368,6 +535,7 @@ func (s *Service) editEmailAccounts(ctx context.Context, uid string, f func(*sto
 		return err
 	}
 	foldLegacyToken(&p, s.now())
+	before := slices.Clone(p.EmailIngestAddresses)
 	if err := f(&p); err != nil {
 		return err
 	}
@@ -384,7 +552,18 @@ func (s *Service) editEmailAccounts(ctx context.Context, uid string, f func(*sto
 	if len(p.EmailAccounts) == 0 {
 		p.EmailAccounts = nil
 	}
-	return s.Store.PutProfile(ctx, p)
+	if err := s.Store.PutProfile(ctx, p); err != nil {
+		return err
+	}
+	// An address no account holds any more is free for its next owner.
+	for _, a := range before {
+		if !slices.Contains(p.EmailIngestAddresses, a) {
+			if err := s.Store.ReleaseEmailAddress(ctx, a, uid); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // foldLegacyToken turns a JR-34 single token into the first account, so
