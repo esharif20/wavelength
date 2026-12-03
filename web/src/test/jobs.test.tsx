@@ -86,18 +86,30 @@ describe("Profile onboarding", () => {
     expect(sent("POST", "/profile/cv")).toHaveLength(0);
   });
 
-  it("PATCHes stretch from the keyboard and the target role on submit", async () => {
+  it("PATCHes stretch from the keyboard; Stretch scales the interests and there is no target role box", async () => {
     await at("#/profile");
     const u = userEvent.setup();
     const dial = await screen.findByRole("slider", { name: "Stretch" });
-    expect(dial).toHaveAttribute("aria-valuetext", "30% toward ML platform engineer");
+    expect(dial).toHaveAttribute("aria-valuetext", "No interests to stretch yet");
+    expect(screen.queryByLabelText("Target role")).toBeNull();
     dial.focus();
     await u.keyboard("{ArrowRight}");
     await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ stretch: 0.35 }));
-    const role = screen.getByLabelText("Target role");
-    await u.clear(role);
-    await u.type(role, "Data engineer{Enter}");
-    await waitFor(() => expect(sent("PATCH", "/profile").map((c) => c.body)).toContainEqual({ target_role: "Data engineer" }));
+  });
+
+  it("proposes interests from a sentence and saves one only when it is added", async () => {
+    await at("#/profile");
+    const u = userEvent.setup();
+    await u.type(await screen.findByRole("textbox", { name: "What are you open to?" }), "mainly platform engineering, maybe frontend, grad roles");
+    await u.click(screen.getByRole("button", { name: "Propose" }));
+    const list = await screen.findByRole("list", { name: "Proposed interests" });
+    expect(sent("POST", "/profile/aim/propose").map((c) => c.body)).toEqual([{ text: "mainly platform engineering, maybe frontend, grad roles" }]);
+    expect(sent("POST", "/profile/spokes")).toHaveLength(0);
+    const pe = within(list).getByRole("listitem", { name: "platform engineering" });
+    expect(within(pe).getByRole("button", { name: "Primary" })).toHaveAttribute("aria-pressed", "true");
+    await u.click(within(pe).getByRole("button", { name: "Add platform engineering" }));
+    await waitFor(() => expect(sent("POST", "/profile/spokes").map((c) => c.body)).toEqual([{ label: "platform engineering" }]));
+    await waitFor(() => expect(sent("PATCH", "/profile").at(-1)?.body).toMatchObject({ weights: { "own:platform-engineering": 0.35 } }));
   });
 
   it("deletes my data after a confirmation and returns to the empty profile", async () => {
