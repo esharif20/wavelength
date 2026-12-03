@@ -155,3 +155,18 @@ func TestFirestoreEmulatorSetCoverKeepsTailoring(t *testing.T) {
 		t.Fatalf("second cover %+v", got)
 	}
 }
+
+func TestFirestoreEmulatorProfileByCalendarToken(t *testing.T) {
+	ctx, f := emulator(t)
+	if err := f.PutProfile(ctx, Profile{UID: "cal-alice", CalendarTokenHash: "h1"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := f.ProfileByCalendarToken(ctx, "h1"); err != nil || p.UID != "cal-alice" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	for _, h := range []string{"h2", ""} {
+		if _, err := f.ProfileByCalendarToken(ctx, h); err != ErrNotFound {
+			t.Fatalf("%q: %v", h, err)
+		}
+	}
+}

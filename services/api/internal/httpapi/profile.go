@@ -275,3 +275,51 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// --- deadlines calendar (JR-27)
+
+func (s *Server) newCalendarToken(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	tok, err := s.Core.NewCalendarToken(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"token": tok, "path": "/calendar/" + tok + ".ics"})
+}
+
+func (s *Server) dropCalendarToken(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Core.DropCalendarToken(r.Context(), uid); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+// calendarFeed needs no sign-in: calendar apps cannot send one, so the
+// token in the URL is the credential (POST /calendar/token rotates it).
+func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) {
+	tok, ok := strings.CutSuffix(r.PathValue("file"), ".ics")
+	if !ok {
+		fail(w, "not_found", "no such calendar")
+		return
+	}
+	b, err := s.Core.CalendarFeed(r.Context(), tok)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	// The URL is a secret: keep it out of shared caches and Referer headers.
+	w.Header().Set("Cache-Control", "private, max-age=900")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(200)
+	w.Write(b)
+}
