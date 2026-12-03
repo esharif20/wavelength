@@ -4,6 +4,7 @@
 // A dial change aborts the fetch and reopens with from = the text already shown, sent in a POST body.
 import { ApiRequestError, type OpenStream } from "./api";
 import { sentences, type CoverEvent, type Dials } from "./cover";
+import type { CoverLetterFrame } from "./jobtypes";
 
 export interface CoverFrame { event: string; data: unknown }
 
@@ -82,7 +83,8 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
     } else if (kind === "done") {
       const cap = d.cap as { left?: unknown; limit?: unknown } | null | undefined;
       yield { type: "done", ...(typeof d.text === "string" ? { text: d.text } : {}),
-        ...(cap && Number.isFinite(Number(cap.left)) && Number(cap.limit) > 0 ? { cap: { left: Number(cap.left), limit: Number(cap.limit) } } : {}) };
+        ...(cap && Number.isFinite(Number(cap.left)) && Number(cap.limit) > 0 ? { cap: { left: Number(cap.left), limit: Number(cap.limit) } } : {}),
+        ...(letterOf(d.letter) ? { letter: letterOf(d.letter)! } : {}) };
       return;
     } else if (kind === "error") {
       throw new ApiRequestError(0, (d.code as "invalid") ?? "invalid", String(d.message ?? "The writer stopped."));
@@ -118,4 +120,13 @@ export async function* coverEditSource(open: OpenStream, eventId: string, dials:
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), mode: edit.mode, from: edit.from, ...(edit.after ? { after: edit.after } : {}) });
   yield* coverEvents(sseFrames(body, signal), edit.mode === "prefetch" ? edit.from : "");
+}
+
+/** The done event's letter frame, if it has a usable one. */
+export function letterOf(v: unknown): CoverLetterFrame | null {
+  const l = v as Partial<CoverLetterFrame> | null | undefined;
+  if (!l || !Array.isArray(l.header) || typeof l.salutation !== "string" || !Array.isArray(l.sign_off)) return null;
+  const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
+  return { header: strs(l.header), salutation: l.salutation, sign_off: strs(l.sign_off), words: Number(l.words ?? 0), lint: strs(l.lint),
+    ...(Array.isArray(l.lengths) ? { lengths: l.lengths.map((x) => ({ para: Number(x.para), name: String(x.name), words: Number(x.words), min: Number(x.min), max: Number(x.max), ok: !!x.ok })) } : {}) };
 }

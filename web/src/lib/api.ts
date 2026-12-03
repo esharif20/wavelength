@@ -60,11 +60,12 @@ export function makeCall(getIdentity: () => Identity | Promise<Identity>, base =
     try {
       res = await fetch(base + path, {
         method,
+        // A Blob (an uploaded file) goes as its bytes; anything else as JSON.
         headers: {
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(body instanceof Blob ? { "Content-Type": "application/octet-stream" } : body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...authHeaders(identity),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch (e) {
       throw new ApiRequestError(0, "network", e instanceof Error ? e.message : "network error");

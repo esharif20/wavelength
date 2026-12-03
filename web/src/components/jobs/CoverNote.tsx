@@ -5,7 +5,7 @@ import { SpaceshipWriter } from "../cover/SpaceshipWriter";
 import { SampleNote } from "../shell/Panel";
 import { useJobs } from "./JobRadar";
 import { CoverHandoff } from "../cover/CoverHandoff";
-import type { JobEvent } from "../../lib/jobtypes";
+import type { CoverLetterFrame, JobEvent } from "../../lib/jobtypes";
 
 /**
  * The cover note for a kept job: Cover v2's Spaceship writer, fed by POST /cover/{id}/stream (JR-24) with the
@@ -15,7 +15,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   const { api, sample } = useJobs();
   const [dials, setDials] = useState<Dials>(DEFAULT_DIALS);
   // Cover v2: the Spaceship writer. `started` once the owner asks for a note (or a saved one is found).
-  const [started, setStarted] = useState<{ initial?: string; checks?: { supported: boolean; unsupported: string[] }[] } | null>(null);
+  const [started, setStarted] = useState<{ initial?: string; checks?: { supported: boolean; unsupported: string[] }[]; letter?: CoverLetterFrame | null } | null>(null);
   // e2e-live #10: the api saves each finished note on the tailoring; reopening the tab shows it again
   // (no request, no model call) instead of offering to write it from scratch.
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         if (cur) return cur; // the owner already started writing
         setDials(saved.dials);
         setSavedAt(saved.created_at);
-        return { initial: saved.text, checks: saved.checks };
+        return { initial: saved.text, checks: saved.checks, letter: saved.letter };
       });
     }).catch(() => { /* no tailoring yet, or offline: the Write button stays */ });
     return () => { live = false; };
@@ -44,7 +44,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
           <button type="button" className="btn primary t-tab" onClick={() => setStarted({})}>Write a cover note</button>
         </div>
       ) : (
-        <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} filename={`cover-${eventId}`}
+        <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)} />
       )}
       {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
