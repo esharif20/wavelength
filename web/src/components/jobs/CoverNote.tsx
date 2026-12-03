@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_DIALS, finishedCount, initialCover, type CoverEvent, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, finishedCount, initialCover, savedEvents, type CoverEvent, type Dials } from "../../lib/cover";
 import { sameDials, toneDials } from "../cover/handoff";
 import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
 import { StreamText } from "../stream";
@@ -25,6 +25,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
 
   const open = (from: number, d: Dials) => {
     abort.current?.abort();
+    setSavedAt(null);
     settled.current = from;
     const text = shown.current;
     // Each iteration opens its own request and returning the iterator aborts it, so StrictMode's double
@@ -43,10 +44,31 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
     });
   };
   useEffect(() => () => abort.current?.abort(), []);
+  // e2e-live #10: the api saves each finished note on the tailoring; reopening the tab shows it again
+  // (replayed locally: no request, no model call) instead of offering to write it from scratch.
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.tailoring(eventId).then((t) => {
+      const saved = t.cover;
+      if (!live || !saved?.text) return;
+      setSource((cur) => {
+        if (cur) return cur; // the owner already started writing
+        const evs = savedEvents(saved);
+        shown.current = saved.text;
+        settled.current = Infinity; // nothing "lands": it was written before
+        setDials(saved.dials);
+        setSavedAt(saved.created_at);
+        return { async *[Symbol.asyncIterator]() { yield* evs; } };
+      });
+    }).catch(() => { /* no tailoring yet, or offline: the Write button stays */ });
+    return () => { live = false; };
+  }, [api, eventId]);
 
   return (
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
+      {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Move a dial or drag back to rewrite it.</p>}
       {!source ? (
         <div className="tailor-bar flex flex-wrap items-center gap-3">
           <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>

@@ -79,7 +79,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 /** The cover stream as Go writes it: a supported sentence's `unsupported` is a nil slice, and a check may have no sentences. */
-const coverStream = http.get(`${API}/cover/:id/stream`, () => {
+const coverStream = http.post(`${API}/cover/:id/stream`, () => {
   const enc = new TextEncoder();
   const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   return new HttpResponse(new ReadableStream<Uint8Array>({

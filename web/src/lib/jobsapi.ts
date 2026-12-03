@@ -156,7 +156,8 @@ export const normMarket = (m: Market): Market => ({ ...m, skills: list(m.skills)
 export const normMarketNext = (m: MarketNext): MarketNext => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, examples: list(s.examples), gained: list(s.gained) })) });
 /** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written. */
 export const normTailoring = (t: Tailoring): Tailoring => ({
-  ...t, bullets: list(t.bullets).filter((b) => b.ladder?.length).map((b) => ({ ...b, ladder: b.ladder.map((l) => ({ ...orNone(l, "addresses"), alternatives: list(l.alternatives), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
+  ...t, cover: t.cover?.text ? { ...t.cover, checks: list(t.cover.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) } : null,
+  bullets: list(t.bullets).filter((b) => b.ladder?.length).map((b) => ({ ...b, ladder: b.ladder.map((l) => ({ ...orNone(l, "addresses"), alternatives: list(l.alternatives), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
 });
 export const normTaste = (t: TasteResult): TasteResult => ({ ...t, proposals: list(t.proposals).map((p) => ({ ...p, add: list(p.add), drop: list(p.drop) })) });
 export const normBaselines = (b: Baselines): Baselines => ({ ...b, recent: list(b.recent), missed_companies: list(b.missed_companies) });

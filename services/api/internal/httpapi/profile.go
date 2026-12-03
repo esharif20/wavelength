@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -268,29 +269,47 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := r.URL.Query()
-	dial := func(name string) (float64, bool) {
-		v := q.Get(name)
-		if v == "" {
-			return 0.5, true
+	// POST carries the dials and from (the kept letter text) in a JSON body. GET takes the dials only:
+	// the letter text never rides in a URL, which request logs keep (e2e-live #9).
+	d := store.CoverDials{Warmth: 0.5, Technical: 0.5, Length: 0.5}
+	from := ""
+	if r.Method == http.MethodPost {
+		var in struct {
+			Warmth, Technical, Length *float64
+			From                      string `json:"from"`
 		}
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			fail(w, "invalid", name+" must be a number")
-			return 0, false
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
+			return
 		}
-		return f, true
-	}
-	var d store.CoverDials
-	var ok1, ok2, ok3 bool
-	if d.Warmth, ok1 = dial("warmth"); !ok1 {
-		return
-	}
-	if d.Technical, ok2 = dial("technical"); !ok2 {
-		return
-	}
-	if d.Length, ok3 = dial("length"); !ok3 {
-		return
+		for _, f := range []struct {
+			v   *float64
+			dst *float64
+		}{{in.Warmth, &d.Warmth}, {in.Technical, &d.Technical}, {in.Length, &d.Length}} {
+			if f.v != nil {
+				*f.dst = *f.v
+			}
+		}
+		from = in.From
+	} else {
+		q := r.URL.Query()
+		if q.Has("from") {
+			fail(w, "invalid", "send from in a POST body, not the URL")
+			return
+		}
+		for _, f := range []struct {
+			name string
+			dst  *float64
+		}{{"warmth", &d.Warmth}, {"technical", &d.Technical}, {"length", &d.Length}} {
+			if v := q.Get(f.name); v != "" {
+				x, err := strconv.ParseFloat(v, 64)
+				if err != nil {
+					fail(w, "invalid", f.name+" must be a number")
+					return
+				}
+				*f.dst = x
+			}
+		}
 	}
 	// A generation outlives any server-wide write deadline; core caps it.
 	rc := http.NewResponseController(w)
@@ -312,7 +331,7 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush()
 	}
-	err := s.Core.StreamCover(r.Context(), uid, r.PathValue("event_id"), d, q.Get("from"), emit)
+	err := s.Core.StreamCover(r.Context(), uid, r.PathValue("event_id"), d, from, emit)
 	if err != nil {
 		if !started {
 			writeErr(w, r, err)
