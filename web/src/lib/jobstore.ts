@@ -123,7 +123,8 @@ export function createSampleStore(): JobsApi {
   let proposals: MailProposals["proposals"] | null = null;
   const proposalList = () => (proposals ??= [
     { id: "pr-1", label: "rejected", company: jobs[5].event.company?.name ?? "", role: jobs[5].event.title, sentence: "Unfortunately we will not be taking your application further.", deadline: null, link: null, sender_domain: "recruiting.example", received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), application_id: jobs[5].event_id, by: "rules", confidence: "high", reason: "outcome" },
-    { id: "pr-2", label: "interview", company: "Northgate Labs", role: "Graduate Engineer", platform: "HireVue", sentence: "Please record your video interview by Friday.", deadline: new Date(Date.now() + 4 * 86400e3).toISOString(), deadline_found: true, link: "https://app.hirevue.com/x/9", link_host: "app.hirevue.com", sender_domain: "northgate.example", received_at: new Date(Date.now() - 26 * 3600e3).toISOString(), application_id: null, by: "model", confidence: "low", reason: "no_company" },
+    { id: "pr-2", label: "interview", company: "Northgate Labs", role: "Graduate Engineer", platform: "HireVue", sentence: "Please record your video interview by Friday.", deadline: new Date(Date.now() + 4 * 86400e3).toISOString(), deadline_found: true, link: "https://app.hirevue.com/x/9", link_host: "app.hirevue.com", sender_domain: "northgate.example", received_at: new Date(Date.now() - 26 * 3600e3).toISOString(), application_id: null, by: "model", confidence: "low", reason: "ambiguous", candidates: [{ id: jobs[6].event_id, company: jobs[6].event.company?.name ?? "", title: jobs[6].event.title, state: "assessment" }, { id: jobs[7].event_id, company: jobs[7].event.company?.name ?? "", title: jobs[7].event.title, state: "assessment" }] },
+    { id: "pr-3", label: "assessment", company: "Brightwell", role: "Software Engineer", platform: "Codility", sentence: "Please complete your Codility test.", deadline: null, deadline_found: false, link: null, sender_domain: "brightwell.example", received_at: new Date(Date.now() - 50 * 3600e3).toISOString(), application_id: null, by: "rules", confidence: "high", reason: "no_match" },
   ]);
   let avoid: OwnSpoke[] = [];
   let learn: string[] = [];
@@ -450,10 +451,11 @@ export function createSampleStore(): JobsApi {
     },
     async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
     async mailProposals() { need(); return delay({ proposals: clone(proposalList()), unsettled: [{ id: "un-1", label: "" as const, company: "", role: "", sentence: "", deadline: null, link: null, sender_domain: "mail.example", received_at: new Date().toISOString(), application_id: null, by: "model" as const, confidence: "", reason: "daily_budget" as const }] }); },
-    async confirmProposal(id) {
+    async confirmProposal(id, application_id) {
       need();
       const p = proposalList().find((x) => x.id === id);
       if (!p) throw new ApiRequestError(404, "not_found", "That suggestion is gone.");
+      if (p.reason === "ambiguous" && !p.candidates?.some((c) => c.id === application_id)) throw new ApiRequestError(400, "invalid", "Pick which application this is about.");
       const j = p.application_id ? jobs.find((x) => x.event_id === p.application_id) : undefined;
       if (j?.application && (p.label === "rejected" || p.label === "offer")) j.application = { ...j.application, outcome: p.label, updated_at: new Date().toISOString() };
       proposals = proposalList().filter((x) => x.id !== id);

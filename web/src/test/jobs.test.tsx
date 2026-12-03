@@ -1153,11 +1153,20 @@ describe("Queue and mail (JR-70)", () => {
     const u = userEvent.setup();
     const list = within(box).getByRole("list", { name: "Suggestions from your mail" });
     expect(list).toHaveTextContent("Unfortunately we will not be taking your application further.");
-    expect(list).toHaveTextContent("Read by the model: check it.");
+    expect(list).toHaveTextContent("It could be about more than one of your applications.");
+    expect(list).toHaveTextContent("confirming adds it as a new one");
     await u.click(within(list).getAllByRole("button", { name: "Confirm" })[0]);
     await waitFor(() => expect(sent("POST", "/mail/proposals/pr-1/confirm")).toHaveLength(1));
     expect(await screen.findByText("Rejected", { selector: ".pill" })).toBeInTheDocument();
-    await u.click(within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-2/dismiss")).toHaveLength(1));
+    // An ambiguous suggestion cannot be confirmed until the owner says which application it is about; the choice is sent.
+    const l2 = within(box).getByRole("list", { name: "Suggestions from your mail" });
+    const amb = within(l2).getAllByRole("listitem").find((li) => li.textContent?.includes("Northgate"))!;
+    expect(within(amb).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    await u.selectOptions(within(amb).getByRole("combobox"), within(amb).getAllByRole("option")[1]);
+    await u.click(within(amb).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-2/confirm")[0]?.body).toMatchObject({ application_id: expect.any(String) }));
+    const left = within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getAllByRole("listitem");
+    await u.click(within(left.find((li) => li.textContent?.includes("Brightwell"))!).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(sent("POST", "/mail/proposals/pr-3/dismiss")).toHaveLength(1));
   });
 });

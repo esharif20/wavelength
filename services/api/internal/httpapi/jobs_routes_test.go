@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,7 @@ func jobsHarness(t *testing.T) (*harness, *search.Archive, *int) {
 		Fill:    &fill.Filler{Profiles: ps, Archive: a, Core: e.Core, Now: e.Clock.Now},
 		Spokes:  &spokes.Service{Core: e.Core, Profiles: ps, Archive: a, Embed: e.Embed},
 	}
+	e.Core.LiveScore = j.Spokes.Scorer // as main.go
 	h.srv.AfterCV = func(ctx context.Context, uid string) (*store.FillStats, error) {
 		res, err := j.Fill.Run(ctx, uid, true)
 		return &res.Stats, err
@@ -497,5 +499,56 @@ func TestRekeyedPostingIsARefresh(t *testing.T) {
 	push(`{"event_id":"old1","kind":"job","lifecycle":"closed","title":"Graduate Engineer","url":"https://elsewhere.example/j/1"}`)
 	if js, _ := a.Recent(ctx, 7); len(js) != 1 || js[0].Lifecycle != "closed" {
 		t.Fatalf("real close: %+v", js)
+	}
+}
+
+// e2e-live P0 #4: the inbox, the client's rescore and the radar summary
+// judge by one score, the profile as it is now. A job delivered today by a
+// fill (arrived days ago) counts in the funnel; one whose live score fell
+// under the bar after the delivery is neither picked nor shown, whatever
+// score it was delivered with.
+func TestCountsFromOneSource(t *testing.T) {
+	h, a, _ := jobsHarness(t)
+	ctx := context.Background()
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("PATCH", "/profile", map[string]any{"threshold": 0.6}, creds{user: "alice"}), 200, nil)
+	v, err := (&search.Profiles{Store: h.e.Store, Blob: h.e.Blob, Concepts: testutil.Concepts()}).Load(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := h.e.Clock.Now()
+	for _, j := range []search.Job{
+		{EventID: "fillup", Title: "Software Engineer", Vector: testutil.Toward(v.Vector, 0.9, 1), ArrivedAt: now.Add(-72 * time.Hour)},
+		{EventID: "filldown", Title: "Backend Engineer", Vector: testutil.Toward(v.Vector, 0.3, 2), ArrivedAt: now.Add(-72 * time.Hour)},
+		{EventID: "fresh", Title: "Platform Engineer", Vector: testutil.Toward(v.Vector, 0.9, 3), ArrivedAt: now},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"fillup", "filldown"} {
+		// Both were delivered at 0.9; "filldown" is 0.3 against the profile now.
+		d := store.Delivery{ID: store.DeliveryID(v.Profile.SubID, id), SubID: v.Profile.SubID, OwnerUID: "alice", EventID: id, Kind: "job",
+			Score: 0.9, Threshold: 0.6, Hops: store.Hops{Delivered: now.UTC().Format(time.RFC3339Nano)},
+			Event: store.DeliveryEvent{Title: id, PublishedAt: now.Format(time.RFC3339)}}
+		if err := h.e.Store.CreateDelivery(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sum struct{ Scanned, Passed, Above, Picked int }
+	h.mustJSON(h.do("GET", "/activity/summary", nil, creds{user: "alice"}), 200, &sum)
+	if sum.Scanned != 3 || sum.Above != 2 || sum.Picked != 1 {
+		t.Fatalf("summary %+v, want scanned 3, above 2, picked 1", sum)
+	}
+	var in struct {
+		Top []struct {
+			EventID string  `json:"event_id"`
+			Score   float64 `json:"score"`
+		} `json:"top"`
+		Below struct{ Count int } `json:"below"`
+	}
+	h.mustJSON(h.do("GET", "/inbox", nil, creds{user: "alice"}), 200, &in)
+	if len(in.Top) != 1 || in.Top[0].EventID != "fillup" || in.Below.Count != 0 || math.Abs(in.Top[0].Score-0.9) > 1e-6 {
+		t.Fatalf("inbox %+v", in)
 	}
 }
