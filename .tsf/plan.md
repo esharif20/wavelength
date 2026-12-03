@@ -145,7 +145,7 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
 lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29b
-lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24 JR-26 JR-27 JR-29a
+lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24 JR-26 JR-27 JR-29a JR-31
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23
 lane ui2: JR-28 JR-25 JR-30
 skills ui2: frontend motion
@@ -226,3 +226,4 @@ JR-30 (ui2; owns README.md, docs/results.md, docs/architecture/** for this issue
 
 - JR-22 decisions (Lead, 2026-12-03): kind signal {signal{type,source,evidence_url,at}, company{id,name}} and kind hiring_soon {signals[], company}; hiring_soon goes straight to the companies watchers (companies.watched_by), as a Delivery with no score on their profile sub, reason "hiring_soon"; keep/shortlist of a job auto-watches its company. Jobs owns a small api package plus a push handler in jobs_routes.go. Companies House: fixtures until the owner gives a key.
 - JR-29 split (2026-12-03): JR-29a (profile) api POST/DELETE /companies/{id}/watch (owner; companies.watched_by add/remove) + keeping or shortlisting a job auto-watches its company; JR-29b (jobs) the next tick polls watched companies boards.
+- JR-31 (profile, 2026-12-03; owns services/briefing/** for it) Briefing cold start: the live briefing service takes ~91 s to start on Cloud Run. Find where the time goes (model load, downloads at boot, CPU boost, image size), cut it with the smallest change (bake weights into the image, lazy load, startup CPU boost, min-instances stays 0 for cost), measure before/after locally and say what you expect on Cloud Run. Verify: pytest + the measured startup time.
