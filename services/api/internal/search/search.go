@@ -428,7 +428,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
-	for _, r := range RankJudged(jobs, qv, v.Sub.Threshold, vj) {
+	for _, r := range dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now) {
 		if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
 			if res.HiddenBy == nil {
 				res.HiddenBy = map[string]int{}
