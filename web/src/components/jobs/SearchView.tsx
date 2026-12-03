@@ -383,7 +383,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
             <tr key={s.id}>
               <td className="t-meta max-w-[140px] truncate text-ink" title={s.id}>{sourceName(s.id)}</td>
               <td className="t-meta">{s.last_check ? age(s.last_check, now) : "never"}</td>
-              <td className="r t-data">{s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "published" ? <span className="text-match-text">{num(s.published)} new</span> : <span className="text-soft">same</span>}</td>
+              <td className="r t-data">{s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "held" ? <span className="text-fault" title={s.error}>held</span> : s.outcome === "published" ? <span className="text-match-text">{num(s.published)} new</span> : <span className="text-soft">same</span>}</td>
             </tr>
           ))}
         </tbody>

@@ -21,7 +21,7 @@ import (
 type Source struct {
 	ID        string    `firestore:"-" json:"id"`
 	PolledAt  time.Time `firestore:"polled_at" json:"last_check"`
-	Outcome   string    `firestore:"outcome" json:"outcome"` // unchanged | published | error
+	Outcome   string    `firestore:"outcome" json:"outcome"` // unchanged | published | error | held (ingest's close breaker)
 	Published int       `firestore:"published" json:"published"`
 	NextDueAt time.Time `firestore:"next_due_at" json:"next_due"`
 	Error     string    `firestore:"error" json:"error,omitempty"`

@@ -229,7 +229,7 @@ export interface ActivityEvent extends Judged { lifecycle: string; arrived_at: s
 export interface SourceSweep {
   id: string;
   last_check: string;
-  outcome: "unchanged" | "published" | "error";
+  outcome: "unchanged" | "published" | "error" | "held"; // held: ingest's close breaker stopped a mass close
   published: number;
   next_due: string;
   error?: string;
