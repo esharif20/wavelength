@@ -629,7 +629,9 @@ describe("Search, sweep and market", () => {
     const u = userEvent.setup();
     const table = await screen.findByRole("table", { name: /Search results/ });
     // Your hard rules apply by default (JR-44): removed jobs are counted, not listed, until "Show all".
-    expect(sent("POST", "/search")[0].body).toMatchObject({ text: "ML platform engineer", days: 30, all: false });
+    // The table can render from the search cache (an earlier test asked the same question) before the request that
+    // revalidates it reaches the log, so wait for the request rather than read it at once.
+    await waitFor(() => expect(sent("POST", "/search")[0]?.body).toMatchObject({ text: "ML platform engineer", days: 30, all: false }));
     expect(await screen.findByText(/\d+ filtered/)).toBeInTheDocument();
     // The bar is the query's own (response.bar), shown as a number.
     expect(screen.getAllByText(/≥ 0\.\d\d/).length).toBeGreaterThan(0);
