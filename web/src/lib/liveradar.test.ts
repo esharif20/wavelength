@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angleOf, BAR_RING, blipsOf, FAMILIES, familyOf, legMs, legsOf, radiusOf, stopOf } from "./liveradar";
+import { angleOf, BAR_RING, blipsOf, FAMILIES, familyOf, legMs, legsOf, radiusOf, reasonOf, removedRadius, stopOf } from "./liveradar";
 import type { ActivityEvent, InboxItem } from "./jobtypes";
 
 const DAY = Date.parse("2026-12-03T00:00:00Z");
@@ -50,5 +50,12 @@ describe("live radar", () => {
     expect(b.map((x) => [x.id, x.fate, x.listed])).toEqual([["cut", "removed", false], ["in", "picked", true]]);
     expect(b[1].shard).toBe(3);
     expect(b[1].legs[0]).toBeNull();
+  });
+  it("puts a removed job outside the bar ring and names its reason in at most two words", () => {
+    for (const id of ["a", "b", "c", "d"]) { const r = removedRadius(id); expect(r).toBeGreaterThan(BAR_RING + 0.1); expect(r).toBeLessThanOrEqual(0.97); }
+    expect(reasonOf("seniority")).toBe("Too senior");
+    expect(reasonOf("junk_title")).toBe("Not a job");
+    expect(reasonOf("some_new_long_rule")).toBe("Some new");
+    expect(reasonOf(undefined)).toBe("Rule");
   });
 });

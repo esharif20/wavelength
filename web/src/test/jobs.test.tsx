@@ -366,9 +366,23 @@ describe("Job workbench", () => {
     expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
     await u.click(within(dock).getByRole("radio", { name: "Pipeline" }));
     expect(within(dock).getByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ })).toBeInTheDocument();
-    expect(within(dock).queryByLabelText("Today")).toBeNull();
+    expect(within(dock).getByLabelText("Today")).toBeInTheDocument();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);
+  });
+
+  it("a removed job on the Live radar says why in two words, and Show anyway lists it and labels the rule wrong", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const dock = await screen.findByRole("region", { name: "Live" });
+    const jobs = await within(dock).findByRole("list", { name: "Today's jobs" });
+    const show = (await within(jobs).findAllByRole("button", { name: /^Show anyway: / }))[0];
+    expect(show.closest("li")).toHaveTextContent(/ · [A-Z][a-z]+( [a-z]+)? Show anyway$/);
+    await u.click(show);
+    expect(await within(jobs).findByRole("status")).toHaveTextContent("Shown");
+    await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
+    // e2e-live #12: the job joins today's list at once, marked as shown at the owner's request.
+    expect(await screen.findAllByText("Shown anyway")).not.toHaveLength(0);
   });
 
   it("How picky is a rank: the dial says about N a day and saves pick_k only, never a threshold", async () => {
