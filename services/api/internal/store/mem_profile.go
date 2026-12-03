@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+func (m *Mem) ProfileByCalendarToken(_ context.Context, hash string) (Profile, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return Profile{}, m.Fail
+	}
+	for uid, p := range m.profs {
+		if hash != "" && p.CalendarTokenHash == hash {
+			p = cp(p)
+			p.UID = uid
+			return p, nil
+		}
+	}
+	return Profile{}, ErrNotFound
+}
+
 func (m *Mem) GetProfile(_ context.Context, uid string) (Profile, error) {
 	defer m.lock()()
 	if m.Fail != nil {

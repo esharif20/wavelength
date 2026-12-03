@@ -78,6 +78,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /jobs/paste", s.pasteJob)
 	m.HandleFunc("GET /tailorings/{event_id}", s.getTailoring)
 	m.HandleFunc("POST /tailorings/{event_id}/render", s.renderTailoring)
+	m.HandleFunc("POST /calendar/token", s.newCalendarToken)
+	m.HandleFunc("DELETE /calendar/token", s.dropCalendarToken)
+	m.HandleFunc("GET /calendar/{file}", s.calendarFeed)
 	m.HandleFunc("GET /cover/{event_id}/stream", s.coverStream)
 	for _, register := range s.Extra {
 		register(s, m)

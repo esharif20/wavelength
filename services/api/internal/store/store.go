@@ -221,6 +221,8 @@ type Store interface {
 	ListEvents(ctx context.Context, since time.Time) ([]Event, error)
 
 	GetProfile(ctx context.Context, uid string) (Profile, error)
+	// ProfileByCalendarToken finds the profile whose calendar_token_hash is hash.
+	ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error)
 	PutProfile(ctx context.Context, p Profile) error
 	DeleteProfile(ctx context.Context, uid string) error
 	// TouchProfile sets last_active_at only, and returns ErrNotFound (never
