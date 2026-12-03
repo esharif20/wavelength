@@ -458,7 +458,11 @@ func TestPreview(t *testing.T) {
 func TestVerdictsJudgeNewArrivals(t *testing.T) {
 	f := newFixture(t)
 	f.sp.Now = f.e.Clock.Now
-	first, err := f.sp.Verdicts(ctx, "alice")
+	var ids []string
+	for _, j := range f.jobs {
+		ids = append(ids, j.EventID)
+	}
+	first, err := f.sp.Verdicts(ctx, "alice", ids)
 	if err != nil || len(first) != len(f.jobs) {
 		t.Fatalf("first: %d verdicts, %v", len(first), err)
 	}
@@ -468,7 +472,7 @@ func TestVerdictsJudgeNewArrivals(t *testing.T) {
 	if err := f.a.Put(ctx, late); err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.sp.Verdicts(ctx, "alice")
+	second, err := f.sp.Verdicts(ctx, "alice", append(ids, "late"))
 	if _, ok := second["late"]; err != nil || !ok || len(second) != len(f.jobs)+1 {
 		t.Fatalf("after a put: %d verdicts, late judged %v, %v", len(second), ok, err)
 	}
@@ -476,3 +480,84 @@ func TestVerdictsJudgeNewArrivals(t *testing.T) {
 		t.Fatal("the map a caller already holds was changed")
 	}
 }
+
+// A weights save changes the verdict cache key. The next inbox then
+// judges only its own jobs, not the whole archive (lag.md R1: 22k jobs,
+// 1.2 s, on every save).
+func TestSaveRejudgesOnlyListedJobs(t *testing.T) {
+	f := newFixture(t)
+	f.sp.Now = f.e.Clock.Now
+	ids := []string{f.jobs[0].EventID, f.jobs[1].EventID}
+	got, err := f.sp.Verdicts(ctx, "alice", ids)
+	if err != nil || len(got) != 2 || f.sp.Judged() != 2 {
+		t.Fatalf("%d verdicts, judged %d, %v", len(got), f.sp.Judged(), err)
+	}
+	if _, err := f.sp.Verdicts(ctx, "alice", ids); err != nil || f.sp.Judged() != 2 {
+		t.Fatalf("cached call judged again: %d", f.sp.Judged())
+	}
+	w := map[string]float64{}
+	for _, id := range f.ps.Concepts.IDs()[:1] {
+		w[id] = 0.4
+	}
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: w}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sp.Verdicts(ctx, "alice", ids); err != nil || f.sp.Judged() != 4 {
+		t.Fatalf("after a save judged %d, want 4 (only the 2 listed), %v", f.sp.Judged(), err)
+	}
+}
+
+// R2 (lag.md): the inbox carries the CV and target parts of the profile
+// (in.Mix, each item's dots.mix) so the client previews a Stretch drag
+// exactly: rebasing the dots to a new stretch and rescoring gives the
+// score the server computes once that stretch is saved.
+func TestMixDotsPreviewStretch(t *testing.T) {
+	f := newFixture(t)
+	w := map[string]float64{f.ps.Concepts.IDs()[0]: 0.4}
+	role := "Robotics Software Engineer"
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &role, Stretch: ptr(0.3), Weights: w}); err != nil {
+		t.Fatal(err)
+	}
+	in := core.Inbox{}
+	for _, j := range f.jobs[:5] {
+		in.Top = append(in.Top, core.InboxItem{Delivery: store.Delivery{EventID: j.EventID}})
+	}
+	if err := f.sp.Dots(ctx, "alice", &in); err != nil {
+		t.Fatal(err)
+	}
+	if in.Mix == nil || in.Mix.Stretch != 0.3 || len(in.Mix.BDCV) != len(in.SpokeIDs) {
+		t.Fatalf("mix %+v", in.Mix)
+	}
+	// At the saved stretch the rebased dots are the served ones.
+	for _, it := range in.Top {
+		sub, ev := steer.Rebase(*in.Dots, *in.Mix, *it.Dots, 0.3)
+		if d := steer.Rescore(in.SpokeIDs, sub, ev, w) - steer.Rescore(in.SpokeIDs, *in.Dots, *it.Dots, w); d > 1e-6 || d < -1e-6 { // vectors are stored as float32
+			t.Fatalf("%s: rebase at the same stretch moved the score by %v", it.EventID, d)
+		}
+	}
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.8)}); err != nil {
+		t.Fatal(err)
+	}
+	live, err := f.sp.Scorer(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range in.Top {
+		sub, ev := steer.Rebase(*in.Dots, *in.Mix, *it.Dots, 0.8)
+		want, _ := live(it.EventID)
+		if got := steer.Rescore(in.SpokeIDs, sub, ev, w); got-want > 1e-6 || want-got > 1e-6 {
+			t.Fatalf("%s: preview %v, server %v", it.EventID, got, want)
+		}
+	}
+	// No target role: nothing to blend, no mix.
+	empty := ""
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &empty}); err != nil {
+		t.Fatal(err)
+	}
+	in2 := core.Inbox{Top: in.Top[:1]}
+	if err := f.sp.Dots(ctx, "alice", &in2); err != nil || in2.Mix != nil || in2.Top[0].Dots.Mix != nil {
+		t.Fatalf("no target: mix %+v, %v", in2.Mix, err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
