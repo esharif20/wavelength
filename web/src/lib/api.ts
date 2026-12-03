@@ -79,6 +79,27 @@ export function makeCall(getIdentity: () => Identity | Promise<Identity>, base =
   };
 }
 
+/** An authorised GET whose body is read as a stream (SSE over fetch: EventSource can't send Authorization). */
+export type OpenStream = (path: string, signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>;
+export function makeStream(getIdentity: () => Identity | Promise<Identity>, base = config.apiUrl): OpenStream {
+  return async (path, signal) => {
+    const identity = await getIdentity();
+    let res: Response;
+    try {
+      res = await fetch(base + path, { headers: { Accept: "text/event-stream", ...authHeaders(identity) }, signal });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      throw new ApiRequestError(0, "network", e instanceof Error ? e.message : "network error");
+    }
+    if (!res.ok || !res.body) {
+      let err: Partial<ApiError> = {};
+      try { err = await res.json(); } catch { /* non-JSON error body */ }
+      throw new ApiRequestError(res.status, err.code ?? "invalid", err.message ?? res.statusText);
+    }
+    return res.body;
+  };
+}
+
 export function createApi(getIdentity: () => Identity | Promise<Identity>, base = config.apiUrl): Api {
   const call = makeCall(getIdentity, base);
 
