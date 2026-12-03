@@ -58,10 +58,30 @@ type Result struct {
 	Report *PollReport
 }
 
-// PollReport is one complete poll's open jobs before it and how many it
-// closes.
+// PollReport is one poll. Open and Closes are a complete poll's open jobs
+// before it and how many it would close (the breaker's view). The rest
+// count what the poll published, by lifecycle, for the sources table;
+// Held is the closes the breaker held (nothing is published then).
 type PollReport struct {
-	Open, Closes int
+	Open, Closes                            int
+	Opened, Closed, Edited, Refreshed, Held int
+}
+
+// Count adds one published event's lifecycle.
+func (r *PollReport) Count(lifecycle string) {
+	if r == nil {
+		return
+	}
+	switch lifecycle {
+	case "opened":
+		r.Opened++
+	case "closed":
+		r.Closed++
+	case "edited":
+		r.Edited++
+	case "refreshed":
+		r.Refreshed++
+	}
 }
 
 // Board returns the Source for a company's ATS board.

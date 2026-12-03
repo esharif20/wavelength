@@ -47,8 +47,15 @@ type SourceState struct {
 	Error      string           `firestore:"error"`
 	// Outcome of the last poll for the sweep panel: "unchanged" (304 or
 	// nothing new), "published" with Published Events, or "error".
-	Outcome   string    `firestore:"outcome"`
-	Published int       `firestore:"published"`
+	Outcome   string `firestore:"outcome"`
+	Published int    `firestore:"published"`
+	// The last poll's published events by lifecycle, and the closes the
+	// breaker held (pipeline.HeldError); all 0 for an unchanged poll.
+	Opened    int       `firestore:"opened"`
+	Closed    int       `firestore:"closed"`
+	Edited    int       `firestore:"edited"`
+	Refreshed int       `firestore:"refreshed"`
+	Held      int       `firestore:"held"`
 	NextDueAt time.Time `firestore:"next_due_at"`
 	// CloseShares are the closed share of open jobs in the source's last
 	// complete polls, newest last: the breaker's limit is derived from
@@ -194,6 +201,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 			st.ReleaseHold = false // used by this poll
 			n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
 			res.Published += n
+			st.Opened, st.Closed, st.Edited, st.Refreshed, st.Held = rep.Opened, rep.Closed, rep.Edited, rep.Refreshed, rep.Held
 			if st.Published = n; n > 0 {
 				st.Outcome = "published"
 			}
@@ -202,7 +210,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 				// Nothing was published or stored; the old validators make
 				// the next poll fetch the listing again (and hold again
 				// until it looks normal or a human sets release_hold).
-				st.Error, st.Outcome = perr.Error(), "held"
+				st.Error, st.Outcome, st.Held = perr.Error(), "held", held.Closes
 				res.Errors = append(res.Errors, d.src.ID+": "+perr.Error())
 				slog.Error("source held by the close breaker", "source", d.src.ID, "closes", held.Closes, "open", held.Open, "limit", held.Limit)
 				break
