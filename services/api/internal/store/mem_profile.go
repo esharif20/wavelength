@@ -12,7 +12,14 @@ func (m *Mem) ProfileByCalendarToken(_ context.Context, hash string) (Profile, e
 }
 
 func (m *Mem) ProfileByEmailIngestToken(_ context.Context, hash string) (Profile, error) {
-	return m.profileBy(func(p Profile) string { return p.EmailIngestTokenHash }, hash)
+	return m.profileBy(func(p Profile) string {
+		for _, h := range p.EmailIngestTokenHashes {
+			if h == hash {
+				return h
+			}
+		}
+		return p.EmailIngestTokenHash
+	}, hash)
 }
 
 func (m *Mem) AlertOwners(_ context.Context) ([]Profile, error) {
@@ -22,7 +29,7 @@ func (m *Mem) AlertOwners(_ context.Context) ([]Profile, error) {
 	}
 	var out []Profile
 	for uid, p := range m.profs {
-		if p.EmailIngestTokenHash != "" {
+		if p.EmailIngestTokenHash != "" || p.EmailIngestOn {
 			p = cp(p)
 			p.UID = uid
 			out = append(out, p)

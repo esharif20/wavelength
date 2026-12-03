@@ -43,6 +43,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/index"
 	"github.com/esharif20/wavelength/services/api/internal/lab"
 	"github.com/esharif20/wavelength/services/api/internal/loops"
+	"github.com/esharif20/wavelength/services/api/internal/mail"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/spokes"
@@ -369,6 +370,8 @@ func main() {
 		}
 		srv.Extra = append(srv.Extra, (&emailingest.Routes{Svc: ei, Tokens: svc}).Register)
 	}
+	// JR-70 recruiting mail from the owner's Gmail accounts (lane mail).
+	srv.Extra = append(srv.Extra, (&mail.Routes{Accounts: svc, Now: time.Now}).Register)
 	// JR-38b baselines vs LinkedIn and Trackr (lane baselines).
 	// JR-55 the three process-power loops (lane alerts).
 	srv.Extra = append(srv.Extra, (&loops.Routes{Svc: &loops.Service{Store: svc.Store, Sightings: loops.FirestoreSightings{C: fs}, Now: time.Now}}).Register)

@@ -23,16 +23,41 @@ func (f Firestore) ProfileByCalendarToken(ctx context.Context, hash string) (Pro
 }
 
 func (f Firestore) ProfileByEmailIngestToken(ctx context.Context, hash string) (Profile, error) {
+	if hash == "" {
+		return Profile{}, ErrNotFound
+	}
+	docs, err := f.C.Collection("profiles").Where("email_ingest_token_hashes", "array-contains", hash).Limit(1).Documents(ctx).GetAll()
+	if err != nil {
+		return Profile{}, err
+	}
+	if len(docs) == 1 {
+		var p Profile
+		if err := docs[0].DataTo(&p); err != nil {
+			return Profile{}, err
+		}
+		p.UID = docs[0].Ref.ID
+		return p, nil
+	}
+	// A JR-34 token not yet folded into an account.
 	return f.profileBy(ctx, "email_ingest_token_hash", hash)
 }
 
 func (f Firestore) AlertOwners(ctx context.Context) ([]Profile, error) {
-	docs, err := f.C.Collection("profiles").Where("email_ingest_token_hash", ">", "").Limit(10).Documents(ctx).GetAll()
+	legacy, err := f.C.Collection("profiles").Where("email_ingest_token_hash", ">", "").Limit(10).Documents(ctx).GetAll()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Profile, 0, len(docs))
-	for _, d := range docs {
+	accounts, err := f.C.Collection("profiles").Where("email_ingest_on", "==", true).Limit(10).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Profile, 0, len(legacy)+len(accounts))
+	seen := map[string]bool{}
+	for _, d := range append(legacy, accounts...) {
+		if seen[d.Ref.ID] {
+			continue
+		}
+		seen[d.Ref.ID] = true
 		var p Profile
 		if err := d.DataTo(&p); err != nil {
 			return nil, err

@@ -46,6 +46,16 @@ type Profile struct {
 	// EmailIngestTokenHash is sha256(hex) of the secret the owner's Gmail
 	// script sends to POST /jobs/email (JR-34); stored like the calendar's.
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
+	// EmailAccounts are the owner's Gmail accounts (JR-70, at most
+	// MaxEmailAccounts), each with its own token. The first one minted after
+	// JR-34 absorbs the single legacy token above, which is then cleared.
+	EmailAccounts []EmailAccount `firestore:"email_accounts,omitempty" json:"-"`
+	// EmailIngestTokenHashes mirrors EmailAccounts[].TokenHash so a token
+	// is found with one array-contains query.
+	EmailIngestTokenHashes []string `firestore:"email_ingest_token_hashes,omitempty" json:"-"`
+	// EmailIngestOn is set while any account holds a token: Firestore cannot
+	// query "array is not empty", and AlertOwners needs exactly that.
+	EmailIngestOn bool `firestore:"email_ingest_on,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 	// OwnSpokes live on the profile subscription too; reads copy them here.
@@ -221,4 +231,35 @@ type CoverKit struct {
 	Prompt      string `firestore:"prompt" json:"prompt"`
 	Example     string `firestore:"example" json:"example"`
 	DocTemplate string `firestore:"doc_template" json:"doc_template"`
+}
+
+// MaxEmailAccounts is how many Gmail accounts one profile may connect.
+const MaxEmailAccounts = 3
+
+// EmailAccount is one connected Gmail account. The label is the owner's own
+// name for it ("uni", "personal"); we never learn the address.
+type EmailAccount struct {
+	ID             string     `firestore:"id" json:"id"`
+	Label          string     `firestore:"label" json:"label"`
+	TokenHash      string     `firestore:"token_hash" json:"-"`
+	CreatedAt      time.Time  `firestore:"created_at" json:"created_at"`
+	LastReceivedAt *time.Time `firestore:"last_received_at,omitempty" json:"last_received_at"`
+	// Calendar marks the one account whose script creates calendar events.
+	Calendar bool `firestore:"calendar" json:"calendar"`
+	// DryRun counts what the rules made of mail posted with the dry-run
+	// header: nothing else is kept from those posts.
+	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`
+}
+
+// MailCounts tallies recruiting mail by how it was (or would be) settled.
+type MailCounts struct {
+	Received int `firestore:"received" json:"received"`
+	// ByRules is the mail the rules settled without a model.
+	ByRules int `firestore:"by_rules" json:"by_rules"`
+	// NeedsModel is the mail only the model could settle.
+	NeedsModel int `firestore:"needs_model" json:"needs_model"`
+	// ByLabel counts rule outcomes per label ("applied", "assessment", ...).
+	ByLabel  map[string]int `firestore:"by_label" json:"by_label"`
+	Since    time.Time      `firestore:"since" json:"since"`
+	LatestAt time.Time      `firestore:"latest_at" json:"latest_at"`
 }
