@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
-import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type ActivityEvent, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
+import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type ActivityEvent, type Inbox, type Market, type InboxItem, type Profile, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment, Working } from "../bits";
@@ -11,6 +11,7 @@ import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { CoverNote } from "./CoverNote";
 import { Dial } from "./Dial";
+import { dialToK, kToDial, perDay, PICK_DEFAULT, PICK_MANUAL, pickOf } from "./picky";
 import { SpokeChips } from "./SpokeChips";
 import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
@@ -35,6 +36,30 @@ const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
 type Within = keyof typeof WITHIN;
 const WITHIN_LABEL: Record<Within, string> = { "3d": "3 days", "7d": "7 days", "14d": "14 days", "30d": "30 days" };
 const TAILORABLE = new Set(["shortlist", "tailoring", "ready", "applied", "interview"]);
+
+/** How picky: the rank dial, the calibrated bar it gives, and the way back from a manual bar. */
+function PickyDial({ p, picky, setPicky, disabled, onSave }: { p: Profile; picky: number | null; setPicky(v: number | null): void; disabled: boolean; onSave(b: { pick_k: number }): Promise<unknown> }) {
+  const manual = p.pick_k === PICK_MANUAL;
+  const k = manual ? PICK_DEFAULT : pickOf(p.pick_k);
+  const shown = picky !== null ? dialToK(picky) : k;
+  return (
+    <>
+      <Dial id="how-picky" label="How picky" min={0} max={1} step={0.01} value={picky ?? kToDial(k)} disabled={disabled || manual}
+        onChange={setPicky} onCommit={(v) => { void onSave({ pick_k: dialToK(v) }).finally(() => setPicky(null)); }}
+        left="Broad" right="Picky" valueText={perDay(shown)} />
+      {manual ? (
+        <p className="t-meta m-0 flex flex-wrap items-center gap-2" data-testid="picky-bar">
+          <span>Manual bar <span className="t-data text-ink-strong">{p.threshold.toFixed(2)}</span></span>
+          <button type="button" className="btn ghost t-tab" onClick={() => void onSave({ pick_k: PICK_DEFAULT })}>Use automatic</button>
+        </p>
+      ) : (
+        <p className="t-meta m-0" aria-live="polite" data-testid="picky-bar">
+          {picky !== null && dialToK(picky) !== k ? "Let go to save." : <>bar <span className="t-data text-ink-strong">{p.threshold.toFixed(2)}</span>: your top {k} this month</>}
+        </p>
+      )}
+    </>
+  );
+}
 
 /** One plain line: how far over the bar, and what carried it. */
 export function whyLine(it: InboxItem): string {
@@ -114,10 +139,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
-  // JR-62: "How picky" moves the bar from the scores already in the browser; the count follows the drag (no request), the save waits for release.
+  // "How picky" is a rank, not a score (lane jobs' calibrated bars): k = how many of the month's jobs clear the
+  // bar. The dial shows the daily rate while dragged and sends only pick_k on release; never a threshold, which
+  // would make the bar manual. The bar itself is the api's, shown read-only.
   const [picky, setPicky] = useState<number | null>(null);
-  const bar = picky ?? (profile.state === "ready" ? profile.data.threshold : 0);
-  const pickyCount = [...top, ...below, ...older].filter((x) => x.score >= bar).length;
   const [hover, setHover] = useState<InboxItem | null>(null);
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
@@ -262,7 +287,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       void act(current, "shortlist").then((ok) => { if (ok) setTab(t); }).finally(() => setKeeping(false));
     }
   };
-  const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules; threshold?: number }) => {
+  const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules; pick_k?: number }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
     catch (e) { setErr(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
     finally { setLive(null); }
@@ -299,10 +324,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           <SpokeChips own={p?.own_spokes ?? []} disabled={!p} onAdd={addSpoke} onRemove={removeSpoke} preview={(l) => api.previewSpoke(l)} />
           {p && (
             <div className="flex flex-col gap-1">
-              <Dial id="how-picky" label="How picky" min={0.3} max={0.95} step={0.01} value={picky ?? p.threshold} disabled={!data}
-                onChange={setPicky} onCommit={(v) => { void patchProfile({ threshold: v }).finally(() => setPicky(null)); }}
-                left="Broad" right="Picky" valueText={`${pickyCount} ${pickyCount === 1 ? "job" : "jobs"} would show`} />
-              <p className="t-meta m-0" aria-live="polite">{picky !== null && Math.abs(picky - p.threshold) >= 0.005 ? "Let go to save." : "Drag to see how many jobs would show. Nothing is sent until you let go."}</p>
+              <PickyDial p={p} picky={picky} setPicky={setPicky} disabled={!data} onSave={(b) => patchProfile(b)} />
             </div>
           )}
           </div>

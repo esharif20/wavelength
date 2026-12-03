@@ -68,10 +68,11 @@ export function SearchView() {
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
   const seq = useRef(0);
   const [watching, setWatching] = useState<{ state: "idle" | "busy" | "done" | "error"; text?: string; msg?: string }>({ state: "idle" });
-  // The search, its dials and the profile's bar become a Subscription (POST /subscriptions).
+  // The search and its dials become a Subscription (POST /subscriptions) with its own calibrated bar.
   const watchSearch = async () => {
     setWatching({ state: "busy" });
-    try { await api.watchSearch({ text: text.trim(), weights: wRef.current, ...(p ? { threshold: p.threshold } : {}) }); setWatching({ state: "done", text: text.trim() }); }
+    // No threshold: sending one would make the watch's bar manual; the api calibrates it (its top 20 a month).
+    try { await api.watchSearch({ text: text.trim(), weights: wRef.current }); setWatching({ state: "done", text: text.trim() }); }
     catch (e) { setWatching({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
   };
 
@@ -162,7 +163,7 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : sortBy === "pay" ? "highest stated pay first, pay not stated last" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)} for this search{res.data.hidden ? `; ${num(res.data.hidden)} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : sortBy === "pay" ? "highest stated pay first, pay not stated last" : "newest first"}. {hits.length - missed} above this search's bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `; ${num(res.data.hidden)} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
             </p>}
             {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
@@ -218,7 +219,7 @@ export function SearchView() {
 
 export function outcomeText(h: Judged): string {
   if (h.outcome === "delivered") return "Reached you";
-  if (h.outcome === "above_bar") return "Above your bar";
+  if (h.outcome === "above_bar") return "Above this search's bar";
   if (h.outcome === "below_bar") return `Below bar by ${Math.abs(h.gap).toFixed(2)}`;
   if (h.outcome === "closed") return "Closed";
   return `Removed: ${h.rule ?? "rule"}`;
@@ -261,7 +262,7 @@ function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings f
             <td>
               <span className="flex items-center gap-3">
                 <span className={`pill t-label shrink-0 ${outcomePill(h)}`}>{outcomeText(h)}</span>
-                {/* The score against the bar: the fill is the score, the tick is your bar. */}
+                {/* The score against the bar: the fill is the score, the tick is this search's bar. */}
                 <span className="relative block h-[6px] min-w-[40px] flex-1 bg-tint hide-phone" aria-hidden="true">
                   <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, h.score)) * 100}%`, background: h.score >= h.bar ? "var(--match)" : "var(--primary)" }} />
                   <span className="absolute -top-[3px] h-[12px] w-px bg-ink-strong" style={{ left: `${Math.max(0, Math.min(1, h.bar)) * 100}%` }} />
@@ -299,7 +300,7 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
             <h3 className="t-body m-0 font-semibold text-ink-strong">{hit.title}<span className="t-meta font-normal"> · {co?.name}</span></h3>
             <p className="t-data m-0 text-ink-strong" aria-label={`Score ${hit.score.toFixed(2)}, bar ${hit.bar.toFixed(2)}`}>
               <Figure value={hit.score} decimals={2} className="text-[22px]" />
-              <span className="t-meta"> bar {hit.bar.toFixed(2)} · {hit.gap >= 0 ? "+" : "−"}{Math.abs(hit.gap).toFixed(2)}</span>
+              <span className="t-meta"> this search's bar {hit.bar.toFixed(2)} · {hit.gap >= 0 ? "+" : "−"}{Math.abs(hit.gap).toFixed(2)}</span>
             </p>
             <span className="relative block h-[6px] bg-tint" aria-hidden="true">
               <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, hit.score)) * 100}%`, background: hit.gap >= 0 ? "var(--match)" : "var(--ink-faint)" }} />
@@ -313,8 +314,8 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
             <div className="border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
               <span className={`pill t-label ${outcomePill(hit)}`}>{outcomeText(hit)}</span>
               <p className="t-meta m-0 mt-2">
-                {hit.outcome === "above_bar" ? "This search scores it over your bar."
-                  : hit.outcome === "below_bar" ? `This search scores it under your bar of ${hit.bar.toFixed(2)}.`
+                {hit.outcome === "above_bar" ? "Over this search's bar."
+                  : hit.outcome === "below_bar" ? `Under this search's bar of ${hit.bar.toFixed(2)}.`
                   : hit.outcome === "closed" ? "The posting has closed."
                   : `The router's hard rule "${hit.rule}" removed it before scoring, so it never reached you.`}
               </p>
