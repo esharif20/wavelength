@@ -139,12 +139,18 @@ func (s *Service) SandboxExpired(id string) bool {
 
 // Input is the body of POST /subscriptions and PATCH /subscriptions/{id}.
 type Input struct {
+	// Radar "job" makes a Job Radar search subscription ("Watch this"):
+	// job Events only, under the owner's profile rules. Empty is research.
+	Radar     string             `json:"radar,omitempty"`
 	Text      *string            `json:"text"`
 	Threshold *float64           `json:"threshold"`
 	Weights   map[string]float64 `json:"weights"`
 }
 
 func (s *Service) validate(in Input) error {
+	if in.Radar != "" && in.Radar != "job" && in.Radar != "research" {
+		return errf("invalid", `radar must be "job" or "research"`)
+	}
 	if in.Text != nil {
 		if t := strings.TrimSpace(*in.Text); t == "" || len(t) > 2000 {
 			return errf("invalid", "text must be 1 to 2000 characters")
@@ -176,7 +182,7 @@ func (s *Service) embedBase(ctx context.Context, id, text string) ([]float64, st
 func (s *Service) entry(sub store.Subscription, base []float64) index.Entry {
 	st, _ := s.Concepts.Steer(base, sub.Weights)
 	e := index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
-	if sub.Kind == "profile" {
+	if sub.JobRadar() {
 		e.Radar = "job"
 	}
 	return e
@@ -194,6 +200,20 @@ func (s *Service) newSub(ctx context.Context, id, owner string, in Input) (store
 		Weights: map[string]float64{}, CreatedAt: now, UpdatedAt: now}
 	if in.Threshold != nil {
 		sub.Threshold = *in.Threshold
+	}
+	if in.Radar == "job" {
+		if owner == "" {
+			return sub, nil, errf("invalid", "a sandbox subscription is research only")
+		}
+		sub.Kind = store.KindSearch
+		// The owner's hard rules (country, seniority, visa, fields) apply to
+		// a watched search as to the profile.
+		if p, err := s.Store.GetProfile(ctx, owner); err == nil && p.SubID != "" {
+			if ps, err := s.Store.GetSubscription(ctx, p.SubID); err == nil && ps.Rules != nil {
+				r := *ps.Rules
+				sub.Rules = &r
+			}
+		}
 	}
 	for k, v := range in.Weights {
 		sub.Weights[k] = v

@@ -289,7 +289,7 @@ describe("Search, sweep and market", () => {
     expect(await within(det).findByText(/Watching Halden Systems: its job board/)).toBeInTheDocument();
     // "Watch this" saves the search itself as a Subscription.
     await u.click(screen.getByRole("button", { name: "Watch this" }));
-    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", threshold: 0.69 }));
+    await waitFor(() => expect(sent("POST", "/subscriptions")[0]?.body).toMatchObject({ text: "Kubernetes", threshold: 0.69, radar: "job" }));
     expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
   });
 
