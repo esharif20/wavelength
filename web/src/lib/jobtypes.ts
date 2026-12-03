@@ -290,7 +290,13 @@ export interface SearchRequest { sort?: "" | "pay"; text: string; weights?: Reco
 export interface SearchHit extends Judged { eligibility?: Eligibility; verdict?: Verdict; pay?: Pay; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface Evidence { bullet_id: string; score: number }
-export interface SearchResult { cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number; hidden_by?: Record<string, number> }
+/** How the api read the query (hybrid search): the company and place it named, and corrected words. */
+export interface SearchRead { shown?: string; text: string; company?: string; city?: string; country?: string; remote?: boolean }
+/** Coverage: one name looked for on the public boards. added = followed and polled now; known = already polled. */
+export interface DiscoverSeek { name: string; status: "known" | "missed" | "capped" | "added" | "not_found"; company_id?: string; company?: string;
+  board?: { type: string; slug: string }; roles: number; published: number }
+export interface DiscoverResult { names: string[]; results: DiscoverSeek[] }
+export interface SearchResult { read?: SearchRead; cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number; hidden_by?: Record<string, number> }
 export interface CheckNow { started: boolean }
 
 /** JR-60 eligibility: a band and the ad's own sentence, never a percentage. */

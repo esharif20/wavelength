@@ -8,7 +8,7 @@ import type { SubDots } from "./rescore";
 import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
 import type { Loops } from "../components/loops/types";
-import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Activity, CheckNow, DiscoverResult, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Route, Weights } from "./types";
 import type { CvEditorApi } from "../components/editor/client";
 
@@ -51,6 +51,8 @@ export interface JobsApi {
   label(eventId: string, verdict: LabelVerdict): Promise<void>;
   /** JR-20: exact scores for a query over the last `days` of jobs, with outcomes. */
   search(b: SearchRequest): Promise<SearchResult>;
+  /** Coverage: look for a company no source covers, named by a search ({q}) or by the owner ({company}). */
+  discover(b: { q?: string; company?: string }): Promise<DiscoverResult>;
   /** JR-20: owner-only ingest tick, at most one per 5 minutes. */
   checkNow(): Promise<CheckNow>;
   /** JR-29: add a company to the ones ingest polls for me. */
@@ -259,6 +261,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     activitySummary: () => call<ActivitySummary>("GET", "/activity/summary").then((s) => ({ ...s, removed_by_reason: s.removed_by_reason ?? {} })),
     label: (event_id, verdict) => call("POST", "/labels", { event_id, verdict }),
     search: (b) => call<SearchResult>("POST", "/search", b).then(normSearch),
+    discover: (b) => call<DiscoverResult>("POST", "/discover", b).then((r) => ({ names: r?.names ?? [], results: r?.results ?? [] })),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
     unwatchCompany: (id) => call("DELETE", `/companies/${enc(id)}/watch`),
