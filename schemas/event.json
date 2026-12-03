@@ -33,7 +33,8 @@
         "yc",
         "companies_house",
         "radar",
-        "linkedin_alert"
+        "linkedin_alert",
+        "capture"
       ]
     },
     "source_id": {
