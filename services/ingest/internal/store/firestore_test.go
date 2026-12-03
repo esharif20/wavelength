@@ -115,3 +115,23 @@ func TestTickLeaseOneHolder(t *testing.T) {
 		t.Fatalf("lapsed lease not taken: %v %v", ok, err)
 	}
 }
+
+// Profile's watch upsert creates companies outside the seed with no ATS
+// fields; the board poller skips them and the signal sources get them.
+func TestWatchedCompanyWithoutBoard(t *testing.T) {
+	ctx := context.Background()
+	c := emulator(t)
+	if _, err := c.Collection("companies").Doc("acme-ltd").Set(ctx, map[string]any{
+		"name": "Acme Ltd", "watched_by": []string{"alice"}, "watched_at": firestore.ServerTimestamp}); err != nil {
+		t.Fatal(err)
+	}
+	f := &Firestore{C: c, CompaniesTTL: time.Hour}
+	rows, err := f.PollableCompanies(ctx)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("polled a company with no board: %+v %v", rows, err)
+	}
+	ws, err := f.Watched(ctx)
+	if err != nil || len(ws) != 1 || ws[0].Company.Name != "Acme Ltd" || ws[0].Website != "" || ws[0].GitHubOrg != "" {
+		t.Fatalf("watched %+v %v", ws, err)
+	}
+}
