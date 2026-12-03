@@ -10,6 +10,7 @@ require (
 	cloud.google.com/go/storage v1.71.1
 	firebase.google.com/go/v4 v4.23.0
 	github.com/esharif20/wavelength/gen/go v0.0.0-00010101000000-000000000000
+	github.com/esharif20/wavelength/libs/go v0.0.0-00010101000000-000000000000
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/api v0.317.0
 	google.golang.org/grpc v1.85.0
@@ -66,3 +67,5 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/esharif20/wavelength/libs/go => ../../libs/go
