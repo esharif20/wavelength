@@ -318,7 +318,7 @@ func main() {
 	// the job-vector archive fed by events.embedded.
 	{
 		archive := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
-		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts}
+		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts, Skills: svc.Skills}
 		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
 		// locally there is no Scheduler, so it posts ingest /tick directly.
 		var trigger activity.Trigger
@@ -352,7 +352,7 @@ func main() {
 	// JR-26 what-if and taste mirror (lane profile).
 	{
 		wi := &whatif.Service{
-			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts},
+			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts, Skills: svc.Skills},
 			Archive:  &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now},
 			Embed:    svc.Embed, Concepts: jobConcepts, Store: svc.Store, Blob: st,
 		}

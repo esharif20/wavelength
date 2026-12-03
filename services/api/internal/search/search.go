@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"log/slog"
 	"math"
 	"slices"
@@ -32,19 +33,31 @@ type View struct {
 	// plus the profile's own spokes (JR-49): the dots are taken against them.
 	Base []float64
 	Set  *steer.Set
+
+	skills *skills.Taxonomy
 }
 
-// BulletIDs are the ids of v.BulletVecs (the profile's bullets, in order),
-// or nil when the vectors do not line up with the bullets.
-func (v View) BulletIDs() []string {
+// EvidenceBullets are the vectors and ids of the profile's bullets that
+// count as evidence (core.Evidence): those naming a tech skill, in any
+// section. Measured on a fictional profile (JR-67): with every bullet, the
+// degree line matched almost every posting and pulled community and
+// design-consultant roles up; leaving out the Education section instead
+// let the barista and presentation bullets pull in bar and support roles.
+// A bullet that names a skill is evidence wherever it sits. Nil when the
+// vectors do not line up with the bullets.
+func (v View) EvidenceBullets() ([][]float64, []string) {
 	if len(v.BulletVecs) == 0 || len(v.BulletVecs) != len(v.Profile.Bullets) {
-		return nil
+		return nil, nil
 	}
-	ids := make([]string, len(v.Profile.Bullets))
+	var vs [][]float64
+	var ids []string
 	for i, b := range v.Profile.Bullets {
-		ids[i] = b.ID
+		if v.skills != nil && len(v.skills.Extract([]string{b.Text})) == 0 {
+			continue
+		}
+		vs, ids = append(vs, v.BulletVecs[i]), append(ids, b.ID)
 	}
-	return ids
+	return vs, ids
 }
 
 // Profiles loads Views. Keys mirror core's: subs/{id}/base.f32 and
@@ -53,6 +66,9 @@ type Profiles struct {
 	Store    store.Store
 	Blob     blob.Store
 	Concepts *steer.Set
+	// Skills picks the CV bullets that count as evidence (EvidenceBullets);
+	// nil counts every bullet.
+	Skills *skills.Taxonomy
 }
 
 func notFound(msg string) error { return &core.Error{Code: "not_found", Message: msg} }
@@ -80,7 +96,7 @@ func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 		return View{}, fmt.Errorf("profile base vector: %d rows", len(base))
 	}
 	set := core.ConceptSet(p.Concepts, sub)
-	v := View{Profile: prof, Sub: sub, Base: base[0], Set: set, Vector: base[0]}
+	v := View{Profile: prof, Sub: sub, Base: base[0], Set: set, Vector: base[0], skills: p.Skills}
 	if set != nil {
 		v.Vector, _ = set.Steer(base[0], sub.Weights)
 	}
@@ -363,7 +379,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		r.RoleTypes = *q.RoleTypes
 		rules = &r
 	}
-	bulletIDs := v.BulletIDs()
+	evVecs, bulletIDs := v.EvidenceBullets()
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{}}
 	vecs := map[string][]float64{}
 	if set != nil {
@@ -392,7 +408,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
 		}
 		if e := vecs[r.EventID]; len(e) == len(base) {
-			r.EvidenceScore, r.Evidence = core.Evidence(e, v.BulletVecs, bulletIDs)
+			r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
 			res.Older = append(res.Older, r)
