@@ -893,6 +893,37 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
 
+  it("Cover v2 scrubber: V on the knob offers checked endings for its sentence, diffed; Enter takes one in place", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
+    knobOf(stage).focus();
+    await u.keyboard("v");
+    const panel = stage.querySelector(".sp-scrub") as HTMLElement;
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    const req = log.find((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants")!;
+    expect(req.body).toMatchObject({ mode: "variants", from: "", after: expect.stringMatching(/^I am applying for the .+\.$/) });
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    // The fourth names a company the CV never mentions: its slot and line say so, and the diff marks the swap.
+    expect(panel.querySelector("[aria-current]")).toHaveTextContent("4");
+    expect(panel).toHaveTextContent("not in your CV or the ad: Google");
+    expect([...panel.querySelectorAll("ins")].map((n) => n.textContent).join(" ")).toMatch(/Google/);
+    expect(panel.querySelectorAll("del").length).toBeGreaterThan(0);
+    await u.keyboard("{ArrowLeft}{Enter}");
+    expect(panel).not.toBeVisible();
+    await u.keyboard("{End}");
+    expect(all()).toMatch(/^ran in production for two years with no data loss\. In my last role/);
+    // Escape keeps the text as it is.
+    await u.keyboard("{Home}v");
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    await u.keyboard("{ArrowRight}{Escape}{End}");
+    expect(all()).toMatch(/^ran in production for two years/);
+  }, 20000);
+
   it("Cover v2: Focus fills the screen and Esc leaves it", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

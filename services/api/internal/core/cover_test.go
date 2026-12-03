@@ -202,3 +202,21 @@ func TestStreamCoverEditRejectsBadModes(t *testing.T) {
 		t.Fatal("tailor called for an invalid edit")
 	}
 }
+
+// Cover v2 scrubber: variants are forwarded with their after text and never stored.
+func TestStreamCoverVariantsAreNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: variants\ndata: {\"variants\":[{\"text\":\"ran it.\",\"supported\":true,\"unsupported\":[]}],\"provider\":\"gemini\"}\n\nevent: done\ndata: {\"cap\":null}\n\n"
+	var names []string
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Prefix: "I built a service that ", After: "scaled.", Mode: "variants"},
+		func(ev string, _ []byte) error { names = append(names, ev); return nil })
+	if err != nil || strings.Join(names, ",") != "variants,done" {
+		t.Fatalf("%v %v", names, err)
+	}
+	if c := e.Cover.Calls[0]; c.Mode != "variants" || c.After != "scaled." {
+		t.Fatalf("%+v", c)
+	}
+	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
+		t.Fatalf("stored %+v", tl.Cover)
+	}
+}

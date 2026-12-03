@@ -682,6 +682,16 @@ export function createSampleStore(): JobsApi {
       const j = jobs.find((x) => x.event_id === id);
       if (edit.mode === "prefetch") { yield* writeNote(id, dials, sentencesOf(edit.from).length, false, true); return; }
       const keep = (text: string) => { if (tailorings[id]?.cover) tailorings[id].cover = { ...tailorings[id].cover!, text: text.trim(), dials: { ...dials } }; };
+      if (edit.mode === "variants") {
+        // The scrubber in the sample: four made-up endings, one naming a company the sample CV never mentions.
+        coverCalls += 2;
+        await new Promise((r) => setTimeout(r, 300));
+        const endings = ["served features to models over gRPC at low latency.", "kept feature serving fast enough for live models.",
+          "ran in production for two years with no data loss.", "powered recommendations at Google scale."];
+        yield { type: "variants" as const, provider: "sample", variants: endings.map((t) => ({ text: t, supported: !/Google/.test(t), unsupported: /Google/.test(t) ? ["Google"] : [] })) };
+        yield { type: "done" as const, cap: coverCap() };
+        return;
+      }
       if (edit.mode === "restore") { keep(edit.from); yield { type: "done" as const, text: edit.from.trim(), cap: coverCap() }; return; }
       // Sentence: one sample sentence in the dial's tone, from a CV bullet, word by word; then its check.
       coverCalls += 2;

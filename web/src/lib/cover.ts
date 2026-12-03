@@ -41,7 +41,11 @@ export type CoverEvent =
   /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
   | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame }
   /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */
-  | { type: "facts"; facts: CompanyFact[]; unverified: string[]; error?: string };
+  | { type: "facts"; facts: CompanyFact[]; unverified: string[]; error?: string }
+  /** The scrubber: up to four endings for the sentence at the knob, each claim-checked; empty with a reason when refused. */
+  | { type: "variants"; variants: Variant[]; reason?: string; provider?: string | null };
+
+export interface Variant { text: string; supported: boolean; unsupported: string[] }
 
 /** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
 export function savedEvents(saved: { text: string; checks: { supported: boolean; unsupported: string[] }[] }): CoverEvent[] {
@@ -98,7 +102,7 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       return { ...state, unsupported, checked: { ...state.checked, [e.sentence]: true } };
     }
     case "done": return { ...state, done: true, ...(e.cap ? { cap: e.cap } : {}) };
-    case "facts": return state; // the old writer has no use for them
+    case "facts": case "variants": return state; // the old writer has no use for them
     case "replace": {
       const list = sentences(state.text);
       if (e.sentence < 0 || e.sentence >= list.length) return state;

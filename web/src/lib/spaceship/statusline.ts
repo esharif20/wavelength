@@ -10,8 +10,14 @@ export type Status = StreamActivity & { words: number; buffer: number; steering:
  * Writes `status` into `element` as three zones: what the model is doing, what the text holds, and what steers it.
  * Whether the model is streaming is marked on `element`, for the readings to show it. Model and text fields are labelled by a glyph that spells out its name on hover; a field not measured yet reads as a dash.
  */
+const shown = new WeakMap<HTMLElement, string>()
+
 export function showStatus(element: HTMLElement, { isGenerating, firstChunkMs, wordsPerSecond, words, buffer, steering, calls }: Status) {
   element.toggleAttribute("data-streaming", isGenerating)
+  // Wavelength's: rebuilt only when a shown reading changes (it is called on every token and every knob move).
+  const key = [wordsPerSecond === undefined ? "" : Math.round(wordsPerSecond), firstChunkMs === undefined ? "" : Math.round(firstChunkMs), words, buffer, steering, calls].join("|")
+  if (shown.get(element) === key) return
+  shown.set(element, key)
   element.replaceChildren(
     zone(
       field("rate", glyph("»", "rate"), wordsPerSecond === undefined ? undefined : `${Math.round(wordsPerSecond)}`, "w/s"),

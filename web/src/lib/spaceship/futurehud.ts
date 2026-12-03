@@ -193,11 +193,23 @@ function labelDepthOf(labels: string[], axis: number) {
 }
 
 /** Measured in the font the HUD's text is drawn in: the page's family at `--hud-size`. */
+// Wavelength's change: the font is read once and widths are kept (a computed-style read per label flushed style on
+// every frame of a knob drag).
+let hudFont = ""
+const hudWidths = new Map<string, number>()
 function widthOf(content: string) {
-  const style = getComputedStyle(document.documentElement)
+  let w = hudWidths.get(content)
+  if (w !== undefined) return w
   context ??= document.createElement("canvas").getContext("2d")!
-  context.font = `${style.getPropertyValue("--hud-size")} ${style.fontFamily}`
-  return context.measureText(content).width
+  if (!hudFont) {
+    const style = getComputedStyle(document.documentElement)
+    hudFont = `${style.getPropertyValue("--hud-size")} ${style.fontFamily}`
+  }
+  context.font = hudFont
+  w = context.measureText(content).width
+  if (hudWidths.size > 2000) hudWidths.clear()
+  hudWidths.set(content, w)
+  return w
 }
 
 function readoutSpan({ text, tone }: ReadoutPart, index: number) {

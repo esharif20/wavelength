@@ -80,6 +80,12 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
           ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
+    } else if (kind === "variants") {
+      // Model output, checked: strings of sane length, booleans as sent, at most four.
+      const list = Array.isArray(d.variants) ? (d.variants as { text?: unknown; supported?: unknown; unsupported?: unknown }[]) : [];
+      yield { type: "variants", variants: list.slice(0, 4).flatMap((v) => (typeof v.text === "string" && v.text.trim() && v.text.length <= 400
+        ? [{ text: v.text, supported: v.supported === true, unsupported: Array.isArray(v.unsupported) ? v.unsupported.map(String) : [] }] : [])),
+        ...(typeof d.reason === "string" ? { reason: d.reason } : {}), provider: typeof d.provider === "string" ? d.provider : null };
     } else if (kind === "facts") {
       yield { type: "facts", facts: factsOf(d.facts), unverified: Array.isArray(d.unverified) ? d.unverified.map(String).slice(0, 8) : [],
         ...(typeof d.error === "string" ? { error: d.error } : {}) };
@@ -111,7 +117,7 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
 
 /** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
  *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
-export interface CoverEdit { mode: "prefetch" | "sentence" | "restore"; from: string; after?: string }
+export interface CoverEdit { mode: "prefetch" | "sentence" | "restore" | "variants"; from: string; after?: string }
 
 /**
  * Spaceship batch 2. A sentence rewrite's events number its one sentence 0 (the writer puts it in place); a
