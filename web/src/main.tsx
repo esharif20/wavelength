@@ -5,6 +5,10 @@ import { App } from "./App";
 import { SessionProvider } from "./lib/session";
 import { defaultAuth } from "./lib/auth";
 import { firestoreSource } from "./lib/feed";
+import { rewriteShareTarget } from "./components/capture/capture";
+
+// Android share target lands on /capture?url=..; the router reads the hash.
+rewriteShareTarget();
 
 // The push worker (JR-32b) is registered on the real app only; it handles push and notificationclick,
 // never fetch, so nothing is cached. mock.html's msw worker owns the scope there instead.

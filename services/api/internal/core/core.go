@@ -61,7 +61,9 @@ type Service struct {
 	Tailor   CVParser
 	Render   Renderer
 	Cover    CoverStreamer
-	Now      func() time.Time
+	// Capture reads captured ATS postings; nil stores links only.
+	Capture Fetcher
+	Now     func() time.Time
 
 	mu    sync.Mutex
 	cache map[string]cached // sub_id → subscription state for the delivery path

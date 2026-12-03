@@ -29,6 +29,7 @@ func TestAuthProfileRoutesAreOwnerOnly(t *testing.T) {
 		{"GET", "/profile/cv", nil, 200},
 		{"GET", "/inbox?within=3d", nil, 200},
 		{"POST", "/jobs/paste", map[string]any{"title": "SRE", "company": "Acme", "text": "Run things."}, 201},
+		{"POST", "/jobs/capture", map[string]any{"text": "SRE\nAcme\n- Run things."}, 201},
 		{"GET", "/applications", nil, 200},
 		{"POST", "/admin/expire", nil, 200},
 		{"GET", "/tailorings/ev1", nil, 200},

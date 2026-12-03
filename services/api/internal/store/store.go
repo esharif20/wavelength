@@ -252,6 +252,10 @@ type Store interface {
 	// Without one, ErrNotFound if the company is unknown. Unwatching a
 	// missing company is a no-op.
 	WatchCompany(ctx context.Context, companyID, name, uid string, on bool) error
+	// RegisterBoard records a company's ATS board (from a captured
+	// posting) so ingest sweeps it; a company that already has a board, or
+	// a name, keeps it.
+	RegisterBoard(ctx context.Context, companyID, name, atsType, slug string) error
 	// CompanyOnOwnersJob returns the company name on one of uid's
 	// applications, or a delivery on subID, whose company id is companyID;
 	// ErrNotFound if none.
