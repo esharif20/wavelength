@@ -126,6 +126,8 @@ export interface LadderStep {
   addresses?: number[];
   guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean };
   fit: number;
+  /** This rung's candidates that passed every check, best requirement fit first (the rung's own text first). */
+  alternatives?: LadderStep[];
 }
 
 export interface TailoredBullet {

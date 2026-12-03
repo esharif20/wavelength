@@ -96,6 +96,15 @@ These are estimates from measured prompt sizes for 8 bullets and a 6000-characte
 
 Output is what costs, and it grows with the bullet count. Scaled to 8 bullets, a job is about 3.5k in and 4.1k out, so $0.0078, which matches the worst-case row. The largest single call, an 8-bullet ladder, comes to about 2.7k output tokens, under the 4096 cap.
 
+**Three candidates per step (JR-68c), measured 2026-12-03** (same live test, fictional CV, 3 bullets, `eu` endpoint, `gemini-3.1-flash-lite`):
+
+| | Calls | Tokens in | Tokens out | USD per job |
+|---|---|---|---|---|
+| Before (1 version per step) | 2 | 1,549 | 1,435 | $0.0028 |
+| After (3 candidates per step) | 2 | 2,846 | 3,751 | $0.0070 |
+
+That is 2.50x per job. Of 36 candidates written, 28 reached the claim check and 27 passed it (96%); 27 of 36 passed every check and are offered. To keep every reply under the 4096-token cap (and so the daily worst case below true), the ladder is written 3 bullets per call and claim checks and shortening go 40 pairs per call: an 8-bullet job is 3 ladder calls and up to 3 claim calls instead of 1 and 1, not measured live.
+
 ### The daily cap
 
 The rule is that a full day at the cap costs at most £0.10, which is about £3 a month. £0.10 is about $0.127 (at an assumed $1.27 per £).

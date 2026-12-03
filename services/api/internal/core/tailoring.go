@@ -12,7 +12,7 @@ import (
 
 // Renderer compiles a tailoring to a PDF (tailor /render).
 type Renderer interface {
-	Render(ctx context.Context, uid, eventID string, choices map[string]int) (pdf []byte, pages, overflowLines int, err error)
+	Render(ctx context.Context, uid, eventID string, choices, alts map[string]int) (pdf []byte, pages, overflowLines int, err error)
 	// RenderCV compiles the owner's own CV as uploaded (JR-42).
 	RenderCV(ctx context.Context, uid string) (pdf []byte, pages int, err error)
 }
@@ -92,9 +92,10 @@ func (s *Service) GetTailoring(ctx context.Context, uid, eventID string) (store.
 	return t, err
 }
 
-// RenderTailoring compiles the tailoring with the chosen rung per bullet and
-// returns a short-lived link to the PDF.
-func (s *Service) RenderTailoring(ctx context.Context, uid, eventID string, choices map[string]int) (RenderResult, error) {
+// RenderTailoring compiles the tailoring with the chosen rung per bullet (and,
+// in alts, which of that rung's alternatives) and returns a short-lived link to
+// the PDF. The tailor service checks an alternative's index against the rung.
+func (s *Service) RenderTailoring(ctx context.Context, uid, eventID string, choices, alts map[string]int) (RenderResult, error) {
 	var res RenderResult
 	t, err := s.GetTailoring(ctx, uid, eventID)
 	if err != nil {
@@ -115,10 +116,15 @@ func (s *Service) RenderTailoring(ctx context.Context, uid, eventID string, choi
 			return res, errf("invalid", "choice for bullet %s must be 0 to 4", id)
 		}
 	}
+	for id, j := range alts {
+		if _, ok := choices[id]; !ok || j < 0 || j > 2 {
+			return res, errf("invalid", "alternative for bullet %s must be 0 to 2 with a choice", id)
+		}
+	}
 	// No user lock here: a compile takes seconds and would block the owner's
 	// other requests. The profile check after the Put covers a DELETE that
 	// ran meanwhile.
-	pdf, pages, over, err := s.Render.Render(ctx, uid, eventID, choices)
+	pdf, pages, over, err := s.Render.Render(ctx, uid, eventID, choices, alts)
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return res, errf("not_found", "no tailoring for job %s", eventID)

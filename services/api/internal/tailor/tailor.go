@@ -160,8 +160,8 @@ func (c *Client) Parse(ctx context.Context, tex string) (Parsed, error) {
 
 // Render compiles the tailoring with one ladder rung chosen per bullet and
 // returns the PDF with its page count and the lines over the one-page budget.
-func (c *Client) Render(ctx context.Context, uid, eventID string, choices map[string]int) ([]byte, int, int, error) {
-	body, _ := json.Marshal(map[string]any{"uid": uid, "event_id": eventID, "choices": choices})
+func (c *Client) Render(ctx context.Context, uid, eventID string, choices, alts map[string]int) ([]byte, int, int, error) {
+	body, _ := json.Marshal(map[string]any{"uid": uid, "event_id": eventID, "choices": choices, "alts": alts})
 	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/render", bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, 0, err

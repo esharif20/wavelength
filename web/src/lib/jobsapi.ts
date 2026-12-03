@@ -32,7 +32,8 @@ export interface JobsApi {
   setApplication(eventId: string, b: { state: AppState; skip_reason?: SkipReason }): Promise<Application>;
   applications(): Promise<ApplicationRow[]>;
   tailoring(eventId: string): Promise<Tailoring>;
-  render(eventId: string, choices: Record<string, number>): Promise<RenderResult>;
+  /** `alts`: which of the chosen rung's alternatives, per bullet (absent = the rung's first). */
+  render(eventId: string, choices: Record<string, number>, alts?: Record<string, number>): Promise<RenderResult>;
   /** GET /profile/cv (lane profile): the stored .tex, for the editor's source view. */
   cvSource(): Promise<string>;
   /** JR-42: the owner's own .tex compiled as it prints; the link is signed and lasts 10 minutes. */
@@ -127,7 +128,7 @@ export const normMarket = (m: Market): Market => ({ ...m, skills: list(m.skills)
 export const normMarketNext = (m: MarketNext): MarketNext => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, examples: list(s.examples), gained: list(s.gained) })) });
 /** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written. */
 export const normTailoring = (t: Tailoring): Tailoring => ({
-  ...t, bullets: list(t.bullets).filter((b) => b.ladder?.length).map((b) => ({ ...b, ladder: b.ladder.map((l) => ({ ...orNone(l, "addresses"), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
+  ...t, bullets: list(t.bullets).filter((b) => b.ladder?.length).map((b) => ({ ...b, ladder: b.ladder.map((l) => ({ ...orNone(l, "addresses"), alternatives: list(l.alternatives), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
 });
 export const normTaste = (t: TasteResult): TasteResult => ({ ...t, proposals: list(t.proposals).map((p) => ({ ...p, add: list(p.add), drop: list(p.drop) })) });
 export const normBaselines = (b: Baselines): Baselines => ({ ...b, recent: list(b.recent), missed_companies: list(b.missed_companies) });
@@ -166,7 +167,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call<ApplicationRow[] | null>("GET", "/applications").then((rows) => list(rows).map((r) => ({ ...r, event: normEvent(r.event) }))),
     tailoring: (id) => call<Tailoring>("GET", `/tailorings/${enc(id)}`).then(normTailoring),
-    render: (id, choices) => call("POST", `/tailorings/${enc(id)}/render`, { choices }),
+    render: (id, choices, alts) => call("POST", `/tailorings/${enc(id)}/render`, alts && Object.keys(alts).length ? { choices, alts } : { choices }),
     cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
     cvPdf: () => call("POST", "/profile/cv/pdf"),
     activity: () => call<Activity>("GET", "/activity").then(normActivity),

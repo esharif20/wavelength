@@ -94,7 +94,7 @@ def test_claim_check_failure_keeps_the_original(env):
     orig = next(t for t, i in env.bullets.items() if i == go)
     env.fake.steps[go] = steps(orig, "Built and owned a Go service that reconciled 2k card payments per second",
                                orig, orig)
-    env.fake.fail_claims = {f"{go}:1"}
+    env.fake.fail_claims = {f"{go}:1:0"}
     tailoring.handle(env, UID, EID, 1)
     lad = ladder(env, go)
     assert lad[2]["text"] == orig
@@ -116,7 +116,7 @@ def test_over_budget_bullet_is_shortened_once_or_refused(env):
     orig = next(t for t, i in env.bullets.items() if i == go)
     long = orig + ", reconciled 2k card payments per second with exactly-once writes again"  # 2 lines
     env.fake.steps[go] = steps(long, long, orig, orig)
-    env.fake.short = {f"{go}:0": orig[:90], f"{go}:1": long}  # step 1 fits, step 2 stays long
+    env.fake.short = {f"{go}:0:0": orig[:90], f"{go}:1:0": long}  # step 1 fits, step 2 stays long
     tailoring.handle(env, UID, EID, 1)
     lad = ladder(env, go)
     assert env.fake.calls == ["ladder", "claims", "shorten", "claims"]
@@ -166,6 +166,56 @@ def test_attempts_are_counted_on_the_doc_when_pubsub_sends_none(env):
     # A new request after the failure starts counting again.
     env.fake.error = None
     assert tailoring.handle(env, UID, EID, 1) == "ready"
+
+
+def cands(*rows):
+    """Steps with several candidates each: rows of texts, one row per step."""
+    return [{"candidates": [{"text": t, "why": f"c{j}", "adds_facts": False, "addresses": [0]}
+                            for j, t in enumerate(r)]} for r in rows]
+
+
+def test_each_rung_keeps_only_guard_ok_candidates_best_fit_first(env):
+    go = bid(env, "Built a Go")
+    orig = next(t for t, i in env.bullets.items() if i == go)
+    plain = "Built a Go service that reconciled 2k payments per second with exactly-once writes"
+    cardy = "Built a Go service for card payments that reconciled 2k card payments per second"
+    env.fake.steps[go] = cands([plain, cardy, orig + " at Stripe"], [orig + " for 5k users"],
+                               [plain, plain, cardy], [orig])
+    env.fake.fail_claims = {f"{go}:2:2"}
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    assert env.fake.calls == ["ladder", "claims"]  # 3 candidates cost no extra call
+    lad = ladder(env, go)
+    one = lad[1]["alternatives"]
+    # The fabricated employer is never offered; the two honest ones are, best requirement fit first.
+    assert [a["text"] for a in one] == sorted([plain, cardy], key=lambda t: -next(
+        a["fit"] for a in one if a["text"] == t))
+    assert one[0]["fit"] >= one[1]["fit"] and lad[1]["text"] == one[0]["text"]
+    assert all(a["guard"]["ok"] and a["guard"]["claim_ok"] for r in lad[1:] for a in r["alternatives"])
+    # A rung whose only candidate fails holds the original and offers nothing to cycle.
+    assert lad[2]["text"] == orig and lad[2]["alternatives"] == [] and not lad[2]["guard"]["ok"]
+    # Duplicates collapse, and the claim-check failure is dropped.
+    assert [a["text"] for a in lad[3]["alternatives"]] == [plain]
+
+
+def test_render_uses_the_chosen_alternative(env):
+    go = bid(env, "Built a Go")
+    plain = "Built a Go service that reconciled 2k payments per second with exactly-once writes"
+    cardy = "Built a Go service for card payments that reconciled 2k card payments per second"
+    env.fake.steps[go] = cands([plain, cardy], [plain], [plain], [plain])
+    tailoring.handle(env, UID, EID, 1)
+    other = ladder(env, go)[1]["alternatives"][1]["text"]
+    tailoring.render(env, UID, EID, {go: 1}, {go: 1})
+    assert other in env.latex.compiled[-1]
+    with pytest.raises(ValueError, match="alternative"):
+        tailoring.render(env, UID, EID, {go: 1}, {go: 2})
+
+
+def test_eight_bullets_split_into_calls_that_fit_the_output_cap(env):
+    chosen = [({"id": f"b{n}", "text": f"bullet {n}"}, [0]) for n in range(8)]
+    got = tailoring._ladder(env.fake, JOB, JOB["requirements"], JOB["text"], chosen)
+    assert sorted(got) == [f"b{n}" for n in range(8)] and env.fake.calls == ["ladder"] * 3
+    pairs = {f"b{n}:{k}:{j}": ("a", "a") for n in range(8) for k in range(4) for j in range(3)}
+    assert len(tailoring._claims(env.fake, pairs)) == 96 and env.fake.calls.count("claims") == 3
 
 
 def test_missing_job_text_fails(env):
@@ -229,7 +279,7 @@ def test_missing_truth_guard_refuses_every_rewrite(monkeypatch):
 def test_live_gemini_tailors_fictional_cv(env, capsys):
     """Real Gemini (GEMINI_MODEL) on the fictional Jake CV; everything else faked. Prints token
     use per call, which the README's cost table comes from."""
-    from llm import Gemini
+    from llm import Gemini, cost_micro_usd
 
     g = Gemini()
     used = []
@@ -252,7 +302,10 @@ def test_live_gemini_tailors_fictional_cv(env, capsys):
     t = env.store.get_tailoring(DID)
     passed = sum(r["guard"]["ok"] for b in t["bullets"] for r in b["ladder"][1:])
     with capsys.disabled():
-        print(f"\nmodel={g.model} calls={len(used)} usage={used} versions_passed={passed}/{4 * len(t['bullets'])}")
+        cands = [a for b in t["bullets"] for r in b["ladder"][1:] for a in r.get("alternatives", [])]
+        usd = sum(cost_micro_usd(g.model, u["in"], u["out"]) for u in used) / 1e6
+        print(f"\nmodel={g.model} calls={len(used)} usage={used} usd={usd:.5f} "
+              f"versions_passed={passed}/{4 * len(t['bullets'])} candidates_shown={len(cands)} checks={t['checks']}")
     assert passed >= len(t["bullets"])  # on average at least one usable version per bullet
 
 
