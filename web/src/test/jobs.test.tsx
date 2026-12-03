@@ -315,7 +315,9 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("PATCH", "/profile").some((c) => (c.body as { weights?: Record<string, number> }).weights?.startup === 0.5)).toBe(true));
     await new Promise((r) => setTimeout(r, 400));
     expect(text()).not.toBe(before);
-    if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw); if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch);
+    // jsdom defines these on Element.prototype, so there is usually nothing to put back: remove the override.
+    if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw); else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch); else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
   });
 
   it("links Add a job to the one-box capture page", async () => {
