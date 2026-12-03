@@ -1,4 +1,4 @@
-import { memo, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PdfSheet } from "./ProfileView";
 import { PdfView } from "../editor/PdfView";
 import { Help } from "../bits/Help";
@@ -151,6 +151,11 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   }, [tb, choice, cur, p, alts]);
   const source = useMemo(() => (tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shown) : []), [tex, tb, shown]);
 
+  // Stable, so the memoised .tex lines skip re-rendering when only the step moved.
+  const tbRef = useRef(tb);
+  tbRef.current = tb;
+  const pickBullet = useCallback((id: string) => { const i = tbRef.current.findIndex((b) => b.bullet_id === id); if (i >= 0) setSel(i); }, []);
+
   if (err) return <p role="alert" className="t-body m-0 p-4 text-fault">{err}</p>;
   if (!t || t.status === "pending") {
     // The dial is drawn but held, with a ready ring, until the ladder lands; then every step is local.
@@ -300,14 +305,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         )}
         {showTex && !showSpider && <section aria-label="CV source" className="tailor-pane">
           <h3 className="t-label m-0 px-3 py-2">{partial ? "Your bullet lines (.tex)" : "cv.tex"} <span className="t-meta normal-case">· read only</span></h3>
-          <pre className="texsrc scroll t-data m-0" tabIndex={0} aria-label="CV source with changes">
-            {source.map((l) => (
-              <span key={l.n} className={`texline ${l.changed ? "is-changed" : ""} ${l.bullet && l.bullet === cur!.bullet_id ? "is-cur" : ""}`}
-                onClick={() => { const i = tb.findIndex((b) => b.bullet_id === l.bullet); if (i >= 0) setSel(i); }}>
-                <span className="ln" aria-hidden="true">{l.n}</span>{l.text}{"\n"}
-              </span>
-            ))}
-          </pre>
+          <TexSource lines={source} cur={cur!.bullet_id} onPick={pickBullet} />
         </section>}
         <section aria-label="Preview" className="tailor-pane pane-preview">
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -324,18 +322,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                 ? <div className="h-full min-h-[480px]"><PdfView pdf={paper} label={`Tailored CV for ${title}, as it prints`} /></div>
                 : <PdfSheet title={`Tailored CV for ${title}`} url={render.out.pdf_url} pages={render.out.pages} />
             ) : (
-              <div className="paper">
-                {[...new Set(bullets.map((b) => b.section))].map((s) => (
-                  <section key={s} className="mb-3">
-                    <h3 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
-                    <ul className="m-0 mt-1 pl-5">
-                      {bullets.filter((b) => b.section === s).map((b) => (
-                        <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}><ChangedText text={shown[b.id] ?? b.text} /></li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </div>
+              <Paper bullets={bullets} shown={shown} />
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t px-3 py-2" style={{ borderColor: "var(--line-soft)" }}>
@@ -382,6 +369,48 @@ function LadderDial({ value, onMove, ghost, onGhostDone, marks }: {
       left="Me" right="Job" valueText={`Step ${live + 1} of 5, ${STEP_NAMES[live].toLowerCase()}`} marks={marks} />
   );
 }
+
+type SourceLine = ReturnType<typeof substitute>[number];
+
+/**
+ * The .tex pane and the paper preview, memoised down to the line and the bullet: a step move changes one
+ * bullet, so only that line and that bullet re-render (lag trace: the whole pane re-rendered per step).
+ */
+const TexSource = memo(function TexSource({ lines, cur, onPick }: { lines: SourceLine[]; cur: string; onPick(id: string): void }) {
+  return (
+    <pre className="texsrc scroll t-data m-0" tabIndex={0} aria-label="CV source with changes">
+      {lines.map((l) => <TexLine key={l.n} n={l.n} text={l.text} changed={!!l.changed} bullet={l.bullet} isCur={!!l.bullet && l.bullet === cur} onPick={onPick} />)}
+    </pre>
+  );
+});
+
+const TexLine = memo(function TexLine({ n, text, changed, bullet, isCur, onPick }: { n: number; text: string; changed: boolean; bullet?: string; isCur: boolean; onPick(id: string): void }) {
+  return (
+    <span className={`texline ${changed ? "is-changed" : ""} ${isCur ? "is-cur" : ""}`} onClick={() => { if (bullet) onPick(bullet); }}>
+      <span className="ln" aria-hidden="true">{n}</span>{text}{"\n"}
+    </span>
+  );
+});
+
+const Paper = memo(function Paper({ bullets, shown }: { bullets: Bullet[]; shown: Record<string, string> }) {
+  const sections = useMemo(() => [...new Set(bullets.map((b) => b.section))], [bullets]);
+  return (
+    <div className="paper">
+      {sections.map((s) => (
+        <section key={s} className="mb-3">
+          <h3 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
+          <ul className="m-0 mt-1 pl-5">
+            {bullets.filter((b) => b.section === s).map((b) => <PaperBullet key={b.id} text={shown[b.id] ?? b.text} changed={!!shown[b.id]} />)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+});
+
+const PaperBullet = memo(function PaperBullet({ text, changed }: { text: string; changed: boolean }) {
+  return <li className={`t-meta text-ink ${changed ? "is-changed" : ""}`}><ChangedText text={text} /></li>;
+});
 
 // Memoised: a step move re-rendered and re-diffed every bullet's text in the overview and the paper, though
 // only the current bullet's text changes (lag trace).
