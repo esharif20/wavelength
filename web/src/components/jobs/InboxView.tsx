@@ -15,6 +15,7 @@ import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
 import { useFlip } from "../../lib/flip";
 import { FillCounts, IdleStage } from "./IdleStage";
+import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
 const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
@@ -64,7 +65,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const top = useMemo(() => data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const below = useMemo(() => data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const older = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = [...top, ...below, ...older];
+  const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
@@ -207,6 +208,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               )}
             </>
           )}
+          <FromLinkedIn items={fromLinkedIn(data)} current={current?.event_id} onSelect={select} onHover={setHover} />
         </div>
       </Panel>
 

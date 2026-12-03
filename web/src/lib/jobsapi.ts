@@ -69,7 +69,7 @@ const enc = encodeURIComponent;
 export function normInbox(inb: Inbox): Inbox {
   const one = (x: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem =>
     x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
-  return { top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) },
+  return { ...inb, top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) },
     older: { count: inb.older?.count ?? 0, items: (inb.older?.items ?? []).map(one) } };
 }
 

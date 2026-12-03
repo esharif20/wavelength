@@ -213,6 +213,12 @@ type Inbox struct {
 		Count int         `json:"count"`
 		Items []InboxItem `json:"items"`
 	} `json:"older"`
+	// FromLinkedIn are LinkedIn alert jobs below the bar (JR-37), best
+	// first; they sit outside the daily cap.
+	FromLinkedIn struct {
+		Count int         `json:"count"`
+		Items []InboxItem `json:"items"`
+	} `json:"from_linkedin"`
 }
 
 const day = 24 * time.Hour
@@ -253,7 +259,7 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 // jobs the current threshold or rules exclude are left out.
 func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) {
 	var in Inbox
-	in.Top, in.Below.Items = []InboxItem{}, []InboxItem{}
+	in.Top, in.Below.Items, in.FromLinkedIn.Items = []InboxItem{}, []InboxItem{}, []InboxItem{}
 	in.Older.Items = []InboxItem{}
 	if within == "" {
 		within = "30d"
@@ -289,10 +295,11 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	for _, a := range apps {
 		byEvent[a.EventID] = a
 	}
-	var items, older []InboxItem
+	var items, older, alerts []InboxItem
 	dated := map[string]bool{}
 	for _, d := range ds {
-		if d.ClosedAt != nil || d.Score < p.Threshold || !rulesAllow(sub.Rules, d.Event) {
+		below := d.Score < p.Threshold
+		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
 			continue
 		}
 		it := InboxItem{Delivery: d, State: "new"}
@@ -301,6 +308,10 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 				continue
 			}
 			it.State, it.SkipReason = a.State, a.SkipReason
+		}
+		if below {
+			alerts = append(alerts, it)
+			continue
 		}
 		switch jobclass.RecencyWithin(d.Event.PublishedAt, now, win) {
 		case jobclass.PostedOld:
@@ -320,6 +331,9 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	sort.SliceStable(older, func(i, j int) bool { return older[i].Score > older[j].Score })
 	in.Older.Items = append(in.Older.Items, older...)
 	in.Older.Count = len(older)
+	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].Score > alerts[j].Score })
+	in.FromLinkedIn.Items = append(in.FromLinkedIn.Items, alerts...)
+	in.FromLinkedIn.Count = len(alerts)
 	n := min(p.DailyCap, len(items))
 	in.Top = append(in.Top, items[:n]...)
 	in.Below.Items = append(in.Below.Items, items[n:]...)
