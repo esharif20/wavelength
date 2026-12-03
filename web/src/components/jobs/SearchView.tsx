@@ -6,11 +6,12 @@ import { Figure, Segment } from "../bits";
 import { FitRadar } from "../FitRadar";
 import { External, Eye, SearchIcon } from "../shell/Icons";
 import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
+import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
 
 const DAYS = ["3", "7", "14"] as const;
-type StageTab = "results" | "dials";
+type StageTab = "results" | "dials" | "baselines";
 
 /**
  * Search: the Steer workbench pointed at jobs. A query and the dials score every recent posting exactly,
@@ -92,14 +93,14 @@ export function SearchView() {
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={setTab}
-              tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }]} />
+              tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "baselines", label: "Vs LinkedIn" }]} />
             <p className="t-meta m-0" aria-live="polite">
               {res.state === "loading" ? "Scoring." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}</> : null}
             </p>
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           <div {...tabPanelProps("search", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
-            {tab === "dials" ? (
+            {tab === "baselines" ? <BaselinesTab /> : tab === "dials" ? (
               <div className="mx-auto max-w-[560px]">
                 <FitRadar concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => void run(text, days, wRef.current)} />
                 <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
