@@ -57,20 +57,29 @@ func TestShardedEqualsExact(t *testing.T) {
 		if !slices.Equal(ids(m.Matches), bruteForce(f.subs, v)) {
 			t.Fatalf("event %d: sharded differs from brute force", i)
 		}
-		// One primary call per worker; hedges may fire once the p95 of these
-		// fast fakes is learnt, and must then either win or be cancelled.
+		// One primary call per worker. Hedges fire once the p95 of these fast
+		// fakes is learnt, so which call wins a shard is a race: a primary
+		// may answer (a losing hedge is cancelled) or a hedge may (the
+		// primary is cancelled). Either way every shard must be answered by
+		// an OK primary or a winning hedge, whatever the scheduling.
 		primaries := 0
+		answered := map[int32]bool{}
 		for _, c := range m.Route.Calls {
 			switch {
-			case c.Role == RolePrimary && c.Status == StatusOK:
+			case c.Role == RolePrimary && (c.Status == StatusOK || c.Status == StatusCancelled):
 				primaries++
 			case c.Role == RoleHedge && (c.Status == StatusHedged || c.Status == StatusCancelled):
 			default:
 				t.Fatalf("unexpected call %+v", c)
 			}
+			if c.Status == StatusOK || c.Status == StatusHedged {
+				for _, sh := range c.Shards {
+					answered[sh] = true
+				}
+			}
 		}
-		if primaries > len(testWorkers) || len(m.Route.Shards) != testShards {
-			t.Fatalf("route %+v", m.Route)
+		if primaries > len(testWorkers) || len(m.Route.Shards) != testShards || len(answered) != testShards {
+			t.Fatalf("route %+v answered %d shards", m.Route, len(answered))
 		}
 	}
 }
