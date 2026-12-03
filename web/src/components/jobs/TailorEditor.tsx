@@ -143,6 +143,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const cycle = (by: number) => { if (nAlts > 1) { setAlts(cycleAlt(cur!, p, alts, by)); sounds.step(p, 4, xOf(root.current)); } };
   const orig = new Set(words(cur!.original));
   const blocked = !step.guard.ok || !step.guard.claim_ok;
+  // JR-68b: the CV bullet this version is closest to (our embedder, computed with the ladder).
+  const drawsText = step.draws_on?.bullet_id ? bullets.find((b) => b.id === step.draws_on!.bullet_id)?.text ?? tb.find((b) => b.bullet_id === step.draws_on!.bullet_id)?.original : undefined;
   const accept = () => setChoice({ ...choice, [cur!.bullet_id]: p });
   const keep = () => setChoice({ ...choice, [cur!.bullet_id]: null });
   const chosen = Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number"));
@@ -217,6 +219,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
               {linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
             </div>
+            {p > 0 && step.draws_on && (drawsText
+              ? <p className="t-meta stream m-0 mt-1"><span className="land" key={drawsText}>Draws on: <span className="text-ink">{drawsText}</span> <span className="t-data">({step.draws_on.score.toFixed(2)})</span></span></p>
+              : step.draws_on.bullet_id === null && <p className="pill warn t-meta m-0 mt-1">No CV bullet is close to this version ({step.draws_on.score.toFixed(2)}); check it says what you did.</p>)}
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className="btn primary t-tab" onClick={accept} disabled={blocked} aria-describedby={blocked ? "blocked-why" : undefined}>Accept step {p + 1}</button>
               <button type="button" className="btn ghost t-tab" onClick={keep}>Keep my original</button>

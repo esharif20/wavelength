@@ -34,6 +34,19 @@ describe("CoverWriter", () => {
     expect(u).toHaveAttribute("title", "No CV bullet mentions Kubernetes");
     expect(screen.getByText("Sentence 4: No CV bullet mentions Kubernetes")).toBeInTheDocument();
   });
+  it("lights the CV bullet each sentence draws on and softly flags sentences with none (JR-68b)", async () => {
+    render(<Harness log={[]} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    const panel = screen.getByRole("region", { name: "Draws on your CV" });
+    expect(panel).toHaveTextContent("Sentence 2 draws on: Built a Go service handling 2k requests per second");
+    expect(panel).toHaveTextContent("Sentences 1, 3, 4: no CV bullet behind them.");
+    expect(screen.getByText(/At Beta I built a Go service/)).toHaveAttribute("title", "Draws on: Built a Go service handling 2k requests per second");
+  });
+  it("drops draws marks with the sentences a dial change cancels", () => {
+    let s = initialCover;
+    for (const e of [{ type: "token", text: "One. Two. " }, { type: "draws", sentence: 0, bullet: "b", score: 0.8 }, { type: "draws", sentence: 1, bullet: null, score: 0.4 }] as CoverEvent[]) s = coverReducer(s, e);
+    expect(coverReducer(s, { type: "cancel", from: 1 }).draws).toEqual({ 0: { bullet: "b", score: 0.8 } });
+  });
   it("restarts from the last finished sentence when a dial is committed", async () => {
     const log: [number, Dials][] = [];
     render(<Harness log={log} />);

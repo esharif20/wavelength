@@ -10,7 +10,11 @@ const DIAL_LABELS: { key: keyof Dials; label: string; lo: string; hi: string }[]
   { key: "length", label: "Length", lo: "Short", hi: "Long" },
 ];
 
-export interface SentenceProps { index: number; text: string; reason?: string }
+export interface SentenceProps {
+  index: number; text: string; reason?: string;
+  /** JR-68b: the CV bullet this sentence draws on, null when none is close enough, absent until looked up. */
+  drawsOn?: string | null;
+}
 
 /**
  * Cover note writer. `source` is the current SSE stream (token, cancel, claim, done); when the dials
@@ -59,13 +63,17 @@ export function CoverWriter({ source, dials, onDials, onRestart, renderText, fil
     onRestart(n, next);
   }
 
-  const parts = sentences(state.text).map((text, index) => ({ index, text, reason: state.unsupported[index] }));
+  const parts: SentenceProps[] = sentences(state.text).map((text, index) => ({ index, text, reason: state.unsupported[index], drawsOn: state.draws?.[index]?.bullet }));
   const flagged = parts.filter((p) => p.reason);
+  // Each CV bullet the note draws on, once, with the sentences that use it, in the order they first appear.
+  const drawn = new Map<string, number[]>();
+  for (const p of parts) if (p.drawsOn) drawn.set(p.drawsOn, [...(drawn.get(p.drawsOn) ?? []), p.index + 1]);
+  const unbacked = parts.filter((p) => p.drawsOn === null).map((p) => p.index + 1);
   const plain = (
     <p className="t-body" data-testid="cover-text">
       {parts.map((p) => p.reason
         ? <u key={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{p.text}</u>
-        : <span key={p.index}>{p.text}</span>)}
+        : <span key={p.index} title={p.drawsOn ? `Draws on: ${p.drawsOn}` : undefined}>{p.text}</span>)}
     </p>
   );
 
@@ -110,6 +118,19 @@ export function CoverWriter({ source, dials, onDials, onRestart, renderText, fil
         </div>
         {/* A failure is said once, in the alert below; the status line just stops saying "Writing…". */}
         <p className="t-meta" role="status">{error ? "" : state.done ? "Done" : source ? "Writing…" : ""}</p>
+        {(drawn.size > 0 || unbacked.length > 0) && (
+          <section aria-label="Draws on your CV">
+            <h3 className="t-label">Draws on your CV</h3>
+            <ul className="m-0 list-none p-0">
+              {[...drawn].map(([bullet, at]) => (
+                <li key={bullet} className="t-meta stream"><span className="land"><span className="t-data">{at.length === 1 ? "Sentence" : "Sentences"} {at.join(", ")}</span> draws on: <span className="text-ink">{bullet}</span></span></li>
+              ))}
+            </ul>
+            {unbacked.length > 0 && (
+              <p className="pill warn t-meta m-0 mt-1">{unbacked.length === 1 ? "Sentence" : "Sentences"} {unbacked.join(", ")}: no CV bullet behind {unbacked.length === 1 ? "it" : "them"}. Fine for a greeting or sign-off; check any claim.</p>
+            )}
+          </section>
+        )}
         {flagged.length > 0 && (
           <div>
             <h3 className="t-label">Unsupported sentences</h3>
