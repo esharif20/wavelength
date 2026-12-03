@@ -207,3 +207,18 @@ def test_pasted_letter_is_checked_not_rewritten(env):
         assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": "A new sentence here."}).status_code == 429
     finally:
         appmod.app.dependency_overrides.clear()
+
+
+# JR-52: the saved prompt and example letter anchor the style; a company
+# that only the example names is not in the CV or the ad, so the check
+# flags it instead of carrying it over.
+def test_example_letter_is_style_only_and_its_facts_are_flagged(env):
+    env.store.docs["profiles/" + UID]["cover"] = {"prompt": "Keep it brisk.", "example": "At Quantora Labs I shipped a compiler."}
+    llm = StreamLLM(["I build payment systems in Go. ", "At Quantora Labs I shipped a compiler.\n"], false=["Quantora"])
+    out = run(env, llm)
+    assert "Keep it brisk." in llm.prompts[0] and "Quantora Labs" in llm.prompts[0]
+    assert "take none of its facts" in llm.prompts[0]
+    done = [d for n, d in out if n == "done"][0]
+    flagged = [c for c in done["checks"] if not c["supported"]]
+    assert [c["text"] for c in flagged] == ["At Quantora Labs I shipped a compiler."]
+    assert "Quantora" not in json.dumps(cover.Note(env, UID, EID, {}, "")._data())
