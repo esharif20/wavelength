@@ -2,6 +2,7 @@ import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
+import type { Baselines } from "../components/baselines/types";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
@@ -55,6 +56,8 @@ export interface JobsApi {
   cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
+  /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
+  baselines(days: number): Promise<Baselines>;
 }
 
 const enc = encodeURIComponent;
@@ -106,6 +109,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     watchedCompanies: () => call<{ ids: string[] }>("GET", "/companies/watched").then((r) => r.ids, () => []),
     watchSearch: (b) => call("POST", "/subscriptions", b),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
+    baselines: (days) => call("GET", `/baselines?days=${days}`),
   };
 }
 
