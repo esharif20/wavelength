@@ -165,7 +165,7 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
           <g key={c.id} aria-hidden="true">
             <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={8 * k} fill="var(--panel)" stroke={lit ? "var(--active)" : "var(--line-soft)"} />
             <text x={x} y={y - ((lines.length - 1) * (fs + 4 * k)) / 2} textAnchor="middle" dominantBaseline="central"
-              fill={lit ? "var(--ink-strong)" : "var(--ink)"} style={{ font: `700 ${fs}px/1 var(--font-cond)`, fontStretch: "85%", letterSpacing: ".06em" }}>
+              fill={lit ? "var(--ink-strong)" : "var(--ink)"} style={{ fontWeight: 700, fontSize: `${fs}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".06em" }}>
               {lines.map((l, li) => <tspan key={li} x={x} dy={li === 0 ? 0 : fs + 4 * k}>{l}</tspan>)}
             </text>
           </g>
@@ -183,7 +183,7 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
           <g key={c.id}>
             {active && (
               <text x={g.cx + inner * Math.cos(a)} y={g.cy + inner * Math.sin(a)} textAnchor="middle" dominantBaseline="central" aria-hidden="true"
-                fill="var(--ink-soft)" style={{ font: `600 ${12 * k}px/1 var(--font-cond)`, fontStretch: "85%", letterSpacing: ".04em" }}>
+                fill="var(--ink-soft)" style={{ fontWeight: 600, fontSize: `${12 * k}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".04em" }}>
                 {`← ${p.neg}`.toUpperCase().slice(0, 28)}
               </text>
             )}

@@ -121,30 +121,31 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
   return (
     <Panel title="Cover note" actions={
       <>
-        <button type="button" className="btn" disabled={empty} onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
-        <button type="button" className="btn" disabled={empty} onClick={() => download("txt")}>Download .txt</button>
-        <button type="button" className="btn" disabled={empty} onClick={() => download("tex")}>Download .tex</button>
+        <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
+        <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download("txt")}>Download .txt</button>
+        <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download("tex")}>Download .tex</button>
       </>
     }>
       <div className="flex flex-col gap-3" style={{ padding: "var(--pad)" }}>
-        <fieldset className="flex gap-4">
-          <legend className="t-label">Dials</legend>
+        {/* Drawn like the shared Dial (impeccable #10): label, track, the two ends under it. The legend is for screen readers. */}
+        <fieldset className="m-0 flex flex-wrap gap-x-6 gap-y-3 border-0 p-0">
+          <legend className="sr-only">Tone dials</legend>
           {DIAL_LABELS.map((d) => (
-            <label key={d.key} className="t-label flex flex-1 flex-col">
-              {d.label}
-              <input type="range" min={0} max={1} step={0.05} value={dials[d.key]}
+            <label key={d.key} className="dial min-w-[160px] flex-1">
+              <span className="t-label">{d.label}</span>
+              <input type="range" className="range-dial" style={{ "--fill": `${dials[d.key] * 100}%` } as React.CSSProperties} min={0} max={1} step={0.05} value={dials[d.key]}
                 aria-valuetext={`${Math.round(dials[d.key] * 100)} percent, from ${d.lo} to ${d.hi}`}
                 onChange={(e) => onDials({ ...dials, [d.key]: Number(e.target.value) })}
                 onPointerUp={(e) => commit({ ...dials, [d.key]: Number(e.currentTarget.value) })}
                 onKeyUp={(e) => { if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End" || e.key.startsWith("Page")) commit({ ...dials, [d.key]: Number(e.currentTarget.value) }); }} />
-              <span className="t-meta">{d.lo} to {d.hi}</span>
+              <span className="t-meta flex justify-between" aria-hidden="true"><span>{d.lo}</span><span>{d.hi}</span></span>
             </label>
           ))}
         </fieldset>
         {total > 0 && (
-          <label className="t-label flex flex-col">
-            Rewrite from sentence
-            <input type="range" min={0} max={total} step={1} value={handle} aria-label="Rewrite from sentence"
+          <label className="dial">
+            <span className="t-label">Rewrite from sentence</span>
+            <input type="range" className="range-dial" style={{ "--fill": `${(handle / total) * 100}%` } as React.CSSProperties} min={0} max={total} step={1} value={handle} aria-label="Rewrite from sentence"
               aria-valuetext={handle >= total ? `End of the note, ${total} sentences kept` : `Sentence ${handle + 1} of ${total}: keeps ${handle}, rewrites the rest`}
               onChange={(e) => setDrag(Number(e.target.value))}
               onPointerUp={(e) => release(Number(e.currentTarget.value))}
