@@ -10,11 +10,13 @@
 @container (max-width: 760px) {
   .cv-editor-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 1fr) minmax(420px, 1.2fr); height: auto; }
 }
-.cv-editor-source { min-height: 0; border: 1px solid var(--line-mid); border-radius: var(--r-struct); overflow: hidden; background: var(--panel); }
+/* Containment keeps each keystroke, status change and paper swap a local layout: without it every one of them
+   relaid the whole page (about 1,070 boxes, 11 to 19 ms on a 6x-throttled CPU). Grid tracks give both sizes. */
+.cv-editor-source { contain: strict; min-height: 0; border: 1px solid var(--line-mid); border-radius: var(--r-struct); overflow: hidden; background: var(--panel); }
 .cv-editor-source:focus-within { border-color: var(--active); }
 .tex-editor { height: 100%; }
 
-.cv-paper { min-height: 0; overflow: auto; padding: var(--s4); background: var(--stage); border-radius: var(--r-struct); overscroll-behavior: contain; }
+.cv-paper { contain: strict; min-height: 0; overflow: auto; padding: var(--s4); background: var(--stage); border-radius: var(--r-struct); overscroll-behavior: contain; }
 .cv-paper-stack { position: relative; }
 .cv-layer[data-front] { position: relative; }
 /* The back layer draws off screen-time: laid out (so canvases get their size) but never painted. */
@@ -25,8 +27,8 @@
 }
 :root[data-theme="dark"] .cv-pages canvas { box-shadow: 0 1px 2px rgb(0 0 0 / .5), 0 16px 40px -12px rgb(0 0 0 / .7); }
 
-.cv-status { min-height: var(--lh-meta); }
-.cv-dot { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0 .35em; }
+.cv-status { flex: 1 1 20rem; min-width: 0; height: var(--lh-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; contain: strict; }
+.cv-dot { display: inline-flex; align-items: baseline; gap: 0 .35em; max-width: 100%; }
 .cv-dot::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-dot); align-self: center; flex: none; background: var(--ink-faint); }
 .cv-dot.is-ok::before { background: var(--match); }
 .cv-dot.is-busy::before { background: var(--route); animation: cv-pulse 1s ease-in-out infinite alternate; }

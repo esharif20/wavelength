@@ -12,15 +12,22 @@ const MAX_W = 816;
 type PdfJs = typeof import("pdfjs-dist");
 let lib: Promise<{ pdfjs: PdfJs; worker: InstanceType<PdfJs["PDFWorker"]> }> | null = null;
 // One worker for the page's life: a fresh one per compile would cost a script load every few seconds.
-const loadPdfJs = () => (lib ??= Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]).then(([pdfjs, url]) => {
+// rendererSrc moves page drawing to PDF.js's renderer worker (OffscreenCanvas): on the main thread a 3-page draw
+// cost 12 to 25 ms slices per frame on a 6x-throttled CPU, which dropped frames while the owner typed.
+const loadPdfJs = () => (lib ??= Promise.all([
+  import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url"), import("pdfjs-dist/build/pdf.renderer.min.mjs?url"),
+]).then(([pdfjs, url, renderer]) => {
   pdfjs.GlobalWorkerOptions.workerSrc = url.default;
+  pdfjs.GlobalWorkerOptions.rendererSrc = renderer.default;
   return { pdfjs, worker: new pdfjs.PDFWorker() };
 }));
 
 export const pdfjsRenderer: PageRenderer = async (pdf, into, width, signal) => {
   const { pdfjs, worker } = await loadPdfJs();
   // getDocument transfers the buffer to the worker; keep the caller's copy for a re-render on resize.
-  const task = pdfjs.getDocument({ data: new Uint8Array(pdf.slice(0)), worker });
+  // disableFontFace: otherwise every compile adds its embedded fonts to document.fonts, and each addition
+  // relays out the whole page (1,070 boxes, 11 to 18 ms at 6x throttle), three times per compile.
+  const task = pdfjs.getDocument({ data: new Uint8Array(pdf.slice(0)), worker, disableFontFace: true });
   signal.addEventListener("abort", () => void task.destroy());
   const doc = await task.promise;
   try {

@@ -36,6 +36,8 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
   const [status, setStatus] = useState<Status>({ k: "starting" });
   const [versions, setVersions] = useState<CvVersions>({ active: "", versions: [] });
   const [viewing, setViewing] = useState<(CvVersion & { tex: string }) | null>(null);
+  const viewingRef = useRef(false);
+  viewingRef.current = viewing !== null;
   const [dirty, setDirty] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "restore" | "view">("");
@@ -49,7 +51,12 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
   const compileLoop = useMemo(() => createCompileLoop<Preview>({
     delay,
     compile: (tex, signal) => api.preview(tex, signal),
-    onResult: (r) => { lastMs.current = r.ms; setPdf(r.pdf); },
+    onResult: (r, tex) => {
+      lastMs.current = r.ms;
+      setPdf(r.pdf);
+      // Exact dirty check, once per compile rather than per keystroke (typing back to the saved text clears it).
+      if (!viewingRef.current) setDirty(tex !== saved.current);
+    },
     onError: (e) => {
       if (e instanceof CompileFailure) {
         const first = e.errors[0]?.replace(/^!\s*/, "") || (e.code === "timeout" ? "It took over 10 seconds to compile." : e.message);
@@ -86,22 +93,29 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
     return () => window.removeEventListener("beforeunload", stop);
   }, [dirty]);
 
-  const onChange = useCallback((tex: string) => {
-    draft.current = tex;
-    compileLoop.push(tex);
-    const d = tex !== saved.current;
-    setDirty((was) => (was === d ? was : d));
-  }, [compileLoop]);
+  // Per keystroke: store the reader and mark dirty; nothing reads the text until the pause ends.
+  const read = useRef<(() => string) | null>(null);
+  const onChange = useCallback((r: () => string) => {
+    read.current = r;
+    compileLoop.push(() => current());
+    setDirty((was) => was || true);
+  }, [compileLoop]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The draft's text, flattened once per change (the reader is replaced on the next keystroke).
+  const current = () => {
+    if (read.current) { draft.current = read.current(); read.current = null; }
+    return draft.current;
+  };
 
   const save = async () => {
-    if (busy || viewing || draft.current === saved.current) return;
-    const tex = draft.current;
+    if (busy || viewing) return;
+    const tex = current();
+    if (tex === saved.current) { setDirty(false); return; }
     setBusy("save");
     setNote(null);
     try {
       const r = await api.save(tex, name.trim());
       saved.current = tex;
-      setDirty(draft.current !== tex);
+      setDirty(current() !== tex);
       setName("");
       if (r.profile) onProfile?.(r.profile);
       setNote({ ok: true, text: r.created ? "Saved. Jobs are now scored against this version." : "No changes since the last version." });
@@ -118,7 +132,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
     setNote(null);
     try {
       const full = await api.version(v.id);
-      if (!viewing) draft.current = editor.current?.getDoc() ?? draft.current;
+      if (!viewing) current();
       setViewing(full);
       editor.current?.setDoc(full.tex);
       compileLoop.now(full.tex);
@@ -142,6 +156,7 @@ export default function CvEditor({ api, onProfile, renderer, delay = 500 }: Prop
       const tex = viewing?.id === v.id ? viewing.tex : (await api.version(v.id)).tex;
       const r = await api.restore(v.id);
       saved.current = draft.current = tex;
+      read.current = null;
       setViewing(null);
       setDirty(false);
       editor.current?.setDoc(tex);

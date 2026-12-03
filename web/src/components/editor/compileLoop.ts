@@ -7,8 +7,9 @@
 export type LoopState = "idle" | "waiting" | "compiling";
 
 export interface CompileLoop {
-  /** A new source: compile it after the pause, unless a newer one arrives first. */
-  push(tex: string): void;
+  /** A new source: compile it after the pause, unless a newer one arrives first. A function is read only
+   *  when the pause ends, so a keystroke never pays for flattening the document. */
+  push(tex: string | (() => string)): void;
   /** Compile now, without the pause (opening the editor, restoring a version). */
   now(tex: string): void;
   dispose(): void;
@@ -25,7 +26,7 @@ export interface LoopOptions<R> {
 export function createCompileLoop<R>(o: LoopOptions<R>): CompileLoop {
   const delay = o.delay ?? 500;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let queued: string | null = null;
+  let queued: string | (() => string) | null = null;
   let inflight: AbortController | null = null;
   let inflightTex: string | null = null;
   // The last source that compiled: typing back to it (undo) needs no compile.
@@ -36,7 +37,7 @@ export function createCompileLoop<R>(o: LoopOptions<R>): CompileLoop {
 
   const start = () => {
     if (dead || inflight || queued === null) return;
-    const tex = queued;
+    const tex = typeof queued === "function" ? queued() : queued;
     queued = null;
     if (tex === done) { set("idle"); return; }
     const ac = new AbortController();
@@ -62,7 +63,7 @@ export function createCompileLoop<R>(o: LoopOptions<R>): CompileLoop {
       clearTimeout(timer);
       queued = tex;
       // Back to what is compiling or already shown: nothing to do once that lands.
-      if ((inflight && tex === inflightTex) || (!inflight && tex === done)) { queued = null; timer = undefined; if (!inflight) set("idle"); return; }
+      if (typeof tex === "string" && ((inflight && tex === inflightTex) || (!inflight && tex === done))) { queued = null; timer = undefined; if (!inflight) set("idle"); return; }
       set(inflight ? "compiling" : "waiting");
       timer = setTimeout(() => { timer = undefined; start(); }, delay);
     },

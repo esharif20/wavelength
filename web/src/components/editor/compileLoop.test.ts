@@ -109,4 +109,13 @@ describe("compile loop", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(h.states).toEqual(["waiting", "compiling", "idle"]);
   });
+
+  it("reads a lazy source once, when the pause ends", async () => {
+    const h = harness();
+    let reads = 0;
+    for (const t of ["a", "ab", "abc"]) h.loop.push(() => { reads++; return t; });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reads).toBe(1);
+    expect(h.calls.map((c) => c.tex)).toEqual(["abc"]);
+  });
 });

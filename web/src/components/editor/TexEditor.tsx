@@ -3,7 +3,7 @@ import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } fr
 import { Decoration, type DecorationSet, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, StreamLanguage, bracketMatching, syntaxHighlighting } from "@codemirror/language";
-import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { searchKeymap } from "@codemirror/search";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { tags as t } from "@lezer/highlight";
 
@@ -16,8 +16,11 @@ export interface TexEditorHandle {
 
 interface Props {
   initial: string;
-  /** Called synchronously on every change; must not block (the compile is a debounced side effect). */
-  onChange(tex: string): void;
+  /**
+   * Called on every change with a reader for the document. Reading is deferred because flattening a long
+   * source on every keystroke is measurable on a slow CPU; callers read when they need the text.
+   */
+  onChange(read: () => string): void;
   readOnly?: boolean;
   errorLine?: number | null;
   label: string;
@@ -85,11 +88,11 @@ export const TexEditor = forwardRef<TexEditorHandle, Props>(function TexEditor({
         doc: initial,
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), history(), drawSelection(), highlightActiveLine(), bracketMatching(),
-          highlightSelectionMatches(), StreamLanguage.define(stex), syntaxHighlighting(texHighlight), theme, errorField,
+          StreamLanguage.define(stex), syntaxHighlighting(texHighlight), theme, errorField,
           EditorView.lineWrapping, ro.current.of(EditorState.readOnly.of(readOnly)),
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ "aria-label": label, spellcheck: "false" }),
-          EditorView.updateListener.of((u) => { if (u.docChanged && !silent.current) change.current(u.state.doc.toString()); }),
+          EditorView.updateListener.of((u) => { if (u.docChanged && !silent.current) { const d = u.state.doc; change.current(() => d.toString()); } }),
         ],
       }),
     });
