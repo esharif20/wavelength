@@ -6,7 +6,7 @@ import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
-import type { EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
@@ -115,10 +115,16 @@ export function createSampleStore(): JobsApi {
   // JR-59: phrases that fold jobs away, and skills the owner wants to learn.
   // JR-70: two sample Gmail accounts, one with a dry-run count, so the panel can be seen without a backend.
   let accounts: EmailAccount[] = [
-    { id: "acc-main", label: "Personal Gmail", created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), calendar: true,
+    { id: "acc-main", label: "Personal Gmail", created_at: new Date(Date.now() - 9 * 86400e3).toISOString(), last_received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), last_written_at: new Date(Date.now() - 5 * 3600e3).toISOString(), calendar: true,
       dry_run: { received: 14, by_rules: 11, needs_model: 3, by_label: { applied: 6, assessment: 2, interview: 1, rejected: 2 }, since: new Date(Date.now() - 5 * 86400e3).toISOString(), latest_at: new Date(Date.now() - 3 * 3600e3).toISOString() } },
     { id: "acc-uni", label: "University", created_at: new Date(Date.now() - 4 * 86400e3).toISOString(), last_received_at: null, calendar: false, dry_run: null },
   ];
+  // JR-70: what the sample mailbox suggests. Confirming applies it (a rejection sets the outcome); dismissing drops it.
+  let proposals: MailProposals["proposals"] | null = null;
+  const proposalList = () => (proposals ??= [
+    { id: "pr-1", label: "rejected", company: jobs[5].event.company?.name ?? "", role: jobs[5].event.title, sentence: "Unfortunately we will not be taking your application further.", deadline: null, link: null, sender_domain: "recruiting.example", received_at: new Date(Date.now() - 3 * 3600e3).toISOString(), application_id: jobs[5].event_id, by: "rules", confidence: "high", reason: "outcome" },
+    { id: "pr-2", label: "interview", company: "Northgate Labs", role: "Graduate Engineer", platform: "HireVue", sentence: "Please record your video interview by Friday.", deadline: new Date(Date.now() + 4 * 86400e3).toISOString(), deadline_found: true, link: "https://app.hirevue.com/x/9", link_host: "app.hirevue.com", sender_domain: "northgate.example", received_at: new Date(Date.now() - 26 * 3600e3).toISOString(), application_id: null, by: "model", confidence: "low", reason: "no_company" },
+  ]);
   let avoid: OwnSpoke[] = [];
   let learn: string[] = [];
   const avoidOf = (e: JobEvent) => { const hay = `${e.title} ${e.company?.name ?? ""} ${(e.requirements ?? []).join(" ")}`.toLowerCase(); return avoid.find((a) => a.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).every((w) => hay.includes(w.replace(/(ing|ers|er|s)$/, "")))); };
@@ -443,6 +449,17 @@ export function createSampleStore(): JobsApi {
       return { scanned: a.events.length, passed: live.length - gone.length, above: live.filter((e) => e.outcome === "delivered" || e.outcome === "above_bar").length, picked: live.filter((e) => e.outcome === "delivered").length, removed_by_reason: by };
     },
     async label(eventId, verdict) { need(); labels.push({ eventId, verdict }); return delay(undefined); },
+    async mailProposals() { need(); return delay({ proposals: clone(proposalList()), unsettled: [{ id: "un-1", label: "" as const, company: "", role: "", sentence: "", deadline: null, link: null, sender_domain: "mail.example", received_at: new Date().toISOString(), application_id: null, by: "model" as const, confidence: "", reason: "daily_budget" as const }] }); },
+    async confirmProposal(id) {
+      need();
+      const p = proposalList().find((x) => x.id === id);
+      if (!p) throw new ApiRequestError(404, "not_found", "That suggestion is gone.");
+      const j = p.application_id ? jobs.find((x) => x.event_id === p.application_id) : undefined;
+      if (j?.application && (p.label === "rejected" || p.label === "offer")) j.application = { ...j.application, outcome: p.label, updated_at: new Date().toISOString() };
+      proposals = proposalList().filter((x) => x.id !== id);
+      return delay(undefined);
+    },
+    async dismissProposal(id) { need(); proposals = proposalList().filter((x) => x.id !== id); return delay(undefined); },
     async emailAccounts() { need(); return delay({ max: 3, accounts: clone(accounts) }); },
     async addEmailAccount(label) {
       need();
