@@ -9,7 +9,7 @@ Environment variables:
 | Variable | Default | Purpose |
 |---|---|---|
 | `GOOGLE_CLOUD_PROJECT` | (none) | Project for Firestore, GCS and Vertex |
-| `VERTEX_LOCATION` | `europe-west1` | Vertex region |
+| `VERTEX_LOCATION` | `eu` | Vertex endpoint (EU multi-region) |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Model used for every Gemini call |
 | `GEMINI_DAILY_CALLS` | `14` | Daily cap on Gemini calls |
 | `GEMINI_THINKING` | `LOW` | Thinking level |
@@ -35,6 +35,8 @@ Environment variables:
 
 Gemini runs on Vertex AI only, with no API keys. CV text never goes to the AI Studio free tier.
 
+The endpoint is the `eu` multi-region (aiplatform.eu.rep.googleapis.com). Google states that this keeps processing of the data inside the EU. Gemini 3.x models are not served from single regions such as europe-west1 (404 there, tested 2026-12-03). The `global` endpoint makes no residency promise, so CV text never goes there.
+
 The model is `gemini-3.1-flash-lite`, released 2026-05-07, with retirement listed as "May 7, 2027 or later". Recheck the [model versions page](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions) before that date. `gemini-2.5-flash`, the earlier choice, retired on 2026-10-20.
 
 Prices below are per 1M tokens, from the [Vertex pricing page](https://cloud.google.com/vertex-ai/generative-ai/pricing), read 2026-12-03. They are non-global rates (europe-west1). Thinking tokens bill as output.
@@ -52,7 +54,15 @@ The token counts behind the per-job columns:
 - **Typical job:** 2 calls, ladder plus claim check, about 5.5k input and 2.7k output tokens.
 - **Worst job:** 4 calls, adding shorten and re-check, about 8k input and 3.4k output tokens.
 
-These are estimates from measured prompt sizes for 8 bullets and a 6000-character ad, at about 4 characters per token. They are not yet measured against the live model; see below.
+These are estimates from measured prompt sizes for 8 bullets and a 6000-character ad, at about 4 characters per token.
+
+**Measured 2026-12-03** (live test, fictional CV, 3 bullets, `eu` endpoint):
+
+- Ladder: 670 tokens in, 1,003 out (thinking included).
+- Claim check: 1,014 in, 551 out.
+- Total: 1,684 in and 1,554 out, which is $0.0030.
+
+Output is what costs, and it grows with the bullet count. Scaled to 8 bullets, a job is about 3.5k in and 4.1k out, so $0.0078, which matches the worst-case row. The largest single call, an 8-bullet ladder, comes to about 2.7k output tokens, under the 4096 cap.
 
 ### The daily cap
 
@@ -73,3 +83,9 @@ WAVELENGTH_LIVE_GEMINI=1 GOOGLE_CLOUD_PROJECT=... uv run pytest -q -m live -s
 ```
 
 It prints the model, the token use per call and how many versions passed the checks.
+
+It also runs the claim check on the steering-spike rows (`tailor/guard/testdata`):
+
+- The 15 claim-only fabrications that the mechanical guard cannot see must all fail. On 2026-12-03 all 15 failed (15/15 caught).
+- All 86 faithful rewrites passed.
+- 11 of 12 ladder versions passed every check.

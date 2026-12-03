@@ -38,7 +38,7 @@ class Gemini:
         self._client = genai.Client(
             vertexai=True,
             project=project or os.environ.get("GOOGLE_CLOUD_PROJECT"),
-            location=location or os.environ.get("VERTEX_LOCATION", "europe-west1"),
+            location=location or os.environ.get("VERTEX_LOCATION", "eu"),
         )
 
     def json(self, prompt: str, schema: dict, system: str = "") -> dict:
