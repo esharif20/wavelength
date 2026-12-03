@@ -4,6 +4,8 @@ import { href } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
 import { Arrow, Upload } from "../shell/Icons";
 import { devTools } from "../../lib/devtools";
+import { SpokeChips } from "./SpokeChips";
+import { NEW_SPOKE_WEIGHT } from "./InboxView";
 import { UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
@@ -374,13 +376,16 @@ function Aim({ p }: { p: Profile }) {
   const pct = Math.round(stretch * 100);
   return (
     <div className="scroll flex flex-1 flex-col gap-5 p-4">
-      <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }}>
+      <SpokeChips own={p.own_spokes ?? []} preview={(l) => api.previewSpoke(l)}
+        onAdd={async (label) => { const { spoke } = await api.addSpoke(label); const r = await api.patchProfile({ weights: { ...p.weights, [spoke.id]: NEW_SPOKE_WEIGHT } }); setProfile(r.profile); }}
+        onRemove={async (id) => { await api.removeSpoke(id); setProfile(await api.getProfile()); }} />
+      {!(p.own_spokes?.length) && <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }}>
         <label htmlFor="target-role" className="t-label">Target role</label>
         <div className="flex gap-2">
           <input id="target-role" className="field min-w-0 flex-1" value={role} onChange={(e) => setRole(e.target.value)}
             onBlur={() => { if (role.trim() && role !== p.target_role) void patch({ target_role: role.trim() }, "Target role"); }} placeholder="e.g. ML platform engineer" />
         </div>
-      </form>
+      </form>}
       <Dial id="stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
         left="My CV as it is" right={p.target_role || "Target role"}
         valueText={pct === 0 ? "My CV only" : `${pct}% toward ${p.target_role || "the target"}`} />

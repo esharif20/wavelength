@@ -1,3 +1,4 @@
+import type { SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
@@ -84,6 +85,8 @@ export interface JobsApi {
   /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
   addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
   removeSpoke(id: string): Promise<void>;
+  /** JR-58: what a phrase would match, before it is added (GET /profile/spokes/preview?label=). */
+  previewSpoke(label: string): Promise<SpokePreview>;
 }
 
 const enc = encodeURIComponent;
@@ -179,6 +182,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     baselines: (days) => call<Baselines>("GET", `/baselines?days=${days}`).then(normBaselines),
     loops: () => call("GET", "/loops"),
     addSpoke: (label) => call<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>("POST", "/profile/spokes", { label }).then((r) => orNone(r, "spoke_ids")),
+    previewSpoke: (label) => call<SpokePreview>("GET", `/profile/spokes/preview?label=${encodeURIComponent(label)}`).then((r) => ({ count: r.count ?? 0, titles: r.titles ?? [] })),
     removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
   };
 }

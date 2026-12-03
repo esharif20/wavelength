@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
-import { dialConcepts } from "../../lib/live";
+import { phraseConcepts } from "../../lib/live";
 import { Check, Close, External } from "../shell/Icons";
 import { Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
@@ -22,6 +22,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   wRef.current = w;
   const [stretch, setStretch] = useState(profile?.stretch ?? 0);
   const [skipping, setSkipping] = useState(false);
+  const [fine, setFine] = useState(false);
   useEffect(() => { if (profile) { setW(profile.weights); setStretch(profile.stretch); } }, [profile]);
   useEffect(() => setSkipping(false), [it?.event_id]);
 
@@ -29,6 +30,15 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const base = parts.filter(([k]) => BASE.includes(k)).reduce((a, [, v]) => a + v, 0);
   const dials = parts.filter(([k]) => !BASE.includes(k)).reduce((a, [, v]) => a + v, 0);
   const max = Math.max(0.05, ...parts.map(([, v]) => Math.abs(v)));
+  const own = profile?.own_spokes ?? [];
+  const topOwn = own.map((s) => [s, it?.contributions[s.id] ?? 0] as const).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0]?.[0].label;
+  const matched = it?.matched_interest ?? topOwn;
+  // The requirement lines nearest the phrase, by shared words (the api sends no per-line distance yet).
+  const nearest = (() => {
+    if (!matched) return [] as string[];
+    const ws = matched.toLowerCase().split(/\s+/).filter((x) => x.length > 2).map((x) => x.replace(/(ing|ers|er|s)$/, ""));
+    return (it?.event.requirements ?? []).filter((r) => ws.some((x) => r.toLowerCase().includes(x))).slice(0, 2);
+  })();
   const state = it?.application?.state;
   const kept = state && state !== "new" && state !== "skipped";
   const pct = Math.round(stretch * 100);
@@ -41,6 +51,16 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
               <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
             </p>
+            {matched && (
+              <div className="flex flex-col gap-1">
+                <p className="t-meta m-0">Matches your interest: <strong>{matched}</strong></p>
+                {nearest.length > 0 && (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Requirements nearest ${matched}`}>
+                    {nearest.map((r) => <li key={r} className="t-meta bg-match-tint px-2 py-1" style={{ boxShadow: "inset 3px 0 0 var(--match)" }}>{r}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
             <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
             <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
               {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
@@ -76,8 +96,11 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
 
         {profile && (
           <div className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
-            <span className="t-label">Dials</span>
-            <FitRadar room={84} concepts={dialConcepts(profile.own_spokes)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={() => onWeights(wRef.current)} />
+            <div className="flex items-center justify-between">
+              <span className="t-label">Dials</span>
+              {(profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
+            </div>
+            <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={() => onWeights(wRef.current)} />
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch}
               left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
           </div>

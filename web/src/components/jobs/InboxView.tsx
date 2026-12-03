@@ -10,6 +10,7 @@ import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TailorEditor } from "./TailorEditor";
 import { CoverNote } from "./CoverNote";
+import { SpokeChips } from "./SpokeChips";
 import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
@@ -207,6 +208,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
             onChange={(v) => void patchProfile({ rules: { ...p?.rules, role_types: v } })} />
+          <SpokeChips own={p?.own_spokes ?? []} disabled={!p} onAdd={addSpoke} onRemove={removeSpoke} preview={(l) => api.previewSpoke(l)} />
           {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}
