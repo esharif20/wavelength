@@ -12,6 +12,9 @@ cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
+# Gemini settings shared by tailor and the api (JR-70 mail): one model,
+# EU only, one monthly ceiling in micro-USD across both.
+GEMINI_ENV="|VERTEX_LOCATION=eu|GEMINI_MODEL=gemini-3.1-flash-lite|GEMINI_MONTHLY_MICRO_USD=5000000"
 ORDER="${MATCHERS_LIST} router embedder embedder-live ingest latex tailor api jobs-packer briefing"
 
 has_image() { g artifacts docker images describe "$(image "$1")" >/dev/null 2>&1; }
@@ -108,7 +111,7 @@ deploy_service() {
     tailor)
       # Gemini 3.x is not served in europe-west1 or west4; the "eu"
       # multi-region keeps CV text processed in the EU. Never "global".
-      ENV_EXTRA="|VERTEX_LOCATION=eu|GEMINI_MODEL=gemini-3.1-flash-lite|GEMINI_DAILY_CALLS=40|COVER_DAILY_CALLS=40|GEMINI_MONTHLY_MICRO_USD=5000000"
+      ENV_EXTRA="${GEMINI_ENV}|GEMINI_DAILY_CALLS=40|COVER_DAILY_CALLS=40"
       ENV_EXTRA+="|EMBEDDER_URL=$(live_embedder)|LATEX_URL=$(url latex)"
       deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300
       invoker tailor "$(sa api)"
@@ -121,6 +124,9 @@ deploy_service() {
       ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(live_embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|LATEX_URL=$(url latex)|MATCHERS=${m}"
       ENV_EXTRA+="|EVENTS_TOPIC=events.raw|TAILOR_TOPIC=tailor.requests|FILL_TOPIC=profile.fill"
       ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
+      # JR-70 mail: the same Gemini model, EU location and monthly ceiling
+      # as tailor (one usage/gemini_month doc), plus mail's own daily cap.
+      ENV_EXTRA+="${GEMINI_ENV}|MAIL_DAILY_CALLS=20|MAIL_TOPIC=mail.events"
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"

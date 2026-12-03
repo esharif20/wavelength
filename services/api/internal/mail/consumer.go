@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +19,9 @@ import (
 
 // Apps is core's side: apply a mail to the owner's applications.
 type Apps interface {
+	MailOwnerActive(ctx context.Context, uid, accountID string) error
 	ApplyMail(ctx context.Context, uid string, u core.MailUpdate, confirm bool) (core.MailResult, error)
+	MailApplications(ctx context.Context, uid string) ([]store.Application, error)
 }
 
 // Message is one mail.events message: the owner, the account and the mail.
@@ -55,58 +58,69 @@ func (c *Consumer) Handle(ctx context.Context, msg Message) (Record, error) {
 	if msg.UID == "" || msg.AccountID == "" || m.MessageID == "" {
 		return Record{}, fmt.Errorf("%w: missing uid, account or message id", ErrPermanent)
 	}
+	// Before any model call or write: mail queued before "Delete my data"
+	// or an account's removal must not rebuild anything.
+	var ce *core.Error
+	if err := c.Apps.MailOwnerActive(ctx, msg.UID, msg.AccountID); errors.As(err, &ce) && ce.Code == "not_found" {
+		return Record{}, fmt.Errorf("%w: owner or account gone", ErrPermanent)
+	} else if err != nil {
+		return Record{}, err
+	}
 	id := RecordID(msg.UID, msg.AccountID, m.MessageID)
-	if r, err := c.Records.Get(ctx, id); err == nil && r.Status != "unsettled" {
-		return r, nil
-	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+	prev, err := c.Records.Get(ctx, id)
+	switch {
+	case err == nil && prev.Status != "unsettled" && prev.Status != "read":
+		return prev, nil
+	case err != nil && !errors.Is(err, store.ErrNotFound):
 		return Record{}, err
 	}
 	_, domain := senderParts(m.From)
 	rec := Record{ID: id, UID: msg.UID, AccountID: msg.AccountID, MessageID: m.MessageID, SenderDomain: domain,
-		ReceivedAt: m.Date.UTC(), CreatedAt: c.now().UTC()}
+		ReceivedAt: m.Date.UTC(), CreatedAt: c.now().UTC(), Attempts: prev.Attempts}
 
-	v, ok := Rules(m)
-	var deadline, eventStart *time.Time
-	var deadlineSentence, link string
-	if !ok {
-		var reason string
-		v, deadline, eventStart, deadlineSentence, link, reason = c.ask(ctx, m)
-		if reason != "" {
-			rec.Status, rec.Reason = "unsettled", reason
+	if prev.Status == "read" {
+		// The model already read this mail; a redelivery reuses its answer
+		// rather than paying for a second call.
+		rec.Verdict, rec.Note = prev.Verdict, prev.Note
+	} else {
+		v, ok := Rules(m)
+		var deadline, eventStart *time.Time
+		var deadlineSentence, link string
+		if !ok {
+			var reason string
+			v, deadline, eventStart, deadlineSentence, link, reason = c.ask(ctx, m)
+			if reason != "" {
+				rec.Status, rec.Reason, rec.Attempts = "unsettled", reason, rec.Attempts+1
+				return rec, c.Records.Put(ctx, rec)
+			}
+		}
+		rec.Verdict = v
+		if v.Label == LabelIgnore {
+			rec.Status, rec.Verdict.Sentence = "ignored", ""
 			return rec, c.Records.Put(ctx, rec)
 		}
-	}
-	rec.Verdict = v
-	if v.Label == LabelIgnore {
-		rec.Status, rec.Verdict.Sentence = "ignored", ""
-		return rec, c.create(ctx, rec)
-	}
-	note := store.MailNote{Label: v.Label, Sentence: v.Sentence, Platform: v.Platform, EventStart: eventStart}
-	// The rules' deadline reading comes first: it quotes the mail by
-	// construction. The model's is used only when it quoted its sentence.
-	if t, s, ok := Deadline(m.Text, m.Date); ok {
-		note.Deadline, note.DeadlineSentence, note.DeadlineFound = &t, s, true
-	} else if deadline != nil {
-		note.Deadline, note.DeadlineSentence, note.DeadlineFound = deadline, deadlineSentence, true
-	}
-	if link == "" {
-		link = findLink(m.Text, domain)
-	}
-	if link != "" {
-		if u, err := url.Parse(link); err == nil {
-			note.Link, note.LinkHost = link, u.Hostname()
+		rec.Note = c.note(m, v, domain, deadline, eventStart, deadlineSentence, link)
+		if v.By == "model" {
+			rec.Status = "read"
+			if err := c.Records.Put(ctx, rec); err != nil {
+				return Record{}, err
+			}
 		}
 	}
-	rec.Note = note
-	res, err := c.Apps.ApplyMail(ctx, msg.UID, core.MailUpdate{Label: v.Label, Company: v.Company, Role: v.Role, High: v.Confidence == "high", Note: note}, false)
-	var ce *core.Error
+	v := rec.Verdict
+	why := "model"
+	if v.By == "rules" {
+		why = "sender"
+	}
+	res, err := c.Apps.ApplyMail(ctx, msg.UID, core.MailUpdate{Label: v.Label, Company: v.Company, Role: v.Role,
+		Auto: v.By == "rules" && KnownSender(domain), Why: why, Note: rec.Note}, false)
 	switch {
 	case errors.As(err, &ce) && (ce.Code == "not_found" || ce.Code == "invalid"):
 		return Record{}, fmt.Errorf("%w: %s", ErrPermanent, ce.Code)
 	case err != nil:
 		return Record{}, err
 	}
-	rec.ApplicationID, rec.Reason = res.ApplicationID, res.Reason
+	rec.ApplicationID, rec.Reason, rec.Candidates = res.ApplicationID, res.Reason, res.Candidates
 	switch {
 	case res.Proposal:
 		rec.Status = "proposal"
@@ -115,17 +129,32 @@ func (c *Consumer) Handle(ctx context.Context, msg Message) (Record, error) {
 	default:
 		rec.Status = "noted"
 	}
-	return rec, c.create(ctx, rec)
+	return rec, c.Records.Put(ctx, rec)
 }
 
-func (c *Consumer) create(ctx context.Context, r Record) error {
-	err := c.Records.Create(ctx, r)
-	if errors.Is(err, store.ErrExists) {
-		// An unsettled record retried, or a race with a redelivery.
-		return c.Records.Put(ctx, r)
+// note is what is kept from a mail: the rules' deadline reading first (it
+// quotes the mail by construction), else the model's checked one.
+func (c *Consumer) note(m Mail, v Verdict, domain string, deadline, eventStart *time.Time, deadlineSentence, link string) store.MailNote {
+	n := store.MailNote{Label: v.Label, Sentence: v.Sentence, Platform: v.Platform, EventStart: eventStart}
+	if t, s, ok := Deadline(m.Text, m.Date); ok {
+		n.Deadline, n.DeadlineSentence, n.DeadlineFound = &t, s, true
+	} else if deadline != nil {
+		n.Deadline, n.DeadlineSentence, n.DeadlineFound = deadline, deadlineSentence, true
 	}
-	return err
+	if link == "" {
+		link = findLink(m.Text, domain)
+	}
+	if link != "" {
+		if u, err := url.Parse(link); err == nil {
+			n.Link, n.LinkHost = link, u.Hostname()
+		}
+	}
+	return n
 }
+
+// KnownSender is an ATS or assessment platform domain: the only senders
+// whose rules verdicts may move an application unconfirmed.
+func KnownSender(domain string) bool { return isATS(domain) || platformOf(domain) != "" }
 
 // ask runs the model inside the budget. reason is non-empty when there is
 // no usable answer: "no_model", "daily_budget", "monthly_budget",
@@ -206,8 +235,10 @@ func newCallID() string {
 	return hex.EncodeToString(b)
 }
 
-// Decide applies (confirm) or drops (dismiss) one of the owner's proposals.
-func (c *Consumer) Decide(ctx context.Context, uid, id, action string) error {
+// Decide applies (confirm) or drops (dismiss) one of the owner's
+// proposals. An ambiguous proposal is confirmed only onto one of its
+// candidates, named by appID.
+func (c *Consumer) Decide(ctx context.Context, uid, id, action, appID string) error {
 	r, err := c.Records.Get(ctx, id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && r.UID != uid) {
 		return notFound()
@@ -222,8 +253,17 @@ func (c *Consumer) Decide(ctx context.Context, uid, id, action string) error {
 	case "dismiss":
 		r.Status = "dismissed"
 	case "confirm":
+		target := r.ApplicationID
+		switch {
+		case len(r.Candidates) > 0 && !slices.Contains(r.Candidates, appID):
+			return core.MailError("invalid", "choose one of this proposal's applications")
+		case len(r.Candidates) > 0:
+			target = appID
+		case appID != "" && appID != r.ApplicationID:
+			return core.MailError("invalid", "this proposal is about another application")
+		}
 		res, err := c.Apps.ApplyMail(ctx, uid, core.MailUpdate{Label: r.Verdict.Label, Company: r.Verdict.Company, Role: r.Verdict.Role,
-			High: true, Note: r.Note, ApplicationID: r.ApplicationID}, true)
+			Note: r.Note, ApplicationID: target}, true)
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -210,7 +211,7 @@ func (s *Service) EmailIngestAccount(ctx context.Context, token string) (uid, ac
 	}
 	now := s.now().UTC().Truncate(receivedGrain)
 	for _, a := range p.EmailAccounts {
-		if a.TokenHash == h {
+		if subtle.ConstantTimeCompare([]byte(a.TokenHash), []byte(h)) == 1 {
 			if a.LastReceivedAt == nil || a.LastReceivedAt.Before(now) {
 				err = s.editEmailAccounts(ctx, p.UID, func(q *store.Profile) error {
 					if b := findAccount(q, a.ID); b != nil {
