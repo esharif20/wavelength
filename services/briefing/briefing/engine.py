@@ -72,7 +72,12 @@ class Engine:
         device = pick_device()
         dtype = {"cuda": torch.bfloat16, "mps": torch.float16}.get(device, torch.float32)
         tok = AutoTokenizer.from_pretrained(model_name)
-        model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype).to(device).eval()
+        # Read the weights whole instead of memory-mapping them. On Cloud Run they sit on a GCS
+        # FUSE mount (HF_HOME=/models): mapped, they were fetched by page faults during .to(device)
+        # at ~35 MB/s, 76-92 s of every cold start; one sequential read per file streams at disk
+        # speed. BRIEFING_MMAP=1 restores mapping for a local cache on a fast disk.
+        mmap = os.environ.get("BRIEFING_MMAP") == "1"
+        model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype, disable_mmap=not mmap).to(device).eval()
         concepts = {}
         for cid in cal["order"]:
             c = cal["concepts"][cid]
