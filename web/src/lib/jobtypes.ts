@@ -1,3 +1,4 @@
+import type { RoleType } from "./roletype";
 // Job Radar shapes. They mirror the M5 contract in .tsf/plan.md ("M5 shared contract"); keep field names identical.
 import type { Concept, Delivery, Weights } from "./types";
 
@@ -7,7 +8,8 @@ export type JobSource = "greenhouse" | "lever" | "ashby" | "workable" | "hn_hiri
 
 export interface Bullet { id: string; section: string; text: string }
 
-export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean }
+/** `role_types` (JR-51): allow-list of internship|placement|graduate|junior|unstated; empty allows all. */
+export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean; fields?: string[]; role_types?: RoleType[] }
 
 /** JR-41: counts from replaying the last 7 days of open jobs through the rules and the bar. */
 export interface FillStats { open: number; passed_rules: number; above_bar: number; picked: number }
@@ -199,7 +201,8 @@ export interface MarketSkill {
 export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[] }
 
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
-export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean }
+/** `role_types` replaces the profile's list for this query only. */
+export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
 export interface SearchHit extends Judged { published_at: string; skills?: string[]; posted?: "recent" | "old" | "unknown" }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface SearchResult { bar: number; days: number; all?: boolean; results: SearchHit[]; older?: SearchHit[]; hidden?: number }

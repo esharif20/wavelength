@@ -361,3 +361,20 @@ func TestInboxWindowUsesPostedDate(t *testing.T) {
 		t.Fatalf("default 30d: %v older %v", got, ids(in.Older.Items))
 	}
 }
+
+func TestInboxRoleTypes(t *testing.T) {
+	e := testutil.New()
+	_, c := profileFor(t, e)
+	deliverJob(t, e, "jgrad", testutil.Toward(c, 0.9, 80), job("grad"))
+	deliverJob(t, e, "jjunior", testutil.Toward(c, 0.9, 81), job("junior"))
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Rules: &store.Rules{SeniorityMax: "junior", RoleTypes: []string{"graduate"}}}); err != nil {
+		t.Fatal(err)
+	}
+	in, err := e.Core.Inbox(ctx, "alice", "")
+	if got := append(ids(in.Top), ids(in.Below.Items)...); err != nil || !eq(got, []string{"jgrad"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Rules: &store.Rules{RoleTypes: []string{"senior"}}}); codeOf(err) != "invalid" {
+		t.Fatalf("bad role type: %v", err)
+	}
+}

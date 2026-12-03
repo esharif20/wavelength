@@ -23,3 +23,17 @@ describe("posted dates (JR-44)", () => {
     expect(sortHits(hits, "score")).toBe(hits);
   });
 });
+
+import { roleType } from "../lib/roletype";
+
+describe("role types (JR-51)", () => {
+  it("agrees with jobclass.RoleType on the main cases", () => {
+    expect(roleType("Industrial Placement, Software")).toBe("placement");
+    expect(roleType("Software Engineering Intern")).toBe("internship");
+    expect(roleType("Graduate Software Engineer")).toBe("graduate");
+    expect(roleType("Junior Rust Developer")).toBe("junior");
+    expect(roleType("Software Engineer")).toBe("unstated");
+    expect(roleType("Software Engineer", "grad")).toBe("graduate");
+    expect(roleType("Senior Graduate Recruiter")).toBe("experienced");
+  });
+});

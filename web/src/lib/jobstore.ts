@@ -2,6 +2,7 @@
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
+import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
 import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
@@ -175,7 +176,8 @@ export function createSampleStore(): JobsApi {
     },
     async inbox() {
       const p = need();
-      const live = jobs.filter((j) => j.application?.state !== "skipped").sort((a, b) => b.score - a.score);
+      const allow = p.rules?.role_types ?? [];
+      const live = jobs.filter((j) => j.application?.state !== "skipped" && (!allow.length || (allow as string[]).includes(roleType(j.event.title, j.event.seniority)))).sort((a, b) => b.score - a.score);
       const above = live.filter((j) => j.score >= p.threshold);
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
@@ -300,7 +302,7 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
-    async search({ text, weights, days = 30, all = false }) {
+    async search({ text, weights, days = 30, all = false, role_types }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -330,7 +332,8 @@ export function createSampleStore(): JobsApi {
       const results: SearchHit[] = [], older: SearchHit[] = [];
       let hidden = 0;
       for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => b.score - a.score)) {
-        if (!all && h.outcome === "removed") { hidden++; continue; }
+        const allow: string[] = role_types ?? p.rules?.role_types ?? [];
+        if (!all && (h.outcome === "removed" || (allow.length && !allow.includes(roleType(h.title))))) { hidden++; continue; }
         const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
         (posted === "old" ? older : results).push({ ...h, posted });
       }
