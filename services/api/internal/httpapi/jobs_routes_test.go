@@ -136,7 +136,7 @@ func TestJobsRoutesEndToEnd(t *testing.T) {
 	}
 
 	var sr search.Response
-	h.mustJSON(h.do("POST", "/search", map[string]any{"text": "compilers"}, creds{user: "alice"}), 200, &sr)
+	h.mustJSON(h.do("POST", "/search", map[string]any{"text": "compilers", "all": true}, creds{user: "alice"}), 200, &sr)
 	if len(sr.Results) != 1 || sr.Results[0].Outcome != search.OutcomeRemoved || sr.Results[0].Rule != search.RuleSeniority {
 		t.Fatalf("search %+v", sr)
 	}

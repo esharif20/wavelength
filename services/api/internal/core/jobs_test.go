@@ -324,3 +324,40 @@ func TestPasteJobExtractsRequirementsAndSkills(t *testing.T) {
 		t.Fatalf("archived job text lacks requirements: %s %v", b, err)
 	}
 }
+
+// JR-44: the window filters on the posting's own date; open jobs posted
+// before it fold into Older; an unknown or absurd date is kept but ranked
+// after dated postings.
+func TestInboxWindowUsesPostedDate(t *testing.T) {
+	e := testutil.New()
+	_, c := profileFor(t, e)
+	now := e.Clock.Now()
+	at := func(id string, published string, score float64, seed uint64) {
+		m := e.Matches(id, testutil.Toward(c, score, seed), now, nil)
+		m.Event.PublishedAt = published
+		m.Event.JobInfo = job("grad")
+		if err := e.Core.HandleMatches(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at("fresh", now.Add(-2*24*time.Hour).Format(time.RFC3339), 0.80, 70)
+	at("tenday", now.Add(-10*24*time.Hour).Format(time.RFC3339), 0.85, 71)
+	at("zero", "0001-01-01T00:00:00Z", 0.95, 72)
+	at("blank", "", 0.90, 73)
+	in, err := e.Core.Inbox(ctx, "alice", "7d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := append(ids(in.Top), ids(in.Below.Items)...)
+	if !eq(got, []string{"fresh", "zero", "blank"}) || in.Older.Count != 1 || !eq(ids(in.Older.Items), []string{"tenday"}) {
+		t.Fatalf("7d: %v older %v", got, ids(in.Older.Items))
+	}
+	in, err = e.Core.Inbox(ctx, "alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(ids(in.Top), ids(in.Below.Items)...)
+	if !eq(got, []string{"tenday", "fresh", "zero", "blank"}) || in.Older.Count != 0 {
+		t.Fatalf("default 30d: %v older %v", got, ids(in.Older.Items))
+	}
+}
