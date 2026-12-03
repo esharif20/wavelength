@@ -80,15 +80,13 @@ func TestAddSpokeContrastAndLimits(t *testing.T) {
 	if ids := got.SpokeIDs; ids[len(ids)-1] != "own:robotics" || len(got.Dots.BD) != len(ids) || len(got.Dots.DD) != len(ids) {
 		t.Fatalf("ids %v dots %d", ids, len(got.Dots.BD))
 	}
-	// The stored direction is normalise(phrase − mean of the top 50).
+	// The stored direction is the phrase orthogonal to the CV base and the
+	// archive mean (steer.OwnDir; e2e-live P0 #4), not a contrast with the
+	// current inbox.
 	v, _ := f.ps.Load(ctx, "alice")
-	want := spokes.Contrast(phrase, spokes.TopVectors(f.jobs, v, spokes.ContrastTop))
 	dir := v.Sub.Spokes[0].Dir
-	if math.Abs(vec.Dot(dir, want)-1) > 1e-9 || math.Abs(vec.Dot(dir, dir)-1) > 1e-9 {
-		t.Fatalf("direction is not the contrast: dot %v", vec.Dot(dir, want))
-	}
-	if len(spokes.TopVectors(f.jobs, v, spokes.ContrastTop)) != 50 {
-		t.Fatal("contrast not over the top 50")
+	if math.Abs(vec.Dot(dir, dir)-1) > 1e-9 || math.Abs(vec.Dot(dir, v.Base)) > 1e-9 || vec.Dot(dir, phrase) <= 0 {
+		t.Fatalf("direction: |d|=%v d·base=%v d·phrase=%v", vec.Dot(dir, dir), vec.Dot(dir, v.Base), vec.Dot(dir, phrase))
 	}
 	p, _ := f.e.Core.GetProfile(ctx, "alice")
 	if len(p.OwnSpokes) != 1 || p.OwnSpokes[0].ID != "own:robotics" {

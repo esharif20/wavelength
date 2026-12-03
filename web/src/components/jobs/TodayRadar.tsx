@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useJobs } from "./JobRadar";
 import { funnelOf, ruleName, timelineOf } from "../../lib/funnel";
 import { num } from "../../lib/jobs";
-import type { Activity, ActivitySummary, InboxItem } from "../../lib/jobtypes";
+import type { Activity, ActivityEvent, ActivitySummary, InboxItem } from "../../lib/jobtypes";
 import { Figure } from "../bits";
 import { RouteDock } from "./RouteDock";
 
@@ -11,6 +11,9 @@ import { RouteDock } from "./RouteDock";
  * removal as chips that open the jobs removed for that reason. Right: this job's own story in a line, the route animation
  * one click away. The raw log and the boxes live under "Engineering view".
  */
+/** Fired when the owner says "Show anyway" on a removed job; the detail is the ActivityEvent. */
+export const SHOW_ANYWAY = "wl:show-anyway";
+
 export function TodayRadar({ activity, it, latestLive, note }: { activity: Activity | null; it: InboxItem | null; latestLive?: InboxItem | null; note?: string }) {
   const { api } = useJobs();
   const ev = funnelOf(activity);
@@ -20,9 +23,11 @@ export function TodayRadar({ activity, it, latestLive, note }: { activity: Activ
   const f = sum ? { ...ev, scanned: sum.scanned, passed: sum.passed, above: sum.above, picked: sum.picked,
     removed: Object.entries(sum.removed_by_reason).map(([rule, count]) => ({ rule, count, events: ev.removed.find((r) => r.rule === rule)?.events ?? [] })).sort((a, b) => b.count - a.count) } : ev;
   const [shown, setShown] = useState<Record<string, "saving" | "done" | "failed">>({});
-  const showAnyway = (id: string) => {
+  const showAnyway = (ev: ActivityEvent) => {
+    const id = ev.event_id;
     setShown((s) => ({ ...s, [id]: "saving" }));
-    api.label(id, "show_anyway").then(() => setShown((s) => ({ ...s, [id]: "done" })), () => setShown((s) => ({ ...s, [id]: "failed" })));
+    // The label teaches the rules; the job also joins today's list at once (the inbox listens for this).
+    api.label(id, "show_anyway").then(() => { setShown((s) => ({ ...s, [id]: "done" })); window.dispatchEvent(new CustomEvent(SHOW_ANYWAY, { detail: ev })); }, () => setShown((s) => ({ ...s, [id]: "failed" })));
   };
   const [reason, setReason] = useState<string | null>(null);
   const [route, setRoute] = useState(false);
@@ -60,8 +65,8 @@ export function TodayRadar({ activity, it, latestLive, note }: { activity: Activ
                   <li key={e.event_id} className="t-body">
                     <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a>
                     <span className="t-meta"> · {e.company?.name} </span>
-                    {shown[e.event_id] === "done" ? <span className="t-meta text-match-text" role="status">Noted: this kind of job will be shown</span>
-                      : <button type="button" className="linkbtn t-meta" disabled={shown[e.event_id] === "saving"} onClick={() => showAnyway(e.event_id)}>{shown[e.event_id] === "failed" ? "Couldn't save, try again" : "Show anyway"}</button>}
+                    {shown[e.event_id] === "done" ? <span className="t-meta text-match-text" role="status">Added to your list. Jobs like it will be shown from now on</span>
+                      : <button type="button" className="linkbtn t-meta" disabled={shown[e.event_id] === "saving"} onClick={() => showAnyway(e)}>{shown[e.event_id] === "failed" ? "Couldn't save, try again" : "Show anyway"}</button>}
                   </li>
                 ))}
               </ul>

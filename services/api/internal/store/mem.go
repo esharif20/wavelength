@@ -116,6 +116,21 @@ func (m *Mem) ListSubscriptions(_ context.Context, owner string) ([]Subscription
 	return out, nil
 }
 
+func (m *Mem) ListSubscriptionsByKind(_ context.Context, kind string) ([]Subscription, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []Subscription{}
+	for _, s := range m.subs {
+		if s.Kind == kind {
+			out = append(out, cp(s))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 func (m *Mem) UpdateSubscription(_ context.Context, s Subscription) error {
 	defer m.lock()()
 	if m.Fail != nil {

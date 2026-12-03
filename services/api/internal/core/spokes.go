@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -59,7 +60,7 @@ func ConceptSet(curated *steer.Set, sub store.Subscription) *steer.Set {
 	}
 	own := make([]steer.Concept, len(sub.Spokes))
 	for i, sp := range sub.Spokes {
-		own[i] = steer.Concept{ID: sp.ID, Name: sp.Label, MaxWeight: OwnWeight, Dir: sp.Dir}
+		own[i] = steer.Concept{ID: sp.ID, Name: sp.Label, MaxWeight: OwnWeight, Dir: sp.Dir, Additive: true}
 	}
 	return curated.With(own)
 }
@@ -152,4 +153,52 @@ func itoa(n int) string {
 		return string(rune('0' + n))
 	}
 	return itoa(n/10) + string(rune('0'+n%10))
+}
+
+// ownDirs sets each own spoke's direction from its phrase (steer.OwnDir)
+// against base and the archive mean, on every write of the profile sub, so
+// the directions follow the CV. A spoke without a phrase keeps its Dir.
+func (s *Service) ownDirs(ctx context.Context, sub *store.Subscription, base []float64) {
+	if len(sub.Spokes) == 0 {
+		return
+	}
+	var mean []float64
+	if s.Mean != nil {
+		if m, err := s.Mean(ctx); err == nil {
+			mean = m
+		} else {
+			slog.WarnContext(ctx, "spokes: archive mean", "err", err)
+		}
+	}
+	for i, sp := range sub.Spokes {
+		if len(sp.Phrase) == len(base) {
+			sub.Spokes[i].Dir, sub.Spokes[i].DirV = steer.OwnDir(sp.Phrase, base, mean), store.SpokeDirV
+		}
+	}
+}
+
+// MigrateSpokes rewrites every profile sub whose own spokes predate
+// steer.OwnDir (e2e-live P0 #4), so their index rows and dots use it. It is
+// run once at start; a sub it cannot rewrite is logged and left.
+func (s *Service) MigrateSpokes(ctx context.Context) (int, error) {
+	subs, err := s.Store.ListSubscriptionsByKind(ctx, store.KindProfile)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, sub := range subs {
+		stale := slices.ContainsFunc(sub.Spokes, func(x store.Spoke) bool { return x.DirV < store.SpokeDirV && len(x.Phrase) > 0 })
+		if !stale {
+			continue
+		}
+		unlock := s.lockUser(sub.OwnerUID)
+		_, err := s.rewriteProfileSub(ctx, sub)
+		unlock()
+		if err != nil {
+			slog.WarnContext(ctx, "spokes: migrate", "sub", sub.ID, "err", err)
+			continue
+		}
+		n++
+	}
+	return n, nil
 }

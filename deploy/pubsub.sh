@@ -11,8 +11,19 @@ g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
 PROJECT_NUMBER="$(g projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
 PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
 
+# A subscription named in deploy/paused-subs.txt (one per line, # comments)
+# is left exactly as it is, so an incident pause (push endpoint cleared)
+# survives CI deploys. On 2026-12-03 a CI run re-enabled embedder-push
+# mid-incident. Remove the line to resume; the next run restores the push.
+PAUSED_SUBS="${PAUSED_SUBS:-deploy/paused-subs.txt}"
+paused() { [ -f "$PAUSED_SUBS" ] && sed 's/#.*//' "$PAUSED_SUBS" | tr -s ' \t' '\n' | grep -qxF "$1"; }
+
 push() { # name topic service path audience [dlq] [ack-deadline-s]
   local name="$1" topic="$2" svc="$3" path="$4" aud="$5" dlq="${6:-}" ack="${7:-60}" base
+  if paused "$name"; then
+    log "subscription ${name}: paused (${PAUSED_SUBS}), left as is"
+    return 0
+  fi
   base="$(url "$svc")"
   if [ -z "$base" ]; then
     echo "skip ${name}: ${svc} is not deployed" >&2
@@ -59,7 +70,7 @@ push api-fill profile.fill api /push/fill "$API_PUSH_AUDIENCE" profile.fill.dlq 
 push api-mail mail.events api /push/mail "$API_PUSH_AUDIENCE" mail.events.dlq 120
 # No "|| true": if this fails the deploy stops, rather than leave mail text
 # under the 7-day default.
-g pubsub subscriptions update api-mail --message-retention-duration 1d >/dev/null
+paused api-mail || g pubsub subscriptions update api-mail --message-retention-duration 1d >/dev/null
 g pubsub subscriptions describe mail.events-dlq-pull >/dev/null 2>&1 ||
   g pubsub subscriptions create mail.events-dlq-pull --topic mail.events.dlq --message-retention-duration 1d >/dev/null
 # A Lab run's push returns only after the replay is published, which takes

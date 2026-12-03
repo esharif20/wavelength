@@ -80,13 +80,16 @@ export function makeCall(getIdentity: () => Identity | Promise<Identity>, base =
 }
 
 /** An authorised GET whose body is read as a stream (SSE over fetch: EventSource can't send Authorization). */
-export type OpenStream = (path: string, signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>;
+/** Opens an SSE stream: GET, or POST with `json` as the body (anything private stays out of the URL). */
+export type OpenStream = (path: string, signal: AbortSignal, json?: unknown) => Promise<ReadableStream<Uint8Array>>;
 export function makeStream(getIdentity: () => Identity | Promise<Identity>, base = config.apiUrl): OpenStream {
-  return async (path, signal) => {
+  return async (path, signal, json) => {
     const identity = await getIdentity();
     let res: Response;
     try {
-      res = await fetch(base + path, { headers: { Accept: "text/event-stream", ...authHeaders(identity) }, signal });
+      res = await fetch(base + path, json === undefined
+        ? { headers: { Accept: "text/event-stream", ...authHeaders(identity) }, signal }
+        : { method: "POST", headers: { Accept: "text/event-stream", "Content-Type": "application/json", ...authHeaders(identity) }, body: JSON.stringify(json), signal });
     } catch (e) {
       if (signal.aborted) throw e;
       throw new ApiRequestError(0, "network", e instanceof Error ? e.message : "network error");
