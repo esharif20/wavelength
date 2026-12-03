@@ -3,7 +3,7 @@ import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
-import { Figure, Segment } from "../bits";
+import { Figure, Segment, Working } from "../bits";
 import { Plus } from "../shell/Icons";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
@@ -145,8 +145,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     known.current = ids;
   }, [data]);
 
-  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new" | "applied", reason?: SkipReason) => {
-    if (!data) return;
+  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new" | "applied", reason?: SkipReason): Promise<boolean> => {
+    if (!data) return false;
     setBusy(it.event_id); setErr(null);
     try {
       const a = await api.setApplication(it.event_id, { state, ...(reason ? { skip_reason: reason } : {}) });
@@ -166,8 +166,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         setSaid({ text: `Kept ${it.event.title}. Tailored bullets are being written for it.` });
         if (current?.event_id === it.event_id) setTab("tailor");
       }
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : "That didn't save.");
+      return false;
     } finally { setBusy(null); }
   };
   const unwatch = async (it: InboxItem) => {
@@ -181,6 +183,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       setSaid({ text: `Stopped watching ${co.name}.` });
     } catch (e) { setErr(e instanceof Error ? e.message : "That didn't save."); }
     finally { setBusy(null); }
+  };
+  // JR-64: Tailor CV and Cover note are never disabled. On a job that isn't kept yet, the click keeps it and opens the
+  // tab, which shows the loader until the application exists.
+  const [keeping, setKeeping] = useState(false);
+  const openTab = (t: "fit" | "tailor" | "cover" | "dials") => {
+    chose.current = true;
+    setTab(t);
+    if ((t === "tailor" || t === "cover") && current && !canTailor && !keeping) {
+      setKeeping(true);
+      void act(current, "shortlist").then((ok) => { if (ok) setTab(t); }).finally(() => setKeeping(false));
+    }
   };
   const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
@@ -261,21 +274,28 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <section aria-label="Job stage" className="panel a-stage relative overflow-hidden">
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
-          <FirstRun canTailor={canTailor} onOpen={(t) => { chose.current = true; if (t === "dials" || canTailor) setTab(t); else if (current) void act(current, "shortlist").then(() => setTab(t)); }} />
+          <FirstRun canTailor={canTailor} onOpen={(t) => openTab(t)} />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => { chose.current = true; setTab(t); }}
-              tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
+            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => openTab(t)}
+              tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV" }, { id: "cover", label: "Cover note" }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
-                {" "}· {current.event.company?.name}{!canTailor && " · keep it to tailor your CV"}
+                {" "}· {current.event.company?.name}
               </p>
             )}
           </div>
           <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
+              <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
+                {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />
+                  : <><p className="t-body m-0 text-fault">{err ?? "This job isn't kept yet."}</p><button type="button" className="btn t-tab" onClick={() => openTab(tab)}>Keep and tailor</button></>}
+              </div>
+            ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
-            {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+            {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
