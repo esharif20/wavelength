@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -30,6 +32,8 @@ func TestCaptureATSLinkFetchesKeysLikeIngestAndRegistersBoard(t *testing.T) {
 		Text: "Requirements\n- Go\n- Kubernetes", URL: "https://job-boards.greenhouse.io/fictionalco/jobs/42",
 		PublishedAt: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)}}
 	e.Core.Capture = ats
+	// A sweep had this posting a day before the owner captured it.
+	e.Store.SeenEvent(eventIDOf("greenhouse:fictionalco:42"), "greenhouse", time.Now().Add(-24*time.Hour))
 	res, err := e.Core.CaptureJob(ctx, "alice", core.CaptureInput{URL: "https://boards.greenhouse.io/fictionalco/jobs/42?gh_src=li"})
 	if err != nil || !res.Fetched || res.State != "new" || res.Title != "Graduate Software Engineer" || res.Company != "Fictional Co Ltd" {
 		t.Fatalf("%+v %v", res, err)
@@ -47,6 +51,9 @@ func TestCaptureATSLinkFetchesKeysLikeIngestAndRegistersBoard(t *testing.T) {
 	}
 	if c, _ := ev["company"].(map[string]any); c["id"] != "fictional-co" {
 		t.Fatalf("company %v", ev["company"])
+	}
+	if sg := e.Store.Sightings("alice"); len(sg) != 1 || sg[0].Source != "capture" || sg[0].EventID != res.EventID || sg[0].LeadS == nil || *sg[0].LeadS < 23*3600 || sg[0].OursSource != "greenhouse" {
+		t.Fatalf("sightings %+v", sg)
 	}
 	if e.Store.Boards["fictional-co"] != "greenhouse:fictionalco" {
 		t.Fatalf("boards %v", e.Store.Boards)
@@ -74,6 +81,9 @@ func TestCaptureNeverFetchesOtherSites(t *testing.T) {
 	}
 	if res.Title != "Graduate Engineer" || res.Company != "Acme Rail" {
 		t.Fatalf("read %+v", res)
+	}
+	if sg := e.Store.Sightings("alice"); len(sg) != 1 || sg[0].LeadS != nil || sg[0].OursFirst != nil {
+		t.Fatalf("missed job sighting %+v", sg)
 	}
 	// A link alone with no text and no title is refused, not fetched.
 	if _, err := e.Core.CaptureJob(ctx, "alice", core.CaptureInput{Text: "https://the-trackr.com/uk/job/9"}); codeOf(err) != "invalid" || len(ats.asked) != 0 {
@@ -109,6 +119,11 @@ func TestCaptureValidates(t *testing.T) {
 			t.Errorf("%+v: %v", in, err)
 		}
 	}
+}
+
+func eventIDOf(key string) string {
+	h := sha256.Sum256([]byte("job:" + key))
+	return hex.EncodeToString(h[:])[:16]
 }
 
 func TestReadAd(t *testing.T) {

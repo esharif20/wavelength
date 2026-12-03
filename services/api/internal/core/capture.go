@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/capture"
+	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
 // Fetcher reads one ATS posting (capture.Client in production).
@@ -124,9 +126,25 @@ func (s *Service) CaptureJob(ctx context.Context, uid string, in CaptureInput) (
 	if board != nil {
 		j.CompanyID = companyID(j.Company)
 	}
+	// Read before publishing: what counts is whether a sweep had the job
+	// before the owner found it (JR-38a).
+	eventID := hexSum("job:", j.Key)[:16]
+	seen, err := s.Store.EventFirstSeen(ctx, eventID)
+	if err != nil {
+		return CaptureResult{}, err
+	}
 	a, err := s.addJob(ctx, uid, j)
 	if err != nil {
 		return CaptureResult{}, err
+	}
+	now := s.now().UTC()
+	sg := store.NewSighting(uid, eventID, "capture", now, seen.First)
+	sg.CompanyID, sg.Company, sg.Title, sg.CreatedAt = or(j.CompanyID, normWords(j.Company)), j.Company, j.Title, now
+	if !seen.First.IsZero() {
+		sg.OursSource, sg.PostedAt = seen.Source, seen.PublishedAt
+	}
+	if err := s.Store.CreateSighting(ctx, sg); err != nil && !errors.Is(err, store.ErrExists) {
+		return CaptureResult{}, fmt.Errorf("record capture sighting: %w", err)
 	}
 	if board != nil {
 		// Best effort: the job is already filed; a missed registration only

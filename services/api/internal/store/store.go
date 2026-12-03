@@ -242,6 +242,8 @@ type Store interface {
 	AlertOwners(ctx context.Context) ([]Profile, error)
 	// CreateSighting writes a baseline_sightings doc once (ErrExists after).
 	CreateSighting(ctx context.Context, s Sighting) error
+	// EventFirstSeen is when a sweep first had events/{id} (zero if never).
+	EventFirstSeen(ctx context.Context, eventID string) (EventSeen, error)
 	// DeleteSightings removes uid's baseline_sightings (DELETE /profile).
 	DeleteSightings(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
