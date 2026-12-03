@@ -275,7 +275,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
               tabs={[{ id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }, { id: "page", label: "Text" }]} />
             <span className="ml-auto" />
-            {requirements.length > 0 && <button type="button" className="btn ghost t-tab" aria-pressed={showSpider} onClick={() => setShowSpider((v) => !v)}>{showSpider ? "Hide spider" : "Requirement spider"}</button>}
+            {requirements.length > 0 && <button type="button" className="btn ghost t-tab" aria-pressed={showSpider} onClick={() => setShowSpider((v) => !v)}>{showSpider ? "Hide spider" : "Steer with the spider"}</button>}
             <button type="button" className="btn ghost t-tab" aria-pressed={showTex} onClick={() => setShowTex((v) => !v)}>{showTex ? "Hide .tex" : "Show .tex"}</button>
             <button type="button" className="btn primary t-tab" onClick={() => void doRender()} disabled={render.busy} aria-label="Render PDF">{render.busy ? "Rendering…" : "Render PDF"}</button>
           </div>

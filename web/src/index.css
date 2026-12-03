@@ -569,6 +569,12 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .tour-card { position: fixed; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); animation: enter var(--d-swap) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } .tour-card { animation: fade-in 120ms linear both; } }
 
+/* StatusMark: the reduced-motion pulse for an indeterminate mark. */
+@keyframes sm-breathe { 50% { opacity: 0.45; } }
+
+/* A scroller with more below its fold fades its bottom edge (useScrollCue). */
+.scroll-cue[data-more="1"] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+
 /* Responsive P0 (#1, #2). Phone: the dock's controls get a row of their own (nothing prints over anything), and Search leads with the
    query, lets the results grow with the page (no box inside the page), and keeps Market last. */
 @media (max-width: 899px) {
