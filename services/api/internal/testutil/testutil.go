@@ -37,12 +37,17 @@ type Embedder struct {
 	mu      sync.Mutex
 	Vectors map[string][]float64
 	Calls   int
+	// Err, if set, is returned by every call (an embedder outage).
+	Err error
 }
 
 func (e *Embedder) Embed(_ context.Context, texts []string) ([][]float64, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.Calls++
+	if e.Err != nil {
+		return nil, e.Err
+	}
 	out := make([][]float64, len(texts))
 	for i, t := range texts {
 		if v, ok := e.Vectors[t]; ok {

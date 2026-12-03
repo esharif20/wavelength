@@ -226,7 +226,13 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	}
 	if create {
 		p = store.Profile{UID: uid, RadarID: DefaultRadar, Weights: map[string]float64{}, Threshold: DefaultProfileThreshold,
-			DailyCap: DefaultDailyCap, RemoteOK: true, SubID: newID()}
+			DailyCap: DefaultDailyCap, RemoteOK: true, SubID: newID(), Status: "pending", LastActiveAt: now}
+		// Written before anything else, so if a later step fails the cv.tex
+		// and vectors still have a profile that expiry and DELETE can find,
+		// and a retry reuses this SubID instead of minting a second one.
+		if err := s.Store.PutProfile(ctx, p); err != nil {
+			return p, err
+		}
 	}
 	p.UID = uid
 	p.Bullets, p.Skills, p.Locations = parsed.Bullets, parsed.Skills, parsed.Locations
@@ -261,11 +267,25 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	rules := &store.Rules{Country: countryOf(p.Locations), SeniorityMax: seniorityMax(p.Seniority), VisaNeeded: p.VisaNeeded,
 		RemoteOK: p.RemoteOK, Fields: append([]string(nil), JobFields...)}
 	sub := store.Subscription{ID: p.SubID, OwnerUID: uid, Kind: store.KindProfile, CreatedAt: now}
-	if !create {
+	createSub := false
+	{
 		old, err := s.Store.GetSubscription(ctx, p.SubID)
 		switch {
-		case errors.Is(err, store.ErrNotFound):
-			create = true // a cascade failed part-way; rebuild the subscription
+		case errors.Is(err, store.ErrNotFound) || (err == nil && s.isGone(p.SubID)):
+			// The subscription is missing (first upload, or a DELETE failed
+			// part-way) or a DELETE has started on it. A tombstoned id never
+			// gets deliveries again in this process, so finish removing it
+			// and rebuild under a fresh id.
+			if err == nil {
+				if err := s.DeleteSubscription(ctx, p.SubID, uid); err != nil {
+					return p, err
+				}
+			}
+			if s.isGone(p.SubID) {
+				p.SubID = newID()
+				sub.ID = p.SubID
+			}
+			createSub = true
 		case err != nil:
 			return p, err
 		default:
@@ -278,9 +298,10 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 		}
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
-	if _, err := s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), create); err != nil {
+	if _, err := s.putProfileSub(ctx, sub, mixBase(cv, target, p.Stretch), createSub); err != nil {
 		return p, err
 	}
+	p.Status = "ready"
 	if err := s.Store.PutProfile(ctx, p); err != nil {
 		return p, err
 	}
@@ -295,6 +316,7 @@ func (s *Service) profileNotFound(uid string) error {
 // GetProfile returns the caller's profile with its rules and records the
 // visit (last_active_at) so it does not expire.
 func (s *Service) GetProfile(ctx context.Context, uid string) (store.Profile, error) {
+	defer s.lockUser(uid)()
 	p, err := s.Store.GetProfile(ctx, uid)
 	if errors.Is(err, store.ErrNotFound) {
 		return p, s.profileNotFound(uid)
@@ -303,8 +325,13 @@ func (s *Service) GetProfile(ctx context.Context, uid string) (store.Profile, er
 		return p, err
 	}
 	if s.now().Sub(p.LastActiveAt) > touchEvery {
+		// Only last_active_at, and never creating: a full write here could
+		// bring back a profile a DELETE just removed, or overwrite bullets
+		// a concurrent upload just wrote.
 		p.LastActiveAt = s.now().UTC()
-		if err := s.Store.PutProfile(ctx, p); err != nil {
+		if err := s.Store.TouchProfile(ctx, uid, p.LastActiveAt); errors.Is(err, store.ErrNotFound) {
+			return p, s.profileNotFound(uid)
+		} else if err != nil {
 			return p, err
 		}
 	}
@@ -446,6 +473,10 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 // part-way can be retried; a missing profile still cleans up the rest.
 func (s *Service) DeleteProfile(ctx context.Context, uid string) error {
 	defer s.lockUser(uid)()
+	return s.deleteProfileLocked(ctx, uid)
+}
+
+func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 	subIDs := map[string]bool{}
 	p, err := s.Store.GetProfile(ctx, uid)
 	switch {
@@ -487,18 +518,45 @@ func (s *Service) DeleteProfile(ctx context.Context, uid string) error {
 }
 
 // ExpireProfiles deletes profiles idle for ProfileTTL, with the same cascade
-// as DELETE /profile. It returns how many it deleted.
+// as DELETE /profile. Each profile is re-checked under its lock, so one used
+// since the list is kept, and a failing profile does not stop the rest: it
+// returns how many it deleted and every error, joined.
 func (s *Service) ExpireProfiles(ctx context.Context) (int, error) {
-	uids, err := s.Store.ListInactiveProfiles(ctx, s.now().Add(-ProfileTTL))
+	cutoff := s.now().Add(-ProfileTTL)
+	uids, err := s.Store.ListInactiveProfiles(ctx, cutoff)
 	if err != nil {
 		return 0, err
 	}
-	for i, uid := range uids {
-		if err := s.DeleteProfile(ctx, uid); err != nil {
-			return i, err
+	n := 0
+	var errs []error
+	for _, uid := range uids {
+		deleted, err := s.expireOne(ctx, uid, cutoff)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("expire %s: %w", uid, err))
+		}
+		if deleted {
+			n++
 		}
 	}
-	return len(uids), nil
+	return n, errors.Join(errs...)
+}
+
+func (s *Service) expireOne(ctx context.Context, uid string, cutoff time.Time) (bool, error) {
+	defer s.lockUser(uid)()
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !p.LastActiveAt.Before(cutoff) {
+		return false, nil
+	}
+	if err := s.deleteProfileLocked(ctx, uid); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Service) forgetBullets(uid string) {

@@ -211,3 +211,17 @@ func (m *Mem) CloseEvent(_ context.Context, eventID string, at time.Time) error 
 	}
 	return nil
 }
+
+func (m *Mem) TouchProfile(_ context.Context, uid string, at time.Time) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	p, ok := m.profs[uid]
+	if !ok {
+		return ErrNotFound
+	}
+	p.LastActiveAt = at
+	m.profs[uid] = p
+	return nil
+}

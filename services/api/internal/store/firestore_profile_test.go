@@ -108,4 +108,17 @@ func TestFirestoreEmulatorProfileCascadeQueries(t *testing.T) {
 	if _, err := f.GetProfile(ctx, "alice"); err != ErrNotFound {
 		t.Fatalf("after delete: %v", err)
 	}
+	// A touch after a DELETE must not bring the profile back.
+	if err := f.TouchProfile(ctx, "alice", time.Now()); err != ErrNotFound {
+		t.Fatalf("touch of a deleted profile: %v", err)
+	}
+	if _, err := f.GetProfile(ctx, "alice"); err != ErrNotFound {
+		t.Fatalf("touch re-created the profile: %v", err)
+	}
+	if err := f.TouchProfile(ctx, "bob", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := f.GetProfile(ctx, "bob"); p.Seniority != "grad" {
+		t.Fatalf("touch changed other fields: %+v", p)
+	}
 }

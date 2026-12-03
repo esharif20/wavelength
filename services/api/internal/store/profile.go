@@ -29,6 +29,9 @@ type Profile struct {
 	Bullets         []Bullet           `firestore:"bullets" json:"bullets"`
 	CVURI           string             `firestore:"cv_uri" json:"-"`
 	LastActiveAt    time.Time          `firestore:"last_active_at" json:"last_active_at"`
+	// Status is "pending" from the first write of an upload until it
+	// finishes, so expiry and DELETE can always find a half-done upload.
+	Status string `firestore:"status" json:"status"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }

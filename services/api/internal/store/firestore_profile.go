@@ -137,3 +137,10 @@ func (f Firestore) CloseEvent(ctx context.Context, eventID string, at time.Time)
 	}
 	return nil
 }
+
+// TouchProfile is an Update, not a Set: it fails on a missing document, so
+// a GET racing a DELETE cannot bring the profile (and its CV bullets) back.
+func (f Firestore) TouchProfile(ctx context.Context, uid string, at time.Time) error {
+	_, err := f.C.Collection("profiles").Doc(uid).Update(ctx, []firestore.Update{{Path: "last_active_at", Value: at}})
+	return mapErr(err)
+}

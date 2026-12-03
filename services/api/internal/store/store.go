@@ -223,6 +223,9 @@ type Store interface {
 	GetProfile(ctx context.Context, uid string) (Profile, error)
 	PutProfile(ctx context.Context, p Profile) error
 	DeleteProfile(ctx context.Context, uid string) error
+	// TouchProfile sets last_active_at only, and returns ErrNotFound (never
+	// creating the document) if the profile is gone.
+	TouchProfile(ctx context.Context, uid string, at time.Time) error
 	// ListInactiveProfiles returns uids whose last_active_at is before t.
 	ListInactiveProfiles(ctx context.Context, before time.Time) ([]string, error)
 
