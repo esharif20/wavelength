@@ -10,6 +10,7 @@ import { SessionProvider } from "../lib/session";
 import { devAuth } from "../lib/auth";
 import type { LiveSource } from "../lib/feed";
 import { createSampleStore } from "../lib/jobstore";
+import { TYPE_PAUSE_MS } from "../components/jobs/SearchView";
 import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
@@ -668,22 +669,45 @@ describe("Search, sweep and market", () => {
         return /engeineer/.test(b.text) ? { ...r, read: { text: "ai engineer", shown: "ai engineer", company: "Halden Systems" } } : r;
       };
     });
-    const u = userEvent.setup();
     await screen.findByRole("table", { name: /Search results/ });
-    const before = sent("POST", "/search").length;
+    const bodies = () => sent("POST", "/search").map((c) => c.body as { text: string });
+    const before = bodies().length;
     const q = screen.getByLabelText("What are you looking for?");
-    await u.clear(q);
-    await u.type(q, "halden ai engeineer");
-    // The old results stay while typing: no loader in between.
-    expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
-    // Generous timeout: under a loaded full run the pause timer and the mock's reply land late.
-    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "halden ai engeineer" })), { timeout: 5000 });
-    // A request per pause, not per key: 19 keys. A loaded run can stretch a gap between keys past the pause, so the
-    // bound is loose; without the pause it would be one per key.
-    expect(sent("POST", "/search").length - before).toBeLessThanOrEqual(6);
-    const read = await screen.findByTestId("searching-for", {}, { timeout: 5000 });
-    expect(read).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
+    // Fake timers, stepped by hand: every key lands with no time passing, so the pause is exactly TYPE_PAUSE_MS
+    // and the count does not depend on how fast the machine types (a loaded full run stretched real gaps).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const word = "halden ai engeineer";
+      for (let n = 0; n <= word.length; n++) fireEvent.change(q, { target: { value: word.slice(0, n) } });
+      // The old results stay while typing: no loader in between, and no request before the pause ends.
+      expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(TYPE_PAUSE_MS - 1); });
+      expect(bodies()).toHaveLength(before);
+      // The pause ends: one request for the whole burst of keys (the mock answers after 200 ms).
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(bodies().slice(before).map((b) => b.text)).toEqual(["halden ai engeineer"]);
+      expect(screen.getByTestId("searching-for")).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
+    } finally {
+      vi.useRealTimers();
+    }
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
+  });
+
+  it("puts the company's size and hiring chip on job rows, from one fetch", async () => {
+    await at("#/search", async (s) => {
+      const real = s.companySignals.bind(s);
+      s.companySignals = async () => {
+        const all = await real();
+        for (const k of Object.keys(all)) all[k] = { ...all[k], band: "scale-up", employees: 300, growth: "up" };
+        return all;
+      };
+    });
+    const table = await screen.findByRole("table", { name: /Search results/ });
+    await waitFor(() => expect(within(table).getAllByTestId("company-chip").length).toBeGreaterThan(1));
+    expect(within(table).getAllByTestId("company-chip")[0]).toHaveTextContent("Scale-up ↑");
+    expect(within(table).getAllByTestId("company-chip")[0].title).toMatch(/about 300 employees \(Wikidata\)/);
+    expect(sent("GET", "/companies/signals")).toHaveLength(1);
   });
 
   it("overrides role types for one search", async () => {
@@ -830,6 +854,13 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(header).toHaveTextContent("Dear Hiring Manager,");
     expect(within(stage).getByText(/^Kind regards,/)).toBeInTheDocument();
     expect(within(stage).getByLabelText("Paragraph lengths")).toHaveTextContent(/^\d+ words¶1 \d+\/60–90/);
+    // Part 3: the company facts the letter may use, each with its source chips; the unsourced one is not used.
+    const facts = within(stage).getByRole("region", { name: "Company facts" });
+    expect(within(facts).getAllByRole("listitem")).toHaveLength(2);
+    const chip = within(facts).getAllByRole("link")[0];
+    expect(chip).toHaveAttribute("href", "https://example.com/engineering/feature-store");
+    expect(chip).toHaveAttribute("rel", "noopener noreferrer");
+    expect(facts).toHaveTextContent("1 more with no source: not used.");
   }, 15000);
 
   it("Spaceship: moving the knob back and resting writes everything past it again, once, from exactly the words kept", async () => {
@@ -891,6 +922,52 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
+
+  it("Cover v2 scrubber: V on the knob offers checked endings for its sentence, diffed; Enter takes one in place", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
+    knobOf(stage).focus();
+    await u.keyboard("v");
+    const panel = stage.querySelector(".sp-scrub") as HTMLElement;
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    const req = log.find((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants")!;
+    expect(req.body).toMatchObject({ mode: "variants", from: "", after: expect.stringMatching(/^I am applying for the .+\.$/) });
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    // The fourth names a company the CV never mentions: its slot and line say so, and the diff marks the swap.
+    expect(panel.querySelector("[aria-current]")).toHaveTextContent("4");
+    expect(panel).toHaveTextContent("not in your CV or the ad: Google");
+    expect([...panel.querySelectorAll("ins")].map((n) => n.textContent).join(" ")).toMatch(/Google/);
+    expect(panel.querySelectorAll("del").length).toBeGreaterThan(0);
+    await u.keyboard("{ArrowLeft}{Enter}");
+    expect(panel).not.toBeVisible();
+    await u.keyboard("{End}");
+    expect(all()).toMatch(/^ran in production for two years with no data loss\. In my last role/);
+    // Escape keeps the text as it is.
+    await u.keyboard("{Home}v");
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    await u.keyboard("{ArrowRight}{Escape}{End}");
+    expect(all()).toMatch(/^ran in production for two years/);
+  }, 20000);
+
+  it("Cover v2: Focus fills the screen and Esc leaves it", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const focus = within(stage).getByRole("button", { name: "Focus" });
+    await u.click(focus);
+    const leave = within(stage).getByRole("button", { name: "Leave focus" });
+    expect(leave).toHaveAttribute("aria-pressed", "true");
+    expect(within(stage).getByRole("region", { name: "Cover note" })).toHaveClass("sp-focus");
+    await u.keyboard("{Escape}");
+    expect(within(stage).getByRole("button", { name: "Focus" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(stage).getByRole("region", { name: "Cover note" })).not.toHaveClass("sp-focus");
+  }, 15000);
 
   it("Cover v2: an uploaded example letter fills the example (style only), and can be removed", async () => {
     await at("#/jobs");

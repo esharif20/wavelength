@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,6 +260,28 @@ func TestStoredWithoutStatedIsRefreshedOnce(t *testing.T) {
 		t.Fatalf("refresh %+v", got)
 	}
 	if run(t, pl, gh, true, p, q); len(pub.take()) != 0 {
+		t.Fatal("refreshed twice")
+	}
+}
+
+// A Workable doc stored before F9 carries the zero time as its date
+// ("0001-01-01T00:00:00Z", not ""); once the feed's date parses, one
+// refresh carries it, even when the company name did not change.
+func TestZeroDateIsRefreshedOnce(t *testing.T) {
+	pl, pub, _ := newPL()
+	old := ghPosting("1", "Backend Engineer", "Build payments")
+	old.PublishedAt = time.Time{}
+	run(t, pl, gh, true, old)
+	if first := pub.take(); len(first) != 1 || !strings.HasPrefix(first[0].PublishedAt, "0001-01-01") {
+		t.Fatalf("stored date %+v", first)
+	}
+	fixed := ghPosting("1", "Backend Engineer", "Build payments")
+	run(t, pl, gh, true, fixed)
+	got := pub.take()
+	if len(got) != 1 || got[0].Lifecycle != "refreshed" || strings.HasPrefix(got[0].PublishedAt, "0001") {
+		t.Fatalf("refresh %+v", got)
+	}
+	if run(t, pl, gh, true, fixed); len(pub.take()) != 0 {
 		t.Fatal("refreshed twice")
 	}
 }

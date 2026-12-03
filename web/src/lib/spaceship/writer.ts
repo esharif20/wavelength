@@ -12,7 +12,7 @@ import { makeDraggable } from "./drag"
 import { createFutureKnobs } from "./futureknobs"
 import { onPressAndHold } from "./hold"
 import { layoutLines, layoutNextLine, prepare, type Prepared } from "./layout"
-import { box } from "./boxes"
+import { box, clearBoxes, watchBoxes, pageScroll } from "./boxes"
 import { centeredAt, type Point } from "./point"
 import { createPointer, type Aim, type PointerTarget, type SelectionPreview, type Zone } from "./pointer"
 import { wordSpans, type Span } from "./segments"
@@ -22,6 +22,8 @@ import { domPointAt, textOffsetOf } from "./textoffsets"
 import { createTextStream, type GenerationOutcome, type Steering, type TextSource } from "./textstream"
 import { countWords, firstWords } from "./words"
 import { sounds } from "./sounds"
+import { wordDiff } from "./worddiff"
+import type { Variant } from "../cover"
 import type { Sound } from "../sound/engine"
 
 const DWELL_MS = 100
@@ -31,6 +33,11 @@ const MAX_RETRY_MS = 16000
 /** Double click and hold: the second press, if it starts within `DOUBLE_PRESS_MS` of the first and is held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
 const DOUBLE_PRESS_MS = 400
+/** A first press held this still (4 px) this long on the main knob opens the scrubber. */
+const STILL_MS = 500
+const STILL_PX = 4
+/** Horizontal travel per scrubber slot. */
+const SLOT_PX = 56
 /** Drag speed, in px per ms, at which the word tick is softest. */
 const DRAG_SPEED_FULL = 1.2
 /** Spaceship's knob meter is full at 300 words past the knob; a letter is shorter, so it is full at a letter's length. */
@@ -47,6 +54,10 @@ export type WriterElements = {
   template: HTMLTemplateElement
   cursor: HTMLElement
   status: HTMLElement
+  /** Wavelength's: the fact-check reader's layer (focus boxes around checked sentences), inside `root`. */
+  boxes?: HTMLElement
+  /** Wavelength's: the variant scrubber's panel, inside the knob layer. */
+  scrub?: HTMLElement
 }
 
 export type WriterOptions = {
@@ -58,6 +69,12 @@ export type WriterOptions = {
   onText?(full: string, shown: number): void
   /** Sentence spans (in the full text) to mark as unsupported by the claim check. */
   unsupported?: () => Span[]
+  /** Sentence spans the claim check found support for. */
+  backed?: () => Span[]
+  /** The scrubber: up to four endings for the sentence at the knob (`before` is the text up to it). */
+  variants?: (before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>
+  /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
+  onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
 }
 
@@ -73,7 +90,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const columnWidth = () => box(element).width || (isJsdom ? 640 : 0)
   /** jsdom has no styles: a missing length is 0, a missing line height 22 px. */
   const px = (v: string) => parseFloat(v) || 0
-  const lineHeightOf = () => parseFloat(style.lineHeight) || 22
+  /**
+   * The column's padding and line height, read once and again only when the column changes size (focus mode changes
+   * the type): each read of a live computed style flushes style, and these are read on every pointer move.
+   */
+  let css: { padL: number; padT: number; lh: number } | null = null
+  const cssOf = (): { padL: number; padT: number; lh: number } => (css ??= { padL: px(style.paddingLeft), padT: px(style.paddingTop), lh: parseFloat(style.lineHeight) || 22 })
+  const lineHeightOf = () => cssOf().lh
   const widths = new Map<string, number>()
   const widthOf = (s: string) => {
     let w = widths.get(s)
@@ -110,6 +133,17 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let disposed = false
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
+  /** The fact-check reader's pending frame (drawBoxes). */
+  let boxFrame = 0
+  /** The knob is moving: the boxes wait for it to rest. */
+  let boxesHeld = false
+  /** Where the main knob was when the future knobs were last laid out. */
+  let laidAt: Point = { x: NaN, y: NaN }
+  /** The scrubber, while open: the letter around the sentence at the knob, the endings, the chosen slot (0 = as is). */
+  let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean } | null = null
+  let stillTimer = 0
+  let stillAt: Point = { x: 0, y: 0 }
+  let lastDown = -Infinity
 
   const stream = createTextStream(opts.source, render)
   const futureKnobs = createFutureKnobs({
@@ -132,11 +166,42 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   // A quick double click detaches every future knob; one whose second press was held opened the fan menu instead.
   on(handle, "dblclick", () => (didHold ? (didHold = false) : detachAll()))
   on(handle, "pointerenter", ({ buttons, pageX }) => buttons || sounds.knobHover(pageX))
-  on(handle, "pointerdown", ({ pageX }) => {
+  on(handle, "pointerdown", ({ pageX, pageY }) => {
     didHold = false
     sounds.knobGrab(pageX)
+    // A second press is the future-knob gesture; a first one held still opens the scrubber.
+    const t = performance.now()
+    const second = t - lastDown < DOUBLE_PRESS_MS
+    lastDown = t
+    clearTimeout(stillTimer)
+    stillTimer = 0
+    if (second || !opts.variants) return
+    stillAt = { x: pageX, y: pageY }
+    stillTimer = window.setTimeout(() => { stillTimer = 0; openScrub(pageX) }, STILL_MS)
   })
-  on(handle, "keydown", keyScrub)
+  on(handle, "pointermove", ({ pageX, pageY }) => {
+    if (scrub) return pickAt(pageX)
+    if (stillTimer && Math.hypot(pageX - stillAt.x, pageY - stillAt.y) > STILL_PX) {
+      clearTimeout(stillTimer)
+      stillTimer = 0
+    }
+  })
+  on(handle, "pointerup", () => {
+    clearTimeout(stillTimer)
+    stillTimer = 0
+    if (scrub) closeScrub(true)
+  })
+  on(handle, "pointercancel", () => scrub && closeScrub(false))
+  on(handle, "keydown", (event) => {
+    if (scrub) {
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); setSlot(scrub.index + (event.key === "ArrowRight" ? 1 : -1)) }
+      else if (event.key === "Enter") { event.preventDefault(); closeScrub(true) }
+      else if (event.key === "Escape") { event.preventDefault(); closeScrub(false) }
+      return
+    }
+    if (event.key === "v" && opts.variants) { event.preventDefault(); return openScrub(mainAt.x, true) }
+    keyScrub(event)
+  })
   onPressAndHold(
     handle,
     HOLD_MS,
@@ -153,6 +218,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
     onDrag: (point) => {
+      if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
       const before = shownCount
       moveTo(point)
@@ -178,8 +244,22 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     pull: pullToward,
   })
 
-  const resize = new ResizeObserver(() => moveTo(pointAt(caret, metricsOf())))
+  // The column changed width (a window resize, focus mode): boxes read before are stale, and the letter wraps to a
+  // different number of lines, so the page is sized again before the knob is put back on its word.
+  const resize = new ResizeObserver(() => {
+    clearBoxes()
+    css = null
+    if (measure) { measure.font = style.font; widths.clear() }
+    if (prepared) {
+      pageLines = -1
+      sizePage(prepared.layout)
+    }
+    moveTo(pointAt(caret, metricsOf()))
+    scheduleBoxes()
+  })
   resize.observe(element)
+  // Boxes are kept until one of these changes size (or the page scrolls): the writer, its section, the document.
+  const unwatch = [watchBoxes(root), watchBoxes(root.parentElement), watchBoxes(document.documentElement)]
 
   if (opts.initial) {
     // A saved letter: all of it shown, the knob at its end, nothing to generate.
@@ -208,6 +288,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       pointer.dispose()
       resize.disconnect()
       futureKnobs.dispose()
+      cancelAnimationFrame(boxFrame)
+      unwatch.forEach((f) => f())
+      clearTimeout(stillTimer)
+      scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
       for (const t of [restTimer, dwellTimer, topUpTimer]) clearTimeout(t)
     },
@@ -215,22 +299,24 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** The main knob's viewport box, from where it was put. */
   function mainRect() {
-    return new DOMRect(mainAt.x - scrollX - KNOB_PX / 2, mainAt.y - scrollY - KNOB_PX / 2, KNOB_PX, KNOB_PX)
+    return new DOMRect(mainAt.x - pageScroll().x - KNOB_PX / 2, mainAt.y - pageScroll().y - KNOB_PX / 2, KNOB_PX, KNOB_PX)
   }
 
   /** Page point to a point inside `root`, where the knobs and the links are placed. */
   function toLayer({ x, y }: Point): Point {
     const r = box(el.knobLayer)
-    return { x: x - r.left - scrollX, y: y - r.top - scrollY }
+    return { x: x - r.left - pageScroll().x, y: y - r.top - pageScroll().y }
   }
 
   /** The knob stops at the column's right edge, as no line reaches past it. */
   function moveTo({ x, y }: Point) {
     const { left } = box(element)
-    const point = { x: Math.min(x, left + scrollX + px(style.paddingLeft) + columnWidth()), y }
+    const point = { x: Math.min(x, left + pageScroll().x + cssOf().padL + columnWidth()), y }
     caret = caretAt(point, metricsOf())
     mainAt = point
     handle.style.translate = centeredAt(toLayer(point), KNOB_PX)
+    // The fact-check boxes would trail a moving knob and cost a layout per word: hidden until it rests.
+    if (!boxesHeld && el.boxes) { boxesHeld = true; el.boxes.style.visibility = "hidden" }
     render()
     restartRest()
   }
@@ -241,6 +327,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     restTimer = window.setTimeout(() => {
       restCount = shownCount ?? 0
       isRegenerationHeld = false
+      boxesHeld = false
+      scheduleBoxes()
       if (isFutureStale) return regenerateFuture()
       topUp()
     }, DWELL_MS)
@@ -277,7 +365,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       paintMarks()
     }
     shownText = text
-    futureKnobs.layout()
+    // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
+    if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
+      laidAt = { ...mainAt }
+      futureKnobs.layout()
+    }
     report()
     opts.onText?.(stream.text, count)
   }
@@ -379,7 +471,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     for (let cursor: number | undefined, line; (line = layoutNextLine(layout, columnWidth(), cursor)); cursor = line.end) lines++
     if (lines === pageLines) return
     pageLines = lines
-    root.style.height = `${Math.max(460, px(style.paddingTop) * 2 + (lines + 8) * lineHeightOf())}px`
+    root.style.height = `${Math.max(460, cssOf().padT * 2 + (lines + 8) * lineHeightOf())}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */
@@ -400,7 +492,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** Knobs and controls have gestures of their own; past the main knob the page is where a press steers; before it, the shown text selects. */
   function zoneAt(target: Element, x: number, y: number): Zone {
-    const point = { x: x + scrollX, y: y + scrollY }
+    const point = { x: x + pageScroll().x, y: y + pageScroll().y }
     if (target.closest(".knob, button, a, select, input, [data-sp-tray]")) return "other"
     if (!target.closest(".sp-page")) return "other"
     if (isAhead(caretAt(point, metricsOf()), caret)) return "ahead"
@@ -420,7 +512,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const rect = range.getClientRects()[0] ?? range.getBoundingClientRect()
     const { top } = box(element)
     const lineHeight = lineHeightOf()
-    const textTop = top + px(style.paddingTop)
+    const textTop = top + cssOf().padT
     const line = Math.floor((rect.top + rect.height / 2 - textTop) / lineHeight)
     return new DOMRect(rect.left, textTop + line * lineHeight, 0, lineHeight)
   }
@@ -444,12 +536,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   function aimAt(x: number, y: number): Aim {
     const width = columnWidth()
-    const target = caretAt({ x: x + scrollX, y: y + scrollY }, metricsOf())
+    const target = caretAt({ x: x + pageScroll().x, y: y + pageScroll().y }, metricsOf())
     const lines = layoutLines(prepareWords(), { line: target.line, x: Math.min(target.x, width) }, width)
     return {
       gap: countWords(lines.join(" ")) - (shownCount ?? 0),
       tip: tipRect(),
-      knob: { x: mainAt.x - scrollX, y: mainAt.y - scrollY },
+      knob: { x: mainAt.x - pageScroll().x, y: mainAt.y - pageScroll().y },
     }
   }
 
@@ -466,8 +558,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const word = line.slice(line.lastIndexOf(" ") + 1)
     const { left, top } = box(element)
     const lineHeight = lineHeightOf()
-    const x = left + px(style.paddingLeft) + widthOf(line.slice(0, line.length - word.length))
-    return new DOMRect(x, top + px(style.paddingTop) + index * lineHeight, widthOf(word), lineHeight)
+    const x = left + cssOf().padL + widthOf(line.slice(0, line.length - word.length))
+    return new DOMRect(x, top + cssOf().padT + index * lineHeight, widthOf(word), lineHeight)
   }
 
   /** Steering: moves the main knob `words` further along the reading order, as if dragged there, ticking once per word. */
@@ -526,6 +618,150 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       return [range]
     })
     CSS.highlights.set("cover-unsupported", new Highlight(...ranges))
+    scheduleBoxes()
+  }
+
+  /**
+   * The fact-check reader, after Spaceship's focus boxes: each shown sentence the claim check has ruled on gets a box
+   * around its lines, green when the CV or the ad backs it, red when not. Drawn once per frame at most, from pooled
+   * boxes moved by transform in a contained layer, so a drag lays out nothing outside it.
+   */
+  function scheduleBoxes() {
+    if (!el.boxes || boxFrame || disposed || boxesHeld) return
+    boxFrame = requestAnimationFrame(drawBoxes)
+  }
+  function drawBoxes() {
+    boxFrame = 0
+    const layer = el.boxes
+    // jsdom lays nothing out (no Range.getClientRects): no boxes there.
+    if (!layer || disposed || boxesHeld || typeof Range.prototype.getClientRects !== "function") return
+    layer.style.visibility = ""
+    const map = offsetMap(stream.text, element.textContent ?? "")
+    const origin = layer.getBoundingClientRect()
+    const rects: { kind: string; r: DOMRect }[] = []
+    for (const [kind, spans] of [["backed", opts.backed?.() ?? []], ["unbacked", opts.unsupported?.() ?? []]] as const) {
+      for (const { start, end } of spans) {
+        const a = map(start), b = map(end)
+        if (a === undefined || b === undefined || b <= a) continue
+        const range = document.createRange()
+        range.setStart(...domPointAt(element, a))
+        range.setEnd(...domPointAt(element, b))
+        // One box per line the sentence is on (the range's rects, merged by line).
+        const lines = new Map<number, DOMRect>()
+        for (const r of range.getClientRects()) {
+          if (!r.width) continue
+          const key = Math.round(r.top)
+          const had = lines.get(key)
+          lines.set(key, had ? new DOMRect(Math.min(had.left, r.left), had.top, Math.max(had.right, r.right) - Math.min(had.left, r.left), had.height) : r)
+        }
+        for (const r of lines.values()) rects.push({ kind, r })
+      }
+    }
+    while (layer.children.length < rects.length) layer.append(document.createElement("i"))
+    ;[...layer.children].forEach((node, i) => {
+      const box = node as HTMLElement
+      const it = rects[i]
+      if (!it) { box.hidden = true; return }
+      box.hidden = false
+      box.dataset.kind = it.kind
+      box.style.transform = `translate(${it.r.left - origin.left - 3}px, ${it.r.top - origin.top - 1}px)`
+      box.style.width = `${it.r.width + 6}px`
+      box.style.height = `${it.r.height + 2}px`
+    })
+  }
+
+  /**
+   * The variant scrubber (Wavelength's; the 2027 research's "scrub alternative futures"). Up to four endings for the
+   * sentence at the knob arrive in one call; moving sideways (or arrow keys) picks one, with its words diffed against
+   * the current ending and its claim check shown; release (Enter) takes it in place, Escape or slot 0 keeps the text.
+   */
+  function openScrub(x: number, keyboard = false) {
+    if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
+    const full = stream.text
+    const before = firstWords(full, shownCount ?? 0)
+    const after = full.slice(before.length)
+    const lead = after.match(/^\s*/)![0]
+    const end = after.slice(lead.length).match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
+    const ending = end ? end[0] : after.slice(lead.length)
+    if (!ending.trim()) return
+    const ctrl = new AbortController()
+    scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard }
+    handle.toggleAttribute("data-scrubbing", true)
+    drawScrub("asking for endings…")
+    opts.variants(scrub.before, ending, ctrl.signal).then(({ variants, reason }) => {
+      if (!scrub || scrub.ctrl !== ctrl) return
+      scrub.list = variants
+      if (!variants.length) {
+        sounds.menuFailed(mainAt.x)
+        drawScrub(reason === "rate_limited" ? "no endings now: the fast model's minute is spent" : reason === "cap" ? "no endings now: today's fast budget is spent" : "no endings this time")
+      } else {
+        sounds.menuReady(mainAt.x)
+        drawScrub()
+      }
+    }, () => scrub?.ctrl === ctrl && drawScrub("no endings this time"))
+  }
+
+  function pickAt(x: number) {
+    if (!scrub?.list?.length) return
+    setSlot(Math.round((x - scrub.x0) / SLOT_PX))
+  }
+
+  function setSlot(i: number) {
+    if (!scrub?.list?.length) return
+    const index = Math.max(0, Math.min(scrub.list.length, i))
+    if (index === scrub.index) return
+    scrub.index = index
+    sounds.candidate(index, mainAt.x)
+    drawScrub()
+  }
+
+  function closeScrub(take: boolean) {
+    const s = scrub
+    if (!s) return
+    scrub = null
+    s.ctrl.abort()
+    handle.removeAttribute("data-scrubbing")
+    if (el.scrub) el.scrub.hidden = true
+    const chosen = take && s.list && s.index > 0 ? s.list[s.index - 1] : undefined
+    if (!chosen) return
+    // Taken in place: the words before the knob and the sentences after this one stay as they are.
+    const glue = /^\s/.test(chosen.text) || !s.before || /\s$/.test(s.before) ? "" : " "
+    stream.restore(s.before + glue + chosen.text + s.rest)
+    sounds.take(mainAt.x)
+    opts.onVariant?.(s.before.length, chosen)
+    paintMarks()
+  }
+
+  /** The panel: a slot strip and the chosen ending, diffed; built from text nodes only (model text is never HTML). */
+  function drawScrub(message?: string) {
+    const panel = el.scrub
+    if (!panel || !scrub) return
+    panel.hidden = false
+    panel.replaceChildren()
+    const at = toLayer({ x: mainAt.x, y: mainAt.y + 14 })
+    panel.style.transform = `translate(${Math.round(at.x - 16)}px, ${Math.round(at.y)}px)`
+    const add = (tag: string, cls: string, text = "") => { const n = document.createElement(tag); n.className = cls; n.textContent = text; return n }
+    if (message || !scrub.list) {
+      panel.append(add("p", "sp-scrub-msg", message ?? ""))
+      return
+    }
+    const slots = add("ol", "sp-scrub-slots")
+    ;["as is", ...scrub.list.map((_, i) => String(i + 1))].forEach((label, i) => {
+      const li = add("li", "", label)
+      if (i === scrub!.index) li.setAttribute("aria-current", "true")
+      if (i > 0 && !scrub!.list![i - 1].supported) li.dataset.unbacked = ""
+      slots.append(li)
+    })
+    panel.append(slots)
+    const v = scrub.index > 0 ? scrub.list[scrub.index - 1] : null
+    const diff = add("p", "sp-scrub-diff")
+    for (const part of v ? wordDiff(scrub.ending, v.text) : [{ kind: "same" as const, text: scrub.ending }]) {
+      diff.append(add(part.kind === "same" ? "span" : part.kind, "", part.text), " ")
+    }
+    panel.append(diff)
+    panel.append(add("p", "sp-scrub-check", !v ? (scrub.keyboard ? "← → to pick, Enter to take, Esc to keep" : "move sideways to pick, release to take")
+      : v.supported ? "backed by your CV or the ad" : `not in your CV or the ad: ${v.unsupported.join(", ") || "a claim"}`))
+    if (v && !v.supported) panel.lastElementChild!.classList.add("is-unbacked")
   }
 
   function soundWordsCrossed(before: number | undefined, point: Point) {
@@ -539,7 +775,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** Read on every use, since the column moves with the page. */
   function metricsOf(): TextMetrics {
     const { left, top } = box(element)
-    return { left: left + scrollX + px(style.paddingLeft), top: top + scrollY + px(style.paddingTop), lineHeight: lineHeightOf() }
+    return { left: left + pageScroll().x + cssOf().padL, top: top + pageScroll().y + cssOf().padT, lineHeight: lineHeightOf() }
   }
 }
 

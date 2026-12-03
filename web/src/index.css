@@ -852,9 +852,43 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 ::highlight(cover-unsupported) { text-decoration: underline dashed var(--hair) var(--fault-text); text-underline-offset: 4px; }
 /* Cover v2 part 2: the letter's header, greeting and sign-off (made without a model), in the column's type. */
 .sp-frame { width: clamp(30ch, 100% - 2 * 16ch - 32px, 72ch); margin: 0 auto; padding: 12px 0 0; color: var(--ink-2); font: 13px/22px var(--font-data); }
-.sp-frame pre, .sp-frame p, pre.sp-frame { margin: 0; white-space: pre-wrap; font: inherit; }
+.sp-frame pre, .sp-frame p { margin: 0; white-space: pre-wrap; font: inherit; }
+pre.sp-frame { white-space: pre-wrap; }
 .sp-frame p { margin-top: 22px; }
 .sp-signoff { padding: 0 0 12px; }
+/* Focus mode: the writer in the top layer (a manual popover, set only while in focus), the whole viewport, Spaceship's
+   dark look. */
+.sp.sp-focus:popover-open {
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 24px 0;
+  border: 0; overflow: auto; overscroll-behavior: contain;
+  --panel: #0a0a0a; --ink-strong: #e9e6e1; --active: #ff5a1f;
+  background: var(--panel); color: var(--ink-strong); color-scheme: dark;
+}
+.sp.sp-focus:popover-open .sp-text, .sp.sp-focus:popover-open .sp-frame { font-size: 15px; line-height: 26px; }
+.sp.sp-focus:popover-open .t-meta { color: var(--ink-2); }
+.sp.sp-focus:popover-open .btn { color: var(--ink-strong); border-color: var(--ink-4); }
+/* The fact-check reader (Spaceship's focus boxes): a hairline box per line of a checked sentence. */
+.sp-boxes { position: absolute; inset: 0; pointer-events: none; contain: strict; }
+.sp-boxes > i { position: absolute; left: 0; top: 0; border: var(--hair) solid; border-radius: 2px; will-change: transform; }
+.sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
+.sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
+.sp-boxes > i[hidden] { display: none; }
+/* The variant scrubber: under the knob, a slot strip and the chosen ending diffed against the current one. */
+.sp-scrub { position: absolute; left: 0; top: 0; z-index: 3; width: min(46ch, 70vw); padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: none; will-change: transform; }
+.sp-scrub[hidden] { display: none; }
+.sp-scrub p { margin: 0; }
+.sp-scrub-slots { display: flex; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; }
+.sp-scrub-slots li { min-width: 3ch; padding: 0 4px; border: var(--hair) solid var(--ink-5); text-align: center; font-variant-numeric: tabular-nums; }
+.sp-scrub-slots li[aria-current] { border-color: var(--hot); color: var(--ink-1); }
+.sp-scrub-slots li[data-unbacked] { text-decoration: underline dashed #e5484d; }
+.sp-scrub-diff { color: var(--ink-1); font-size: var(--text-size); line-height: var(--line); }
+.sp-scrub-diff del { color: #e5484d; text-decoration: line-through; }
+.sp-scrub-diff ins { color: #2ea043; text-decoration: underline; }
+.sp-scrub-check { margin-top: 4px !important; }
+.sp-scrub-check.is-unbacked { color: #e5484d; }
+.sp-facts { display: flex; flex-direction: column; gap: 6px; padding: 0 16px; }
+.sp-source { display: inline-block; margin-left: 4px; padding: 0 6px; border: var(--hair, 1px) solid var(--ink-4); border-radius: 999px; font: 11px/18px var(--font-data); color: var(--ink-2); text-decoration: none; vertical-align: baseline; }
+.sp-source:hover, .sp-source:focus-visible { border-color: var(--active); color: var(--active); }
 .sp-hint { position: absolute; left: 50%; top: 64px; translate: -50% 0; margin: 0; color: var(--ink-3); font-family: var(--font-data); font-size: var(--hud-size); pointer-events: none; }
 .sp-layer { position: absolute; inset: 0; pointer-events: none; }
 .sp-layer > * { pointer-events: auto; }

@@ -181,6 +181,9 @@ export interface Tailoring {
   cover?: SavedCover | null;
 }
 
+/** Cover v2 part 3: a fact about the company from a web search, with the pages that state it. */
+export interface CompanyFact { text: string; sources: { title: string; url: string }[] }
+
 /** Cover v2: the letter around the body, made without a model (the header is the owner's, from their CV source). */
 export interface CoverLetterFrame {
   header: string[];
@@ -190,6 +193,8 @@ export interface CoverLetterFrame {
   lint: string[];
   /** Each body paragraph against the owner's word range (absent when their own prompt sets the structure). */
   lengths?: { para: number; name: string; words: number; min: number; max: number; ok: boolean }[];
+  /** The company facts the letter could use, listed after it with their sources. */
+  facts?: CompanyFact[];
 }
 
 export interface SavedCover {
@@ -309,6 +314,13 @@ export interface SearchRequest { sort?: "" | "pay"; text: string; weights?: Reco
 export interface SearchHit extends Judged { eligibility?: Eligibility; verdict?: Verdict; pay?: Pay; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface Evidence { bullet_id: string; score: number }
+/** GET /companies/signals: one company's facts. employees and founded come from Wikidata when the name matched a
+ * business there; band is "unknown" without a count. growth compares roles posted in the last 30 days with the 30
+ * before ("up", "down", or absent when flat or too few). Never a judgement of the company. */
+export interface CompanyFacts {
+  id: string; name: string; open: number; posted_30d: number; posted_prev_30d: number; boards: string[];
+  employees?: number; founded?: number; wikidata?: string; band: "startup" | "scale-up" | "large" | "unknown"; growth?: "up" | "down";
+}
 /** How the api read the query (POST /search read): the corrected words, shown as "Searching for", only when one was
  * corrected; the company and place it named, which filter the results. */
 export interface SearchRead { shown?: string; text: string; company?: string; city?: string; country?: string; remote?: boolean }

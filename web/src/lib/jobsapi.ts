@@ -1,4 +1,4 @@
-import { NO_FACTS, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, MarketFamilies } from "./jobtypes";
+import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
@@ -61,6 +61,8 @@ export interface JobsApi {
   unwatchCompany(companyId: string): Promise<void>;
   /** Asked of the Lead: the ids of companies whose watched_by contains me (companies isn't client-readable). */
   watchedCompanies(): Promise<string[]>;
+  /** Every archived company's signal, by company id (size band, hiring growth, boards). */
+  companySignals(): Promise<Record<string, CompanyFacts>>;
   /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
   /** No threshold: the api calibrates a watched search's own bar (its top 20 a month). */
   watchSearch(b: { text: string; weights?: Record<string, number>; pick_k?: number }): Promise<{ id: string }>;
@@ -272,6 +274,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
     unwatchCompany: (id) => call("DELETE", `/companies/${enc(id)}/watch`),
     watchedCompanies: () => call<{ ids: string[] | null }>("GET", "/companies/watched").then((r) => list(r.ids), () => []),
+    // Go sends a nil list as null: boards is always a list here.
+    companySignals: () => call<{ signals: Record<string, CompanyFacts> | null }>("GET", "/companies/signals")
+      .then((r) => Object.fromEntries(Object.entries(r?.signals ?? {}).map(([k, f]) => [k, { ...f, boards: list(f.boards) }]))),
     // radar "job": a Job Radar search, so it receives jobs (the matcher keeps radars apart).
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call<Market>("GET", `/market?scope=${enc(scope)}`).then(normMarket),

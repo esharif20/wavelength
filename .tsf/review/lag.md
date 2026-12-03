@@ -148,3 +148,34 @@ hold, carry a future knob through the gate and swing it (about 310 frames): 2 to
 and the gate (knob added, HUD built, take sound); p95 16.7 ms. Before the per-frame box cache and the page's layout
 boundary (contain: size layout) the same gestures had 5 to 14 long frames, one of 283 ms. Clip:
 .tsf/review/cover-v2/side-by-side.webm (Spaceship sim mode left, Wavelength right, the same scripted gestures).
+
+## Cover v2 focus boxes (fact-check reader): 6x CPU, HEAVY=1, 1512
+
+Drawing the boxes on every word cost a layout per word: the pull went to 37 frames of 33 to 50 ms. The boxes are now
+hidden while the knob moves and drawn once at rest (100 ms dwell), on new checks and on resize. After, 3 runs: drag
+0 to 3 long frames (at the press), pull 0 to 4, future knob 2 to 16 frames of 33 ms (spread over the 5 s gesture,
+same order as before the boxes in 2 of 3 runs); p95 16.8 ms throughout. Shot: .tsf/review/cover-v2/focus-boxes.png.
+
+## Variant scrubber and future-knob spawn (2026-12-03)
+
+At 6x CPU, heavy data, 1512x982, Chrome:
+
+| Gesture | Before | After |
+|---|---|---|
+| Scrub variants (hold 500 ms, slide across 5 slots, 60 moves) | new | 0-1 frames over 16.7 ms, max 33 ms, p95 16.8 |
+| Future knob (double press, 700 ms hold, fan, drag) | 2-16 frames at 33 ms | 2-9 frames at 33 ms, p95 16.7 |
+| Drag knob | 0-3 | 3-6 |
+| Pull | 0-4 | 0 |
+
+The cuts came from a profile at 6x. `getBoundingClientRect` used 3.1 s across three gestures, called from the pointer tick and `toLayer`; `elementFromPoint` used another 0.5 s, and `scrollX` reads in `panAt` and `toLayer` forced layout. The fixes:
+- Boxes are now kept until a scroll, a resize or a watched size change.
+- The pointer only hit-tests when the hand moves, and never during a drag.
+- The scroll offset is kept from scroll events.
+- The column's padding and line height are cached.
+- HUD label widths and their font are cached.
+- The status line only rebuilds when a reading changes.
+- The future knobs are only laid out again when the main knob moves.
+
+The remaining 33 ms frames have no script attributed to them in Long Animation Frames (render and style only). One sits at about 650 ms, when the hold completes and the fan shows.
+
+Screenshot: cover-v2/scrub.png (slot 3, diff against the current ending, claim check line).

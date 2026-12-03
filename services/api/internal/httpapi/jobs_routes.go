@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/esharif20/wavelength/services/api/internal/companysig"
 	"log/slog"
 	"net/http"
 
@@ -40,6 +41,9 @@ type JobsRoutes struct {
 	// Families builds the role families each night (with /admin/calibrate);
 	// nil leaves GET /market/families out.
 	Families *families.Builder
+	// Companies serves GET /companies/signals (size band, hiring growth,
+	// boards); nil leaves it out.
+	Companies *companysig.Service
 }
 
 // Register is appended to Server.Extra.
@@ -301,6 +305,21 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		}
 		writeJSON(w, 200, res)
 	})
+	if j.Companies != nil {
+		// Every archived company's facts, by company id: the page loads it
+		// once and puts a size and growth chip on each job row.
+		m.HandleFunc("GET /companies/signals", func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := s.owner(w, r); !ok {
+				return
+			}
+			sigs, err := j.Companies.Signals(r.Context())
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"signals": sigs})
+		})
+	}
 	m.HandleFunc("GET /market", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := s.owner(w, r)
 		if !ok {

@@ -34,7 +34,8 @@ func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials st
 
 // CoverEdit is what a cover stream writes: the note from Prefix (Mode "" or note), a dwell pre-write that is
 // never stored (prefetch), one sentence between Prefix and After (sentence), or Prefix itself, stored with no
-// model call (restore: an Undo, or a swap to a pre-written band).
+// model call (restore: an Undo, or a swap to a pre-written band), or up to four endings for the sentence at the
+// knob after Prefix (variants: the scrubber, never stored).
 type CoverEdit struct {
 	Prefix, After, Mode string
 }
@@ -43,13 +44,13 @@ type CoverEdit struct {
 func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dials store.CoverDials, ed CoverEdit, emit func(event string, data []byte) error) error {
 	prefix := ed.Prefix
 	switch ed.Mode {
-	case "", "note", "prefetch", "sentence":
+	case "", "note", "prefetch", "sentence", "variants":
 	case "restore":
 		if strings.TrimSpace(prefix) == "" {
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants or restore")
 	}
 	if len(ed.After) > maxCoverPrefix {
 		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
@@ -97,7 +98,8 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			name := event
 			event, data = "", nil
 			// A prefetch is a guess at a band the owner may never pick: the saved note stays as it was.
-			if name == "done" && ed.Mode != "prefetch" {
+			// Variants (the scrubber) are alternatives the owner may never take: nothing to store either.
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}

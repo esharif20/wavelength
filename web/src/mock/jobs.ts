@@ -61,7 +61,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
           let reqs: string[] = [];
-          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" ? b.mode : null;
+          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" ? b.mode : null;
           // A sentence rewrite is numbered from its own sentence 0, like the tailor service sends it.
           if (mode === "sentence") current = "";
           const events = mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
@@ -76,6 +76,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             } else if (e.type === "requirements") reqs = e.list;
             // As the tailor service sends them: positions within the paragraph, the requirements alongside.
             else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) }] }));
+            else if (e.type === "variants") c.enqueue(frame("variants", { variants: e.variants, provider: e.provider ?? null, ...(e.reason ? { reason: e.reason } : {}) }));
+            else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
             else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter }));
           }
           c.close();
@@ -92,6 +94,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/subscriptions`, async ({ request }) => { const b = await json(request); return run("POST", "/subscriptions", b, () => store().watchSearch(b)); }),
     http.post(`${base}/check-now`, () => run("POST", "/check-now", undefined, () => store().checkNow())),
     http.get(`${base}/companies/watched`, () => run("GET", "/companies/watched", undefined, async () => ({ ids: await store().watchedCompanies() }))),
+    http.get(`${base}/companies/signals`, () => run("GET", "/companies/signals", undefined, async () => ({ signals: await store().companySignals() }))),
     http.delete(`${base}/companies/:id/watch`, ({ params }) => run("DELETE", `/companies/${params.id}/watch`, undefined, () => store().unwatchCompany(String(params.id)))),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity/summary`, () => run("GET", "/activity/summary", undefined, () => store().activitySummary())),

@@ -7,7 +7,7 @@ import type { CoverKit, JobsApi } from "./jobsapi";
 import type { CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
-import { NO_FACTS, type Facts } from "./jobtypes";
+import { NO_FACTS, type CompanyFacts, type Facts } from "./jobtypes";
 import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, DiscoverResult, DiscoverSeek, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
@@ -227,12 +227,19 @@ export function createSampleStore(): JobsApi {
     if (from > 0 && !prefetch) yield { type: "cancel" as const, from };
     const j = jobs.find((x) => x.event_id === id);
     const all = sampleNote(j, p, dials.warmth);
+    // Cover v2 part 3: the sample's company facts (made up; their links point at example.com).
+    const co = j?.event.company?.name ?? "The company";
+    const facts = [
+      { text: `${co} serves 4 billion feature lookups a day from its open-source feature store.`, sources: [{ title: "example.com", url: "https://example.com/engineering/feature-store" }] },
+      { text: `${co} competes with Tecton and Feast, and differs by running fully self-hosted.`, sources: [{ title: "example.org", url: "https://example.org/feature-stores-compared" }, { title: "example.com", url: "https://example.com/about" }] },
+    ];
+    if (from === 0 && !prefetch) yield { type: "facts" as const, facts, unverified: ["The office has a great culture."] };
     const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
     // Like the api, the finished note is saved on the tailoring (e2e-live #10).
     const save = () => {
       if (!tailorings[id]) return;
       const kept = all.slice(0, Math.min(n, all.length));
-      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials }, letter: sampleFrame(j, kept.map((s) => s.text).join(""), dials.length),
+      tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials }, letter: { ...sampleFrame(j, kept.map((s) => s.text).join(""), dials.length), facts },
         checks: kept.map((s) => ({ text: s.text, supported: !s.unsupported, unsupported: s.unsupported ? [s.unsupported] : [] })), created_at: new Date().toISOString() };
     };
     // The sample writes at roughly the real model's pace, so the word landing can be seen.
@@ -253,7 +260,7 @@ export function createSampleStore(): JobsApi {
     if (persist) save();
     // Like the tailor service: one write call and one check call per paragraph (the sample is one paragraph).
     coverCalls += 2;
-    yield { type: "done" as const, cap: coverCap(), letter: sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length) };
+    yield { type: "done" as const, cap: coverCap(), letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts } };
   }
 
   return {
@@ -675,6 +682,16 @@ export function createSampleStore(): JobsApi {
       const j = jobs.find((x) => x.event_id === id);
       if (edit.mode === "prefetch") { yield* writeNote(id, dials, sentencesOf(edit.from).length, false, true); return; }
       const keep = (text: string) => { if (tailorings[id]?.cover) tailorings[id].cover = { ...tailorings[id].cover!, text: text.trim(), dials: { ...dials } }; };
+      if (edit.mode === "variants") {
+        // The scrubber in the sample: four made-up endings, one naming a company the sample CV never mentions.
+        coverCalls += 2;
+        await new Promise((r) => setTimeout(r, 300));
+        const endings = ["served features to models over gRPC at low latency.", "kept feature serving fast enough for live models.",
+          "ran in production for two years with no data loss.", "powered recommendations at Google scale."];
+        yield { type: "variants" as const, provider: "sample", variants: endings.map((t) => ({ text: t, supported: !/Google/.test(t), unsupported: /Google/.test(t) ? ["Google"] : [] })) };
+        yield { type: "done" as const, cap: coverCap() };
+        return;
+      }
       if (edit.mode === "restore") { keep(edit.from); yield { type: "done" as const, text: edit.from.trim(), cap: coverCap() }; return; }
       // Sentence: one sample sentence in the dial's tone, from a CV bullet, word by word; then its check.
       coverCalls += 2;
@@ -711,6 +728,29 @@ export function createSampleStore(): JobsApi {
     async watchedCompanies() {
       need();
       return delay([...watched]);
+    },
+    async companySignals() {
+      need();
+      // Sample: counts from the sample jobs; sizes are fictional, fixed per name.
+      const out: Record<string, CompanyFacts> = {};
+      const now = Date.now();
+      for (const j of jobs) {
+        const c = j.event.company;
+        if (!c?.id) continue;
+        const s = (out[c.id] ??= { id: c.id, name: c.name, open: 0, posted_30d: 0, posted_prev_30d: 0, boards: [], band: "unknown" });
+        s.open++;
+        const age = (now - Date.parse(j.event.published_at)) / 86400e3;
+        if (age <= 30) s.posted_30d++; else if (age <= 60) s.posted_prev_30d++;
+        if (j.event.source && !s.boards.includes(j.event.source)) s.boards.push(j.event.source);
+      }
+      const bands = ["startup", "scale-up", "large", "unknown"] as const;
+      for (const s of Object.values(out)) {
+        const h = [...s.name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+        s.band = bands[h % 4];
+        if (s.band !== "unknown") { s.employees = s.band === "startup" ? 30 : s.band === "scale-up" ? 400 : 5000; s.founded = 2000 + (h % 24); }
+        if (s.posted_30d >= 2 && s.posted_30d >= 2 * s.posted_prev_30d) s.growth = "up";
+      }
+      return delay(out);
     },
     async loops() { need(); return delay(clone(SAMPLE_LOOPS)); },
     async baselines(days) {
