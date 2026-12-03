@@ -44,7 +44,7 @@ describe("components", () => {
   it("draws the radar with real weights and says what to do", () => {
     render(<IdleStage weights={{ ml_ai: 0.3 }} hovered={null} onChange={() => {}} onCommit={() => {}} />);
     expect(screen.getByLabelText("Your dials")).toBeTruthy();
-    expect(screen.getByText(/Hover a job/)).toBeTruthy();
+    expect(screen.getByText(/Select a job/)).toBeTruthy();
   });
   it("shows the fill counts", () => {
     render(<FillCounts fill={{ open: 120, passed_rules: 40, above_bar: 12, picked: 8 }} />);

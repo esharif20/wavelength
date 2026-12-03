@@ -46,6 +46,16 @@ type Profile struct {
 	// EmailIngestTokenHash is sha256(hex) of the secret the owner's Gmail
 	// script sends to POST /jobs/email (JR-34); stored like the calendar's.
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
+	// EmailAccounts are the owner's Gmail accounts (JR-70, at most
+	// MaxEmailAccounts), each with its own token. The first one minted after
+	// JR-34 absorbs the single legacy token above, which is then cleared.
+	EmailAccounts []EmailAccount `firestore:"email_accounts,omitempty" json:"-"`
+	// EmailIngestTokenHashes mirrors EmailAccounts[].TokenHash so a token
+	// is found with one array-contains query.
+	EmailIngestTokenHashes []string `firestore:"email_ingest_token_hashes,omitempty" json:"-"`
+	// EmailIngestOn is set while any account holds a token: Firestore cannot
+	// query "array is not empty", and AlertOwners needs exactly that.
+	EmailIngestOn bool `firestore:"email_ingest_on,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 	// OwnSpokes live on the profile subscription too; reads copy them here.
@@ -56,6 +66,35 @@ type Profile struct {
 	// Cover is the owner's cover letter routine (JR-52): private like the
 	// CV, read only through GET /profile/cover, never logged.
 	Cover *CoverKit `firestore:"cover,omitempty" json:"-"`
+	// Facts are what the owner told us about their eligibility (JR-60):
+	// asked, never inferred, private like the CV (GET/PUT
+	// /profile/facts only), never logged, deleted with the profile.
+	Facts *Facts `firestore:"facts,omitempty" json:"-"`
+	// Avoid are phrases of jobs the owner does not want (JR-59): a job
+	// near one is hidden, tech title or not. Not spokes: never steered,
+	// never on the radar. Phrase holds the label's vector.
+	Avoid []Spoke `firestore:"avoid,omitempty" json:"avoid"`
+	// Learn are skills (skill-list names) the owner wants to learn: a
+	// badge on jobs that use them, never a claim that the owner has them.
+	Learn []string `firestore:"learn,omitempty" json:"learn"`
+}
+
+// Facts are the owner's answers that a job's stated must-haves are checked
+// against. A nil slice or pointer is unanswered, and an unanswered fact
+// never blocks a job.
+type Facts struct {
+	DegreeLevel   string `firestore:"degree_level,omitempty" json:"degree_level,omitempty"` // bachelor|master|phd
+	DegreeSubject string `firestore:"degree_subject,omitempty" json:"degree_subject,omitempty"`
+	DegreeClass   string `firestore:"degree_class,omitempty" json:"degree_class,omitempty"` // first|2:1|2:2
+	GradYear      int    `firestore:"grad_year,omitempty" json:"grad_year,omitempty"`
+	// RightToWork lists country codes ("gb") the owner may work in
+	// without sponsorship.
+	RightToWork      []string `firestore:"right_to_work" json:"right_to_work"`
+	NeedsSponsorship *bool    `firestore:"needs_sponsorship,omitempty" json:"needs_sponsorship"`
+	Nationalities    []string `firestore:"nationalities" json:"nationalities"` // british|eu|us
+	Clearances       []string `firestore:"clearances" json:"clearances"`       // sc|dv|bpss|ctc|ts
+	Languages        []string `firestore:"languages" json:"languages"`         // lower case
+	YearsExperience  *int     `firestore:"years_experience,omitempty" json:"years_experience"`
 }
 
 // FillStats counts one inbox fill: open archived jobs posted within 30 days
@@ -74,6 +113,9 @@ type FillStats struct {
 	// Gated passed the hard rules but was near none of the positively
 	// weighted own spokes and had no tech title (JR-58).
 	Gated int `firestore:"gated" json:"gated"`
+	// Avoided passed the rules but was near an avoid phrase (JR-59): the
+	// "hidden by your avoid list (N)" fold.
+	Avoided int `firestore:"avoided" json:"avoided"`
 	// ByRoleType counts open, recent, real-titled jobs per role type before
 	// any rule (JR-51), so the owner sees what an allow-list would keep.
 	ByRoleType map[string]int `firestore:"by_role_type,omitempty" json:"by_role_type,omitempty"`
@@ -199,4 +241,35 @@ type CoverKit struct {
 	Prompt      string `firestore:"prompt" json:"prompt"`
 	Example     string `firestore:"example" json:"example"`
 	DocTemplate string `firestore:"doc_template" json:"doc_template"`
+}
+
+// MaxEmailAccounts is how many Gmail accounts one profile may connect.
+const MaxEmailAccounts = 3
+
+// EmailAccount is one connected Gmail account. The label is the owner's own
+// name for it ("uni", "personal"); we never learn the address.
+type EmailAccount struct {
+	ID             string     `firestore:"id" json:"id"`
+	Label          string     `firestore:"label" json:"label"`
+	TokenHash      string     `firestore:"token_hash" json:"-"`
+	CreatedAt      time.Time  `firestore:"created_at" json:"created_at"`
+	LastReceivedAt *time.Time `firestore:"last_received_at,omitempty" json:"last_received_at"`
+	// Calendar marks the one account whose script creates calendar events.
+	Calendar bool `firestore:"calendar" json:"calendar"`
+	// DryRun counts what the rules made of mail posted with the dry-run
+	// header: nothing else is kept from those posts.
+	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`
+}
+
+// MailCounts tallies recruiting mail by how it was (or would be) settled.
+type MailCounts struct {
+	Received int `firestore:"received" json:"received"`
+	// ByRules is the mail the rules settled without a model.
+	ByRules int `firestore:"by_rules" json:"by_rules"`
+	// NeedsModel is the mail only the model could settle.
+	NeedsModel int `firestore:"needs_model" json:"needs_model"`
+	// ByLabel counts rule outcomes per label ("applied", "assessment", ...).
+	ByLabel  map[string]int `firestore:"by_label" json:"by_label"`
+	Since    time.Time      `firestore:"since" json:"since"`
+	LatestAt time.Time      `firestore:"latest_at" json:"latest_at"`
 }

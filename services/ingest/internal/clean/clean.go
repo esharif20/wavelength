@@ -14,6 +14,17 @@ type Result struct {
 	Responsibilities []string
 	Flags            []string
 	Visible          string // all visible non-hidden text, for the visa and remote regexes
+	// Lines is every visible body line with the heading it sits under, in
+	// ad order, so the requirement tagger can tell a must-have from a
+	// nice-to-have and still read visa lines in the company blurb.
+	Lines []Line
+}
+
+// Line is one visible body line of an ad and the heading above it ("" when
+// none).
+type Line struct {
+	Heading string
+	Text    string
 }
 
 // Clean extracts requirements and responsibilities from a job ad, using the
@@ -52,6 +63,7 @@ func Clean(title, markup string, pre []jobs.Section) Result {
 	var visible []string
 	var other []string
 	cls := headings.Other
+	head := ""
 	sawHeading := false
 	for _, b := range Blocks(markup) {
 		if b.Hidden {
@@ -65,12 +77,20 @@ func Clean(title, markup string, pre []jobs.Section) Result {
 			continue
 		}
 		visible = append(visible, b.Text)
-		if b.Boiler {
+		if b.Kind == Heading && !b.Boiler {
+			cls = headings.Classify(b.Text)
+			head = b.Text
+			sawHeading = true
 			continue
 		}
-		if b.Kind == Heading {
-			cls = headings.Classify(b.Text)
-			sawHeading = true
+		if b.Kind != Heading {
+			h := head
+			if b.Boiler {
+				h = ""
+			}
+			r.Lines = append(r.Lines, Line{Heading: h, Text: b.Text})
+		}
+		if b.Boiler {
 			continue
 		}
 		if headings.Boilerplate(b.Text) {
@@ -93,7 +113,11 @@ func Clean(title, markup string, pre []jobs.Section) Result {
 			var items []string
 			for _, it := range s.Items {
 				it, _, _ = stripInvisible(it)
-				if keep(it) && !headings.Boilerplate(it) {
+				if it == "" || !keep(it) {
+					continue
+				}
+				r.Lines = append(r.Lines, Line{Heading: s.Heading, Text: it})
+				if !headings.Boilerplate(it) {
 					items = append(items, it)
 				}
 			}

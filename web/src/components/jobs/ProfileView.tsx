@@ -7,10 +7,11 @@ import { devTools } from "../../lib/devtools";
 import { SpokeChips } from "./SpokeChips";
 import { NEW_SPOKE_WEIGHT } from "./InboxView";
 import { UploadProgress, type UploadStage } from "./UploadProgress";
-import { IsoGrid, Panel } from "../shell/Panel";
+import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
+import { AboutYou } from "./AboutYou";
 import { Connections } from "./Connections";
 import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
 import { LoopsPanel } from "../loops/LoopsPanel";
@@ -50,7 +51,7 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><div className="px-4 pb-4"><AboutYou /></div><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
   );
@@ -278,7 +279,7 @@ function DeleteData() {
     <div className="mt-auto flex flex-col gap-2 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
       <span className="t-label">Your data</span>
       {!ask ? (
-        <button type="button" className="btn t-tab self-start" onClick={() => setAsk(true)}>Delete my data</button>
+        <button type="button" className="btn danger t-tab self-start" onClick={() => setAsk(true)}>Delete my data</button>
       ) : (
         <div role="group" aria-labelledby="del-q" className="flex flex-col gap-2 border p-3" style={{ borderColor: "var(--fault)" }}>
           <p id="del-q" className="t-body m-0">Delete your CV, profile, applications and tailored PDFs? This can't be undone.</p>
@@ -325,20 +326,21 @@ function CvStage({ p }: { p: Profile }) {
   return (
     <div className="flex h-full min-h-[420px] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="CV view" className="flex gap-1">
-          <button type="button" className="chip t-tab" aria-pressed={showPdf} onClick={() => setView("pdf")} disabled={pdf.state === "error"}>As it prints</button>
-          <button type="button" className="chip t-tab" aria-pressed={!showPdf} onClick={() => setView("read")}>What we read</button>
-        </div>
+        {/* The same filled tabs as every other view switch (impeccable #18). */}
+        <Tabs<"pdf" | "read"> idPrefix="cvview" label="CV view" value={showPdf ? "pdf" : "read"} onChange={setView}
+          tabs={[{ id: "pdf", label: "As it prints", disabled: pdf.state === "error" }, { id: "read", label: "What we read" }]} />
         <p className="t-meta m-0" role="status">
           {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.` : ""}
           {pdf.state === "error" && <span className={sample ? "" : "text-fault"}>{sample ? "The sample has no PDF. " : `No PDF: ${pdf.message} `}Showing what we read.</span>}
         </p>
       </div>
+      <div {...tabPanelProps("cvview", showPdf ? "pdf" : "read")} className="flex min-h-0 flex-1 flex-col">
       {showPdf ? (
         pdf.state === "ready"
           ? <iframe title="Your CV as it prints" src={pdf.url} className="min-h-[420px] w-full flex-1 border bg-panel" style={{ borderColor: "var(--line)" }} />
           : <p className="t-meta m-0">Compiling your CV.</p>
       ) : <Bullets p={p} />}
+      </div>
     </div>
   );
 }

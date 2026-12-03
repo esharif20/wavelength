@@ -1,3 +1,4 @@
+import { NO_FACTS, type Facts } from "./jobtypes";
 import type { ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
@@ -24,6 +25,9 @@ export interface JobsApi {
   getProfile(): Promise<Profile>;
   patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
   deleteProfile(): Promise<void>;
+  /** JR-60: the owner's private eligibility answers. PUT replaces them all. */
+  getFacts(): Promise<Facts>;
+  putFacts(f: Facts): Promise<Facts>;
   /** `within` (24h|3d|7d|14d|30d, default 30d) filters on each posting's own date; older open jobs come back in `older`. */
   inbox(within?: string): Promise<Inbox>;
   paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
@@ -116,7 +120,7 @@ const normRoute = (r: Route | null | undefined): Route | null | undefined => (r 
  *  Without this a reload forgets which jobs were kept, and the Tailor and Cover note tabs stay shut. */
 export function normInbox(inb: Inbox): Inbox {
   const one = (raw: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem => {
-    const x = withDots(orNone({ ...raw, contributions: raw.contributions ?? {}, event: normEvent(raw.event), route: normRoute(raw.route) as Route }, "requirement_fit", "signals"));
+    const x = withDots(orNone({ ...raw, eligibility: raw.eligibility ?? raw.verdict?.eligibility, contributions: raw.contributions ?? {}, event: normEvent(raw.event), route: normRoute(raw.route) as Route }, "requirement_fit", "signals"));
     return x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
   };
   const linkedin = (inb as { from_linkedin?: { items?: InboxItem[] | null } | null }).from_linkedin;
@@ -124,6 +128,9 @@ export function normInbox(inb: Inbox): Inbox {
     older: { count: inb.older?.count ?? 0, items: list(inb.older?.items).map(one) },
     ...(linkedin ? { from_linkedin: { ...linkedin, items: list(linkedin.items).map(one) } } : {}) };
 }
+
+/** The api omits unset fields: fill them so the form reads one shape. */
+export const normFacts = (f: Partial<Facts> | null | undefined): Facts => ({ ...NO_FACTS, ...(f ?? {}), right_to_work: f?.right_to_work ?? null, nationalities: f?.nationalities ?? null, clearances: f?.clearances ?? null, languages: f?.languages ?? null, needs_sponsorship: f?.needs_sponsorship ?? null, years_experience: f?.years_experience ?? null });
 
 export const normSearch = (r: SearchResult): SearchResult => {
   const hit = (h: SearchHit) => withDots({ ...orNone(h, "skills"), ...(h.company !== undefined ? { company: normCompany(h.company) as SearchHit["company"] } : {}) });
@@ -172,6 +179,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     getProfile: () => call<Profile>("GET", "/profile").then(normProfile),
     patchProfile: (b) => call<{ profile: Profile; index_version: number }>("PATCH", "/profile", b).then((r) => ({ ...r, profile: normProfile(r.profile) })),
     deleteProfile: () => call("DELETE", "/profile"),
+    getFacts: () => call<Facts>("GET", "/profile/facts").then(normFacts),
+    putFacts: (f) => call<Facts>("PUT", "/profile/facts", f).then(normFacts),
     inbox: (within) => call<Inbox>("GET", within ? `/inbox?within=${enc(within)}` : "/inbox").then(normInbox),
     paste: (b) => call("POST", "/jobs/paste", b),
     captureJob: (b) => call("POST", "/jobs/capture", b),

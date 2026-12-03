@@ -290,6 +290,32 @@ func TestOwnSpokeRoutes(t *testing.T) {
 	}
 }
 
+// JR-59: the avoid list is owner-only, listed on GET /profile (labels
+// only, never the vector), and removable.
+func TestAvoidRoutes(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	alice := creds{user: "alice"}
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, alice), 200, nil)
+	if w := h.do("POST", "/profile/avoid", map[string]any{"label": "betting firms"}, creds{user: "eve"}); w.Code != 403 {
+		t.Fatalf("non-allowlisted: %d", w.Code)
+	}
+	var a struct{ ID, Label string }
+	h.mustJSON(h.do("POST", "/profile/avoid", map[string]any{"label": "betting firms"}, alice), 201, &a)
+	if a.ID != "avoid:betting-firms" {
+		t.Fatalf("%+v", a)
+	}
+	w := h.do("GET", "/profile", nil, alice)
+	if !strings.Contains(w.Body.String(), `"avoid":[{"id":"avoid:betting-firms"`) || strings.Contains(w.Body.String(), "phrase") {
+		t.Fatalf("profile: %s", w.Body)
+	}
+	if w := h.do("DELETE", "/profile/avoid/"+a.ID, nil, alice); w.Code != 204 {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("DELETE", "/profile/avoid/"+a.ID, nil, alice); w.Code != 404 {
+		t.Fatalf("second delete: %d", w.Code)
+	}
+}
+
 // F2 (e2e): a PATCH that changes what the fill would pick (rules, bar,
 // target, stretch) or an own spoke added or removed queues a refill, so
 // "Graduate only" refills the inbox rather than emptying it. A

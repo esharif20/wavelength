@@ -113,6 +113,9 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   /** JR-67: the CV bullets that best back this job, strongest first, and the score they ranked it by. */
   evidence?: Evidence[];
   evidence_score?: number;
+  /** JR-60: the ad's stated must-haves held against the owner's facts. Inbox items carry it inside `verdict` once JR-59 lands. */
+  eligibility?: Eligibility;
+  verdict?: { show?: boolean; reason?: string; eligibility?: Eligibility };
   /** Other places this posting was seen (e.g. LinkedIn), with when; absent until the api sends them. */
   sightings?: { linkedin_at?: string; lead_s?: number };
 }
@@ -243,8 +246,19 @@ export interface MarketNext { threshold: number; jobs: number; above: number; ne
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
 /** `role_types` replaces the profile's list for this query only. */
 export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
-export interface SearchHit extends Judged { evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
+export interface SearchHit extends Judged { eligibility?: Eligibility; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface Evidence { bullet_id: string; score: number }
 export interface SearchResult { cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number }
 export interface CheckNow { started: boolean }
+
+/** JR-60 eligibility: a band and the ad's own sentence, never a percentage. */
+export type EligibilityBand = "eligible" | "have_a_chance" | "blocked" | "not_checked";
+export interface EligibilityCheck { kind: string; value: string; subject?: string; essential: boolean; quote: string; status: "met" | "unmet" | "unknown" }
+export interface Eligibility { band: EligibilityBand; checks?: EligibilityCheck[]; blocker?: EligibilityCheck }
+/** What the owner tells us (private, never in GET /profile). null/absent list = not answered, which never blocks; [] = answered "none". */
+export interface Facts {
+  degree_level: "" | "bachelor" | "master" | "phd"; degree_subject: string; degree_class: "" | "first" | "2:1" | "2:2"; grad_year: number;
+  right_to_work: string[] | null; needs_sponsorship: boolean | null; nationalities: string[] | null; clearances: string[] | null; languages: string[] | null; years_experience: number | null;
+}
+export const NO_FACTS: Facts = { degree_level: "", degree_subject: "", degree_class: "", grad_year: 0, right_to_work: null, needs_sponsorship: null, nationalities: null, clearances: null, languages: null, years_experience: null };

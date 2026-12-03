@@ -189,7 +189,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await userEvent.setup().type(screen.getByLabelText("Skills to add"), "Rust{Enter}");
     await asked("POST /whatif");
     await click(screen.getByRole("tab", { name: "Results" }));
-    await click(screen.queryByRole("radio", { name: "Show all" }));
+    await click(screen.queryByRole("radio", { name: "Everything" }));
     await click(screen.queryByRole("radio", { name: "Newest" }));
     await click(screen.queryByRole("button", { name: /Older, still open/ }));
     await click(screen.queryAllByRole("button", { name: /^Show the \d+ jobs asking for/ })[0] ?? null);

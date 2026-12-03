@@ -23,6 +23,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // Job is one archived job Event: what search, activity and market need.
@@ -37,6 +38,25 @@ type Job struct {
 	Attrs       map[string]string `json:"attrs,omitempty"`
 	Skills      []string          `json:"skills,omitempty"`
 	Vector      []float64         `json:"vector,omitempty"`
+	// Stated are the ad's stated requirements (JR-60), small enough for
+	// the day packs.
+	Stated []verdict.Stated `json:"stated,omitempty"`
+	// Pay is the ad's stated pay, nil when it states none (JR-59: sort and
+	// a "pay not stated" label only; never estimated).
+	Pay *Pay `json:"pay,omitempty"`
+	// FullText is the uncut ad. Put writes it to its own object
+	// (fullTextName) and never into the job object or a pack, so the
+	// in-memory archive stays the size it was.
+	FullText string `json:"-"`
+}
+
+// Pay is a stated pay range. Period is year|month|day|hour, "" when the
+// source does not say.
+type Pay struct {
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+	Currency string   `json:"currency,omitempty"`
+	Period   string   `json:"period,omitempty"`
 }
 
 type Company struct {
@@ -95,6 +115,10 @@ func (m MemLister) List(_ context.Context, prefix string) ([]string, error) {
 }
 
 const archivePrefix = "jobs/vectors/"
+
+// fullTextName is where Put keeps a job's uncut ad text, by event id so a
+// reader needs no arrival day.
+func fullTextName(eventID string) string { return "jobs/text/" + eventID + ".txt.gz" }
 
 // lifecycleRefreshed is core.LifecycleRefreshed (search cannot import core).
 const lifecycleRefreshed = "refreshed"
@@ -205,6 +229,11 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	if err := zw.Close(); err != nil {
 		return err
 	}
+	if j.FullText != "" {
+		if err := a.Blob.Put(ctx, fullTextName(j.EventID), gz([]byte(j.FullText))); err != nil {
+			return err
+		}
+	}
 	name := objectName(j)
 	if err := a.Blob.Put(ctx, name, buf.Bytes()); err != nil {
 		return err
@@ -233,6 +262,32 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	}
 	a.mu.Unlock()
 	return nil
+}
+
+func gz(b []byte) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write(b)
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+// FullText returns a job's uncut ad text, "" when ingest sent none (jobs
+// archived before JR-60).
+func (a *Archive) FullText(ctx context.Context, eventID string) (string, error) {
+	b, _, err := a.Blob.Get(ctx, fullTextName(eventID))
+	if errors.Is(err, blob.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return "", err
+	}
+	raw, err := io.ReadAll(zr)
+	return string(raw), err
 }
 
 // inWindow reports whether j arrived within the days-day window ending on

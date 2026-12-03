@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,11 @@ type FillPick struct {
 	Attrs       map[string]string
 	Vector      []float64
 	Score       float64
+	// Skills, Stated and Salary (JSON, nil if none) feed the verdict the
+	// delivery records, the same inputs search judges by.
+	Skills []string
+	Stated []store.Stated
+	Salary json.RawMessage
 }
 
 // DeliverFill writes picks as Deliveries on the profile subscription subID,
@@ -35,7 +41,11 @@ func (s *Service) DeliverFill(ctx context.Context, subID string, threshold float
 	for _, p := range picks {
 		m := Matches{EventID: p.EventID, Vector: p.Vector, Route: store.Route{Mode: "fill", Shards: []int{}, Calls: []store.Call{}},
 			Event: EventInfo{Source: sourceOf(p.URL), URL: p.URL, Title: p.Title, PublishedAt: p.PublishedAt,
-				JobInfo: JobInfo{Kind: "job", Lifecycle: "opened", Remote: p.Attrs["remote"], Seniority: p.Attrs["seniority"]}}}
+				JobInfo: JobInfo{Kind: "job", Lifecycle: "opened", Remote: p.Attrs["remote"], Seniority: p.Attrs["seniority"],
+					Field: p.Attrs["field"], RoleType: p.Attrs["role_type"], Skills: p.Skills, Stated: p.Stated, Salary: p.Salary}}}
+		if sp, err := strconv.ParseBool(p.Attrs["sponsor"]); err == nil {
+			m.Event.Sponsor = &sp
+		}
 		if p.CompanyName != "" || p.CompanyID != "" {
 			m.Event.Company = &struct {
 				ID   string `json:"id"`

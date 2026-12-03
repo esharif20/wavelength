@@ -4,11 +4,13 @@ const KEY = "wl.jobs.tour";
 export const TOUR_EVENT = "wl-jobs-tour";
 export const REPLAY_FLAG = "wl.jobs.tour.replay";
 
-interface Step { target: string; title: string; text: string }
+/** `target`: selectors tried in order; the first on screen is the spotlight. */
+interface Step { target: string | string[]; title: string; text: string }
 /** Five steps, in the order a first visit reads the page: matches, what you want, steer, one job, the trip. */
 export const STEPS: Step[] = [
-  { target: '[aria-labelledby="today-title"]', title: "Your matches, best first", text: "Every job here fits your CV and your rules. The best match is on top; pick one to see why." },
-  { target: '[role="group"][aria-label="Role types"]', title: "Say what you want", text: "Choose the kinds of role you want and add phrases like “robotics software”. The list follows." },
+  // The list itself, not the whole Today panel: the panel is mostly filters, and a card pinned inside it hid the jobs.
+  { target: ['[aria-label="Picked for you"]', '[aria-labelledby="today-title"]'], title: "Your matches, best first", text: "Every job here fits your CV and your rules. The best match is on top; pick one to see why." },
+  { target: ['[role="group"][aria-label="Role types"]', "#today-filters-toggle"], title: "Say what you want", text: "Open Filters to choose the kinds of role you want and add phrases like “robotics software”. The list follows." },
   { target: '[aria-labelledby="why-job-title"]', title: "Drag to re-rank live", text: "Each spoke on the radar is something you care about. Drag one and the list re-ranks as you move; nothing is saved until you let go." },
   { target: '[role="tablist"][aria-label="Stage view"]', title: "Keep a job to tailor your CV", text: "Why it fits shows which of your bullets answer each requirement. Keep a job and Tailor CV opens, with a PDF." },
   { target: '[aria-labelledby="trip-title"]', title: "Watch each job arrive", text: "This is the pipeline a job travels, timed at every stop, from the company's board to your list." },
@@ -23,6 +25,14 @@ export function replayTour() {
 }
 
 const visible = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).getBoundingClientRect().width > 0;
+/** The step's spotlight: the first of its selectors that is on screen. */
+export const targetOf = (step: Step): HTMLElement | null => {
+  for (const sel of Array.isArray(step.target) ? step.target : [step.target]) {
+    const el = document.querySelector(sel);
+    if (visible(el)) return el;
+  }
+  return null;
+};
 
 /**
  * First-visit tour of the Jobs page (JR-63): a spotlight on one region and a short card. Next, Back and Skip,
@@ -53,22 +63,30 @@ export function JobsTour({ ready }: { ready: boolean }) {
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = useCallback((from: number, d: 1 | -1) => {
-    for (let i = from + d; i >= 0 && i < STEPS.length; i += d) if (visible(document.querySelector(STEPS[i].target))) return i;
+    for (let i = from + d; i >= 0 && i < STEPS.length; i += d) if (targetOf(STEPS[i])) return i;
     return null;
   }, []);
   // The first step must be on screen: skip forward to one that is, or end.
   useEffect(() => {
-    if (at === null || visible(document.querySelector(STEPS[at].target))) return;
+    if (at === null || targetOf(STEPS[at])) return;
     const n = move(at, 1);
     if (n === null) end(); else setAt(n);
   }, [at, move, end]);
 
   useLayoutEffect(() => {
     if (at === null) return;
-    const el = document.querySelector(STEPS[at].target);
-    if (!visible(el)) return;
-    el.scrollIntoView?.({ block: "nearest", behavior: "auto" });
-    const measure = () => setRect(el.getBoundingClientRect());
+    const el = targetOf(STEPS[at]);
+    if (!el) return;
+    // Bring the region's top into view (inside its panel's own scroller too), so the card never points off screen.
+    el.scrollIntoView?.({ block: innerWidth < 900 ? "start" : "nearest", behavior: "auto" });
+    // A region inside a scroller (the job list) is outlined only where the scroller shows it.
+    const clip = el.parentElement?.closest(".scroll");
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (!clip) { setRect(r); return; }
+      const c = clip.getBoundingClientRect(), top = Math.max(r.top, c.top), bottom = Math.min(r.bottom, c.bottom);
+      setRect(new DOMRect(r.left, top, r.width, Math.max(0, bottom - top)));
+    };
     measure();
     window.addEventListener("resize", measure); window.addEventListener("scroll", measure, true);
     return () => { window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure, true); };
@@ -96,10 +114,14 @@ export function JobsTour({ ready }: { ready: boolean }) {
   const tall = !!rect && rect.height > innerHeight * 0.55;
   const below = rect ? rect.bottom + 12 + 190 < innerHeight : true;
   const x = rect ? Math.max(12, Math.min(innerWidth - 332, tall ? rect.left + 16 : rect.left)) : 12;
-  // A tall region (a whole panel) has no room beside it: the card sits inside it, at the bottom.
+  // A tall region sits beside the card when there is room to its right, so the card covers none of it; with no
+  // room, the card sits inside it at the bottom.
+  const besideX = rect && tall && rect.right + 12 + 320 <= innerWidth - 12 ? rect.right + 12 : null;
   const cardStyle: React.CSSProperties = narrow || !rect
     ? { left: 12, right: 12, bottom: 76 }
-    : { left: x, width: 320, ...(tall ? { bottom: 24 } : below ? { top: rect.bottom + 12 } : { bottom: innerHeight - rect.top + 12 }) };
+    : besideX !== null
+      ? { left: besideX, width: 320, top: Math.max(12, Math.min(rect.top, innerHeight - 220)) }
+      : { left: x, width: 320, ...(tall ? { bottom: 24 } : below ? { top: rect.bottom + 12 } : { bottom: innerHeight - rect.top + 12 }) };
   // A region taller than the screen is outlined by the part that is on screen.
   const hole = rect && { left: rect.left - pad, top: Math.max(0, rect.top - pad), width: rect.width + pad * 2, height: Math.min(rect.height + pad * 2, innerHeight) };
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CantApply, HideBlockedToggle, useHideBlocked } from "./Eligibility";
 import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
@@ -42,6 +43,7 @@ export function SearchView() {
   const [showAll, setShowAll] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("score");
   const [oldFold, setOldFold] = useState(false);
+  const hb = useHideBlocked();
   // Role types for this search only; null follows the profile's list (JR-51).
   const [roles, setRoles] = useState<RoleType[] | null>(null);
   const rolesRef = useRef(roles);
@@ -107,8 +109,9 @@ export function SearchView() {
   const basis = basisOf(res.data?.spoke_ids, res.data?.dots, res.data?.results ?? []);
   const all = useMemo(() => (liveW && basis && res.data ? rerankHits(res.data.results, basis, liveW) : res.data?.results ?? []), [res.data, liveW, basis]);
   const only = (xs: SearchHit[]) => sortHits(asking ? xs.filter((h) => asking.event_ids.includes(h.event_id)) : xs, sortBy);
-  const hits = only(all);
-  const older = only(res.data?.older ?? []);
+  const hits0 = only(all), older0 = only(res.data?.older ?? []);
+  const hits = hits0.filter((h) => !hb.isBlocked(h)), older = older0.filter((h) => !hb.isBlocked(h));
+  const cant = [...hits0, ...older0].filter((h) => hb.isBlocked(h));
   const current = hits.find((h) => h.event_id === sel) ?? older.find((h) => h.event_id === sel) ?? null;
   const orderKey = hits.map((h) => h.event_id).join(",");
   useEffect(() => {
@@ -132,8 +135,9 @@ export function SearchView() {
             <RoleChips label="Role types" value={roles ?? p?.rules?.role_types ?? []}
               onChange={(v) => { setRoles(v); rolesRef.current = v; void run(); }} />
             {roles && <p className="t-meta m-0">This search only. <button type="button" className="linkbtn" onClick={() => { setRoles(null); rolesRef.current = null; void run(); }}>Use my profile's role types</button></p>}
-            <Segment label="Your rules" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
-              items={[{ value: "rules", label: "Applied" }, { value: "all", label: "Show all" }]} />
+            <Segment label="Which postings" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
+              items={[{ value: "rules", label: "Your rules" }, { value: "all", label: "Everything" }]} />
+            <HideBlockedToggle on={hb.hide} onChange={hb.set} />
             <div className="flex flex-wrap items-center gap-2">
               <button type="submit" className="btn primary t-tab" disabled={res.state === "loading"}><SearchIcon />Search</button>
               <button type="button" className="btn ghost t-tab" onClick={() => void watchSearch()} disabled={watching.state === "busy" || !text.trim()}><Eye />Watch this</button>
@@ -152,10 +156,10 @@ export function SearchView() {
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
-            <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
-            </p>
-            <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />
+            {tab === "results" && <p className="t-meta m-0" aria-live="polite">
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)} for this search{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
+            </p>}
+            {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}
@@ -169,6 +173,7 @@ export function SearchView() {
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
                 <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
+                <CantApply items={cant} onShow={hb.show} />
                 {older.length > 0 && (
                   <>
                     <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
@@ -214,7 +219,7 @@ export function outcomeText(h: Judged): string {
 }
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
-function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Your rules to Show all to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string; fresh?: Set<string> }) {
+function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Which postings to Everything to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string; fresh?: Set<string> }) {
   const ref = useRef<HTMLTableElement>(null);
   useFlip(ref, hits.map((h) => h.event_id).join(","));
   if (hits.length === 0) return <p className="t-body m-0 max-w-[52ch]">{empty}</p>;
@@ -281,9 +286,9 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
         {!hit ? <p className="t-meta m-0">Pick a result to see its score.</p> : (
           <div key={hit.event_id} className="swap-in flex flex-col gap-3">
             <h3 className="t-body m-0 font-semibold text-ink-strong">{hit.title}<span className="t-meta font-normal"> · {co?.name}</span></h3>
-            <p className="t-data m-0 text-ink-strong" aria-label={`Score ${hit.score.toFixed(3)}, bar ${hit.bar.toFixed(2)}`}>
-              <Figure value={hit.score} decimals={3} className="text-[22px]" />
-              <span className="t-meta"> bar {hit.bar.toFixed(2)} · {hit.gap >= 0 ? "+" : "−"}{Math.abs(hit.gap).toFixed(3)}</span>
+            <p className="t-data m-0 text-ink-strong" aria-label={`Score ${hit.score.toFixed(2)}, bar ${hit.bar.toFixed(2)}`}>
+              <Figure value={hit.score} decimals={2} className="text-[22px]" />
+              <span className="t-meta"> bar {hit.bar.toFixed(2)} · {hit.gap >= 0 ? "+" : "−"}{Math.abs(hit.gap).toFixed(2)}</span>
             </p>
             <span className="relative block h-[6px] bg-tint" aria-hidden="true">
               <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, hit.score)) * 100}%`, background: hit.gap >= 0 ? "var(--match)" : "var(--ink-faint)" }} />
@@ -396,9 +401,8 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
   const skills = market.state === "ready" ? market.data.skills : [];
   const top = Math.max(1, ...skills.map((s) => s.companies));
   return (
-    <Panel area="a-dock" title="Market" titleId="market-title"
+    <Panel area="a-dock" title="Market" titleId="market-title" note={sample ? <SampleNote>Sample jobs</SampleNote> : undefined}
       actions={<>
-        {sample && <SampleNote>Sample jobs</SampleNote>}
         <Segment label="Jobs counted" value={scope} onChange={(v) => setScope(v as MarketScope)}
           items={[{ value: "seen", label: "All seen" }, { value: "kept", label: "Kept" }, { value: "shortlist", label: "Shortlist" }]} />
       </>}>

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // Publisher sends one Pub/Sub message.
@@ -47,6 +49,57 @@ type JobInfo struct {
 	ApplyURL     *string  `json:"apply_url,omitempty"`
 	Sponsor      *bool    `json:"sponsor,omitempty"`
 	Requirements []string `json:"requirements,omitempty"`
+	// Field, RoleType, Skills, Stated and Salary feed the one verdict
+	// (JR-59) on the push path, as the archive feeds it for fill and search.
+	Field    string          `json:"field,omitempty"`
+	RoleType string          `json:"role_type,omitempty"`
+	Skills   []string        `json:"skills,omitempty"`
+	Stated   []store.Stated  `json:"stated,omitempty"`
+	Salary   json.RawMessage `json:"salary,omitempty"`
+}
+
+// verdictJob is what verdict.Judge reads of a routed (or filled) job, with
+// the attrs under the router's names, as search.JobFromEvent builds them.
+func (m Matches) verdictJob() verdict.Job {
+	e := m.Event
+	attrs := map[string]string{}
+	put := func(k, v string) {
+		if v != "" && !strings.EqualFold(v, "unknown") {
+			attrs[k] = v
+		}
+	}
+	if e.Location != nil && e.Location.Country != nil {
+		put("country", *e.Location.Country)
+	}
+	put("seniority", e.Seniority)
+	put("remote", e.Remote)
+	put("field", e.Field)
+	put("role_type", e.RoleType)
+	if e.Sponsor != nil {
+		put("sponsor", strconv.FormatBool(*e.Sponsor))
+	}
+	sal := strings.TrimSpace(string(e.Salary))
+	return verdict.Job{Title: e.Title, Attrs: attrs, Vector: m.Vector, Skills: e.Skills, Stated: e.Stated,
+		PayStated: sal != "" && sal != "null" && sal != "{}"}
+}
+
+// judge is the one verdict for a job reaching sub: the subscription's
+// rules, gate and weights with its owner's avoid list, skills to learn and
+// facts.
+func (s *Service) judge(ctx context.Context, sub store.Subscription, m Matches) (store.Verdict, error) {
+	p, err := s.Store.GetProfile(ctx, sub.OwnerUID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return store.Verdict{}, err
+	}
+	var mean []float64
+	if s.Mean != nil {
+		if mean, err = s.Mean(ctx); err != nil {
+			return store.Verdict{}, err
+		}
+	}
+	vj := verdict.New(verdict.Profile{Rules: sub.Rules, Mean: mean, Spokes: sub.Spokes, Weights: sub.Weights,
+		Avoid: p.Avoid, Learn: p.Learn, Facts: p.Facts, Hide: s.Hide})
+	return vj.Judge(m.verdictJob()), nil
 }
 
 func (j JobInfo) cardFields(e store.DeliveryEvent) store.DeliveryEvent {
@@ -236,6 +289,9 @@ type Inbox struct {
 		Count int         `json:"count"`
 		Items []InboxItem `json:"items"`
 	} `json:"from_linkedin"`
+	// HiddenBy counts deliveries the verdict hid, by reason (avoid,
+	// interest, eligibility, or a rule name), for the inbox folds.
+	HiddenBy map[string]int `json:"hidden_by,omitempty"`
 }
 
 const day = 24 * time.Hour
@@ -315,11 +371,30 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	for _, a := range apps {
 		byEvent[a.EventID] = a
 	}
+	var current map[string]store.Verdict
+	if s.Verdicts != nil {
+		if current, err = s.Verdicts(ctx, uid); err != nil {
+			return in, err
+		}
+	}
 	var items, older, alerts []InboxItem
 	dated := map[string]bool{}
 	for _, d := range ds {
 		below := d.Score < p.Threshold
 		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
+			continue
+		}
+		if v, ok := current[d.EventID]; ok {
+			d.Verdict = &v
+		}
+		// A LinkedIn alert job below the bar is the owner's own capture:
+		// labelled, never hidden.
+		if d.Verdict != nil && !d.Verdict.Show && !below {
+			// Counted for the folds ("hidden by your avoid list (N)").
+			if in.HiddenBy == nil {
+				in.HiddenBy = map[string]int{}
+			}
+			in.HiddenBy[d.Verdict.Reason]++
 			continue
 		}
 		it := InboxItem{Delivery: d, State: "new"}

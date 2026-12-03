@@ -167,6 +167,8 @@ a { color: inherit; text-underline-offset: 3px; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn.stop { background: var(--stop-bg); border-color: var(--stop-bg); color: var(--stop-ink); }
 .btn.ghost { border-color: transparent; background: transparent; }
+/* A destructive first step (Delete my data): fault outline; the confirm step is the filled .stop. */
+.btn.danger { border-color: var(--fault); color: var(--fault); background: transparent; }
 .btn.icon { width: var(--control-h); padding: 0; }
 .btn:disabled { opacity: .5; }
 .btn:not(:disabled):active { transform: scale(.96); }
@@ -569,6 +571,12 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .tour-card { position: fixed; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); animation: enter var(--d-swap) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } .tour-card { animation: fade-in 120ms linear both; } }
 
+/* StatusMark: the reduced-motion pulse for an indeterminate mark. */
+@keyframes sm-breathe { 50% { opacity: 0.45; } }
+
+/* A scroller with more below its fold fades its bottom edge (useScrollCue). */
+.scroll-cue[data-more="1"] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+
 /* Responsive P0 (#1, #2). Phone: the dock's controls get a row of their own (nothing prints over anything), and Search leads with the
    query, lets the results grow with the page (no box inside the page), and keeps Market last. */
 @media (max-width: 899px) {
@@ -581,3 +589,30 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   .bench.search > .a-dock { order: 4; max-height: none; }
   .bench.search .a-stage .scroll { overflow: visible; max-height: none; flex: none; }
 }
+
+/* Copy (#34): no one-word last lines in body copy. */
+.t-meta, .t-body { text-wrap: pretty; }
+
+/* #15: Tailor and Cover note need a laptop; say so on the tab itself on a phone (CSS only, the tab name stays the same). */
+@media (max-width: 899px) {
+  #jobstage-tab-tailor::after, #jobstage-tab-cover::after { content: " · laptop"; font-weight: 400; text-transform: none; letter-spacing: 0; opacity: .8; }
+}
+
+/* A native range drawn as the shared Dial (track, blue fill, round primary thumb), for controls that keep native semantics
+   (the cover writer's dials and its rewrite-from timeline). --fill is the filled share, set inline. */
+.range-dial { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+.range-dial::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(to right, var(--active) var(--fill, 0%), var(--line-mid) var(--fill, 0%)); }
+.range-dial::-moz-range-track { height: 2px; background: var(--line-mid); }
+.range-dial::-moz-range-progress { height: 2px; background: var(--active); }
+.range-dial::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -9px; border-radius: 50%; background: var(--primary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--primary); }
+.range-dial::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--primary); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--primary); }
+.range-dial:focus-visible { outline: none; }
+.range-dial:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--active); outline-offset: 3px; }
+.range-dial:focus-visible::-moz-range-thumb { outline: 2px solid var(--active); outline-offset: 3px; }
+
+/* Placeholders read at 4.5:1 or better (impeccable #19: they were 2.9:1), and stay softer than typed text. */
+::placeholder { color: var(--ink-soft); opacity: 1; }
+
+/* #32: on a tall screen the dock grows for the Engineering view's boxes; Today's radar needs ~300 px, so in that mode the
+   height goes back to the stage and the Why panel (whose Stretch dial was clipped at 2560x1400). */
+@media (min-width: 1100px) and (min-height: 1100px) { .bench.jobs:not(.no-dock):has(> .a-dock.dock-today) { --dock-h: 316px; } }

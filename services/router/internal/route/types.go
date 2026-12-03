@@ -81,6 +81,9 @@ type JobFields struct {
 	Field        string          `json:"field,omitempty"`
 	RoleType     string          `json:"role_type,omitempty"`
 	Skills       []string        `json:"skills,omitempty"`
+	// Stated is the ad's stated requirements (JR-60), passed through
+	// untouched for the api's eligibility verdict on the push path.
+	Stated json.RawMessage `json:"stated,omitempty"`
 }
 
 type Location struct {
