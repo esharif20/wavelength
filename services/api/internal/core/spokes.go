@@ -1,0 +1,146 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// MaxSpokes bounds a profile's own spokes (JR-49 contract): each adds a
+// row and a column to the dots every inbox and search response carries.
+const MaxSpokes = 6
+
+// OwnWeight bounds an own spoke's weight, as the contract's -1..1.
+const OwnWeight = 1.0
+
+// OwnPrefix marks an own spoke's id, so it never collides with a curated
+// Concept id in the shared weights map.
+const OwnPrefix = "own:"
+
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// SpokeLabel trims a label and checks the contract's 2..40 characters.
+func SpokeLabel(label string) (string, error) {
+	l := strings.Join(strings.Fields(label), " ")
+	if n := len([]rune(l)); n < 2 || n > 40 {
+		return "", errf("bad_label", "label must be 2 to 40 characters")
+	}
+	if strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(l), "-"), "-") == "" {
+		return "", errf("bad_label", "label needs a letter or digit")
+	}
+	return l, nil
+}
+
+// ConceptsFor is the curated Concepts plus sub's own spokes: every steer,
+// explanation and index row of sub uses it, so an own spoke scores in the
+// push path exactly as a curated one does.
+func (s *Service) ConceptsFor(sub store.Subscription) *steer.Set { return ConceptSet(s.Concepts, sub) }
+
+// ConceptSet is curated plus sub's own spokes, for packages holding only
+// the curated Set.
+func ConceptSet(curated *steer.Set, sub store.Subscription) *steer.Set {
+	if len(sub.Spokes) == 0 || curated == nil {
+		return curated
+	}
+	own := make([]steer.Concept, len(sub.Spokes))
+	for i, sp := range sub.Spokes {
+		own[i] = steer.Concept{ID: sp.ID, Name: sp.Label, MaxWeight: OwnWeight, Dir: sp.Dir}
+	}
+	return curated.With(own)
+}
+
+// ProfileSub returns uid's profile and its subscription.
+func (s *Service) ProfileSub(ctx context.Context, uid string) (store.Profile, store.Subscription, error) {
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return p, store.Subscription{}, s.profileNotFound(uid)
+	}
+	if err != nil {
+		return p, store.Subscription{}, err
+	}
+	sub, err := s.Store.GetSubscription(ctx, p.SubID)
+	if errors.Is(err, store.ErrNotFound) {
+		return p, sub, errf("not_found", "profile subscription missing: upload the CV again")
+	}
+	p.Rules, p.OwnSpokes = sub.Rules, sub.Spokes
+	return p, sub, err
+}
+
+// AddSpoke stores a new own spoke with unit direction dir and writes the
+// subscription into a new index version. Its weight starts at 0, so no
+// score changes until the owner moves it.
+func (s *Service) AddSpoke(ctx context.Context, uid, label string, dir []float64) (store.Spoke, store.Subscription, error) {
+	label, err := SpokeLabel(label)
+	if err != nil {
+		return store.Spoke{}, store.Subscription{}, err
+	}
+	defer s.lockUser(uid)()
+	_, sub, err := s.ProfileSub(ctx, uid)
+	if err != nil {
+		return store.Spoke{}, sub, err
+	}
+	if len(sub.Spokes) >= MaxSpokes {
+		return store.Spoke{}, sub, errf("too_many_spokes", "at most %d own spokes: remove one first", MaxSpokes)
+	}
+	slug := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(label), "-"), "-")
+	id := OwnPrefix + slug
+	taken := func(id string) bool {
+		return slices.ContainsFunc(sub.Spokes, func(x store.Spoke) bool { return x.ID == id })
+	}
+	for n := 2; taken(id); n++ {
+		id = OwnPrefix + slug + "-" + itoa(n)
+	}
+	sp := store.Spoke{ID: id, Label: label, CreatedAt: s.now().UTC(), Dir: dir}
+	sub.Spokes = append(sub.Spokes, sp)
+	sub, err = s.rewriteProfileSub(ctx, sub)
+	return sp, sub, err
+}
+
+// DeleteSpoke removes an own spoke and its weight.
+func (s *Service) DeleteSpoke(ctx context.Context, uid, id string) error {
+	defer s.lockUser(uid)()
+	p, sub, err := s.ProfileSub(ctx, uid)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(sub.Spokes, func(x store.Spoke) bool { return x.ID == id })
+	if i < 0 {
+		return errf("not_found", "no own spoke %s", id)
+	}
+	sub.Spokes = slices.Delete(sub.Spokes, i, i+1)
+	delete(sub.Weights, id)
+	if _, ok := p.Weights[id]; ok {
+		delete(p.Weights, id)
+		if err := s.Store.PutProfile(ctx, p); err != nil {
+			return err
+		}
+	}
+	_, err = s.rewriteProfileSub(ctx, sub)
+	return err
+}
+
+// rewriteProfileSub re-indexes sub on its stored base vector.
+func (s *Service) rewriteProfileSub(ctx context.Context, sub store.Subscription) (store.Subscription, error) {
+	b, _, err := s.Blob.Get(ctx, baseKey(sub.ID))
+	if err != nil {
+		return sub, err
+	}
+	rows, err := vec.DecodeF32(b, vec.Dim)
+	if err != nil || len(rows) != 1 {
+		return sub, errf("not_found", "profile base vector missing: upload the CV again")
+	}
+	return s.putProfileSub(ctx, sub, rows[0], false)
+}
+
+func itoa(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return itoa(n/10) + string(rune('0'+n%10))
+}

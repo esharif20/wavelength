@@ -45,6 +45,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/loops"
 	"github.com/esharif20/wavelength/services/api/internal/market"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/spokes"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
@@ -331,6 +332,7 @@ func main() {
 			Archive:  archive,
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now},
+			Spokes:   &spokes.Service{Core: svc, Profiles: profiles, Archive: archive, Embed: svc.Embed},
 		}
 		// The fill runs as its own push request (POST /push/fill), so the
 		// upload replies at once; the inbox polls until the picks land.

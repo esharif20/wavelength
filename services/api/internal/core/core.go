@@ -186,7 +186,7 @@ func (s *Service) embedBase(ctx context.Context, id, text string) ([]float64, st
 }
 
 func (s *Service) entry(sub store.Subscription, base []float64) index.Entry {
-	st, _ := s.Concepts.Steer(base, sub.Weights)
+	st, _ := s.ConceptsFor(sub).Steer(base, sub.Weights)
 	e := index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
 	if sub.JobRadar() {
 		e.Radar = "job"

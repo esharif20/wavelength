@@ -45,6 +45,8 @@ type Profile struct {
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
+	// OwnSpokes live on the profile subscription too; reads copy them here.
+	OwnSpokes []Spoke `firestore:"-" json:"own_spokes"`
 	// FillStats is what the last inbox fill (JR-41) found: the UI shows the
 	// funnel on a first run.
 	FillStats *FillStats `firestore:"fill_stats,omitempty" json:"fill_stats,omitempty"`
