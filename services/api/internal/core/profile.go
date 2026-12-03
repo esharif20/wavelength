@@ -179,6 +179,7 @@ func (s *Service) embedOne(ctx context.Context, text string) ([]float64, error) 
 // or the new state, never a mix.
 func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, base []float64, create bool) (store.Subscription, error) {
 	defer s.lockSub(sub.ID)()
+	s.ownDirs(ctx, &sub, base)
 	if err := s.Blob.Put(ctx, baseKey(sub.ID), vec.EncodeF32(base)); err != nil {
 		return sub, err
 	}

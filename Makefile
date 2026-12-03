@@ -16,7 +16,7 @@ proto: ## regenerate Go code from proto/
 	protoc -I proto --go_out=gen/go --go_opt=paths=source_relative \
 	  --go-grpc_out=gen/go --go-grpc_opt=paths=source_relative proto/wavelength/v1/match.proto
 
-test: test-go test-py test-web
+test: test-go test-py test-web test-deploy
 
 test-go:
 	@for m in $(GO_MODS); do if ls $$m/*.go $$m/*/*.go >/dev/null 2>&1; then echo "== go test $$m"; (cd $$m && go test ./...) || exit 1; fi; done
@@ -32,6 +32,9 @@ briefing: ## run the briefing service natively on MPS
 
 web:
 	cd web && npm run dev
+
+test-deploy: ## deploy script checks with a stub gcloud
+	bash deploy/test/pubsub-paused.sh
 
 test-rules: ## firestore.rules against the emulator (needs JDK 21+ and firebase-tools)
 	cd deploy/rules-test && ([ -d node_modules ] || npm ci --silent) && npm test

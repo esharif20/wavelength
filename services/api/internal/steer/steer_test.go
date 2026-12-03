@@ -146,7 +146,55 @@ func TestRescoreMatchesExplain(t *testing.T) {
 func TestDotsJSONNoNull(t *testing.T) {
 	b1, _ := json.Marshal(SubDots{})
 	b2, _ := json.Marshal(EventDots{})
-	if string(b1) != `{"bb":0,"bd":[],"dd":[]}` || string(b2) != `{"eb":0,"ed":[]}` {
+	if string(b1) != `{"bb":0,"bd":[],"dd":[],"add":[]}` || string(b2) != `{"eb":0,"ed":[]}` {
 		t.Fatalf("%s %s", b1, b2)
+	}
+}
+
+// e2e-live P0 #4: two positively weighted interests took every job from
+// 0.71-0.75 to about 0.59. An own (additive) spoke now leaves a job
+// unrelated to it at exactly its score, lifts a job about it, and the
+// client's Rescore still equals the server's Explain and the index row.
+func TestOwnSpokeIsAdditive(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	base, mean := randUnit(r), randUnit(r)
+	curated := NewSet([]Concept{{ID: "startup", MaxWeight: 0.6, Dir: randUnit(r)}})
+	d1 := OwnDir(randUnit(r), base, mean)
+	d2 := OwnDir(randUnit(r), base, mean)
+	if math.Abs(vec.Dot(d1, base)) > 1e-9 || math.Abs(vec.Dot(d1, mean)) > 1e-9 {
+		t.Fatal("OwnDir not orthogonal to base and mean")
+	}
+	s := curated.With([]Concept{{ID: "own:a", MaxWeight: 1, Dir: d1, Additive: true}, {ID: "own:b", MaxWeight: 1, Dir: d2, Additive: true}})
+	// A job with no part along either interest.
+	job := append([]float64(nil), base...)
+	for _, d := range [][]float64{d1, d2} {
+		x := vec.Dot(job, d)
+		for i := range job {
+			job[i] -= x * d[i]
+		}
+	}
+	for _, w0 := range []map[string]float64{{}, {"startup": 0.3}} {
+		before, _ := s.Explain(job, base, w0)
+		w := map[string]float64{"own:a": 0.25, "own:b": 0.25}
+		for k, v := range w0 {
+			w[k] = v
+		}
+		after, _ := s.Explain(job, base, w)
+		if math.Abs(after-before) > 1e-12 {
+			t.Fatalf("weights %v: unrelated job moved %v -> %v", w0, before, after)
+		}
+		about := append([]float64(nil), job...)
+		for i := range about {
+			about[i] += 0.3 * d1[i]
+		}
+		b0, _ := s.Explain(about, base, w0)
+		b1, _ := s.Explain(about, base, w)
+		if b1 <= b0 {
+			t.Fatalf("job about the interest did not rise: %v -> %v", b0, b1)
+		}
+		q, _ := s.Steer(base, w)
+		if got := Rescore(s.IDs(), s.SubDots(base), s.EventDots(about, base), w); math.Abs(got-b1) > 1e-12 || math.Abs(vec.Dot(about, q)-b1) > 1e-12 {
+			t.Fatalf("rescore %v explain %v index %v", got, b1, vec.Dot(about, q))
+		}
 	}
 }
