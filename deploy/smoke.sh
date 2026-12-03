@@ -4,8 +4,11 @@
 # (/health, not /healthz: Cloud Run's front end answers paths ending in z.)
 #   PROJECT_ID=... bash deploy/smoke.sh --full   # GH-16: every service deployed and healthy,
 #                                                #   push subscriptions point at them, hosting is live
-# Private services are called with your gcloud identity token, so the
-# caller needs roles/run.invoker (project Owners have it).
+# Public services answer GET /health. Private ones are judged from Cloud
+# Run itself (Ready, the newest revision ready and serving 100%): CI's
+# deployer may not invoke them, and every private /health was 403 from CI
+# on 2026-12-03. SMOKE_PRIVATE_HTTP=1 also calls their /health with your
+# gcloud identity token (needs roles/run.invoker; project Owners have it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source deploy/config.sh
@@ -17,6 +20,30 @@ ok() { printf '  ok    %s\n' "$*"; }
 bad() { printf '  FAIL  %s\n' "$*"; fail=1; }
 tok="$(gcloud auth print-identity-token 2>/dev/null || true)"
 
+# ready <service>: Cloud Run reports it Ready, its newest revision is the
+# ready one (a failed rollout leaves an older one serving), and that
+# revision takes all traffic.
+ready() {
+  local why
+  why="$(gcloud run services describe "$1" --project "$PROJECT_ID" --region "$REGION" --format json 2>/dev/null |
+    python3 -c '
+import json, sys
+s = json.load(sys.stdin).get("status", {})
+cond = {c.get("type"): c.get("status") for c in s.get("conditions", [])}
+ready, created = s.get("latestReadyRevisionName"), s.get("latestCreatedRevisionName")
+share = sum(t.get("percent", 0) for t in s.get("traffic", []) if t.get("latestRevision") or t.get("revisionName") == ready)
+if cond.get("Ready") != "True": print("not Ready")
+elif created != ready: print(f"newest revision {created} is not ready (serving {ready})")
+elif share != 100: print(f"{ready} serves {share}%")
+else: print("ok " + str(ready))
+' 2>&1 || echo "describe failed")"
+  if [[ "$why" == ok* ]]; then
+    ok "$1 ${why#ok }"
+  else
+    bad "$1: ${why}"
+  fi
+}
+
 healthz() { # service
   local u body code
   u="$(url "$1")"
@@ -24,6 +51,11 @@ healthz() { # service
     $full && bad "$1: not deployed"
     return 1
   fi
+  case " ${PUBLIC_SERVICES} " in
+    *" $1 "*) ;;
+    *) ready "$1"
+       [ "${SMOKE_PRIVATE_HTTP:-}" = 1 ] || return 0 ;;
+  esac
   # Only private services get the identity token: the public api treats a
   # bearer token as a Firebase ID token.
   local auth=()

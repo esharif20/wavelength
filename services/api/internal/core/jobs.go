@@ -345,6 +345,9 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 		return in, errf("invalid", "within must be 24h, 3d, 7d, 14d or 30d")
 	}
 	p, err := s.GetProfile(ctx, uid)
+	if errors.Is(err, ErrNoProfile) {
+		return in, nil
+	}
 	if err != nil {
 		return in, err
 	}

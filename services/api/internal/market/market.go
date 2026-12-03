@@ -5,6 +5,7 @@ package market
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -84,6 +85,9 @@ func (s *Service) Market(ctx context.Context, uid, scope string) (Response, erro
 		return Response{}, &core.Error{Code: "invalid", Message: "scope must be seen, kept or shortlist"}
 	}
 	v, err := s.Profiles.Load(ctx, uid)
+	if errors.Is(err, core.ErrNoProfile) {
+		return Response{Scope: scope, Skills: []Skill{}}, nil // no CV yet (e2e-live #25)
+	}
 	if err != nil {
 		return Response{}, err
 	}
