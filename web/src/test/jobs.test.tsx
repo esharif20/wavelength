@@ -423,7 +423,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
     expect(streams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));
-    const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? ""))!;
+    const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? "") && el.getAttribute("type") !== "range")!;
     req.focus();
     await u.keyboard("{End}");
     await new Promise((r) => setTimeout(r, 300));

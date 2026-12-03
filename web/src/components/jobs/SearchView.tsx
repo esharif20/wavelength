@@ -357,18 +357,18 @@ function MarketDock({ onSkill, sample }: { onSkill(skill: MarketSkill): void; sa
         {skills.length > 0 && (
           <table className="dtable">
             <caption className="sr-only">Skills by companies asking. Pick one to search for the jobs asking.</caption>
-            <thead><tr><th scope="col">Skill</th><th scope="col">Companies asking</th><th scope="col" className="r">Postings</th><th scope="col">Your CV</th></tr></thead>
+            <thead><tr><th scope="col">Skill</th><th scope="col">Companies asking</th><th scope="col" className="r hide-phone">Postings</th><th scope="col">Your CV</th></tr></thead>
             <tbody>
               {skills.map((s) => (
                 <tr key={s.skill}>
                   <td><button type="button" className="linkbtn t-body font-semibold" onClick={() => onSkill(s)} aria-label={`Show the ${s.jobs} jobs asking for ${s.skill}`}>{s.skill}</button></td>
-                  <td className="w-[40%]">
+                  <td className="w-[40%] min-w-[110px]">
                     <span className="flex items-center gap-2">
                       <span className="block h-[6px] flex-1 bg-tint" aria-hidden="true"><span className="block h-full" style={{ width: `${(s.companies / top) * 100}%`, background: s.covered ? "var(--match)" : "var(--primary)" }} /></span>
                       <span className="t-data w-6 text-right">{s.companies}</span>
                     </span>
                   </td>
-                  <td className="r t-data">{s.jobs}{s.repeat && <span className="pill below t-label ml-2" title="Asked by two or more companies">repeat</span>}</td>
+                  <td className="r t-data hide-phone">{s.jobs}{s.repeat && <span className="pill below t-label ml-2" title="Asked by two or more companies">repeat</span>}</td>
                   <td><span className={`pill t-label ${s.covered ? "match" : "below"}`}>{s.covered ? "Covered" : "Not covered"}</span></td>
                 </tr>
               ))}
