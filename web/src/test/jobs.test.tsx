@@ -165,6 +165,20 @@ describe("Job workbench", () => {
     expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
   });
 
+  it("says the list is re-ranking from a Stretch release until the api's list lands (lag trace: ~4 s on live)", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
+    const whyPanel = await screen.findByRole("region", { name: "Why" });
+    const dial = await within(whyPanel).findByRole("slider", { name: "Stretch" });
+    dial.focus();
+    await u.keyboard("{ArrowRight}");
+    await waitFor(() => expect(dial).toHaveAttribute("aria-busy", "true"));
+    expect(await screen.findByTestId("rerank-status")).toHaveTextContent(/Re-ranking with your change/);
+    await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
+    expect(dial).not.toHaveAttribute("aria-busy");
+  });
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];

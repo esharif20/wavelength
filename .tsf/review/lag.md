@@ -1,0 +1,84 @@
+# Lag trace: Steer spoke, Why spider, Stretch
+
+Run 2026-12-03 by lane mail. Read-only on live first, then fixes in my files.
+
+- **Live:** https://wavelength-es01.web.app, signed in as the test account `wl-e2e`. The password was read from Secret Manager into an env var and never printed. Chrome at 1512x982.
+- **Harness:** `web/qa/lag-trace.mjs`.
+  - It scripts each drag as 60 pointer moves one frame apart, with a Chrome trace (devtools.timeline) running.
+  - It records a rAF frame log, long animation frames with script attribution, and the list order at press, at release and when the api's list lands.
+  - It also records every api call with its timing.
+  - `INBOX_N=300` pads the real `/inbox` reply with copies of its own jobs, because the test account has only 5. `CPU_THROTTLE=4` is a slow laptop.
+  - `SAMPLE=1` runs it against a local production build of the mock page, used to check the fixes before they ship.
+- **Budget:** 16.7 ms a frame (60 FPS). A frame counts as janky above 25 ms (1.5 frames). Each pointermove's handler must stay well under 4 ms.
+- Each run saved weights to the test account. I restored them afterwards: the first spoke back to 0.5, Stretch to 0.85.
+
+## Answers
+
+**1. Is time lost per frame during the drag, or on release? On release.**
+
+On live, during the drag, every setup holds the budget:
+
+| Drag | Inbox | CPU | Frame p95 / max | Janky frames | Worst pointermove | Forced layouts |
+|---|---|---|---|---|---|---|
+| Steer spoke | real (5) | 1x | 16.8 / 16.8 ms | 0/123 | 0.3 ms | 6 (2.5 ms) |
+| Why spider | real | 1x | 16.7 / 16.8 | 0/118 | 0.2 | 0 |
+| Stretch | real | 1x | 16.8 / 16.8 | 0/117 | 0.5 | 0 |
+| Steer | 300 | 4x | 16.8 / 16.8 | 0/140 | 1.8 | 1 (8.7 ms) |
+| Why | 300 | 4x | 16.8 / 16.8 | 0/124 | 1.1 | 0 |
+| Stretch | 300 | 4x | 16.7 / 16.8 | 0/120 | 1.9 | 0 |
+
+There were no long animation frames (50 ms or more) during or after any drag.
+
+What the owner feels is the release. Every release sends `PATCH /profile` (0.5 to 0.75 s), then `GET /inbox` (2.9 to 4.1 s) and `GET /activity/summary` (2.9 to 4.6 s).
+
+- **Steer:** the list re-ranks in the browser during the drag (0 of 5 rows in place at release). 3.6 s later the api's list landed and moved it again: only 2 of 5 rows stayed where the drag left them.
+- **Why spider:** the same jump, at 3.8 s, with 2 of 4 rows in place.
+- **The cause:** the api builds today's list from top and below together, dated postings first and then by score, and cuts at the daily cap (services/api core.Inbox). Only then does it order the list by CV evidence (spokes.go). The browser re-ranked top and below separately, so a job that crossed the cut never moved until the reply came. The user sees the list settle, then about 4 s later rows swap, appear or vanish.
+
+**2. Does any measured size depend on text that changes mid-drag? One case, plus two per-move reads.**
+
+- **Stretch's value text.** "My CV only" becomes "85% toward <target role>" and sits above the track. With a long target role it wraps or unwraps mid-drag, which moves the track and the Why panel under the pointer.
+- **The Dial track box and the Radar's screen matrix were read on every pointermove.** After the list's re-render, each read forced a layout (the 6 forced layouts on Steer).
+- No ResizeObserver fired during a drag: the stage and the Why spider keep their size, and the foot text does not change.
+
+**3. Does Stretch call the server per move? No.**
+
+Its moves change only local state. One `PATCH /profile` goes out on release, then the same 4 s reload. But the list cannot preview Stretch: the browser has no dot products for the CV-to-target blend. So the drag shows nothing until about 4.5 s after release.
+
+## Fix list
+
+### Fixed in my files (lane mail, this commit)
+
+1. **Re-rank top and below as one pool, the api's way** (`lib/live.ts` `rerankPool`, used by `InboxView`). Dated postings come first, then score, cut where the api cut (today's count), then CV evidence order. Jobs now cross the cut during the drag, as the api's reply will.
+   - Tests: crossing the cut, dated before undated, evidence order after the cut.
+2. **FLIP that holds up during a drag** (`lib/flip.ts`). Rank changes slide using transform only, and new rows fade in using opacity only.
+   - Positions come from offsetTop, so a scrolled list no longer gives wrong offsets.
+   - A row still sliding when the order changes again starts from where it is drawn, rather than snapping to its old slot.
+   - Layout is read once per order change, with reads before writes.
+   - It is skipped when Web Animations is missing; before this, jsdom crashed on it.
+   - This also covers the spaceship-gap #3 ask that rank changes animate.
+3. **Say it while the api works.** From release until the api's list lands, the Today panel shows "Re-ranking with your change…" (role=status), and the Stretch dial shows its pending ring (aria-busy).
+   - Test: both are shown after a Stretch release and cleared when the list lands.
+4. **No layout reads per move:** the Dial track box and the Radar's screen matrix are read once on press.
+5. **Stretch's value text stays on one line** (with a `title`), so the track no longer jumps mid-drag.
+
+**Checked after the fixes** (production build, sample mode, `SAMPLE=1`):
+
+| Setup | Janky frames | Notes |
+|---|---|---|
+| 1x CPU | 0/131 Steer, 0/117 Why, 0/117 Stretch | FLIP running during the drag |
+| 4x CPU | 0/128 Steer, 2/130 Why (max 33 ms), 0/133 Stretch | The 21 to 32 forced layouts are the FLIP's one read per re-order. That layout stands in for the frame's own, about 0.3 ms each at 1x. |
+
+The Vite dev build is about 3 times slower (React dev mode), so don't judge lag from `npm run dev`.
+
+### For the Lead to route (not my files)
+
+- **R1 (api, the main lag): `GET /inbox` takes 2.9 to 4.1 s after every save**, and `GET /activity/summary` takes 2.9 to 4.6 s.
+  - Options: return the re-ranked inbox in the `PATCH /profile` reply; or cache the inbox per profile version so the reload is cheap; or find what in `core.Inbox` costs 3 s (`lazyFits` on the cap? the vector loads?).
+  - With fix 1, the drag's order now survives the reply. But "Re-ranking…" still shows for those 4 s.
+- **R2 (api): let the browser preview Stretch.** Send each item's CV and target parts as dot products (e·cv, e·target, plus the subscription's cv/target dots), so `rescore` can blend by Stretch. Then Stretch could re-rank live like the spokes instead of showing a pending ring.
+- **R3 (api or web, small): skip `reloadActivity` after a weights or Stretch save** if the activity summary does not depend on weights. It is a 3 to 4.6 s request on every release. I left it in place, because I can't tell from the client whether the summary reads current scores.
+
+### Not yet measured
+
+Real hardware with a 120 Hz mouse, and a real 300-job account. The `INBOX_N` padding repeats the same 5 jobs, which exercises sorting and rendering but not varied text.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createSampleStore } from "./jobstore";
-import { basisOf, rerankHits, rerankInbox } from "./live";
+import { basisOf, rerankHits, rerankInbox, rerankPool } from "./live";
+import type { InboxItem } from "./jobtypes";
 
 describe("live re-rank (JR-49)", () => {
   it("matches what the api returns after the weights are saved", async () => {
@@ -68,5 +69,46 @@ describe("keepEvidenceOrder (JR-67)", () => {
   it("is a plain re-rank when the api sent no evidence", () => {
     const sent = [{ score: 1 }, { score: 2 }];
     expect(keepEvidenceOrder(sent, sent.map((x) => ({ score: x.score * -1 }))).map((x) => x.score)).toEqual([-1, -2]);
+  });
+});
+
+// Lag trace (.tsf/review/lag.md): the api picks today's list from top and below together (dated postings first, then
+// score, cut at the daily cap) and only then orders it by evidence. Re-ranking each part on its own left jobs that
+// crossed the cut where they were, so the api's reply, ~3.6 s after release, reshuffled the list.
+describe("rerankPool: the api's own split, in the browser", () => {
+  const basis = { ids: ["a"], sub: { bb: 1, bd: [0], dd: [[1]] } };
+  const job = (id: string, eb: number, ed: number, o: { dated?: boolean; evidence?: number } = {}) => ({
+    event_id: id, kind: "job", score: eb, threshold: 0.5, contributions: { base: eb }, ...(o.evidence !== undefined ? { evidence_score: o.evidence } : {}),
+    event: { title: id, url: "", source: "", published_at: o.dated === false ? "" : "2026-12-02T09:00:00Z", company: { name: "Co" } },
+    dots: { eb, ed: [ed] },
+  }) as unknown as InboxItem;
+  const dated = (it: InboxItem) => it.event.published_at !== "";
+
+  it("moves a job across the cut when the drag lifts it past the last of today's list", () => {
+    const top = [job("t1", 0.8, 0), job("t2", 0.7, 0)];
+    const below = [job("b1", 0.6, 1)]; // a lot of "a" in it
+    const same = rerankPool(top, below, basis, {}, dated);
+    expect(same.top.map((x) => x.event_id)).toEqual(["t1", "t2"]);
+    const r = rerankPool(top, below, basis, { a: 0.5 }, dated);
+    expect(r.top.map((x) => x.event_id)).toEqual(["b1", "t1"]);
+    expect(r.below.map((x) => x.event_id)).toEqual(["t2"]);
+  });
+
+  it("keeps dated postings ahead of undated ones, as the api does", () => {
+    const top = [job("d1", 0.5, 0), job("u1", 0.9, 0, { dated: false })];
+    const r = rerankPool(top, [job("d2", 0.4, 0)], basis, { a: 0.1 }, dated);
+    expect(r.top.map((x) => x.event_id)).toEqual(["d1", "d2"]);
+    expect(r.below.map((x) => x.event_id)).toEqual(["u1"]);
+  });
+
+  it("orders today's list by evidence after the cut, so a drag changes who is in it, not the evidence order", () => {
+    const top = [job("t1", 0.8, 0, { evidence: 0.2 }), job("t2", 0.7, 0, { evidence: 0.9 })];
+    const below = [job("b1", 0.6, 1, { evidence: 0.5 })];
+    const r = rerankPool(top, below, basis, { a: 0.5 }, dated);
+    expect(r.top.map((x) => x.event_id)).toEqual(["b1", "t1"]);
+    const r2 = rerankPool(top, below, basis, { a: 0.5 }, dated);
+    expect(r2.top.map((x) => x.event_id)).toEqual(r.top.map((x) => x.event_id));
+    const r3 = rerankPool(top, [], basis, {}, dated);
+    expect(r3.top.map((x) => x.event_id)).toEqual(["t2", "t1"]);
   });
 });
