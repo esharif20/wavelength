@@ -43,6 +43,7 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 		Requirements: c.Requirements, Responsibilities: c.Responsibilities,
 		GuardFlags: c.Flags,
 	}
+	e.RoleType = jobs.RoleType(e.Title, e.Seniority)
 	if p.ClosesAt != nil {
 		e.ClosesAt = jobs.Str(p.ClosesAt.UTC().Format(time.RFC3339))
 	}

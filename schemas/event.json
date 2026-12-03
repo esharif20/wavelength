@@ -18,6 +18,10 @@
       "type": "string",
       "description": "first 16 hex chars of sha256(source + ':' + source_id); jobs: first 16 hex of sha256('job:' + canonical_key)"
     },
+    "role_type": {
+      "enum": ["internship", "placement", "graduate", "junior", "unstated", "experienced"],
+      "description": "jobs only, optional: jobclass.RoleType(title, seniority), set by ingest"
+    },
     "source": {
       "enum": [
         "arxiv",

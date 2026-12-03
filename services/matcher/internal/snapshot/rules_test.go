@@ -11,6 +11,12 @@ func TestRulesAllows(t *testing.T) {
 		attrs map[string]string
 		want  bool
 	}{
+		{"role types, listed", &Rules{RoleTypes: []string{"graduate"}}, map[string]string{"role_type": "graduate"}, true},
+		{"role types, not listed", &Rules{RoleTypes: []string{"graduate"}}, map[string]string{"role_type": "junior"}, false},
+		{"role types, unstated not listed", &Rules{RoleTypes: []string{"graduate"}}, map[string]string{"role_type": "unstated"}, false},
+		{"role types, experienced never listed", &Rules{RoleTypes: []string{"graduate", "junior", "unstated"}}, map[string]string{"role_type": "experienced"}, false},
+		{"role types, untagged event passes", &Rules{RoleTypes: []string{"graduate"}}, map[string]string{"seniority": "junior"}, true},
+		{"role types empty allows all", &Rules{}, map[string]string{"role_type": "internship"}, true},
 		{"no rules never filters", nil, map[string]string{"seniority": "senior", "country": "US", "sponsor": "false"}, true},
 		{"empty rules never filters", &Rules{}, map[string]string{"seniority": "senior", "country": "US"}, true},
 		{"intern max, intern", &Rules{SeniorityMax: "intern"}, map[string]string{"seniority": "intern"}, true},

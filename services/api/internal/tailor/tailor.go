@@ -95,6 +95,40 @@ func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadClose
 	return nil, fmt.Errorf("tailor /cover/stream: HTTP %d", resp.StatusCode)
 }
 
+// CoverCheck runs the claim check over a letter written elsewhere (JR-52).
+func (c *Client) CoverCheck(ctx context.Context, uid, eventID, text string) ([]store.SentenceCheck, error) {
+	body, _ := json.Marshal(map[string]string{"uid": uid, "event_id": eventID, "text": text})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/cover/check", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 200:
+		var out struct {
+			Checks []store.SentenceCheck `json:"checks"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+			return nil, fmt.Errorf("tailor /cover/check: %w", err)
+		}
+		return out.Checks, nil
+	case 404:
+		return nil, ErrNotFound
+	case 429:
+		return nil, ErrBudget
+	case 502, 503:
+		return nil, ErrUnavailable
+	case 400, 422:
+		return nil, fmt.Errorf("%w: the letter is 1 to 8000 characters", ErrInvalid)
+	}
+	return nil, fmt.Errorf("tailor /cover/check: HTTP %d", resp.StatusCode)
+}
+
 func (c *Client) Parse(ctx context.Context, tex string) (Parsed, error) {
 	var out Parsed
 	body, _ := json.Marshal(map[string]string{"tex": tex})

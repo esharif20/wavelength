@@ -4,12 +4,14 @@ import { CoverWriter, type SentenceProps } from "../cover/CoverWriter";
 import { StreamText } from "../stream";
 import { SampleNote } from "../shell/Panel";
 import { useJobs } from "./JobRadar";
+import { CoverHandoff } from "../cover/CoverHandoff";
+import type { JobEvent } from "../../lib/jobtypes";
 
 /**
  * The cover note for a kept job: ui2's CoverWriter, fed by GET /cover/{id}/stream (JR-24). A dial change
  * aborts the open stream and reopens from the sentences already shown; words land as they stream.
  */
-export function CoverNote({ eventId, title }: { eventId: string; title: string }) {
+export function CoverNote({ eventId, title, job }: { eventId: string; title: string; job?: JobEvent }) {
   const { api, sample } = useJobs();
   const [dials, setDials] = useState<Dials>(DEFAULT_DIALS);
   const [source, setSource] = useState<AsyncIterable<CoverEvent> | null>(null);
@@ -42,6 +44,7 @@ export function CoverNote({ eventId, title }: { eventId: string; title: string }
   return (
     <div className="flex flex-col gap-2">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
+      {job && <CoverHandoff api={api} eventId={eventId} job={job} />}
       {!source ? (
         <div className="tailor-bar flex flex-wrap items-center gap-3">
           <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>

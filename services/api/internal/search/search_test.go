@@ -187,12 +187,12 @@ func TestProfilesLoadSteersAndKeepsBullets(t *testing.T) {
 func TestJobFromEvent(t *testing.T) {
 	raw := `{"event_id":"j1","kind":"job","lifecycle":"opened","title":"SRE","url":"u","published_at":"2026-12-01T00:00:00Z",
 "vector":[0.6,0.8],"company":{"id":"monzo","name":"Monzo"},"location":{"country":"GB"},"seniority":"junior","remote":"unknown",
-"sponsor":false,"field":"infra","skills":["Go","Kubernetes"]}`
+"sponsor":false,"field":"infra","role_type":"junior","skills":["Go","Kubernetes"]}`
 	j, ok, err := JobFromEvent([]byte(raw))
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	want := map[string]string{"country": "GB", "seniority": "junior", "sponsor": "false", "field": "infra"}
+	want := map[string]string{"country": "GB", "seniority": "junior", "sponsor": "false", "field": "infra", "role_type": "junior"}
 	if len(j.Attrs) != len(want) || j.Company.Name != "Monzo" || len(j.Vector) != 2 || len(j.Skills) != 2 {
 		t.Fatalf("%+v", j)
 	}
