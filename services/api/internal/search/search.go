@@ -26,6 +26,10 @@ type View struct {
 	Sub        store.Subscription
 	Vector     []float64
 	BulletVecs [][]float64
+	// Base is the unsteered profile vector and Set the curated Concepts
+	// plus the profile's own spokes (JR-49): the dots are taken against them.
+	Base []float64
+	Set  *steer.Set
 }
 
 // Profiles loads Views. Keys mirror core's: subs/{id}/base.f32 and
@@ -60,7 +64,11 @@ func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 	if len(base) != 1 {
 		return View{}, fmt.Errorf("profile base vector: %d rows", len(base))
 	}
-	v := View{Profile: prof, Sub: sub, Vector: p.steer(base[0], sub.Weights)}
+	set := core.ConceptSet(p.Concepts, sub)
+	v := View{Profile: prof, Sub: sub, Base: base[0], Set: set, Vector: base[0]}
+	if set != nil {
+		v.Vector, _ = set.Steer(base[0], sub.Weights)
+	}
 	if v.BulletVecs, err = p.vectors(ctx, "private/"+uid+"/bullets.f32"); err != nil {
 		return View{}, err
 	}
@@ -70,14 +78,6 @@ func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 		v.BulletVecs = nil
 	}
 	return v, nil
-}
-
-func (p *Profiles) steer(base []float64, w map[string]float64) []float64 {
-	if p.Concepts == nil {
-		return base
-	}
-	st, _ := p.Concepts.Steer(base, w)
-	return st
 }
 
 func (p *Profiles) vectors(ctx context.Context, key string) ([][]float64, error) {
@@ -114,6 +114,8 @@ type Result struct {
 	Gap     float64 `json:"gap"`
 	Outcome string  `json:"outcome"`
 	Rule    string  `json:"rule,omitempty"`
+	// Dots let the client re-rank on a drag without a request (JR-49).
+	Dots *steer.EventDots `json:"dots,omitempty"`
 	// Posted is recent, old or unknown against the search window, by the
 	// posting's own date.
 	Posted string `json:"posted,omitempty"`
@@ -184,6 +186,10 @@ type Response struct {
 	Results []Result `json:"results"`
 	Older   []Result `json:"older"`
 	Hidden  int      `json:"hidden"`
+	// SpokeIDs (curated then own) is the order of Dots.BD and every
+	// result's dots.ed; Dots are the query's, before steering.
+	SpokeIDs []string       `json:"spoke_ids,omitempty"`
+	Dots     *steer.SubDots `json:"dots,omitempty"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -198,14 +204,16 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	if q.Days < 1 || q.Days > RecentDays {
 		return Response{}, &core.Error{Code: "invalid", Message: fmt.Sprintf("days must be 1..%d", RecentDays)}
 	}
-	if s.Concepts != nil {
-		if err := s.Concepts.Validate(q.Weights); err != nil {
-			return Response{}, &core.Error{Code: "invalid", Message: err.Error()}
-		}
-	}
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
 		return Response{}, err
+	}
+	// Own spokes are valid weights for this owner's searches too.
+	set := core.ConceptSet(s.Concepts, v.Sub)
+	if set != nil {
+		if err := set.Validate(q.Weights); err != nil {
+			return Response{}, &core.Error{Code: "invalid", Message: err.Error()}
+		}
 	}
 	vs, err := s.Embed.Embed(ctx, []string{q.Text})
 	if err != nil {
@@ -214,9 +222,9 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	if len(vs) != 1 {
 		return Response{}, fmt.Errorf("embed: %d vectors", len(vs))
 	}
-	qv := vs[0]
-	if s.Concepts != nil {
-		qv, _ = s.Concepts.Steer(qv, q.Weights)
+	base, qv := vs[0], vs[0]
+	if set != nil {
+		qv, _ = set.Steer(base, q.Weights)
 	}
 	// A job arrives after it is posted, so RecentDays of arrivals hold every
 	// posting in any window plus the older open ones to fold.
@@ -243,10 +251,23 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		rules = &r
 	}
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}}
+	vecs := map[string][]float64{}
+	if set != nil {
+		res.SpokeIDs = set.IDs()
+		d := set.SubDots(base)
+		res.Dots = &d
+		for _, j := range jobs {
+			vecs[j.EventID] = j.Vector
+		}
+	}
 	for _, r := range Rank(jobs, qv, v.Sub.Threshold, rules) {
 		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 			res.Hidden++
 			continue
+		}
+		if e := vecs[r.EventID]; len(e) == len(base) {
+			d := set.EventDots(e, base)
+			r.Dots = &d
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
 			res.Older = append(res.Older, r)
