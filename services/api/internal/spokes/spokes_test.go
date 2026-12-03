@@ -40,6 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{e: e, a: &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}}
 	f.ps = &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.JobConcepts()}
 	f.sp = &spokes.Service{Core: e.Core, Profiles: f.ps, Archive: f.a, Embed: e.Embed}
+	e.Core.Verdicts = f.sp.Verdicts // as main wires it
 	f.srch = &search.Service{Profiles: f.ps, Archive: f.a, Embed: e.Embed, Concepts: testutil.JobConcepts()}
 	v, err := f.ps.Load(ctx, "alice")
 	if err != nil {

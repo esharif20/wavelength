@@ -340,6 +340,9 @@ func main() {
 			ingestURL := env("INGEST_URL", "http://ingest:8003")
 			trigger = activity.HTTPTrigger(client(ctx, ingestURL, 15*time.Minute), ingestURL)
 		}
+		spokesSvc := &spokes.Service{Core: svc, Profiles: profiles, Archive: archive, Embed: svc.Embed, Hide: hide}
+		// The inbox re-judges listed deliveries with the one verdict.
+		svc.Verdicts = spokesSvc.Verdicts
 		jobs := &httpapi.JobsRoutes{
 			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch, Hide: hide},
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
@@ -347,7 +350,7 @@ func main() {
 			Archive:  archive,
 			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
 			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now, Hide: hide},
-			Spokes:   &spokes.Service{Core: svc, Profiles: profiles, Archive: archive, Embed: svc.Embed},
+			Spokes:   spokesSvc,
 		}
 		// The fill runs as its own push request (POST /push/fill), so the
 		// upload replies at once; the inbox polls until the picks land.
