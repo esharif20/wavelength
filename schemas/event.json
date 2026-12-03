@@ -114,7 +114,9 @@
     "kind": {
       "enum": [
         "research",
-        "job"
+        "job",
+        "signal",
+        "hiring_soon"
       ],
       "default": "research"
     },
@@ -287,6 +289,83 @@
         "type": "string"
       },
       "description": "canonical skill names from radars/skills/tech.json (JR-19)"
+    },
+    "signal": {
+      "type": "object",
+      "required": [
+        "type",
+        "source",
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "funding",
+            "launch",
+            "first_eng_post",
+            "github_spike"
+          ]
+        },
+        "source": {
+          "enum": [
+            "companies_house",
+            "yc",
+            "sifted",
+            "uktn",
+            "github",
+            "ingest"
+          ]
+        },
+        "evidence_url": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "kind=signal only (JR-22)"
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "source",
+          "at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "funding",
+              "launch",
+              "first_eng_post",
+              "github_spike"
+            ]
+          },
+          "source": {
+            "enum": [
+              "companies_house",
+              "yc",
+              "sifted",
+              "uktn",
+              "github",
+              "ingest"
+            ]
+          },
+          "evidence_url": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "description": "kind=hiring_soon only: the 2+ distinct signals in the window (JR-22)"
     }
   }
 }
