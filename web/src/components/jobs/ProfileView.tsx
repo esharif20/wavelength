@@ -11,6 +11,7 @@ import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
+import { AboutYou } from "./AboutYou";
 import { Connections } from "./Connections";
 import { CaptureBookmarklet } from "../capture/CaptureBookmarklet";
 import { LoopsPanel } from "../loops/LoopsPanel";
@@ -50,7 +51,7 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><div className="px-4 pb-4"><AboutYou /></div><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
   );

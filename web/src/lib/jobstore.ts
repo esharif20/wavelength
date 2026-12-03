@@ -4,6 +4,8 @@ import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
 import type { JobsApi } from "./jobsapi";
+import { assess, statedFor } from "./eligibility";
+import { NO_FACTS, type Facts } from "./jobtypes";
 import type { OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
@@ -109,6 +111,8 @@ export function createSampleStore(): JobsApi {
   let kit = { prompt: "", example: "", doc_template: "" };
   let profile: Profile | null = clone(SAMPLE_PROFILE);
   let tex = SAMPLE_TEX;
+  let facts: Facts = { ...NO_FACTS };
+  const elig = (title: string) => assess(statedFor(title), facts);
   // The calibrated bar is 0.69; the sample is scored against it like real data.
   const BAR = 0.69;
   profile.threshold = BAR;
@@ -203,8 +207,11 @@ export function createSampleStore(): JobsApi {
       if (profile) { const w = { ...profile.weights }; delete w[id]; profile = { ...profile, weights: w }; rescore(w); }
       return delay(undefined);
     },
+    async getFacts() { need(); return delay(clone(facts)); },
+    async putFacts(f) { need(); facts = clone({ ...NO_FACTS, ...f }); return delay(clone(facts)); },
     async deleteProfile() {
       profile = null;
+      facts = { ...NO_FACTS };
       jobs = jobs.map((j) => ({ ...j, application: null }));
       for (const k of Object.keys(tailorings)) delete tailorings[k];
       return delay(undefined, 300);
@@ -227,7 +234,7 @@ export function createSampleStore(): JobsApi {
         // The sample ranks by score alone, so it sends the bullets but no evidence_score to order by.
         return { evidence: sc };
       };
-      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
+      const dots = (j: InboxItem): InboxItem => ({ ...j, eligibility: elig(j.event.title), dots: dotsOf(j), ...evidenceOf(j), ...(matchOf(j) ? { matched_spoke: matchOf(j) } : {}) });
       return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {
@@ -364,6 +371,7 @@ export function createSampleStore(): JobsApi {
         event_id, title: e.title, company: e.company ?? { id: "", name: "" }, url: e.url, published_at: e.published_at, source: e.source, skills: e.skills,
         score: r4(score), bar: p.threshold, gap: r4(score - p.threshold),
         // Rules first, as in the matcher: a removed job shows its score but is never above the bar.
+        eligibility: elig(e.title),
         outcome: e.lifecycle === "closed" ? "closed" : rule ? "removed" : score >= p.threshold ? "above_bar" : "below_bar", ...(rule ? { rule } : {}),
       });
       const scored: SearchHit[] = [];

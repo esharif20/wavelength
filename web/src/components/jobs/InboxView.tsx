@@ -21,6 +21,7 @@ import { useScrollCue } from "../../lib/scrollcue";
 import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
+import { BandBadge } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
@@ -408,6 +409,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
           <MatchBadge score={it.score} bar={it.threshold} />
+          <BandBadge e={it.eligibility} />
           <RoleBadge title={it.event.title} seniority={it.event.seniority} />
           <SourceMark source={it.event.source} compact />
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
