@@ -1,4 +1,4 @@
-import { NO_FACTS, type Facts } from "./jobtypes";
+import { NO_FACTS, type EmailAccount, type EmailAccounts, type Facts } from "./jobtypes";
 import type { ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
@@ -69,6 +69,13 @@ export interface JobsApi {
   deleteCalendarToken(): Promise<void>;
   /** JR-34: a new token for the Gmail script that forwards LinkedIn alerts (rotates any old one). */
   emailIngestToken(): Promise<{ token: string }>;
+  /** JR-70: up to `max` labelled Gmail accounts, each with its own token (shown once), one of them the calendar writer. */
+  emailAccounts(): Promise<EmailAccounts>;
+  addEmailAccount(label: string): Promise<{ account: EmailAccount; token: string }>;
+  editEmailAccount(id: string, b: { label?: string; calendar?: boolean }): Promise<EmailAccount>;
+  deleteEmailAccount(id: string): Promise<void>;
+  rotateEmailAccountToken(id: string): Promise<{ token: string }>;
+  resetDryRun(id: string): Promise<void>;
   /** JR-34: turn LinkedIn alert ingest off. */
   deleteEmailIngestToken(): Promise<void>;
   /** The api's base URL, for links a calendar app subscribes to. */
@@ -172,6 +179,12 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
     emailIngestToken: () => call("POST", "/email-ingest/token"),
+    emailAccounts: () => call<EmailAccounts>("GET", "/email-ingest/accounts").then((r) => ({ max: r.max ?? 3, accounts: (r.accounts ?? []).map((x) => ({ ...x, last_received_at: x.last_received_at ?? null, dry_run: x.dry_run ? { ...x.dry_run, by_label: x.dry_run.by_label ?? {} } : null })) })),
+    addEmailAccount: (label) => call("POST", "/email-ingest/accounts", { label }),
+    editEmailAccount: (id, b) => call("PATCH", `/email-ingest/accounts/${enc(id)}`, b),
+    deleteEmailAccount: (id) => call("DELETE", `/email-ingest/accounts/${enc(id)}`),
+    rotateEmailAccountToken: (id) => call("POST", `/email-ingest/accounts/${enc(id)}/token`),
+    resetDryRun: (id) => call("DELETE", `/email-ingest/accounts/${enc(id)}/dry-run`),
     deleteEmailIngestToken: () => call("DELETE", "/email-ingest/token"),
     whatIf: (skills) => call<WhatIfResult>("POST", "/whatif", { skills }).then((r) => ({ ...r, skills: list(r.skills) })),
     taste: () => call<TasteResult>("GET", "/taste").then(normTaste),

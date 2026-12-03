@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { GmailAccounts } from "./GmailAccounts";
 import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
 import { useJobs } from "./JobRadar";
 
@@ -12,18 +13,22 @@ type Status = { text: string; on: boolean | null };
  */
 export function Connections({ calendar }: { calendar: ReactNode }) {
   const { api, profile } = useJobs();
-  const [open, setOpen] = useState<"linkedin" | "calendar" | "docs" | null>(null);
+  const [open, setOpen] = useState<"gmail" | "linkedin" | "calendar" | "docs" | null>(null);
   const [received, setReceived] = useState<number | null>(null);
   const [doc, setDoc] = useState<string | null>(null);
+  const [accts, setAccts] = useState<unknown[] | null>(null);
   useEffect(() => {
     let off = false;
     api.inbox().then((i) => { if (!off) setReceived(((i as { from_linkedin?: { items?: unknown[] } }).from_linkedin?.items ?? []).length); }, () => { if (!off) setReceived(0); });
+    api.emailAccounts().then((a) => { if (!off) setAccts(a.accounts); }, () => { if (!off) setAccts([]); });
     api.coverKit().then((k) => { if (!off) setDoc(k.doc_template ?? ""); }, () => { if (!off) setDoc(""); });
     return () => { off = true; };
   }, [api]);
   const p = profile.state === "ready" ? profile.data : null;
   const cal = { active: !!p?.calendar_active, last: p?.last_fetched_at ? ago(p.last_fetched_at) : "" };
-  const rows: { id: "linkedin" | "calendar" | "docs"; name: string; what: string; status: Status; button: string }[] = [
+  const rows: { id: "gmail" | "linkedin" | "calendar" | "docs"; name: string; what: string; status: Status; button: string }[] = [
+    { id: "gmail", name: "Gmail accounts", what: "Recruiting mail (applications, assessments, interviews) from up to three Gmail accounts.",
+      status: accts === null ? { text: "checking…", on: null } : accts.length ? { text: `${accts.length} ${accts.length === 1 ? "account" : "accounts"}`, on: true } : { text: "none yet", on: false }, button: "Set up Gmail accounts" },
     { id: "linkedin", name: "LinkedIn alerts", what: "A small Gmail script forwards your LinkedIn job alerts here.",
       status: received === null ? { text: "checking…", on: null } : received > 0 ? { text: `active: ${received} ${received === 1 ? "job" : "jobs"} received`, on: true } : { text: "nothing received yet", on: false }, button: "Set up the Gmail script" },
     { id: "calendar", name: "Calendar feed", what: "Closing dates and interviews in your calendar app.",
@@ -43,6 +48,7 @@ export function Connections({ calendar }: { calendar: ReactNode }) {
             </div>
             <p className="t-meta m-0">{r.what}</p>
             <button type="button" className="btn ghost t-tab self-start" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.button}</button>
+            {open === r.id && r.id === "gmail" && <GmailAccounts />}
             {open === r.id && r.id === "linkedin" && <LinkedInAlerts />}
             {open === r.id && r.id === "calendar" && calendar}
             {open === r.id && r.id === "docs" && <DocTemplate current={doc ?? ""} onSaved={setDoc} />}

@@ -267,6 +267,11 @@ export interface Facts {
 }
 export const NO_FACTS: Facts = { degree_level: "", degree_subject: "", degree_class: "", grad_year: 0, right_to_work: null, needs_sponsorship: null, nationalities: null, clearances: null, languages: null, years_experience: null };
 
+/** JR-70: one Gmail account's script. The token is shown once, when the account is made or its token rotated. */
+export interface MailCounts { received: number; by_rules: number; needs_model: number; by_label: Record<string, number>; since?: string; latest_at?: string }
+export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; calendar: boolean; dry_run?: MailCounts | null }
+export interface EmailAccounts { accounts: EmailAccount[]; max: number }
+
 /** JR-59. `reason` is why a job is hidden (avoid, interest, eligibility, or a rule name); `pay_stated` false reads "pay not stated". */
 export interface Verdict { show?: boolean; reason?: string; avoided?: string; eligibility?: Eligibility; learn?: string[]; pay_stated?: boolean }
 export interface Pay { min?: number; max?: number; currency?: string; period?: "year" | "month" | "week" | "day" | "hour" }
