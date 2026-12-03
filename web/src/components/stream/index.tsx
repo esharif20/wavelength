@@ -75,7 +75,8 @@ export function DiffText({ text, prev, mark, className }: { text: string; prev?:
         if (!p.trim()) return <Fragment key={i}>{p}</Fragment>;
         w++;
         const body = mark ? mark(p, w) : p;
-        return <span key={i} className={!reduce && changed?.[w] ? "land" : undefined}>{body}</span>;
+        // Reduced motion keeps a still mark, so a swap still says which words changed.
+        return <span key={i} className={changed?.[w] ? (reduce ? "landed" : "land") : undefined}>{body}</span>;
       })}
     </span>
   );
