@@ -160,6 +160,8 @@ describe("Job workbench", () => {
     // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
     expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
     expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
+    // JR-67: the three CV bullets that back the job.
+    expect(within(whyPanel).getByRole("list", { name: "Your strongest evidence" }).children).toHaveLength(3);
     await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
     const sum = await within(whyPanel).findByLabelText(/^Score \d/);
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
@@ -241,6 +243,8 @@ describe("Job workbench", () => {
 
   it("logs every job event with its outcome: delivered, below the bar by a gap, or removed by a rule", async () => {
     await at("#/jobs");
+    // JR-65: the dock opens on today's radar; the raw log and the trip views are behind "Engineering view".
+    await userEvent.setup().click(await screen.findByRole("radio", { name: "Engineering view" }));
     const logEl = await screen.findByRole("log", { name: "Event log" });
     await waitFor(() => expect(within(logEl).getAllByText(/removed: too senior/).length).toBeGreaterThan(0));
     expect(within(logEl).getAllByText(/below bar by 0\.\d\d/).length).toBeGreaterThan(0);
@@ -253,6 +257,23 @@ describe("Job workbench", () => {
     await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
+  });
+
+  it("JR-65: today's radar says what happened in plain words, lists the jobs behind a removal reason, and tells the job's story", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const funnel = await screen.findByRole("list", { name: "Funnel" });
+    await waitFor(() => expect(within(funnel).getByText("Scanned").previousSibling).not.toHaveTextContent(/^0$/));
+    for (const w of ["Scanned", "Passed your rules", "Above your bar", "Picked"]) expect(within(funnel).getByText(w)).toBeInTheDocument();
+    const chips = within(screen.getByRole("group", { name: "Removed because" })).getAllByRole("button");
+    expect(chips[0]).toHaveTextContent(/^\d+ \S/);
+    await u.click(chips[0]);
+    expect(screen.getByRole("list", { name: /^Jobs removed: / }).children.length).toBeGreaterThan(0);
+    // JR-69: "Show anyway" labels the removal as wrong.
+    await u.click(screen.getAllByRole("button", { name: "Show anyway" })[0]);
+    expect(await screen.findByText(/Noted: this kind of job will be shown/)).toBeInTheDocument();
+    await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
+    expect(await screen.findByTestId("human-timeline")).toHaveTextContent(/^Posted \d\d:\d\d on .+ → reached you \d\d:\d\d \(/);
   });
 
   it("links Add a job to the one-box capture page", async () => {
@@ -617,7 +638,7 @@ describe("Notify me (JR-32b)", () => {
 describe("Calendar feed (JR-27)", () => {
   it("makes a private https and webcal link, rotates it, and turns it off", async () => {
     await at("#/profile");
-    await openMore();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Set up the calendar link" }));
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Make a calendar link" }));
     const input = await screen.findByLabelText("Calendar link");

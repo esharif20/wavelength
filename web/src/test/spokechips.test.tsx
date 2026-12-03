@@ -31,6 +31,25 @@ describe("SpokeChips (JR-58: interests are own spokes)", () => {
   });
 });
 
+describe("SpokeChips suggestions and one-word warning", () => {
+  it("offers the five starting phrases as one tap while there are none, and warns on one word", async () => {
+    const onAdd = vi.fn(async () => {});
+    render(<SpokeChips own={[]} preview={async () => ({ count: 0, titles: [] })} onAdd={onAdd} onRemove={async () => {}} />);
+    const u = userEvent.setup();
+    expect(screen.getAllByRole("button").filter((b) => b.closest("[aria-label=Suggested]"))).toHaveLength(5);
+    await u.click(screen.getByRole("button", { name: "compiler engineer" }));
+    expect(onAdd).toHaveBeenCalledWith("compiler engineer");
+    await u.type(screen.getByRole("textbox", { name: "Add an interest" }), "robotics");
+    expect(screen.getByRole("note")).toHaveTextContent("One word matches loosely, try 2 to 4 words.");
+    await u.type(screen.getByRole("textbox", { name: "Add an interest" }), " software");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+  it("hides Suggested once there is a phrase", () => {
+    render(<SpokeChips own={[spoke("robotics")]} preview={async () => ({ count: 0, titles: [] })} onAdd={async () => {}} onRemove={async () => {}} />);
+    expect(screen.queryByRole("group", { name: "Suggested" })).toBeNull();
+  });
+});
+
 describe("phrases on the radar and in the sample store", () => {
   it("puts phrases first and folds the fixed dials away from three phrases up until Fine-tune", () => {
     const own = ["a1", "b2", "c3"].map(spoke);
@@ -46,7 +65,7 @@ describe("phrases on the radar and in the sample store", () => {
     expect(pv.titles.length).toBeLessThanOrEqual(3);
     await s.addSpoke("platform engineer");
     const i = await s.inbox();
-    expect([...i.top, ...i.below.items].some((x) => x.matched_interest === "platform engineer")).toBe(true);
+    expect([...i.top, ...i.below.items].some((x) => x.matched_spoke?.startsWith("own:platform"))).toBe(true);
     for (let k = 0; k < 7; k++) await s.addSpoke(`phrase ${k}`);
     await expect(s.addSpoke("one too many")).rejects.toThrow(/up to 8/i);
   });

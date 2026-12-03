@@ -34,13 +34,15 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const max = Math.max(0.05, ...parts.map(([, v]) => Math.abs(v)));
   const own = profile?.own_spokes ?? [];
   const topOwn = own.map((s) => [s, it?.contributions[s.id] ?? 0] as const).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0]?.[0].label;
-  const matched = it?.matched_interest ?? topOwn;
+  const matched = own.find((s) => s.id === it?.matched_spoke)?.label ?? it?.matched_interest ?? topOwn;
   // The requirement lines nearest the phrase, by shared words (the api sends no per-line distance yet).
   const nearest = (() => {
     if (!matched) return [] as string[];
     const ws = matched.toLowerCase().split(/\s+/).filter((x) => x.length > 2).map((x) => x.replace(/(ing|ers|er|s)$/, ""));
     return (it?.event.requirements ?? []).filter((r) => ws.some((x) => r.toLowerCase().includes(x))).slice(0, 2);
   })();
+  // JR-67: the three CV bullets that back this job (bullet ids mapped to the profile's text), strongest first.
+  const evidence = (it?.evidence ?? []).slice(0, 3).map((e) => profile?.bullets.find((b) => b.id === e.bullet_id)?.text).filter((t): t is string => !!t);
   const state = it?.application?.state;
   const kept = state && state !== "new" && state !== "skipped";
   const pct = Math.round(stretch * 100);
@@ -65,6 +67,14 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                     {nearest.map((r) => <li key={r} className="t-meta bg-match-tint px-2 py-1" style={{ boxShadow: "inset 3px 0 0 var(--match)" }}>{r}</li>)}
                   </ul>
                 )}
+              </div>
+            )}
+            {evidence.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <span className="t-label">Your strongest evidence</span>
+                <ol className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Your strongest evidence">
+                  {evidence.map((t) => <li key={t} className="t-meta">{t}</li>)}
+                </ol>
               </div>
             )}
             <button type="button" className="linkbtn t-meta self-start" aria-expanded={maths} onClick={() => setMaths((v) => !v)}>{maths ? "Hide the maths" : "Show the maths"}</button>
