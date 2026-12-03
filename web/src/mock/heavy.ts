@@ -43,7 +43,13 @@ export function heavyJobs() {
 /** Fills the store's profile once it exists. */
 export async function heavyProfile(api: JobsApi) {
   await api.uploadCv(tex(27)); // the first \item sits outside the parsed list, so 27 lines give 26 bullets
-  await api.patchProfile({ target_role: "Senior machine learning platform engineer, distributed training" });
-  for (const s of ["robotics software", "compilers", "data platforms"]) await api.addSpoke(s).catch(() => {});
+  // The aim is interest phrases with weights (target_role is no longer used).
+  const w: Record<string, number> = {};
+  for (const [s, x] of [["robotics software", 0.35], ["compilers", 0.25], ["data platforms", 0.15]] as const) {
+    const r = await api.addSpoke(s).catch(() => null);
+    if (r) w[r.spoke.id] = x;
+  }
+  const cur = await api.getProfile();
+  await api.patchProfile({ weights: { ...cur.weights, ...w }, stretch: 0.3 });
   await api.putLearn(["Rust", "CUDA", "Ray", "eBPF"]).catch(() => {});
 }

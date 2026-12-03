@@ -69,8 +69,11 @@ await page.route(/\/inbox(\?|$)/, async (route) => {
   }
   await route.fulfill({ response: res, json: body });
 });
-await page.goto(sample ? `${site}/mock.html?as=owner&theme=light#/jobs` : site + "/#/jobs");
-await page.waitForSelector('[aria-label="Concept weights"] [role="slider"]', { timeout: 30000 });
+// HEAVY=1 (sample only): the dense fictional profile and jobs (src/mock/heavy.ts).
+const heavy = sample && process.env.HEAVY === "1";
+await page.goto(sample ? `${site}/mock.html?as=owner&theme=light${heavy ? "&heavy=1" : ""}#/jobs` : site + "/#/jobs");
+// The inbox, not the radar: the stage may open on another tab (the heavy sample opens on Tailor); each step picks its tab.
+await page.waitForSelector("button.delivery-row", { timeout: 30000 });
 await page.waitForTimeout(2500);
 // The first-visit tour covers the page: skip it if it shows.
 for (let i = 0; i < 3 && await page.locator(".tour-root").count(); i++) {
@@ -202,6 +205,36 @@ res.why = (await page.locator(whySel).count()) ? await drag("why-spider", whySel
 res.stretch = (await page.locator("#job-stretch-label ~ .dial-track").count())
   ? await drag("stretch", "#job-stretch-label ~ .dial-track", (f) => [-60 + f * 160, 0], '[role="slider"][aria-labelledby="job-stretch-label"]')
   : { skipped: "no Stretch dial" };
+// 4. The aim box (Profile): type a sentence key by key, propose, then press a tier on the first chip. Frames are
+// timed from the first key to 1.5 s after the tier press; the proposals render inside that window.
+async function measure(name, act) {
+  await page.evaluate(() => { window.__lag.frames.length = 0; window.__lag.loaf.length = 0; });
+  const t0 = await page.evaluate(() => performance.now());
+  await browser.startTracing(page, { path: `${out}/${name}.json`, categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "v8.execute"] });
+  await act();
+  await page.waitForTimeout(1500);
+  await browser.stopTracing();
+  const t1 = await page.evaluate(() => performance.now());
+  const lag = await page.evaluate(() => ({ frames: window.__lag.frames.slice(), loaf: window.__lag.loaf.slice() }));
+  const f = lag.frames.filter((t) => t >= t0 && t <= t1), d = f.slice(1).map((t, i) => t - f[i]);
+  const s = [...d].sort((a, b) => a - b), q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0;
+  return { name, frames: d.length, p50: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), max: +(s.at(-1) ?? 0).toFixed(1), over16_7: d.filter((x) => x > 16.7).length,
+    loaf: lag.loaf.filter((e) => e.start >= t0 && e.start < t1).map(trim) };
+}
+await page.goto(sample ? `${site}/mock.html?as=owner&theme=light${heavy ? "&heavy=1" : ""}#/profile` : site + "/#/profile");
+await page.waitForTimeout(2500);
+for (let i = 0; i < 3 && await page.locator(".tour-root").count(); i++) {
+  await page.locator(".tour-root").getByRole("button", { name: "Skip" }).click().catch(() => page.keyboard.press("Escape"));
+}
+const aimBox = page.getByRole("textbox", { name: "What are you open to?" });
+res.aim = (await aimBox.count()) ? await measure("aim", async () => {
+  await aimBox.scrollIntoViewIfNeeded();
+  await aimBox.click();
+  await page.keyboard.type("mainly AI engineering, open to FDE and data systems, maybe low-level, grad roles", { delay: 30 });
+  await page.getByRole("button", { name: "Propose" }).click();
+  await page.getByRole("list", { name: "Proposed interests" }).waitFor({ timeout: 8000 });
+  await page.getByRole("list", { name: "Proposed interests" }).getByRole("button", { name: "Primary" }).first().click();
+}) : { skipped: "no aim box" };
 writeFileSync(`${out}/summary.json`, JSON.stringify(res, null, 2));
 console.log(JSON.stringify(res, null, 2));
 await page.unrouteAll({ behavior: "ignoreErrors" });

@@ -31,22 +31,15 @@ describe("SpokeChips (JR-58: interests are own spokes)", () => {
   });
 });
 
-describe("SpokeChips suggestions and one-word warning", () => {
-  it("offers the five starting phrases as one tap while there are none, and warns on one word", async () => {
-    const onAdd = vi.fn(async () => {});
-    render(<SpokeChips own={[]} preview={async () => ({ count: 0, titles: [] })} onAdd={onAdd} onRemove={async () => {}} />);
+describe("SpokeChips: nothing preset, one-word warning", () => {
+  it("offers no preset phrases and warns on one word", async () => {
+    render(<SpokeChips own={[]} preview={async () => ({ count: 0, titles: [] })} onAdd={async () => {}} onRemove={async () => {}} />);
     const u = userEvent.setup();
-    expect(screen.getAllByRole("button").filter((b) => b.closest("[aria-label=Suggested]"))).toHaveLength(5);
-    await u.click(screen.getByRole("button", { name: "compiler engineer" }));
-    expect(onAdd).toHaveBeenCalledWith("compiler engineer");
+    expect(screen.queryByRole("group", { name: "Suggested" })).toBeNull();
     await u.type(screen.getByRole("textbox", { name: "Add an interest" }), "robotics");
     expect(screen.getByRole("note")).toHaveTextContent("One word matches loosely, try 2 to 4 words.");
     await u.type(screen.getByRole("textbox", { name: "Add an interest" }), " software");
     expect(screen.queryByRole("note")).toBeNull();
-  });
-  it("hides Suggested once there is a phrase", () => {
-    render(<SpokeChips own={[spoke("robotics")]} preview={async () => ({ count: 0, titles: [] })} onAdd={async () => {}} onRemove={async () => {}} />);
-    expect(screen.queryByRole("group", { name: "Suggested" })).toBeNull();
   });
 });
 

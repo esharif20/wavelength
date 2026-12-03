@@ -7,10 +7,11 @@ import type { JobsApi } from "./jobsapi";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type Facts } from "./jobtypes";
-import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
+import { TIERS, parseAim } from "./aim";
 import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
 import { SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS, SAMPLE_TEX, hoursAgo } from "./jobsample";
@@ -181,6 +182,12 @@ export function createSampleStore(): JobsApi {
   // Connections B in sample mode: a fake client id makes lib/gis answer without Google.
   let google: GoogleConnection[] = [];
   const labels: { eventId: string; verdict: string }[] = [];
+  // A phrase "matches" the sample jobs whose title or requirements carry every word of it (loosely stemmed).
+  const samplePreview = (label: string) => {
+    const words = label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, ""));
+    const hit = words.length ? jobs.filter((j) => { const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : [];
+    return { count: hit.length, titles: hit.slice(0, 3).map((j) => j.event.title) };
+  };
   const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own), avoid: clone(avoid), learn: [...learn], calendar_active: calendarOn, ...(calendarOn ? { last_fetched_at: new Date(Date.now() - 2 * 3600e3).toISOString() } : {}) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
@@ -208,22 +215,36 @@ export function createSampleStore(): JobsApi {
       if (b.weights) rescore(next.weights);
       return delay({ profile: clone(live(next)), index_version: 2 });
     },
-    async addSpoke(label) {
+    async proposeAim(text) {
+      const p = need();
+      if (text.length > 500) throw new ApiRequestError(400, "invalid", "at most 500 characters");
+      const parsed = parseAim(text);
+      const have = new Set(own.map((s) => s.label.toLowerCase()));
+      let room = 8 - own.length;
+      const chips: AimChip[] = [];
+      for (const c of parsed.chips) {
+        const exists = have.has(c.label.toLowerCase());
+        const chip: AimChip = { ...c, weight: TIERS.find((t) => t.id === c.tier)!.weight, preview: samplePreview(c.text), ...(exists ? { exists } : {}) };
+        if (!exists && room-- <= 0) chip.blocked = "Remove one to add this";
+        chips.push(chip);
+      }
+      const allowed = p.rules?.role_types ?? [];
+      return delay({ chips, role_types: parsed.role_types.map((t) => ({ type: t, on: allowed.includes(t as never) })), notes: parsed.notes }, 200);
+    },
+    async addSpoke(label, text) {
       need();
       const l = label.trim();
       if (l.length < 2 || l.length > 40) throw new ApiRequestError(400, "bad_label", "A spoke's name is 2 to 40 characters.");
       if (own.length >= 8) throw new ApiRequestError(409, "too_many_spokes", "You can have up to 8 phrases.");
       // The api embeds the phrase against the profile's top results; here a spoke gets made-up affinities per job.
-      const spoke: OwnSpoke = { id: `own:${l.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, label: l, created_at: new Date().toISOString() };
+      const spoke: OwnSpoke = { id: `own:${l.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, label: l, created_at: new Date().toISOString(), ...(text && text !== l ? { text } : {}) };
       own = [...own, spoke];
       for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; a[spoke.id] ??= (((seed(j.event_id + spoke.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
       return delay({ spoke: clone(spoke), dots: subDots() });
     },
     async previewSpoke(label) {
       need();
-      const words = label.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/(ing|ers|er|s)$/, ""));
-      const hit = words.length ? jobs.filter((j) => { const hay = `${j.event.title} ${(j.event.requirements ?? []).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : [];
-      return delay({ count: hit.length, titles: hit.slice(0, 3).map((j) => j.event.title) }, 150);
+      return delay(samplePreview(label), 150);
     },
     async addAvoid(label) {
       need();

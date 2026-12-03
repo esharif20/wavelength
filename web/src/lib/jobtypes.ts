@@ -13,7 +13,7 @@ export interface Bullet { id: string; section: string; text: string }
 export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean; fields?: string[]; role_types?: RoleType[] }
 
 /** JR-49: an own spoke; ids look like "own:<slug>". */
-export interface OwnSpoke { id: string; label: string; created_at: string }
+export interface OwnSpoke { id: string; label: string; created_at: string; /** What was embedded when it differs from the label (FDE -> forward deployed engineer). */ text?: string }
 
 /** JR-41: counts from replaying the last 7 days of open jobs through the rules and the bar. */
 export interface FillStats { open: number; passed_rules: number; above_bar: number; picked: number }
@@ -99,6 +99,12 @@ export interface Application {
 /** Delivery + {application state}. Contributions gain "cv" and "target" (the base split by Stretch). */
 /** JR-58: the live preview of a typed phrase: how many jobs it would match and the top three titles. */
 export interface SpokePreview { count: number; titles: string[] }
+/** POST /profile/aim/propose: a sentence read into proposed interests and role types. Nothing is saved by it. */
+export interface AimChip {
+  label: string; text: string; tier: "primary" | "open" | "maybe"; weight: number; preview: SpokePreview;
+  expansion?: { label: string; text: string; preview: SpokePreview }; exists?: boolean; blocked?: string;
+}
+export interface AimProposal { chips: AimChip[]; role_types: { type: string; on: boolean }[]; notes: string[] }
 
 export interface InboxItem extends Omit<Delivery, "event"> {
   /** "hiring_soon" (JR-22): no score; a watched company whose signals line up. */

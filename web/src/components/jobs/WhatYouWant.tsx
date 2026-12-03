@@ -6,6 +6,7 @@ import { RoleChips } from "./RoleChips";
 import { SpokeChips } from "./SpokeChips";
 import { useJobs } from "./JobRadar";
 import { NEW_SPOKE_WEIGHT } from "./InboxView";
+import { AimBox } from "./AimBox";
 
 /** A short list of phrases the owner types: one chip each, an input to add, an error line. */
 function Phrases({ label, noun, items, max, placeholder, hint, onAdd, onRemove }: {
@@ -57,8 +58,21 @@ export function WhatYouWant() {
   return (
     <section aria-labelledby="want-title" className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 id="want-title" className="t-label m-0">What you want<Help label="What you want">Interests pull jobs up. Avoid phrases fold matching jobs away, counted, never deleted. Skills to learn add a note to jobs that use them.</Help></h3>
+        <h3 id="want-title" className="t-label m-0">What you want<Help label="What you want">Say what you are open to and confirm the proposed interests; each pulls matching jobs up by its weight. Avoid phrases fold matching jobs away, counted, never deleted. Skills to learn add a note to jobs that use them.</Help></h3>
       </div>
+      <AimBox propose={(t) => api.proposeAim(t)} allowed={p.rules?.role_types ?? []}
+        onAdd={async (label, text, weight) => {
+          const { spoke } = await api.addSpoke(label, text === label ? undefined : text);
+          // Read the weights fresh: several chips may be added one after another.
+          const cur = await api.getProfile();
+          const r = await api.patchProfile({ weights: { ...cur.weights, [spoke.id]: weight } }); setProfile(r.profile);
+        }}
+        onAllowRole={async (t) => {
+          const cur = await api.getProfile();
+          const types = cur.rules?.role_types ?? [];
+          if (types.length === 0 || types.includes(t as never)) return;
+          const r = await api.patchProfile({ rules: { ...cur.rules, role_types: [...types, t as never] } }); setProfile(r.profile);
+        }} />
       <RoleChips label="Role types" value={p.rules?.role_types ?? []} onChange={(v) => void api.patchProfile({ rules: { ...p.rules, role_types: v } }).then((r) => setProfile(r.profile))} />
       <SpokeChips own={p.own_spokes ?? []} preview={(l) => api.previewSpoke(l)}
         onAdd={async (label) => { const { spoke } = await api.addSpoke(label); const r = await api.patchProfile({ weights: { ...p.weights, [spoke.id]: NEW_SPOKE_WEIGHT } }); setProfile(r.profile); }}
