@@ -88,7 +88,7 @@ def parse(tex: str, llm: LLM) -> dict:
         "locations": p.locations,
         "visa_needed": None,
         # The newest work title until the model offers a grounded one (JR-43: it was empty).
-        "target_role": p.titles[0] if p.titles else None,
+        "target_role": next((t for t in p.titles if cvparse.looks_like_title(t)), None),
         "dropped": dropped,
         "warnings": warnings,
     }
@@ -109,6 +109,9 @@ def parse(tex: str, llm: LLM) -> dict:
         if isinstance(got.get("locations"), list) else []
     out["locations"] = _merge(p.locations, places, cv_text, 10)
     t = got.get("target_role")
-    if isinstance(t, str) and 2 <= len(t.strip()) <= 120 and " ".join(t.split()).lower() in cv_text:
+    # Grounded in the CV and shaped like a job title: an employer name is in
+    # the CV too, and Stretch would blend the profile toward a company.
+    if isinstance(t, str) and 2 <= len(t.strip()) <= 120 and " ".join(t.split()).lower() in cv_text \
+            and cvparse.looks_like_title(t):
         out["target_role"] = " ".join(t.split())
     return out
