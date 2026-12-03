@@ -339,3 +339,16 @@ func (s *Server) watchCompany(on bool) http.HandlerFunc {
 		w.WriteHeader(204)
 	}
 }
+
+func (s *Server) watchedCompanies(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	ids, err := s.Core.WatchedCompanies(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string][]string{"ids": ids})
+}

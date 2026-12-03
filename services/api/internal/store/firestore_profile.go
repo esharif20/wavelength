@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -201,4 +202,17 @@ func (f Firestore) UnwatchAll(ctx context.Context, uid string) error {
 			return err
 		}
 	}
+}
+
+func (f Firestore) WatchedCompanies(ctx context.Context, uid string) ([]string, error) {
+	docs, err := f.C.Collection("companies").Where("watched_by", "array-contains", uid).Select().Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, d.Ref.ID)
+	}
+	sort.Strings(out)
+	return out, nil
 }

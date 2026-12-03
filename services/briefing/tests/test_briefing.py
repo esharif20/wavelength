@@ -170,3 +170,34 @@ def test_stream_steering_scales_and_caps():
     delta, applied = s.step()
     assert applied and delta is None
     assert s.step() == (None, False)
+
+
+def test_weights_are_read_not_memory_mapped(tmp_path, monkeypatch):
+    """JR-31: on Cloud Run the weights sit on a GCS FUSE mount. Memory-mapped, they were read by
+    page faults during .to(cuda) at ~35 MB/s (91 s of the cold start); read whole, gcsfuse streams
+    them sequentially. Loading must ask transformers not to mmap."""
+    import json
+
+    import transformers
+
+    from briefing.engine import Engine
+
+    seen = {}
+    real = transformers.AutoModelForCausalLM.from_pretrained
+
+    def spy(*a, **kw):
+        seen.update(kw)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(transformers.AutoModelForCausalLM, "from_pretrained", spy)
+    cal = tmp_path / "act.json"
+    cal.write_text(json.dumps({"model": "sshleifer/tiny-gpt2", "order": [], "concepts": {}, "vector_file": "{id}.f32",
+                               "layer": 1, "norm_cap": 60.0}))
+    e = Engine.from_files(cal, tmp_path)
+    assert seen.get("disable_mmap") is True
+    assert next(e.model.parameters()).abs().sum() > 0  # the weights really loaded
+    e.hook.remove()
+    monkeypatch.setenv("BRIEFING_MMAP", "1")  # local runs with weights on a fast disk may opt back in
+    seen.clear()
+    Engine.from_files(cal, tmp_path).hook.remove()
+    assert seen.get("disable_mmap") is False
