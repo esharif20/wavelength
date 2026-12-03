@@ -66,13 +66,13 @@ function RouteStage({ it }: { it: InboxItem }) {
   const measured = hops.some((h) => h.ms !== null);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-3 px-3 pt-2">
+      <div className="netwrap route-fill min-h-0 flex-1 p-2">
+      <div className="route-bar flex items-center gap-3">
         <button type="button" className="btn t-tab" onClick={() => { setStep(0); setPhase(0); setPlaying(true); setRun((n) => n + 1); }}><Play />Replay route</button>
         <span className="t-data" role="status">
           {playing && current !== null ? `${hops[current].name}${hops[current].ms === null ? "" : `: ${Math.round(hops[current].ms!)} ms`}` : measured && totalMs > 0 ? `${(totalMs / 1000).toFixed(2)} s published to delivered` : "Hop times not recorded"}
         </span>
       </div>
-      <div className="netwrap route-fill min-h-0 flex-1 p-2">
         <Network d={d} hops={hops} step={step} phase={phase} playing={playing} current={current} reduce={reduce} totalMs={totalMs} wide />
       </div>
     </div>

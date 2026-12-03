@@ -202,10 +202,14 @@ function Trip({ d, deliveries, onPin }: { d: Delivery; deliveries: Delivery[]; o
   );
 }
 
-function center(id: string): [number, number] { return POS[id] ?? [630, 200]; }
+/** `wide` (the dock) squeezes the matchers' vertical spread so the diagram's shape fits a short, wide box. */
+function center(id: string, wide = false): [number, number] {
+  const [x, y] = POS[id] ?? [630, 200];
+  return [x, wide ? 200 + (y - 200) * 0.7 : y];
+}
 
-function laneEnds(s: Segment): [number, number, number, number] {
-  const [x1, y1] = center(s.from), [x2, y2] = center(s.to);
+function laneEnds(s: Segment, wide = false): [number, number, number, number] {
+  const [x1, y1] = center(s.from, wide), [x2, y2] = center(s.to, wide);
   // Leave from the right edge of the source card, arrive at the left edge of the target.
   return [x1 + NW / 2, y1, x2 - NW / 2, y2];
 }
@@ -235,8 +239,8 @@ function useCamera(target: [number, number, number, number], reduce: boolean) {
 
 // `wide` crops the idle frame to the nodes (no bowed api lane): a short, wide dock shows them larger.
 function frameFor(nodes: string[], wide = false): [number, number, number, number] {
-  if (nodes.length === 0) return wide ? [20, 10, VW - 40, 380] : [0, 0, VW, VH];
-  const xs = nodes.map((n) => center(n)[0]), ys = nodes.map((n) => center(n)[1]);
+  if (nodes.length === 0) return wide ? [20, 52, VW - 40, 320] : [0, 0, VW, VH];
+  const xs = nodes.map((n) => center(n, wide)[0]), ys = nodes.map((n) => center(n, wide)[1]);
   let x0 = Math.min(...xs) - NW, x1 = Math.max(...xs) + NW, y0 = Math.min(...ys) - NH, y1 = Math.max(...ys) + NH;
   // Keep the stage's aspect and never zoom past 1.6x, so the camera moves rather than jumps.
   let w = Math.max(x1 - x0, VW / 1.6), h = Math.max(y1 - y0, VH / 1.6);
@@ -253,18 +257,19 @@ export function Network({ d, hops, step, phase, playing, current, reduce, totalM
   const nodes = ["ingest", "embedder", "router", "matcher-0", "matcher-1", "matcher-2", "api"];
   const focusNodes = current !== null && playing ? hops[current].nodes : [];
   const vb = useCamera(frameFor(focusNodes, wide), reduce);
+  const bowY = wide ? 355 : 470;
   const lanes = hops.flatMap((h, i) => h.lanes.map((s) => ({ s, i, h })));
   return (
     <svg viewBox={vb.join(" ")} className="block h-full w-full" role="img"
       aria-label={`Route of "${d.event.title}" through ${called.join(", ") || "no matchers"}, ${Math.round(totalMs)} ms`}>
       {lanes.map(({ s, i, h }, li) => {
-        const [x1, y1, x2, y2] = laneEnds(s);
+        const [x1, y1, x2, y2] = laneEnds(s, wide);
         // router -> api would run through matcher-1, so it bows under the matchers.
         const bow = s.from === "router" && s.to === "api";
-        const path = bow ? `M${x1 - NW / 2} ${y1 + NH / 2} C ${x1 - NW / 2} 470, ${x2 + NW / 2} 470, ${x2 + NW / 2} ${y2 + NH / 2}` : `M${x1} ${y1} L${x2} ${y2}`;
+        const path = bow ? `M${x1 - NW / 2} ${y1 + NH / 2} C ${x1 - NW / 2} ${bowY}, ${x2 + NW / 2} ${bowY}, ${x2 + NW / 2} ${y2 + NH / 2}` : `M${x1} ${y1} L${x2} ${y2}`;
         const at = (t: number): [number, number] => {
           if (!bow) return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
-          const P = [[x1 - NW / 2, y1 + NH / 2], [x1 - NW / 2, 470], [x2 + NW / 2, 470], [x2 + NW / 2, y2 + NH / 2]];
+          const P = [[x1 - NW / 2, y1 + NH / 2], [x1 - NW / 2, bowY], [x2 + NW / 2, bowY], [x2 + NW / 2, y2 + NH / 2]];
           const u = 1 - t;
           return [0, 1].map((k) => u * u * u * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t * t * t * P[3][k]) as [number, number];
         };
@@ -297,7 +302,7 @@ export function Network({ d, hops, step, phase, playing, current, reduce, totalM
         );
       })}
       {nodes.map((n) => {
-        const [x, y] = center(n);
+        const [x, y] = center(n, wide);
         const info = NODE_INFO[n];
         const idle = n.startsWith("matcher") && !called.includes(n);
         const faded = idle || (focusNodes.length > 0 && !focusNodes.includes(n));
