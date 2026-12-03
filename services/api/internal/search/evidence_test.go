@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
@@ -20,18 +21,31 @@ func TestSearchOrdersByEvidence(t *testing.T) {
 	e := testutil.New()
 	var bs []store.Bullet
 	var bv [][]float64
+	langs := []string{"Go", "Rust", "Python", "Java", "Kotlin"}
 	for i := range 6 {
-		text := fmt.Sprintf("Bullet %d", i)
+		// b0..b4 name a tech skill; b5 (a degree line) names none.
+		text := "First class degree, captain of the rowing club"
+		if i < 5 {
+			text = fmt.Sprintf("Built service %d in %s", i, langs[i])
+		}
 		v := testutil.RandUnit(uint64(500 + i))
 		e.Embed.Vectors[text] = v
-		bs = append(bs, store.Bullet{ID: fmt.Sprintf("b%d", i), Section: "Experience", Text: text})
+		section := "Experience"
+		if i == 5 {
+			section = "Education"
+		}
+		bs = append(bs, store.Bullet{ID: fmt.Sprintf("b%d", i), Section: section, Text: text})
 		bv = append(bv, v)
 	}
 	e.Parser.Default.Bullets = bs
 	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
 		t.Fatal(err)
 	}
-	ps := &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}
+	tax, err := skills.Load("../../../../radars/skills/tech.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts(), Skills: tax}
 	v, err := ps.Load(ctx, "alice")
 	if err != nil || len(v.BulletVecs) != 6 {
 		t.Fatalf("%d bullets %v", len(v.BulletVecs), err)
@@ -47,6 +61,9 @@ func TestSearchOrdersByEvidence(t *testing.T) {
 	for _, j := range []Job{
 		{EventID: "A", Title: "Software Engineer A", Vector: testutil.Toward(v.Vector, 0.9, 61)},
 		{EventID: "B", Title: "Software Engineer B", Vector: near3},
+		// The degree line's own vector: it names no skill, so it is never
+		// evidence, even for the job it matches best.
+		{EventID: "C", Title: "Software Engineer C", Vector: bv[5]},
 	} {
 		if err := a.Put(ctx, j); err != nil {
 			t.Fatal(err)
@@ -55,6 +72,20 @@ func TestSearchOrdersByEvidence(t *testing.T) {
 	e.Embed.Vectors["q"] = v.Vector
 	s := &Service{Profiles: ps, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
 	res, err := s.Search(ctx, "alice", Query{Text: "q"})
+	for _, r := range res.Results {
+		for _, b := range r.Evidence {
+			if b.BulletID == "b5" {
+				t.Fatalf("%s: a bullet naming no skill is evidence", r.EventID)
+			}
+		}
+	}
+	var keep []Result
+	for _, r := range res.Results {
+		if r.EventID != "C" {
+			keep = append(keep, r)
+		}
+	}
+	res.Results = keep
 	if err != nil || len(res.Results) != 2 {
 		t.Fatalf("%+v %v", res.Results, err)
 	}

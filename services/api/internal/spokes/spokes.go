@@ -141,7 +141,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	// which has no gate) are hidden here when the gate refuses them.
 	// Jobs the owner captured (FromLinkedIn) are theirs and always shown.
 	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
-	bulletIDs := v.BulletIDs()
+	evVecs, bulletIDs := v.EvidenceBullets()
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
 	dot := func(items []core.InboxItem, filter bool) []core.InboxItem {
@@ -155,7 +155,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 				ed := v.Set.EventDots(e, v.Base)
 				it.Dots = &ed
 				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
-				it.EvidenceScore, it.Evidence = core.Evidence(e, v.BulletVecs, bulletIDs)
+				it.EvidenceScore, it.Evidence = core.Evidence(e, evVecs, bulletIDs)
 			}
 			out = append(out, it)
 		}
