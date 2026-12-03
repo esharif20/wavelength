@@ -348,6 +348,26 @@ func (m *Mem) CloseEvent(_ context.Context, eventID string, at time.Time) error 
 	return nil
 }
 
+func (m *Mem) ReopenEvent(_ context.Context, eventID string) error {
+	defer m.lock()()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	for id, d := range m.dels {
+		if d.EventID == eventID && d.ClosedAt != nil {
+			d.ClosedAt = nil
+			m.dels[id] = d
+		}
+	}
+	for id, a := range m.apps {
+		if a.EventID == eventID && a.ClosedAt != nil {
+			a.ClosedAt = nil
+			m.apps[id] = a
+		}
+	}
+	return nil
+}
+
 func (m *Mem) RefreshEvent(_ context.Context, eventID, publishedAt, company string) error {
 	defer m.lock()()
 	if m.Fail != nil {

@@ -167,7 +167,8 @@ type Archive struct {
 	means   map[int]meanResult
 
 	// urls indexes open jobs by NormURL (LiveByURL); nil until first used.
-	urls map[string]string
+	urls         map[string]*urlEntry
+	urlsBuilding bool
 }
 
 type meanResult struct {

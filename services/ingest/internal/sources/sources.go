@@ -50,6 +50,18 @@ type Result struct {
 	// FirstPoll is set by the ticker when the source had never been
 	// polled: everything in it is new to the radar, not new on the board.
 	FirstPoll bool
+	// CloseLimit is the largest share of the source's open jobs one poll
+	// may close (pipeline's circuit breaker); 0 turns the breaker off.
+	CloseLimit float64
+	// Report, when set, receives the poll's open and closing counts (the
+	// ticker keeps them to set the next CloseLimit).
+	Report *PollReport
+}
+
+// PollReport is one complete poll's open jobs before it and how many it
+// closes.
+type PollReport struct {
+	Open, Closes int
 }
 
 // Board returns the Source for a company's ATS board.

@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/sources"
 )
 
@@ -48,6 +50,32 @@ type SourceState struct {
 	Outcome   string    `firestore:"outcome"`
 	Published int       `firestore:"published"`
 	NextDueAt time.Time `firestore:"next_due_at"`
+	// CloseShares are the closed share of open jobs in the source's last
+	// complete polls, newest last: the breaker's limit is derived from
+	// them (closeLimit).
+	CloseShares []float64 `firestore:"close_shares,omitempty"`
+	// ReleaseHold, set by hand on a held source, lets its next poll
+	// through the breaker once (a genuine mass close); the tick clears it.
+	ReleaseHold bool `firestore:"release_hold,omitempty"`
+}
+
+// Breaker limits (pipeline.HeldError). A poll may close up to 3x the
+// largest share the source closed in its last closeHistory polls, within
+// [MinCloseLimit, DefaultCloseLimit]; with no history, DefaultCloseLimit.
+const (
+	DefaultCloseLimit = 0.5
+	MinCloseLimit     = 0.1
+	closeHistory      = 10
+)
+
+func closeLimit(st SourceState) float64 {
+	if st.ReleaseHold {
+		return 0 // off for this poll
+	}
+	if len(st.CloseShares) == 0 {
+		return DefaultCloseLimit
+	}
+	return min(max(3*slices.Max(st.CloseShares), MinCloseLimit), DefaultCloseLimit)
 }
 
 // Store is what the tick reads and writes besides the events docs.
@@ -148,7 +176,8 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		}
 		polled := t.Now()
 		st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
-			NextDueAt: polled.Add(interval(d.src.Kind, fast[d.src.ID]))}
+			NextDueAt:   polled.Add(interval(d.src.Kind, fast[d.src.ID])),
+			CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold}
 		fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
 		switch {
 		case errors.Is(err, fetch.ErrNotModified):
@@ -159,10 +188,30 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		default:
 			res.Polled++
 			fr.FirstPoll = d.state.PolledAt.IsZero()
+			fr.CloseLimit = closeLimit(d.state)
+			rep := &sources.PollReport{}
+			fr.Report = rep
+			st.ReleaseHold = false // used by this poll
 			n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
 			res.Published += n
 			if st.Published = n; n > 0 {
 				st.Outcome = "published"
+			}
+			var held *pipeline.HeldError
+			if errors.As(perr, &held) {
+				// Nothing was published or stored; the old validators make
+				// the next poll fetch the listing again (and hold again
+				// until it looks normal or a human sets release_hold).
+				st.Error, st.Outcome = perr.Error(), "held"
+				res.Errors = append(res.Errors, d.src.ID+": "+perr.Error())
+				slog.Error("source held by the close breaker", "source", d.src.ID, "closes", held.Closes, "open", held.Open, "limit", held.Limit)
+				break
+			}
+			if perr == nil && fr.Complete && rep.Open > 0 {
+				st.CloseShares = append(st.CloseShares, float64(rep.Closes)/float64(rep.Open))
+				if len(st.CloseShares) > closeHistory {
+					st.CloseShares = st.CloseShares[len(st.CloseShares)-closeHistory:]
+				}
 			}
 			if perr != nil {
 				// Keep the old validators so the next poll fetches the

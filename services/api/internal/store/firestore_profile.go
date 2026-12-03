@@ -325,6 +325,24 @@ func (f Firestore) CloseEvent(ctx context.Context, eventID string, at time.Time)
 	return nil
 }
 
+func (f Firestore) ReopenEvent(ctx context.Context, eventID string) error {
+	for _, coll := range []string{"deliveries", "applications"} {
+		snaps, err := f.C.Collection(coll).Where("event_id", "==", eventID).Documents(ctx).GetAll()
+		if err != nil {
+			return err
+		}
+		for _, s := range snaps {
+			if v, err := s.DataAt("closed_at"); err != nil || v == nil {
+				continue
+			}
+			if _, err := s.Ref.Update(ctx, []firestore.Update{{Path: "closed_at", Value: firestore.Delete}}); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (f Firestore) RefreshEvent(ctx context.Context, eventID, publishedAt, company string) error {
 	snaps, err := f.C.Collection("deliveries").Where("event_id", "==", eventID).Documents(ctx).GetAll()
 	if err != nil {

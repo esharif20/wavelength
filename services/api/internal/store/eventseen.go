@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -61,11 +63,24 @@ func (m *Mem) EventFirstSeen(_ context.Context, eventID string) (EventSeen, erro
 	return m.seen[eventID], nil
 }
 
+// URLForms are the stored forms of one apply URL that ingest's events can
+// hold: trimmed, and as Workable's feed padded it before ingest trimmed
+// fields (real doc 40f8da884be4cb48: "\n      https://...\n    "). An
+// equality query cannot trim the stored side, so it asks for each form.
+func URLForms(url string) []string {
+	t := strings.TrimSpace(url)
+	if t == "" {
+		return nil
+	}
+	return []string{t, "\n      " + t + "\n    "}
+}
+
 func (f Firestore) OpenTwinByURL(ctx context.Context, url, exceptID string) (bool, error) {
-	if url == "" {
+	forms := URLForms(url)
+	if forms == nil {
 		return false, nil
 	}
-	docs, err := f.C.Collection("events").Where("url", "==", url).Limit(10).Documents(ctx).GetAll()
+	docs, err := f.C.Collection("events").Where("url", "in", forms).Limit(10).Documents(ctx).GetAll()
 	if err != nil {
 		return false, mapErr(err)
 	}
@@ -94,8 +109,9 @@ func (m *Mem) OpenTwinByURL(_ context.Context, url, exceptID string) (bool, erro
 	if m.Fail != nil {
 		return false, m.Fail
 	}
+	// Exact matches only, as Firestore's query.
 	for id, e := range m.ingest {
-		if id != exceptID && url != "" && e[0] == url && e[1] != "closed" {
+		if id != exceptID && slices.Contains(URLForms(url), e[0]) && e[1] != "closed" {
 			return true, nil
 		}
 	}

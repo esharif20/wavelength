@@ -87,6 +87,13 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 			return nil
 		}
 		m.EventID, m.Event.Lifecycle = id, life
+		if life == "opened" {
+			// Closes are reversible: ingest sends 'opened' for a job it had
+			// closed (or a wrong close is undone).
+			if err := s.Store.ReopenEvent(ctx, m.EventID); err != nil {
+				return err
+			}
+		}
 	}
 	if m.Event.Kind == "job" && m.Event.Lifecycle == "closed" {
 		// The router publishes closed jobs with no matches: retire what the
