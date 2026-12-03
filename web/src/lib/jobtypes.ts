@@ -136,6 +136,8 @@ export interface LadderStep {
   addresses?: number[];
   guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean };
   fit: number;
+  /** JR-68b: the CV bullet this version is closest to on our embedder; bullet_id null when none is close enough. */
+  draws_on?: { bullet_id: string | null; score: number };
   /** This rung's candidates that passed every check, best requirement fit first (the rung's own text first). */
   alternatives?: LadderStep[];
 }
@@ -153,6 +155,8 @@ export interface Tailoring {
   status: "pending" | "ready" | "failed";
   bullets: TailoredBullet[];
   created_at: string;
+  /** Why a failed tailoring failed: budget, job_missing, cv_missing, bad_input, latex_*, error. */
+  reason?: string;
 }
 
 export interface RenderResult { pdf_url: string | null; pages: number; overflow_lines: number }

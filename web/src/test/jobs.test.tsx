@@ -291,12 +291,13 @@ describe("Tailor editor", () => {
     const b0 = t.bullets[0];
     const k = b0.ladder.findIndex((l, i) => i > 0 && l.guard.ok && l.guard.claim_ok);
     const alt = (text: string, fit: number) => ({ ...b0.ladder[k], text, fit });
-    const alts = [alt(b0.ladder[k].text, 0.9), alt("Fictional second wording", 0.8), alt("Fictional third wording", 0.7)];
+    const alts = [{ ...alt(b0.ladder[k].text, 0.9), draws_on: { bullet_id: b0.bullet_id, score: 0.91 } },
+      { ...alt("Fictional second wording", 0.8), draws_on: { bullet_id: null, score: 0.41 } }, alt("Fictional third wording", 0.7)];
     await at(`#/tailor/${id}`, async (s) => {
       const get = s.tailoring.bind(s);
       s.tailoring = async (x) => {
         const r = await get(x);
-        return x !== id ? r : { ...r, bullets: r.bullets.map((b, i) => (i ? b : { ...b, ladder: b.ladder.map((l, j) => (j === k ? { ...l, alternatives: alts } : l)) })) };
+        return x !== id ? r : { ...r, bullets: r.bullets.map((b, i) => (i ? b : { ...b, ladder: b.ladder.map((l, j) => (j === k ? { ...alts[0], alternatives: alts } : l)) })) };
       };
     });
     const u = userEvent.setup();
@@ -306,10 +307,13 @@ describe("Tailor editor", () => {
     dial.focus();
     for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
     const before = log.length;
+    // JR-68b: the version names the CV bullet it draws on; one that draws on none gets a soft warning.
+    expect(within(stage).getByText("Draws on:").parentElement).toHaveTextContent(`Draws on: ${b0.original} (0.91)`);
     const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
     versions.focus();
     await u.keyboard("{ArrowDown}");
     expect(within(stage).getByText("version 2 of 3, fit 0.80")).toBeInTheDocument();
+    expect(within(stage).getByText(/No CV bullet is close to this version \(0\.41\)/)).toBeInTheDocument();
     expect(log.length).toBe(before);
     await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));

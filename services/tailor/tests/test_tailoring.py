@@ -70,7 +70,7 @@ def test_tailors_the_best_bullet_per_requirement_with_a_five_step_ladder(env):
 def test_caps_tailored_bullets_at_eight(env):
     many = [{"id": f"{i:012x}", "section": "Experience", "text": f"Did thing number {i} with tool{i}"}
             for i in range(30)]
-    chosen, _ = tailoring.select(many, [f"tool{i}" for i in range(20)], "", BagEmbedder())
+    chosen, _, _ = tailoring.select(many, [f"tool{i}" for i in range(20)], "", BagEmbedder())
     assert len(chosen) == tailoring.MAX_BULLETS
 
 
@@ -193,6 +193,8 @@ def test_each_rung_keeps_only_guard_ok_candidates_best_fit_first(env):
     assert all(a["guard"]["ok"] and a["guard"]["claim_ok"] for r in lad[1:] for a in r["alternatives"])
     # A rung whose only candidate fails holds the original and offers nothing to cycle.
     assert lad[2]["text"] == orig and lad[2]["alternatives"] == [] and not lad[2]["guard"]["ok"]
+    # Each offered version names the CV bullet it draws on (here, the one it rewrites).
+    assert all(a["draws_on"]["bullet_id"] == go for a in one)
     # Duplicates collapse, and the claim-check failure is dropped.
     assert [a["text"] for a in lad[3]["alternatives"]] == [plain]
 

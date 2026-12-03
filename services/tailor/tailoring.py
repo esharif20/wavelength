@@ -34,6 +34,11 @@ CANDIDATES = 3  # alternatives per step, written in the same call; the editor cy
 LADDER_CHUNK = 3
 PAIR_CHUNK = 40
 MAX_REQUIREMENTS = 20  # same cap as the api's requirement_fit
+# bge-small cosine at which a sentence or rewrite "draws on" a bullet. Measured 2026-12-03 on
+# 18 letter sentences against the fictional jake.tex bullets (author's labels): at 0.67, 8 of 10 sentences
+# that restate a bullet light the right one and 0 of 8 generic or invented sentences light any;
+# 0.62 lights 9 of 10 but 1 false. The closest bullet was the right one for all 10.
+DRAWS_THRESHOLD = 0.67
 JOB_CHARS = 6000  # job text sent to the model; ads past this are boilerplate
 MAX_ATTEMPTS = 5  # Pub/Sub delivery attempts before the DLQ takes the message
 
@@ -217,7 +222,8 @@ def screen_job(job: dict, limit: int | None = JOB_CHARS) -> tuple[list[str], str
 def select(bullets: list[dict], reqs: list[str], job_text: str, embedder: Embedder):
     """The bullets that are the best match for at least one requirement (as in requirement_fit),
     strongest first, at most MAX_BULLETS. With no requirements (a pasted job), the bullets
-    closest to the job text. Returns (chosen [(bullet, addresses)], query vectors)."""
+    closest to the job text. Returns (chosen [(bullet, addresses)], query vectors, bullet
+    vectors)."""
     queries = reqs or [job_text[:2000]]
     vecs = embedder.embed(queries + [b["text"] for b in bullets])
     qv, bv = vecs[:len(queries)], vecs[len(queries):]
@@ -232,7 +238,7 @@ def select(bullets: list[dict], reqs: list[str], job_text: str, embedder: Embedd
         for j, v in enumerate(bv):
             best[j] = (_cos(qv[0], v), [])
     order = sorted(best, key=lambda j: -best[j][0])[:MAX_BULLETS]
-    return [(bullets[j], best[j][1]) for j in order], qv
+    return [(bullets[j], best[j][1]) for j in order], qv, bv
 
 
 def _chunks(items: list, n: int) -> list[list]:
@@ -348,7 +354,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     bullets = [b for b in profile.get("bullets") or [] if b.get("id") in spans and b.get("text")]
     if not bullets:
         return {"requirements": reqs, "job_flags": flags, "bullets": []}
-    chosen, qv = select(bullets, reqs, job_text, d.embedder)
+    chosen, qv, bv = select(bullets, reqs, job_text, d.embedder)
     ids = [b["id"] for b, _ in chosen]
 
     m0 = d.latex.measure(texedit.wrap_original(tex, spans, ids), ids)
@@ -447,6 +453,13 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
         qs = [qv[a] for a in addresses] if reqs and addresses else qv
         return round(max(_cos(tv[text], q) for q in qs), 4)
 
+    def draws_on(text) -> dict:
+        """The CV bullet a version is closest to (JR-68b); bullet_id is None when none is close
+        enough, which the editor shows as a soft warning beside the claim check."""
+        j, score = max(((j, _cos(tv[text], v)) for j, v in enumerate(bv)), key=lambda x: x[1])
+        return {"bullet_id": bullets[j]["id"] if score >= DRAWS_THRESHOLD else None,
+                "score": round(score, 3)}
+
     def guard(v: Version) -> dict:
         return {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
                 "reasons": list(dict.fromkeys(v.reasons))}
@@ -466,7 +479,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                     seen.add(v.text)
                     alts.append({"text": v.text, "why": v.why, "adds_facts": v.adds_facts,
                                  "addresses": v.addresses, "fit": fit(v.text, v.addresses),
-                                 "guard": guard(v)})
+                                 "draws_on": draws_on(v.text), "guard": guard(v)})
             alts.sort(key=lambda a: -a["fit"])
             if alts:
                 ladder.append({**alts[0], "alternatives": alts})

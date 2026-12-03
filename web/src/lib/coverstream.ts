@@ -1,5 +1,6 @@
 // GET /cover/{event_id}/stream (JR-24, lane profile) as the CoverWriter's source (JR-25, lane ui2).
-// SSE frames: chunk {text, para} · check {para, sentences[{text, supported, unsupported[]}]} · done · error.
+// SSE frames: chunk {text, para} · draws {para, start, sentences[{text, bullet_id, bullet, score}]} ·
+// check {para, sentences[{text, supported, unsupported[]}]} · done · error.
 // A dial change aborts the fetch and reopens with from = the text already shown.
 import { ApiRequestError, type OpenStream } from "./api";
 import { sentences, type CoverEvent, type Dials } from "./cover";
@@ -66,6 +67,12 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ? { type: "claim", sentence: before + i, ok: false, reason: miss.length ? `Not in your CV or the job ad: ${miss.join(", ")}` : undefined }
           : { type: "claim", sentence: before + i, ok: true };
       }
+    } else if (kind === "draws") {
+      // Like check: positions are within the paragraph (from `start`); the writer counts across the note.
+      const paras = text.split(/\n{2,}/);
+      const before = paras.slice(0, Number(d.para ?? 0)).reduce((n, x) => n + sentences(x).length, 0) + Number(d.start ?? 0);
+      const list = Array.isArray(d.sentences) ? (d.sentences as { bullet?: string | null; score?: number }[]) : [];
+      for (let i = 0; i < list.length; i++) yield { type: "draws", sentence: before + i, bullet: list[i].bullet ?? null, score: Number(list[i].score ?? 0) };
     } else if (kind === "done") {
       yield { type: "done" };
       return;
