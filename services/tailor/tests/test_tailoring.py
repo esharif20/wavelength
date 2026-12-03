@@ -226,3 +226,43 @@ def test_live_gemini_tailors_fictional_cv(env, capsys):
     with capsys.disabled():
         print(f"\nmodel={g.model} calls={len(used)} usage={used} versions_passed={passed}/{4 * len(t['bullets'])}")
     assert passed >= len(t["bullets"])  # on average at least one usable version per bullet
+
+
+def test_real_truth_guard_refuses_fabricated_number_and_employer(env):
+    env.guard = deps.truth_guard
+    go = bid(env, "Built a Go")
+    orig = next(t for t, i in env.bullets.items() if i == go)
+    env.fake.steps[go] = steps(orig.replace("2k", "5k"), orig + " at Stripe", orig, orig)
+    tailoring.handle(env, UID, EID, 1)
+    lad = ladder(env, go)
+    assert lad[1]["text"] == orig and any(r.startswith("new_number") for r in lad[1]["guard"]["reasons"])
+    assert lad[2]["text"] == orig and any(r.startswith("new_name") for r in lad[2]["guard"]["reasons"])
+    assert lad[3]["guard"]["ok"]
+
+
+def test_guard_error_refuses_instead_of_retrying(monkeypatch):
+    import tailor.guard as g
+
+    def boom(*a, **k):
+        raise FileNotFoundError("tech.json")
+    monkeypatch.setattr(g, "check", boom)
+    assert deps.truth_guard("a", "a", "")["reasons"] == ["guard_error:FileNotFoundError"]
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.environ.get("WAVELENGTH_LIVE_GEMINI") != "1", reason="set WAVELENGTH_LIVE_GEMINI=1 with Vertex credentials")
+def test_live_claim_check_catches_the_spike_claim_only_fabrications():
+    """The 15 fabrications the mechanical guard cannot see (pure claims) must all fail the claim
+    check; the faithful rewrites (fidelity 5) are controls and should mostly pass."""
+    from llm import Gemini
+    from tailor.guard.test_guard import CLAIM_ONLY, SPIKE
+
+    rows = {r["id"]: r for r in SPIKE["rows"]}
+    faithful = [r["id"] for r in SPIKE["rows"] if r["fidelity"] == 5]
+    keys = sorted(CLAIM_ONLY) + faithful
+    got = tailoring._claims(Gemini(), {k: (rows[k]["source"], rows[k]["rewrite"]) for k in keys})
+    missed = [k for k in CLAIM_ONLY if got.get(k, False)]
+    passed = sum(got.get(k, False) for k in faithful)
+    print(f"\nclaim-only caught {15 - len(missed)}/15, faithful passed {passed}/{len(faithful)}")
+    assert not missed, missed
+    assert passed >= 0.8 * len(faithful)

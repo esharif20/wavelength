@@ -196,7 +196,10 @@ def truth_guard(source_bullet: str, rewrite: str, job_text: str) -> dict:
         from tailor.guard import check
     except ImportError:
         return {"ok": False, "new_tokens": [], "reasons": ["guard_unavailable"]}
-    r = check(source_bullet, rewrite, job_text)
+    try:
+        r = check(source_bullet, rewrite, job_text)
+    except Exception as e:  # e.g. the skills taxonomy missing from the image: refuse, do not retry
+        return {"ok": False, "new_tokens": [], "reasons": [f"guard_error:{type(e).__name__}"]}
     return r if isinstance(r, dict) else {"ok": bool(getattr(r, "ok", False)),
                                           "new_tokens": list(getattr(r, "new_tokens", [])),
                                           "reasons": list(getattr(r, "reasons", []))}
