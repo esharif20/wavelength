@@ -15,6 +15,7 @@ import { WhatIfPanel } from "../whatif/WhatIfPanel";
 import { NextSkills } from "../whatif/NextSkills";
 import { SearchError, SearchProgress, SkeletonRows } from "./SearchProgress";
 import { RoleChips } from "./RoleChips";
+import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 import type { RoleType } from "../../lib/roletype";
 
 // Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
@@ -136,7 +137,7 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `, ${res.data.hidden} removed by your rules` : ""}</> : null}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
             </p>
             <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
@@ -148,7 +149,7 @@ export function SearchView() {
                 {res.state === "loading" && <SearchProgress days={Number(days)} asked={text.trim()} />}
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
-                <Results hits={hits} sel={sel} onSelect={setSel} by={sortBy} />}
+                <Results hits={hits} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
                 {older.length > 0 && (
                   <>
                     <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
@@ -194,29 +195,39 @@ export function outcomeText(h: Judged): string {
 }
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
-function Results({ hits, sel, onSelect, by, older }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean }) {
+function Results({ hits, sel, onSelect, by, older, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Your rules to Show all to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string }) {
   const ref = useRef<HTMLTableElement>(null);
   useFlip(ref, hits.map((h) => h.event_id).join(","));
-  if (hits.length === 0) return <p className="t-meta">No postings in that window.</p>;
+  if (hits.length === 0) return <p className="t-body m-0 max-w-[52ch]">{empty}</p>;
   return (
-    <table ref={ref} className="dtable bg-panel">
+    <table ref={ref} className="dtable results-table bg-panel">
       <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : "newest first"}</caption>
       <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
           <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel}>
-            <td className="r t-data">{h.score.toFixed(2)}</td>
-            <td className="t-body max-w-[560px] whitespace-normal">
-              <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
-                <span className="font-semibold text-ink-strong">{h.title}</span>
-              </button>
-              <span className="t-meta"> · {h.company.name} · {age(h.published_at)}</span>
+            <td className="r t-data align-top pt-3">{h.score.toFixed(2)}</td>
+            <td className="t-body max-w-[560px] whitespace-normal py-2">
+              <span className="flex items-start gap-2">
+                <CompanyMark name={h.company.name} logo={h.company.logo} />
+                <span className="min-w-0">
+                  <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>
+                    <span className="font-semibold text-ink-strong">{h.title}</span>
+                  </button>
+                  <span className="t-meta block">{h.company.name} · {age(h.published_at)}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+                    <MatchBadge score={h.score} bar={h.bar} />
+                    <RoleBadge title={h.title} />
+                    <SourceMark source={h.source} />
+                  </span>
+                </span>
+              </span>
             </td>
             <td>
               <span className="flex items-center gap-3">
                 <span className={`pill t-label shrink-0 ${outcomePill(h)}`}>{outcomeText(h)}</span>
                 {/* The score against the bar: the fill is the score, the tick is your bar. */}
-                <span className="relative block h-[6px] min-w-[40px] flex-1 bg-tint" aria-hidden="true">
+                <span className="relative block h-[6px] min-w-[40px] flex-1 bg-tint hide-phone" aria-hidden="true">
                   <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, h.score)) * 100}%`, background: h.score >= h.bar ? "var(--match)" : "var(--primary)" }} />
                   <span className="absolute -top-[3px] h-[12px] w-px bg-ink-strong" style={{ left: `${Math.max(0, Math.min(1, h.bar)) * 100}%` }} />
                 </span>

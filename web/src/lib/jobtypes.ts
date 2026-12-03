@@ -54,7 +54,7 @@ export interface JobEvent {
   source: JobSource | string;
   published_at: string;
   kind?: "job" | "research";
-  company?: { id: string; name: string };
+  company?: { id: string; name: string; /** https logo URL from the posting's own source, when it sends one. */ logo?: string };
   location?: { raw: string; country?: string; city?: string };
   remote?: Remote;
   seniority?: Seniority;
@@ -179,7 +179,7 @@ export type OutcomeKind = "above_bar" | "below_bar" | "removed" | "closed" | "de
 export interface Judged {
   event_id: string;
   title: string;
-  company: { id: string; name: string };
+  company: { id: string; name: string; logo?: string };
   url: string;
   score: number;
   bar: number;
@@ -223,7 +223,7 @@ export interface MarketNext { threshold: number; jobs: number; above: number; ne
 /** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
 /** `role_types` replaces the profile's list for this query only. */
 export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean; role_types?: RoleType[] }
-export interface SearchHit extends Judged { published_at: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
+export interface SearchHit extends Judged { published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface SearchResult { bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number }
 export interface CheckNow { started: boolean }
