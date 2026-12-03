@@ -76,7 +76,7 @@ export function QueueView() {
         {rows.state === "ready" && list.length === 0 && (
           <p className="t-body m-0 p-4">Nothing queued yet. Keep a job from your <a href={href("jobs")}>inbox</a> and it lands in Shortlist.</p>
         )}
-        <div className="columns scroll flex-1">
+        <div className={`columns scroll flex-1 ${drag ? "is-dragging" : ""}`}>
           {cols.map((c) => {
             const here = list.filter((r) => r.state === c).sort((a, b) => (Date.parse(closing(a) ?? "9999") - Date.parse(closing(b) ?? "9999")) || (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
             return (
@@ -104,6 +104,7 @@ export function QueueView() {
                           <p className="t-meta m-0">{r.event.company?.name}</p>
                           <h4 id={`t-${r.event_id}`} className="t-body m-0 font-semibold text-ink-strong">{r.event.title}</h4>
                           <p className="t-meta m-0 mt-1">{when(r)}{r.state === "skipped" && r.skip_reason ? ` · ${r.skip_reason.replace("_", " ")}` : ""}</p>
+                          <p className="t-meta m-0 mt-1 text-ink" data-testid="next-step">{NEXT[r.state]}</p>
                           {d !== null && active(r.state) && d <= SOON && <span className={`pill t-label mt-2 ${d < 0 ? "fault" : "warn"}`}>{fmtLeft(d)}</span>}
                           <div className="mt-2 flex flex-wrap items-center gap-1">
                             {(r.state === "shortlist" || r.state === "tailoring" || r.state === "ready") && (
@@ -130,6 +131,16 @@ export function QueueView() {
     </div>
   );
 }
+
+/** What to do next from each column, so a card says where it is going. */
+const NEXT: Record<string, string> = {
+  shortlist: "Next: tailor your CV to it.",
+  tailoring: "Next: finish the tailoring.",
+  ready: "Next: apply, then mark it applied.",
+  applied: "Next: wait for a reply.",
+  interview: "Next: prepare for the interview.",
+  skipped: "Move it back if you change your mind.",
+};
 
 function fmtLeft(d: number): string {
   if (d < 0) return "Closed";
