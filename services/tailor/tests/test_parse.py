@@ -164,31 +164,15 @@ def test_model_locations_that_are_dates_are_dropped():
     assert all(not cvparse.looks_like_dates(loc) for loc in out["locations"])
 
 
-# JR-43: target_role was empty for the owner because nothing filled it. The
-# model proposes one; it must be grounded in a role line, else the most
-# recent role title is used.
-def test_target_role_from_the_model_or_the_latest_role():
-    out = cvprofile.parse(fixture("dates.tex"), FakeLLM({"skills": [], "seniority": "grad", "locations": [],
-                                                        "visa_needed": None, "target_role": "Graduate Software Engineer"}))
-    assert out["target_role"] == "Graduate Software Engineer"
-    out = cvprofile.parse(fixture("dates.tex"), FakeLLM({"skills": [], "seniority": "grad", "locations": [],
-                                                        "visa_needed": None, "target_role": "Chief Astronaut"}))
-    assert out["target_role"] == "Graduate Software Engineer"
-    out = cvprofile.parse(fixture("dates.tex"), FakeLLM(fail=True))
-    assert out["target_role"] == "Graduate Software Engineer"
-    out = cvprofile.parse(fixture("jake.tex"), FakeLLM(fail=True))
-    assert out["target_role"] == "Software Engineering Intern"
-
-
-# 2026-12-03: a CV laid out {Org}{Dates}{Title}{Place} gave the employer as
-# target_role (fallback and model alike), and Stretch then blended the
-# profile toward a company name. Fictional fixture.
-def test_target_role_is_never_the_employer():
+# 2026-12-03: the parser no longer fills target_role (the aim is the
+# owner's interest phrases), even when the model offers one; the
+# {Org}{Dates}{Title}{Place} layout still reads titles right. Fictional
+# fixtures.
+def test_target_role_is_never_filled():
     p = cvparse.parse(fixture("orgfirst.tex"))
     assert p.titles == ["Data Platform Intern", "Software Lead"]
     assert any("Data Platform Intern at Fabrikam Freight" in r for r in p.roles)
-    out = cvprofile.parse(fixture("orgfirst.tex"), FakeLLM(fail=True))
-    assert out["target_role"] == "Data Platform Intern"
-    out = cvprofile.parse(fixture("orgfirst.tex"), FakeLLM({"skills": [], "seniority": "grad", "locations": [],
-                                                           "visa_needed": None, "target_role": "Fabrikam Freight"}))
-    assert out["target_role"] == "Data Platform Intern"
+    for llm in (FakeLLM(fail=True), FakeLLM({"skills": [], "seniority": "grad", "locations": [], "visa_needed": None,
+                                             "target_role": "Data Platform Intern"})):
+        for f in ("orgfirst.tex", "dates.tex", "jake.tex"):
+            assert cvprofile.parse(fixture(f), llm)["target_role"] is None

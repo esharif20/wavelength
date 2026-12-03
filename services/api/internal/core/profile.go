@@ -112,32 +112,29 @@ func (s *Service) embedBullets(ctx context.Context, bs []store.Bullet) ([][]floa
 	return vs, cv, nil
 }
 
-// MixBase is the profile subscription's base vector:
-// normalize((1−stretch)·cv + stretch·target), where cv is the normalised
-// mean of the bullet vectors. Without a target it is cv.
-func MixBase(cv, target []float64, stretch float64) []float64 {
-	if target == nil {
-		stretch = 0
+// OwnScale is how much a profile's Stretch scales its own interest spokes:
+// each counts w·(1+stretch). The aim is the owner's weighted interest
+// phrases, not one target role (owner, 2026-12-03), and the base stays the
+// CV: a replay on a fictional profile (4 phrases, top 20) had every phrase
+// own some of the top 20 with scaled spokes, as with a pull of the base
+// toward the phrases, while plain spokes missed one; scaling keeps one
+// vector and the bars comparable. Searches have no Stretch: 1.
+func OwnScale(sub store.Subscription) float64 {
+	if sub.Kind != store.KindProfile || sub.Stretch <= 0 {
+		return 1
 	}
-	out := make([]float64, len(cv))
-	for i := range cv {
-		out[i] = (1 - stretch) * cv[i]
-		if target != nil {
-			out[i] += stretch * target[i]
-		}
-	}
-	u, _ := vec.Normalize(out)
-	return u
+	return 1 + sub.Stretch
 }
 
-// targetVec is the target role's vector, nil when there is no target role:
-// an empty role must not pull the profile anywhere, even if a vector from
-// an earlier role is still stored (JR-41).
-func (s *Service) targetVec(ctx context.Context, uid, role string) ([]float64, error) {
-	if strings.TrimSpace(role) == "" {
-		return nil, nil
+// HasAim reports whether sub has a positively weighted own spoke, the
+// only thing a Stretch acts on.
+func HasAim(sub store.Subscription) bool {
+	for _, sp := range sub.Spokes {
+		if sub.Weights[sp.ID] > 0 {
+			return true
+		}
 	}
-	return s.getVec(ctx, targetVecKey(uid))
+	return false
 }
 
 func (s *Service) lockUser(uid string) func() {
@@ -207,9 +204,6 @@ func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, bas
 }
 
 func subText(p store.Profile) string {
-	if p.TargetRole != "" {
-		return "Job profile: " + p.TargetRole
-	}
 	return "Job profile from CV"
 }
 
@@ -273,23 +267,9 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	if err := s.Blob.Put(ctx, cvVecKey(uid), vec.EncodeF32(cv)); err != nil {
 		return p, err
 	}
-	// JR-43: a profile with no target role takes the CV's own (the owner's
-	// choice, once set, is never replaced by an upload).
-	if p.TargetRole == "" && parsed.TargetRole != nil && strings.TrimSpace(*parsed.TargetRole) != "" {
-		role := strings.TrimSpace(*parsed.TargetRole)
-		t, err := s.embedOne(ctx, role)
-		if err != nil {
-			return p, err
-		}
-		if err := s.Blob.Put(ctx, targetVecKey(uid), vec.EncodeF32(t)); err != nil {
-			return p, err
-		}
-		p.TargetRole, p.TargetVectorURI = role, s.Blob.URI(targetVecKey(uid))
-	}
-	target, err := s.targetVec(ctx, uid, p.TargetRole)
-	if err != nil {
-		return p, err
-	}
+	// The parser's target_role guess is not used (owner, 2026-12-03: the
+	// aim is not one role, and the guess once took the owner's employer).
+	// Stretch scales the interest spokes instead (OwnScale).
 
 	rules := &store.Rules{Country: countryOf(p.Locations), SeniorityMax: seniorityMax(p.Seniority), VisaNeeded: p.VisaNeeded,
 		RemoteOK: p.RemoteOK, Fields: append([]string(nil), JobFields...)}
@@ -330,7 +310,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
 	sub.PickK = p.PickK
-	sub, err = s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), createSub)
+	sub, err = s.putProfileSub(ctx, sub, cv, createSub)
 	if err != nil {
 		return p, err
 	}
@@ -473,27 +453,16 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	if cv == nil {
 		return p, 0, errf("not_found", "CV vector missing: upload the CV again")
 	}
+	// target_role stays readable for old clients but scores nothing: the
+	// aim is the interest phrases (OwnScale). A stale target vector goes.
 	if in.TargetRole != nil && strings.TrimSpace(*in.TargetRole) != p.TargetRole {
 		p.TargetRole = strings.TrimSpace(*in.TargetRole)
-		if p.TargetRole == "" {
-			if err := s.Blob.Delete(ctx, targetVecKey(uid)); err != nil {
+		if p.TargetVectorURI != "" {
+			if err := s.Blob.Delete(ctx, targetVecKey(uid)); err != nil && !errors.Is(err, blob.ErrNotFound) {
 				return p, 0, err
 			}
 			p.TargetVectorURI = ""
-		} else {
-			t, err := s.embedOne(ctx, p.TargetRole)
-			if err != nil {
-				return p, 0, err
-			}
-			if err := s.Blob.Put(ctx, targetVecKey(uid), vec.EncodeF32(t)); err != nil {
-				return p, 0, err
-			}
-			p.TargetVectorURI = s.Blob.URI(targetVecKey(uid))
 		}
-	}
-	target, err := s.targetVec(ctx, uid, p.TargetRole)
-	if err != nil {
-		return p, 0, err
 	}
 	if in.Stretch != nil {
 		p.Stretch = *in.Stretch
@@ -523,7 +492,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	p.LastActiveAt = s.now().UTC()
 	sub.Text, sub.Weights, sub.Threshold, sub.Stretch = subText(p), p.Weights, p.Threshold, p.Stretch
 	sub.PickK = p.PickK
-	sub, err = s.putProfileSub(ctx, sub, MixBase(cv, target, p.Stretch), false)
+	sub, err = s.putProfileSub(ctx, sub, cv, false)
 	if err != nil {
 		return p, 0, err
 	}
@@ -671,36 +640,16 @@ func (s *Service) forgetBullets(uid string) {
 }
 
 // explain returns the contributions for an event against a cached
-// subscription. For a profile the "base" term is split into "cv" and
-// "target": base = mix/N with mix = (1−s)·cv + s·target, so
-// e·base/Z = (1−s)(e·cv)/(N·Z) + s(e·target)/(N·Z), and the parts still add
-// to the score (up to the float32 rounding of the stored base vector).
+// subscription. A profile's base is its CV, so "base" is named "cv"; the
+// old "target" part is kept at 0 for clients that read it.
 func (s *Service) explain(ev []float64, c cached) map[string]float64 {
 	_, contrib := s.ConceptsFor(c.sub).Explain(ev, c.base, c.sub.Weights)
-	if c.sub.Kind != store.KindProfile || c.cv == nil {
+	if c.sub.Kind != store.KindProfile {
 		return contrib
 	}
-	st := c.sub.Stretch
-	if c.target == nil {
-		st = 0
-	}
-	mix := make([]float64, len(c.cv))
-	for i := range mix {
-		mix[i] = (1 - st) * c.cv[i]
-		if c.target != nil {
-			mix[i] += st * c.target[i]
-		}
-	}
-	_, n := vec.Normalize(mix)
-	_, z := s.ConceptsFor(c.sub).Steer(c.base, c.sub.Weights)
-	if n == 0 || z == 0 {
-		return contrib
-	}
-	delete(contrib, "base")
-	contrib["cv"] = (1 - st) * vec.Dot(ev, c.cv) / (n * z)
-	contrib["target"] = 0
-	if c.target != nil {
-		contrib["target"] = st * vec.Dot(ev, c.target) / (n * z)
+	if b, ok := contrib["base"]; ok {
+		delete(contrib, "base")
+		contrib["cv"], contrib["target"] = b, 0
 	}
 	return contrib
 }

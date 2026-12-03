@@ -246,15 +246,9 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	evVecs, bulletIDs := v.EvidenceBullets()
 	d := v.Set.SubDots(v.Base)
 	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
-	// The CV and target parts, for a live Stretch preview (lag.md R2).
-	cv, target, err := s.Profiles.MixVectors(ctx, v)
-	if err != nil {
-		return err
-	}
-	if target != nil {
-		m := v.Set.MixDots(cv, target, v.Profile.Stretch)
-		in.Mix = &m
-	}
+	// The Stretch the dots were made at, for a live Stretch preview
+	// (lag.md R2, steer.Rebase).
+	in.Mix = &steer.MixDots{Stretch: v.Sub.Stretch}
 	dot := func(items []core.InboxItem) []core.InboxItem {
 		out := items[:0]
 		for _, it := range items {
@@ -264,9 +258,6 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 			}
 			if e, ok := vecs[it.EventID]; ok {
 				ed := v.Set.EventDots(e, v.Base)
-				if in.Mix != nil {
-					ed.Mix = &[2]float64{vec.Dot(e, cv), vec.Dot(e, target)}
-				}
 				it.Dots = &ed
 				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
 				it.EvidenceScore, it.Evidence = core.Evidence(e, evVecs, bulletIDs)

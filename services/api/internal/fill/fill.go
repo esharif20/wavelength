@@ -139,9 +139,9 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	}
 	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, f.Hide)
 	bar := v.Sub.Threshold
-	// The profile vector mixes in the target role only when there is one
-	// (core.MixBase); say so when a stretch was set with no target.
-	res.Stats.StretchIgnored = v.Profile.Stretch > 0 && v.Profile.TargetRole == ""
+	// Stretch scales the positively weighted interest phrases
+	// (core.OwnScale); say so when one was set with none to scale.
+	res.Stats.StretchIgnored = v.Profile.Stretch > 0 && !core.HasAim(v.Sub)
 	now := f.Now().UTC()
 	type cand struct {
 		j     search.Job

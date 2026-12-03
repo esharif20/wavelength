@@ -2,7 +2,6 @@ package market
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/esharif20/wavelength/libs/go/jobclass"
-	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
@@ -93,10 +91,6 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 	if len(v.BulletVecs) == 0 {
 		return Next{}, &core.Error{Code: "not_found", Message: "no bullet vectors: upload the CV again"}
 	}
-	target, err := s.target(ctx, uid, v.Profile.TargetRole)
-	if err != nil {
-		return Next{}, err
-	}
 	all, err := s.Archive.Recent(ctx, NextDays)
 	if err != nil {
 		return Next{}, err
@@ -119,12 +113,13 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 				x[i] += extra[i]
 			}
 		}
-		cv, _ := vec.Normalize(x)
-		base := core.MixBase(cv, target, v.Sub.Stretch)
+		// The base is the CV; Stretch scales the own spokes
+		// (core.OwnScale), which the set carries.
+		base, _ := vec.Normalize(x)
 		if s.Profiles.Concepts == nil {
 			return base
 		}
-		q, _ := s.Profiles.Concepts.Steer(base, v.Sub.Weights)
+		q, _ := core.ConceptSet(s.Profiles.Concepts, v.Sub).Steer(base, v.Sub.Weights)
 		return q
 	}
 	bar := v.Sub.Threshold
@@ -221,26 +216,6 @@ func (s *Service) Next(ctx context.Context, uid string) (Next, error) {
 		res.Skills = res.Skills[:NextMax]
 	}
 	return res, nil
-}
-
-// target mirrors core: no target role means no target vector, even if an
-// earlier role's vector is still stored.
-func (s *Service) target(ctx context.Context, uid, role string) ([]float64, error) {
-	if strings.TrimSpace(role) == "" || s.Profiles.Blob == nil {
-		return nil, nil
-	}
-	b, _, err := s.Profiles.Blob.Get(ctx, "private/"+uid+"/target.f32")
-	if errors.Is(err, blob.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	rows, err := vec.DecodeF32(b, vec.Dim)
-	if err != nil || len(rows) != 1 {
-		return nil, err
-	}
-	return rows[0], nil
 }
 
 // bulletVecs embeds "Experience with <skill>." once per skill per process.

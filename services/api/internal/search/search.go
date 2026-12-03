@@ -145,25 +145,6 @@ func (p *Profiles) load(ctx context.Context, uid string) (View, error) {
 	return v, nil
 }
 
-// MixVectors are the profile's CV vector and target-role vector, the two
-// parts its base blends by Stretch (core.MixBase); target is nil without
-// a target role.
-func (p *Profiles) MixVectors(ctx context.Context, v View) (cv, target []float64, err error) {
-	if v.Profile.TargetRole == "" {
-		return nil, nil, nil
-	}
-	uid := v.Profile.UID
-	c, err := p.vectors(ctx, "private/"+uid+"/cv.f32")
-	if err != nil || len(c) != 1 {
-		return nil, nil, err
-	}
-	t, err := p.vectors(ctx, "private/"+uid+"/target.f32")
-	if err != nil || len(t) != 1 {
-		return nil, nil, err
-	}
-	return c[0], t[0], nil
-}
-
 func (p *Profiles) vectors(ctx context.Context, key string) ([][]float64, error) {
 	b, _, err := p.Blob.Get(ctx, key)
 	if errors.Is(err, blob.ErrNotFound) {

@@ -513,9 +513,13 @@ func TestSaveRejudgesOnlyListedJobs(t *testing.T) {
 // score the server computes once that stretch is saved.
 func TestMixDotsPreviewStretch(t *testing.T) {
 	f := newFixture(t)
-	w := map[string]float64{f.ps.Concepts.IDs()[0]: 0.4}
-	role := "Robotics Software Engineer"
-	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &role, Stretch: ptr(0.3), Weights: w}); err != nil {
+	phrase := testutil.RandUnit(4242)
+	sp, _, err := f.e.Core.AddSpoke(ctx, "alice", "robotics software", phrase, phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := map[string]float64{f.ps.Concepts.IDs()[0]: 0.4, sp.ID: 0.25}
+	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.3), Weights: w}); err != nil {
 		t.Fatal(err)
 	}
 	in := core.Inbox{}
@@ -525,7 +529,7 @@ func TestMixDotsPreviewStretch(t *testing.T) {
 	if err := f.sp.Dots(ctx, "alice", &in); err != nil {
 		t.Fatal(err)
 	}
-	if in.Mix == nil || in.Mix.Stretch != 0.3 || len(in.Mix.BDCV) != len(in.SpokeIDs) {
+	if in.Mix == nil || in.Mix.Stretch != 0.3 {
 		t.Fatalf("mix %+v", in.Mix)
 	}
 	// At the saved stretch the rebased dots are the served ones.
@@ -545,18 +549,10 @@ func TestMixDotsPreviewStretch(t *testing.T) {
 	for _, it := range in.Top {
 		sub, ev := steer.Rebase(*in.Dots, *in.Mix, *it.Dots, 0.8)
 		want, _ := live(it.EventID)
+		// Own spokes sit outside Z, so the preview is exact.
 		if got := steer.Rescore(in.SpokeIDs, sub, ev, w); got-want > 1e-6 || want-got > 1e-6 {
 			t.Fatalf("%s: preview %v, server %v", it.EventID, got, want)
 		}
-	}
-	// No target role: nothing to blend, no mix.
-	empty := ""
-	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &empty}); err != nil {
-		t.Fatal(err)
-	}
-	in2 := core.Inbox{Top: in.Top[:1]}
-	if err := f.sp.Dots(ctx, "alice", &in2); err != nil || in2.Mix != nil || in2.Top[0].Dots.Mix != nil {
-		t.Fatalf("no target: mix %+v, %v", in2.Mix, err)
 	}
 }
 

@@ -136,12 +136,10 @@ type Service struct {
 }
 
 type cached struct {
-	sub  store.Subscription
-	base []float64
-	// cv and target are set for profile subscriptions (target may be nil).
-	cv, target []float64
-	missing    bool
-	until      time.Time
+	sub     store.Subscription
+	base    []float64
+	missing bool
+	until   time.Time
 }
 
 type archived struct {
@@ -680,12 +678,6 @@ func (s *Service) lookup(ctx context.Context, id string) (cached, bool, error) {
 	}
 	nc := cached{sub: sub, base: base}
 	if sub.Kind == store.KindProfile {
-		if nc.cv, err = s.getVec(ctx, cvVecKey(sub.OwnerUID)); err != nil {
-			return cached{}, false, err
-		}
-		if nc.target, err = s.getVec(ctx, targetVecKey(sub.OwnerUID)); err != nil {
-			return cached{}, false, err
-		}
 	}
 	s.rememberCached(nc)
 	return nc, true, nil

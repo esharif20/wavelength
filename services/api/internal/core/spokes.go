@@ -58,9 +58,19 @@ func ConceptSet(curated *steer.Set, sub store.Subscription) *steer.Set {
 	if len(sub.Spokes) == 0 || curated == nil {
 		return curated
 	}
+	// Stretch scales the own spokes (OwnScale) here, so every steer,
+	// explanation, index row and the dots the web previews from agree.
+	k := OwnScale(sub)
 	own := make([]steer.Concept, len(sub.Spokes))
 	for i, sp := range sub.Spokes {
-		own[i] = steer.Concept{ID: sp.ID, Name: sp.Label, MaxWeight: OwnWeight, Dir: sp.Dir, Additive: true}
+		d := sp.Dir
+		if k != 1 {
+			d = make([]float64, len(sp.Dir))
+			for j, x := range sp.Dir {
+				d[j] = k * x
+			}
+		}
+		own[i] = steer.Concept{ID: sp.ID, Name: sp.Label, MaxWeight: OwnWeight, Dir: d, Additive: true}
 	}
 	return curated.With(own)
 }
@@ -135,8 +145,29 @@ func (s *Service) DeleteSpoke(ctx context.Context, uid, id string) error {
 	return err
 }
 
-// rewriteProfileSub re-indexes sub on its stored base vector.
+// rewriteProfileSub re-indexes sub. The base is the CV vector (a base
+// stored when Stretch still blended a target role is replaced); without a
+// stored CV vector it keeps the stored base. The write recalibrates the
+// bar, and the profile shows it too.
 func (s *Service) rewriteProfileSub(ctx context.Context, sub store.Subscription) (store.Subscription, error) {
+	out, err := s.reindexProfileSub(ctx, sub)
+	if err != nil || out.Threshold == sub.Threshold {
+		return out, err
+	}
+	p, err := s.Store.GetProfile(ctx, out.OwnerUID)
+	if err != nil || p.SubID != out.ID {
+		return out, err
+	}
+	p.Threshold = out.Threshold
+	return out, s.Store.PutProfile(ctx, p)
+}
+
+func (s *Service) reindexProfileSub(ctx context.Context, sub store.Subscription) (store.Subscription, error) {
+	if cv, err := s.getVec(ctx, cvVecKey(sub.OwnerUID)); err != nil {
+		return sub, err
+	} else if cv != nil {
+		return s.putProfileSub(ctx, sub, cv, false)
+	}
 	b, _, err := s.Blob.Get(ctx, baseKey(sub.ID))
 	if err != nil {
 		return sub, err

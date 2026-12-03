@@ -2,26 +2,22 @@ import type { Weights } from "./types";
 
 /** Weight-independent dot products for one Subscription (b) and its Concepts (d_i), in `ids` order. */
 export interface SubDots { bb: number; bd: number[]; dd: number[][]; add?: boolean[] }
-/** Per Event: e.b and e.d_i; mix is [e.cv, e.target] when the profile blends a target role. */
-export interface EventDots { eb: number; ed: number[]; mix?: [number, number] }
+/** Per Event: e.b and e.d_i. */
+export interface EventDots { eb: number; ed: number[] }
 /**
- * A profile's CV and target parts (GET /inbox `mix`): its base is m/|m| with m = (1-s)cv + s.target.
- * bd_cv and bd_t are cv.d_i and target.d_i in `ids` order.
+ * The Stretch a profile's dots were made at (GET /inbox `mix`). Own interest spokes count w(1+stretch)
+ * (services/api/internal/core OwnScale), already in their e.d_i.
  */
-export interface MixDots { stretch: number; cc: number; tt: number; ct: number; bd_cv: number[]; bd_t: number[] }
+export interface MixDots { stretch: number }
 
 /**
- * The dots as they would be with the base blended at `stretch`, so a Stretch drag re-ranks live:
- * rescore(ids, ...rebase(sub, mix, ev, s), w). Mirrors services/api/internal/steer Rebase. Own spokes'
- * directions are set against the saved base, so their part is approximate until the save.
+ * The dots as they would be at `stretch`, so a Stretch drag re-ranks live: rescore(ids, ...rebase(sub, mix, ev, s), w).
+ * Each own spoke's e.d_i scales by (1+s)/(1+saved); own spokes are outside Z, so this is exact.
+ * Mirrors services/api/internal/steer Rebase.
  */
 export function rebase(sub: SubDots, mix: MixDots, ev: EventDots, stretch: number): [SubDots, EventDots] {
-  const a = 1 - stretch, b = stretch;
-  const n2 = a * a * mix.cc + b * b * mix.tt + 2 * a * b * mix.ct;
-  const n = Math.sqrt(Math.max(n2, 1e-12));
-  const bd = sub.bd.map((_, i) => (a * (mix.bd_cv[i] ?? 0) + b * (mix.bd_t[i] ?? 0)) / n);
-  const eb = ev.mix ? (a * ev.mix[0] + b * ev.mix[1]) / n : ev.eb;
-  return [{ ...sub, bb: n2 / (n * n), bd }, { ...ev, eb }];
+  const k = (1 + Math.max(stretch, 0)) / (1 + Math.max(mix.stretch, 0));
+  return [sub, { ...ev, ed: ev.ed.map((x, i) => (sub.add?.[i] === true ? x * k : x)) }];
 }
 
 /**
