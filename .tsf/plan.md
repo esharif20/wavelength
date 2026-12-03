@@ -144,9 +144,9 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 # M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
-lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22
-lane profile: JR-5 JR-8 JR-6 JR-7 JR-9
-lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23
+lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-26 JR-27
+lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24
+lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23 JR-25 JR-28
 review: JR-5 JR-8 JR-9
 skills jobs: backend
 skills profile: backend
@@ -209,3 +209,9 @@ JR-22 (jobs) Company signals and "likely hiring soon": ingest polls YC directory
 JR-23 (ui, after JR-14; time-box 3 h) Spaceship feel where text streams or changes, in our tokens and dark theme (owner wants the UI kept as is; Spaceship's black bare look is not copied): port Spaceship's Web Audio sound engine (github.com/chuanqisun/spaceship src/text/sound/engine.ts + sounds.ts, MIT, attribution in file header + NOTICE): synthesized, no audio files, voice cap, off until switched on, visible remembered toggle; sounds only on real events (job arrives, ladder ready, rewrite rejected, words landing in streamed text). Briefing: the streamed text gets Spaceship's word-landing motion and a status strip; tailor slider: animate only the words that change between ladder steps, ready cue; dock status strip of real numbers (index version, last hop ms, ladders ready, sweep due). Not on inbox, queue or Market tables. Verify: vitest + build + axe 0; reduced-motion and sound-off paths tested.
 JR-20b (jobs, blocks cloud deploy) Search at backfill scale: time a cold /search over the 12k backfill objects; if over 2 s, pack each day's vectors into one object at tick end (jobs/vectors/DAY.pack.json.gz, idempotent rewrite) and read packs first. Verify: go test + the measured cold time in the ready line.
 Cover note writer (first after Sunday, owner approved): Spaceship-style live writing on the Briefing stream component; needs a streamed first-word latency measurement on the chosen Gemini model, a claim check on paragraphs, and its own daily cap.
+2026-12-03 owner: build the parking lot now, target end of 2026-12-04. Sound ON by default (it starts at the first user gesture, since browsers block audio before one; toggle still visible and remembered).
+JR-24 (profile, after JR-9) Cover note backend: tailor POST /cover/stream {event_id, dials{warmth, technical, length}} → SSE of tokens from Gemini (streamed), written ahead in 1-2 sentence chunks; a dial change cancels text not yet shown and continues from the last shown sentence; claim check per finished paragraph against CV bullets + job text (unsupported sentences marked, not silently kept); own daily cap COVER_DAILY_CALLS; api proxies GET /cover/{event_id}/stream (owner) and stores the final note in tailorings. Measure streamed first-token latency on the chosen model and report it. Verify: pytest with Gemini mocked + one opt-in live test.
+JR-25 (ui, after JR-23) Cover note writer on the Briefing stream component: dials (warmth, technical, length) re-steer the text ahead while it writes, unsupported sentences underlined with the reason, copy / download .txt and .tex snippet. Verify: vitest + build + axe 0.
+JR-26 (jobs, after JR-22) What-if skills + Taste Mirror endpoints (new api packages via jobs_routes.go): POST /whatif {skills[]} → per skill, count of current jobs that would cross the bar if the profile gained one bullet mentioning it (re-score in vector space with an added synthetic bullet), split by Stretch direction; GET /taste → from keep/skip events: per Concept dial, the mean contribution of kept vs skipped jobs, and a proposed weight change with the jobs it would add/drop (add/drop preview). Verify: go test.
+JR-27 (jobs) Deadlines ICS: GET /calendar/{token}.ics (owner's secret token) with closes_at of shortlisted/applied jobs and "shortlisted 3 days, not applied" nudges. Verify: go test.
+JR-28 (ui, after JR-25) What-if and Taste Mirror panels (Market tab: add skills, see +N roles; Profile: proposed dial changes with add/drop preview, accept). Verify: vitest + build.
