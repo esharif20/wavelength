@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -222,5 +223,44 @@ func TestDeleteProfileRemovesDevicesAndMarkers(t *testing.T) {
 	}
 	if err := e.Core.RegisterDevice(ctx, "bob", "has space"); codeOf(err) != "invalid" {
 		t.Fatalf("bad token: %v", err)
+	}
+}
+
+// Review JR-32a (b): a closing date only on the job card counts, as in the
+// calendar feed.
+func TestTickClosingFallsBackToTheCardDate(t *testing.T) {
+	e := testutil.New()
+	profileFor(t, e)
+	n, f := withPush(t, e)
+	a := store.Application{ID: store.UserDocID("alice", "card"), UID: "alice", EventID: "card", State: "applied",
+		Event: store.DeliveryEvent{Title: "SRE", Company: "Acme", ClosesAt: e.Clock.Now().Add(6 * time.Hour).Format(time.RFC3339)}}
+	if err := e.Store.PutApplication(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := n.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if g := f.take(); len(g) != 1 || g[0].m.EventID != "card" {
+		t.Fatalf("card date: %+v", g)
+	}
+}
+
+// Review JR-32a #3: the marker write itself must refuse a user being
+// deleted, so no tick can leave one behind the cascade.
+func TestPushMarkerRefusedOnceDeleteBegins(t *testing.T) {
+	e := testutil.New()
+	p, _ := profileFor(t, e)
+	p.Status = store.ProfileDeleting // what deleteProfileLocked writes first
+	if err := e.Store.PutProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.CreatePushMarker(ctx, "alice", "closing__x", e.Clock.Now()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("marker for a deleting user: %v", err)
+	}
+	if err := e.Store.CreatePushMarker(ctx, "nobody", "closing__x", e.Clock.Now()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("marker without a profile: %v", err)
+	}
+	if _, m := e.Store.PushState("alice"); m != 0 {
+		t.Fatalf("markers %d", m)
 	}
 }

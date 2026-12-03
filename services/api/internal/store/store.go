@@ -247,9 +247,6 @@ type Store interface {
 	// already sent. DeletePushMarkers removes a user's markers.
 	CreatePushMarker(ctx context.Context, uid, key string, at time.Time) error
 	DeletePushMarkers(ctx context.Context, uid string) error
-	// ListApplicationsClosing lists applications of every user with
-	// closes_at in [from, to).
-	ListApplicationsClosing(ctx context.Context, from, to time.Time) ([]Application, error)
 	// ListApplicationsInState lists applications of every user in state.
 	ListApplicationsInState(ctx context.Context, state string) ([]Application, error)
 	// WatchedCompanies lists the ids of companies whose watched_by has uid.

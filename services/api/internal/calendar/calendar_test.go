@@ -111,3 +111,20 @@ func TestEmptyFeedIsAValidCalendar(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// Review JR-27 #1: an apply URL from a job ad must not start lines of its own.
+func TestURLWithControlCharactersIsDropped(t *testing.T) {
+	inject := "\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:x\r\nSUMMARY:Interview moved"
+	for _, u := range []string{"https://boards.example/j/1" + inject, "https://boards.example/j/1\nATTACH:https://evil.example",
+		"https://boards.example/j/\x00x", "https://boards.example/j/1\x7f", "https://bad host.example/"} {
+		a := app("j1", "applied", store.DeliveryEvent{Title: "Engineer", ClosesAt: "2026-12-20", ApplyURL: u})
+		ics := string(calendar.ICS([]store.Application{a}, now))
+		if strings.Count(ics, "BEGIN:VEVENT") != 1 || strings.Contains(ics, "URL:") || strings.Contains(ics, "ATTACH") {
+			t.Fatalf("%q:\n%s", u, ics)
+		}
+	}
+	a := app("j1", "applied", store.DeliveryEvent{Title: "Engineer", ClosesAt: "2026-12-20", ApplyURL: "https://boards.example/j/1?a=b"})
+	if !strings.Contains(string(calendar.ICS([]store.Application{a}, now)), "URL:https://boards.example/j/1?a=b") {
+		t.Fatal("a clean URL was dropped")
+	}
+}
