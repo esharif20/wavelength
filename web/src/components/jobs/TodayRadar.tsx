@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useJobs } from "./JobRadar";
 import { funnelOf, ruleName, timelineOf } from "../../lib/funnel";
+import { todayLine } from "../../lib/pipeline";
 import { num } from "../../lib/jobs";
 import type { Activity, ActivityEvent, ActivitySummary, InboxItem } from "../../lib/jobtypes";
 import { Figure } from "../bits";
@@ -14,7 +15,7 @@ import { RouteDock } from "./RouteDock";
 /** Fired when the owner says "Show anyway" on a removed job; the detail is the ActivityEvent. */
 export const SHOW_ANYWAY = "wl:show-anyway";
 
-export function TodayRadar({ activity, it, latestLive, note }: { activity: Activity | null; it: InboxItem | null; latestLive?: InboxItem | null; note?: string }) {
+export function TodayRadar({ activity, it, latestLive, note, ready = 0 }: { activity: Activity | null; it: InboxItem | null; latestLive?: InboxItem | null; note?: string; ready?: number }) {
   const { api } = useJobs();
   const ev = funnelOf(activity);
   // JR-69: the api's own counts for today when it has them (the event list can be capped); the lists behind each chip come from the events.
@@ -34,11 +35,14 @@ export function TodayRadar({ activity, it, latestLive, note }: { activity: Activ
   const open = f.removed.find((r) => r.rule === reason);
   const rows: [string, number][] = [["Scanned", f.scanned], ["Passed your rules", f.passed], ["Above your bar", f.above], ["Picked", f.picked]];
   const steps = it ? timelineOf(it) : [];
+  // One glance: what Wavelength did for you today.
+  const line = todayLine({ ...f, removed: f.removed.reduce((s, r) => s + r.count, 0), ready }, activity?.sources ?? [], Date.now());
   return (
     <div className="grid min-h-0 gap-6 overflow-auto p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" style={{ lineHeight: 1.6 }}>
       <section aria-label="Today's radar" className="flex flex-col gap-3">
-        <h3 className="t-label m-0">What happened to today's postings</h3>
+        <p className="m-0" data-testid="today-headline"><strong className="t-lede block font-semibold text-ink-strong">{line.lead}</strong><span className="t-body">{line.rest}.</span></p>
         {note && <p className="t-meta m-0">{note}</p>}
+        <h3 className="t-label m-0">What happened to today's postings</h3>
         <ol className="m-0 flex list-none flex-wrap items-baseline gap-x-5 gap-y-2 p-0" aria-label="Funnel">
           {rows.map(([label, n], i) => (
             <li key={label} className="flex items-baseline gap-2">

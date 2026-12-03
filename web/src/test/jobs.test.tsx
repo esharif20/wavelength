@@ -295,6 +295,30 @@ describe("Job workbench", () => {
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
   });
 
+  it("Engineering view opens on the pipeline: push vs fill per hour, held sources first, subscriptions with their last match", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("radio", { name: "Engineering view" }));
+    expect(screen.getByRole("radio", { name: "Pipeline" })).toBeChecked();
+    const pipe = await screen.findByRole("region", { name: "Pipeline today" });
+    expect(within(pipe).getByRole("img", { name: /^Deliveries per hour in the last 24 hours: \d+ pushed, \d+ filled$/ })).toBeInTheDocument();
+    const sources = within(pipe).getByRole("table", { name: /^Sources/ });
+    await waitFor(() => expect(within(sources).getAllByRole("row").length).toBeGreaterThan(3));
+    const first = within(sources).getAllByRole("row")[1];
+    expect(first).toHaveTextContent("ashby:meridian");
+    expect(first).toHaveTextContent("held");
+    expect(pipe).toHaveTextContent(/1 held by the close breaker/);
+    expect(within(within(pipe).getByRole("table", { name: "Subscriptions" })).getByText("Your profile")).toBeInTheDocument();
+    // No request of its own: it reads the inbox and /activity the page already has.
+    expect(sent("GET", "/activity")).toHaveLength(1);
+  });
+
+  it("today's radar leads with one sentence: what Wavelength did for you today", async () => {
+    await at("#/jobs");
+    const line = await screen.findByTestId("today-headline");
+    await waitFor(() => expect(line).toHaveTextContent(/^(\d+ new jobs? for you today|No new jobs for you yet today)from [\d,]+ postings? checked across \d+ sources?/));
+  });
+
   it("JR-65: today's radar says what happened in plain words, lists the jobs behind a removal reason, and tells the job's story", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

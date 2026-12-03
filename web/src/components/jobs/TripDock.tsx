@@ -1,3 +1,4 @@
+import { PipelineToday } from "./PipelineToday";
 import { StatusStrip } from "../stream";
 import { useEffect, useRef, useState } from "react";
 import { logOf, tripOf, type LogLine } from "../../lib/joblog";
@@ -15,11 +16,13 @@ import { Panel, SampleNote } from "../shell/Panel";
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
-export function TripDock({ it, activity, sample, ready, profile, latestLive, open = true, onFold }: { latestLive?: InboxItem | null;
+export function TripDock({ it, activity, sample, ready, profile, latestLive, open = true, onFold, items = [] }: { latestLive?: InboxItem | null;
+  /** Every delivery the inbox holds: the Engineering view's pipeline reads them (no request of its own). */
+  items?: InboxItem[];
   /** Folded, the dock is only its header; onFold switches it (wide screens only, see .dock-folded). */
   open?: boolean; onFold?(): void; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
-  const [view, setView] = useState<"route" | "boxes">("boxes");
+  const [view, setView] = useState<"pipe" | "route" | "boxes">("pipe");
   // JR-65: the plain-words funnel is the default; the pipeline internals sit behind "Engineering view".
   const [mode, setMode] = useState<"today" | "eng">("today");
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
@@ -53,10 +56,11 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive, ope
         {onFold && <button type="button" className="btn ghost t-tab dock-fold hide-phone" aria-expanded={open} onClick={onFold}>{open ? "Hide" : "Show"}</button>}
         {sample && it && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={() => setPop(it)}>Simulate arrival</button>}
         <Segment label="Dock view" value={mode} onChange={(v) => setMode(v as "today" | "eng")} items={[{ value: "today", label: "Today's radar" }, { value: "eng", label: "Engineering view" }]} />
-        {mode === "eng" && it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
+        {mode === "eng" && <Segment label="Trip view" value={it || view === "pipe" ? view : "pipe"} onChange={(v) => setView(v as "pipe" | "route" | "boxes")}
+          items={[{ value: "pipe", label: "Pipeline" }, ...(it ? [{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }] : [])]} />}
       </>}>
       {mode === "today" ? (
-        <TodayRadar activity={act} it={it} latestLive={latestLive}
+        <TodayRadar activity={act} it={it} latestLive={latestLive} ready={ready}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       ) : (
         <>
@@ -70,7 +74,10 @@ export function TripDock({ it, activity, sample, ready, profile, latestLive, ope
         ]} />
       </div>
       <div className="tripdock min-h-0 flex-1">
-        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} latest={latestLive} idle={<IdleTrip activity={act} hint={false} />} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
+        {view === "pipe" ? <PipelineToday items={items} activity={act} mySub={profile?.sub_id} now={now} />
+          : !it ? <IdleTrip activity={act} />
+          : view === "route" ? <RouteDock key={it.event_id} it={it} latest={latestLive} idle={<IdleTrip activity={act} hint={false} />} />
+          : <Trip key={it.event_id} it={it} />}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>

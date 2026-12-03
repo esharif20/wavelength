@@ -772,3 +772,20 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .dial-thumb.ghost-nudge { animation: ghost-nudge 1400ms var(--ease-relayout) 600ms 2 both; }
 @keyframes ghost-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(48px); box-shadow: 0 0 0 6px color-mix(in srgb, var(--active) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .ghost-drag { display: none; } .dial-thumb.ghost-nudge { animation: none; } }
+
+/* Engineering view, Pipeline (PipelineToday): push vs fill per hour and the source and subscription tables. */
+.pipe-hours { width: 100%; max-width: 560px; height: 64px; display: block; }
+.pipe-ticks { display: flex; justify-content: space-between; max-width: 560px; font-size: 11px; color: var(--ink-soft); }
+.pipe-push { fill: var(--match); }
+.pipe-fill { fill: var(--line-mid); }
+.pipe-axis { stroke: var(--line); }
+.pipe-key { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: baseline; }
+.pipe-key.pipe-push { background: var(--match); }
+.pipe-key.pipe-fill { background: var(--line-mid); }
+.pipe-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pipe-table caption { padding-bottom: 4px; }
+.pipe-table th, .pipe-table td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+.pipe-table thead th { color: var(--ink-soft); font-weight: 500; }
+.pipe-table tbody th { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.pipe-table tr.is-held { background: var(--route-tint); }
+.pipe-table tr.is-error { background: var(--fault-tint); }
