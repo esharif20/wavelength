@@ -108,7 +108,7 @@ export function QueueView() {
                           <p className="t-meta m-0 mt-1">{when(r)}{r.state === "skipped" && r.skip_reason ? ` · ${r.skip_reason.replace("_", " ")}` : ""}</p>
                           <p className="t-meta m-0 mt-1 text-ink" data-testid="next-step">{NEXT[r.state]}</p>
                           {d !== null && active(r.state) && d <= SOON && <span className={`pill t-label mt-2 ${d < 0 ? "fault" : "warn"}`}>{fmtLeft(d)}</span>}
-                          <div className="mt-2 flex flex-wrap items-center gap-1">
+                          <div className="mt-2 flex flex-nowrap items-center gap-1 [&>.btn]:whitespace-nowrap">
                             {(r.state === "shortlist" || r.state === "tailoring" || r.state === "ready") && (
                               <a className="btn t-tab no-underline" href={href("tailor", r.event_id)}>Tailor <Arrow /></a>
                             )}
