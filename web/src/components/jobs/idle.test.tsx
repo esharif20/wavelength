@@ -42,7 +42,7 @@ describe("callout cards", () => {
 
 describe("components", () => {
   it("draws the radar with real weights and says what to do", () => {
-    render(<IdleStage weights={{ ml: 0.3 }} hovered={null} onWeights={() => {}} />);
+    render(<IdleStage weights={{ ml: 0.3 }} hovered={null} onChange={() => {}} onCommit={() => {}} />);
     expect(screen.getByLabelText("Your dials")).toBeTruthy();
     expect(screen.getByText(/Hover a job/)).toBeTruthy();
   });

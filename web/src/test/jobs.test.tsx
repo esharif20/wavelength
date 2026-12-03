@@ -673,3 +673,20 @@ describe("JR-47 requirement spider", () => {
     expect(log.length).toBe(before);
   });
 });
+
+describe("JR-49 own spokes", () => {
+  it("adds a spoke from a phrase on the Dials radar and removes it", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("tab", { name: "Dials" }));
+    await u.type(within(stage).getByRole("textbox", { name: "Add a spoke" }), "Robotics");
+    await u.click(within(stage).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sent("POST", "/profile/spokes")[0]?.body).toEqual({ label: "Robotics" }));
+    const mine = await within(stage).findByRole("list", { name: "Your own spokes" });
+    expect(within(mine).getByText("Robotics")).toBeInTheDocument();
+    await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
+    await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
+    expect(sent("PATCH", "/profile")).toHaveLength(0);
+  });
+});

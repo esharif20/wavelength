@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { partName, SKIP_LABEL, STATE_LABEL, TECH_DIALS, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
+import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
+import { dialConcepts } from "../../lib/live";
 import { Check, Close, External } from "../shell/Icons";
 import { Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
@@ -9,9 +10,11 @@ import { Dial } from "./Dial";
 const BASE = ["cv", "target", "base"];
 
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
-export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onStretch }: {
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch }: {
   it: InboxItem | null; profile: Profile | null; busy: boolean;
   onKeep(): void; onSkip(r: SkipReason): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
+  /** Every change while a spoke is dragged, and the weights the page is showing live (from the other radar too). */
+  onLive?(w: Weights): void; live?: Weights | null;
 }) {
   const [w, setW] = useState<Weights>(profile?.weights ?? {});
   // The drag ends after the last onChange render, so the ref holds the weights to save.
@@ -74,7 +77,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
         {profile && (
           <div className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
             <span className="t-label">Dials</span>
-            <FitRadar room={84} concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => onWeights(wRef.current)} />
+            <FitRadar room={84} concepts={dialConcepts(profile.own_spokes)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={() => onWeights(wRef.current)} />
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch}
               left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
           </div>

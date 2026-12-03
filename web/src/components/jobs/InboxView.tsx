@@ -14,6 +14,7 @@ import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
 import { useFlip } from "../../lib/flip";
+import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import { RoleChips } from "./RoleChips";
@@ -61,8 +62,13 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const data = inbox.state === "ready" ? inbox.data : null;
   // Hiring-soon cards (JR-22) come through the same inbox but are not jobs: own rows, no score, not counted.
   const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
-  const top = useMemo(() => data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
-  const below = useMemo(() => data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  // JR-49: while a dial is dragged (`live`), the list re-ranks here from the api's dot products, no request; the
+  // weights are saved when the drag is released.
+  const [live, setLive] = useState<Weights | null>(null);
+  const basis = useMemo(() => basisOf(data?.spoke_ids, data?.dots, [...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x))), [data]);
+  const rank = (xs: InboxItem[]) => (live && basis ? rerankInbox(xs, basis, live) : xs);
+  const top = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const below = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, basis]); // eslint-disable-line react-hooks/exhaustive-deps
   const older = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
@@ -72,11 +78,32 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [hover, setHover] = useState<InboxItem | null>(null);
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
-  useFlip(listRef, top.map((x) => x.event_id).join(","));
+  const orderKey = top.map((x) => x.event_id).join(",");
+  useFlip(listRef, orderKey);
+  // A tick when the drag changes the order (at most every 120 ms), through the existing step sound.
+  const ticked = useRef(0);
+  useEffect(() => {
+    if (!live || performance.now() - ticked.current < 120) return;
+    ticked.current = performance.now();
+    sounds.step(Math.min(4, 1 + (orderKey.length % 4)), 4, innerWidth / 4);
+  }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
-  useEffect(() => { setTab(tabArg ?? (canTailor ? "tailor" : "fit")); }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
+  // moment: that is not a new job, so the tab the owner chose stays.
+  const lastJob = useRef<string | null>(null);
+  const chose = useRef(false);
+  useEffect(() => {
+    const id = current?.event_id ?? null;
+    if (!id || id === lastJob.current) return;
+    const first = lastJob.current === null;
+    lastJob.current = id;
+    // The first job opens by itself: do not override a tab the owner already picked while it loaded.
+    if (first && chose.current) return;
+    chose.current = false;
+    setTab(tabArg ?? (canTailor ? "tailor" : "fit"));
+  }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
   // First run: an empty inbox right after the upload. Show the fill's counts and look again every 6 s, up to 20 times.
   const empty = !!data && all.length === 0 && !anyTop;
   const fill = empty ? p?.fill_stats ?? null : null;
@@ -152,6 +179,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
     catch (e) { setErr(e instanceof Error ? `Not saved: ${e.message}` : "Not saved"); }
+    finally { setLive(null); }
+  };
+  const addSpoke = async (label: string) => { await api.addSpoke(label); reloadProfile(); reload(); };
+  const removeSpoke = async (id: string) => {
+    try { await api.removeSpoke(id); reloadProfile(); reload(); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't remove it."); }
   };
 
   if (profile.state === "error") return <ProfileError load={profile} />;
@@ -217,7 +249,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={setTab}
+            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => { chose.current = true; setTab(t); }}
               tabs={[{ id: "fit", label: "Fit to your CV" }, { id: "dials", label: "Dials" }, { id: "tailor", label: "Tailor", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
@@ -228,7 +260,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           </div>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
-            {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} onWeights={(w) => void patchProfile({ weights: w })} /></div>
+            {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -239,7 +271,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
-        onWeights={(w) => void patchProfile({ weights: w })} onStretch={(v) => void patchProfile({ stretch: v })} />
+        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} />
 
       <TripDock it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
