@@ -211,6 +211,21 @@ _DATES = re.compile(
 _WORK_SECTION = re.compile(r"experience|employment|work|career|internship", re.IGNORECASE)
 
 
+# Words a job title holds and an employer name rarely does.
+_TITLE_WORD = re.compile(
+    r"\b(engineer|engineering|developer|intern|internship|placement|analyst|scientist|researcher|research|"
+    r"assistant|associate|consultant|manager|lead|head|director|officer|architect|designer|specialist|"
+    r"technician|administrator|programmer|tester|trainee|apprentice|graduate|fellow|tutor|teacher|lecturer|"
+    r"coordinator|executive|advisor|adviser|representative|volunteer|president|founder|co-founder|cto|ceo|"
+    r"student|ambassador|mentor|swe|sde|sre|devops|operator|editor|writer|member|captain|chair)s?\b",
+    re.I,
+)
+
+
+def looks_like_title(s: str) -> bool:
+    return bool(_TITLE_WORD.search(s))
+
+
 def looks_like_dates(s: str) -> bool:
     """'Jun 2025 -- Present', 'Sep. 2022 -- Jun. 2025', '2024', '06/2023': a date range, not a place."""
     return bool(_DATES.search(s))
@@ -326,6 +341,10 @@ def parse(tex: str) -> Parsed:
             # dates; only the other one can be a place.
             if looks_like_dates(a[1]) and not looks_like_dates(a[3]):
                 title, org, dates, loc = a[0], a[2], a[1], a[3]
+                # {Org}{Dates}{Title}{Place} is common too: slot 0 is then
+                # the employer, which once became the target role.
+                if not looks_like_title(title) and looks_like_title(org):
+                    title, org = org, title
                 p.roles.append(f"{title} at {org} ({dates})" if org else f"{title} ({dates})")
             else:
                 title, dates, loc = a[2], a[3], a[1]

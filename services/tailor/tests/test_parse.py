@@ -178,3 +178,17 @@ def test_target_role_from_the_model_or_the_latest_role():
     assert out["target_role"] == "Graduate Software Engineer"
     out = cvprofile.parse(fixture("jake.tex"), FakeLLM(fail=True))
     assert out["target_role"] == "Software Engineering Intern"
+
+
+# 2026-12-03: a CV laid out {Org}{Dates}{Title}{Place} gave the employer as
+# target_role (fallback and model alike), and Stretch then blended the
+# profile toward a company name. Fictional fixture.
+def test_target_role_is_never_the_employer():
+    p = cvparse.parse(fixture("orgfirst.tex"))
+    assert p.titles == ["Data Platform Intern", "Software Lead"]
+    assert any("Data Platform Intern at Fabrikam Freight" in r for r in p.roles)
+    out = cvprofile.parse(fixture("orgfirst.tex"), FakeLLM(fail=True))
+    assert out["target_role"] == "Data Platform Intern"
+    out = cvprofile.parse(fixture("orgfirst.tex"), FakeLLM({"skills": [], "seniority": "grad", "locations": [],
+                                                           "visa_needed": None, "target_role": "Fabrikam Freight"}))
+    assert out["target_role"] == "Data Platform Intern"
