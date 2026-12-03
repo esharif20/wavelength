@@ -9,6 +9,16 @@ export interface Bullet { id: string; section: string; text: string }
 
 export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean }
 
+/**
+ * JR-49 (mocked contract until lane jobs posts the real one). A spoke is a dial the owner added by typing a phrase;
+ * its id is stable and keys the profile's weights like the curated dials.
+ */
+export interface Spoke { id: string; name: string; phrase?: string }
+/** One job's weight-independent dot products: e.b, and e.d_i per dial id (curated dials and own spokes). */
+export interface JobDots { eb: number; ed: Record<string, number> }
+/** The profile subscription's: b.b, b.d_i and d_i.d_j, so the score at any weights is exact (lib/rescore.ts). */
+export interface SubDotsJson { bb: number; bd: Record<string, number>; dd: Record<string, Record<string, number>> }
+
 /** JR-41: counts from replaying the last 7 days of open jobs through the rules and the bar. */
 export interface FillStats { open: number; passed_rules: number; above_bar: number; picked: number }
 
@@ -31,6 +41,9 @@ export interface Profile {
   index_version?: number;
   /** JR-41: what the 7-day fill did right after the CV upload. */
   fill_stats?: FillStats;
+  /** JR-49: own spokes, and the dot products that let the browser re-rank at any weights. */
+  spokes?: Spoke[];
+  sub_dots?: SubDotsJson;
   bullets: Bullet[];
   cv_uri?: string;
   last_active_at?: string;
@@ -87,6 +100,8 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   signals?: CompanySignal[];
   event: JobEvent;
   requirement_fit?: RequirementFit[];
+  /** JR-49: dot products for in-browser re-rank; absent until the api sends them. */
+  dots?: JobDots;
   application?: Application | null;
   /** Delivered by the 7-day replay that runs on the first CV upload, not live. */
   replayed?: boolean;
@@ -198,6 +213,6 @@ export interface MarketSkill {
 export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[] }
 
 export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number }
-export interface SearchHit extends Judged { published_at: string; skills?: string[] }
+export interface SearchHit extends Judged { published_at: string; skills?: string[]; dots?: JobDots }
 export interface SearchResult { bar: number; days: number; results: SearchHit[] }
 export interface CheckNow { started: boolean }

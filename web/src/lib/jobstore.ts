@@ -2,7 +2,7 @@
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
 import type { JobsApi } from "./jobsapi";
-import type { Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { Spoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { parseBullets } from "./tex";
 import { mockTaste, mockWhatIf } from "./whatif";
@@ -36,8 +36,8 @@ function withTrip(j: InboxItem): InboxItem {
 }
 
 /** What each dial adds per unit of weight, so moving a dial re-scores the sample exactly as a linear part would. */
-function affinities(j: InboxItem, w: Record<string, number>): Record<string, number> {
-  return Object.fromEntries(DIALS.map((d) => {
+function affinities(j: InboxItem, w: Record<string, number>, ids: string[] = DIALS): Record<string, number> {
+  return Object.fromEntries(ids.map((d) => {
     const c = j.contributions[d], wd = w[d] ?? 0;
     return [d, c !== undefined && Math.abs(wd) > 1e-9 ? c / wd : (((seed(j.event_id + d) % 1000) / 1000) - 0.5) * 0.24];
   }));
@@ -130,16 +130,22 @@ export function createSampleStore(): JobsApi {
     const b = re ? p.bullets.find((x) => re.test(x.text)) : undefined;
     return b ? { covered: true, bullet_id: b.id, score: 0.72 } : { covered: p.skills.includes(skill), bullet_id: null, score: null };
   };
+  // JR-49 mock: own spokes the owner added, and dots so the browser can re-rank. The sample's score is linear
+  // (cv + target + Σ w·affinity), so the sub dots are b.b = 1 and zeros: Z = 1 and the local maths matches it.
+  let spokes: Spoke[] = [];
+  const ids = () => [...DIALS, ...spokes.map((s) => s.id)];
   const aff = new Map(jobs.map((j) => [j.event_id, affinities(j, SAMPLE_PROFILE.weights)]));
   const rescore = (w: Record<string, number>) => {
     jobs = jobs.map((j) => {
       const a = aff.get(j.event_id) ?? affinities(j, w);
       const parts: Record<string, number> = { cv: j.contributions.cv ?? 0, target: j.contributions.target ?? 0 };
-      for (const d of DIALS) if (Math.abs(w[d] ?? 0) > 1e-9) parts[d] = +((w[d] ?? 0) * a[d]).toFixed(6);
+      for (const d of ids()) if (Math.abs(w[d] ?? 0) > 1e-9) parts[d] = +((w[d] ?? 0) * (a[d] ?? 0)).toFixed(6);
       const score = +Object.values(parts).reduce((x, y) => x + y, 0).toFixed(6);
       return { ...j, contributions: parts, score };
     });
   };
+  const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: { ...(aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids())) } });
+  const live = (p: Profile): Profile => ({ ...p, spokes: clone(spokes), sub_dots: { bb: 1, bd: {}, dd: {} } });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -159,12 +165,18 @@ export function createSampleStore(): JobsApi {
       profile = next;
       return delay(clone(next), 400);
     },
-    async getProfile() { return delay(clone(need())); },
+    async getProfile() { return delay(clone(live(need()))); },
     async patchProfile(b) {
-      const next: Profile = { ...need(), ...b, rules: { ...need().rules, ...b.rules } };
+      const { spokes: asked, ...rest } = b;
+      const next: Profile = { ...need(), ...rest, rules: { ...need().rules, ...b.rules } };
       profile = next;
-      if (b.weights) rescore(b.weights);
-      return delay({ profile: clone(next), index_version: 2 });
+      if (asked) {
+        // The api embeds each phrase; here a spoke is an id, a name and made-up affinities per job.
+        spokes = asked.map((a) => ({ id: `own-${a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, name: a.name, phrase: a.phrase }));
+        for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; for (const sp of spokes) a[sp.id] ??= (((seed(j.event_id + sp.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
+      }
+      if (b.weights || asked) rescore(next.weights);
+      return delay({ profile: clone(live(next)), index_version: 2 });
     },
     async deleteProfile() {
       profile = null;
@@ -179,7 +191,8 @@ export function createSampleStore(): JobsApi {
       const top = above.slice(0, p.daily_cap);
       const rest = live.filter((j) => !top.includes(j));
       // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
-      return delay(clone({ top: [...top, ...hiring], below: { count: rest.length, items: rest } }));
+      const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j) });
+      return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) } }));
     },
     async paste(b) {
       // The api keys pasted jobs "paste:<hash>" (core/jobs.go); the views tell them apart by it.
@@ -297,8 +310,8 @@ export function createSampleStore(): JobsApi {
         if (Date.parse(j.event.published_at) < cut) continue;
         const a = aff.get(j.event_id) ?? affinities(j, w);
         let score = (j.contributions.cv ?? 0) + qpart(j.event);
-        for (const d of DIALS) score += (w[d] ?? 0) * a[d];
-        results.push(judge(j.event_id, j.event, score));
+        for (const d of ids()) score += (w[d] ?? 0) * (a[d] ?? 0);
+        results.push({ ...judge(j.event_id, j.event, score), dots: { eb: (j.contributions.cv ?? 0) + qpart(j.event), ed: { ...a } } });
       }
       for (const r of removed) if (Date.parse(r.event.published_at) >= cut) results.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
       return delay<SearchResult>({ bar: p.threshold, days, results: results.sort((a, b) => b.score - a.score) }, 200);

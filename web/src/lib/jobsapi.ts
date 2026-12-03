@@ -10,7 +10,7 @@ import type { Weights } from "./types";
 export interface JobsApi {
   uploadCv(tex: string): Promise<Profile>;
   getProfile(): Promise<Profile>;
-  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
+  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; spokes?: { name: string; phrase: string }[]; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
   deleteProfile(): Promise<void>;
   /** `within` (24h|3d|7d) is asked of the Lead; the contract's inbox covers 24 h, and the UI filters what comes back. */
   inbox(within?: string): Promise<Inbox>;
