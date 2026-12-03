@@ -312,3 +312,4 @@ JR-50 re-aimed: the 27-inch is fine. Targets: 14-inch MacBook Pro default viewpo
 3. Never invents: fabrications caught and honest rewrites wrongly refused; every refusal and owner correction joins the set (owner data in private storage, never repo fixtures).
 RULE (all lanes, from now): no ranking, rule, prompt or model change ships without a replay diff in its ready line: top 20 before/after on a fixed fictional profile, plus counts.
 Priority: the api latency item moves up (the fill runs on the same single api instance that returned 429).
+- Owner answers 2026-12-03: role_types = graduate only (junior OFF); Docs by paste (no Google permission); own tool for now (no multi-user, no startup work).
