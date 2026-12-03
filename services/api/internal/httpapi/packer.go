@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
+
+	"github.com/esharif20/wavelength/services/api/internal/companysig"
 
 	"github.com/esharif20/wavelength/services/api/internal/search"
 )
@@ -12,7 +15,11 @@ import (
 // 429s, so it runs in its own private service. Cloud Run IAM admits only
 // the Scheduler's identity; there is no other route. After packing it
 // writes the archive snapshot (search/snapshot.go).
-func PackerHandler(a *search.Archive) http.Handler {
+//
+// Then it asks Wikidata about one batch of companies (companysig.Refresh);
+// sig nil skips that. A failure there is logged, never a 500: a retry
+// would pack again for nothing, and the next run asks again.
+func PackerHandler(a *search.Archive, sig *companysig.Service) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	m.HandleFunc("POST /admin/pack-jobs", func(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +38,13 @@ func PackerHandler(a *search.Archive) http.Handler {
 			writeErr(w, r, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"packed": days, "snapshot": n})
+		asked := 0
+		if sig != nil {
+			if asked, err = sig.Refresh(r.Context()); err != nil {
+				slog.Warn("company facts refresh", "err", err)
+			}
+		}
+		writeJSON(w, 200, map[string]any{"packed": days, "snapshot": n, "company_facts_asked": asked})
 	})
 	return m
 }

@@ -94,6 +94,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/subscriptions`, async ({ request }) => { const b = await json(request); return run("POST", "/subscriptions", b, () => store().watchSearch(b)); }),
     http.post(`${base}/check-now`, () => run("POST", "/check-now", undefined, () => store().checkNow())),
     http.get(`${base}/companies/watched`, () => run("GET", "/companies/watched", undefined, async () => ({ ids: await store().watchedCompanies() }))),
+    http.get(`${base}/companies/signals`, () => run("GET", "/companies/signals", undefined, async () => ({ signals: await store().companySignals() }))),
     http.delete(`${base}/companies/:id/watch`, ({ params }) => run("DELETE", `/companies/${params.id}/watch`, undefined, () => store().unwatchCompany(String(params.id)))),
     http.post(`${base}/companies/:id/watch`, ({ params }) => run("POST", `/companies/${params.id}/watch`, undefined, () => store().watchCompany(String(params.id)))),
     http.get(`${base}/activity/summary`, () => run("GET", "/activity/summary", undefined, () => store().activitySummary())),

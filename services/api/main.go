@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"github.com/esharif20/wavelength/libs/go/skills"
+	"github.com/esharif20/wavelength/services/api/internal/companysig"
 	"github.com/esharif20/wavelength/services/api/internal/fill"
 	"github.com/esharif20/wavelength/services/api/internal/notify"
 	"golang.org/x/oauth2/google"
@@ -184,7 +185,8 @@ func main() {
 		a := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
 		addr := ":" + env("PORT", "8000")
 		slog.Info("jobs-packer listening", "addr", addr)
-		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a)); err != nil {
+		sig := &companysig.Service{Archive: a, Cache: companysig.Cache{Blob: st}, Wiki: companysig.Wikidata{}, Now: time.Now}
+		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a, sig)); err != nil {
 			fatal("listen", err)
 		}
 		return
@@ -393,13 +395,14 @@ func main() {
 		// (core.calibrate; nightly POST /admin/calibrate).
 		svc.Calibrate = searchSvc.CalibrateSub
 		jobs := &httpapi.JobsRoutes{
-			Search:   searchSvc,
-			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
-			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed, Hide: hide},
-			Archive:  archive,
-			Hiring:   &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
-			Fill:     &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now, Hide: hide},
-			Spokes:   spokesSvc,
+			Search:    searchSvc,
+			Activity:  &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
+			Market:    &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed, Hide: hide},
+			Archive:   archive,
+			Hiring:    &hiring.Service{Store: svc.Store, Watchers: hiring.FirestoreWatchers{C: fs}, Now: time.Now},
+			Fill:      &fill.Filler{Profiles: profiles, Archive: archive, Core: svc, Now: time.Now, Hide: hide},
+			Spokes:    spokesSvc,
+			Companies: &companysig.Service{Archive: archive, Cache: companysig.Cache{Blob: archive.Blob}, Now: time.Now},
 		}
 		// Coverage: a search for a company no source covers asks ingest to
 		// find its board. Needs ingest's URL (and the api as its invoker).

@@ -15,6 +15,7 @@ import { External, Eye, SearchIcon } from "../shell/Icons";
 import { IsoGrid, Panel, SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
 import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
+import { CompanyChip } from "./CompanyChip";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
 import { NextSkills } from "../whatif/NextSkills";
 import { SearchError, SearchProgress, SkeletonRows } from "./SearchProgress";
@@ -314,6 +315,7 @@ function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No pos
                   <span className="result-tags">
                     <MatchBadge score={h.score} bar={h.bar} />
                     <RoleBadge title={h.title} />
+                    <CompanyChip id={h.company.id} />
                     <SourceMark source={h.source} />
                     <BandBadge e={h.eligibility} />
                     <VerdictNotes verdict={h.verdict} pay={h.pay} />
