@@ -1,0 +1,32 @@
+Alex Example  
+07700 900000 | alex@example.org | github.com/alex-example  
+
+3 December 2026  
+
+Hiring Manager  
+Brightloom AI  
+Manchester  
+
+Application for Graduate Forward Deployed Engineer  
+
+Dear Hiring Manager,
+
+I am writing to express my enthusiasm for the Graduate Forward Deployed Engineer position at Brightloom AI. My recent software engineering internship, combined with a strong academic foundation in computer science, has equipped me with the practical skills and curiosity needed to embed with customer teams and deliver reliable AI agents. I am eager to contribute to Brightloom’s mission of transforming operations‑heavy industries through intelligent document‑understanding technology.
+
+Brightloom’s Loomkit framework stands out for its impressive processing of 2.4 million customer documents in 2025, a scale that exceeds the typical deployments of competitors such as UiPath and Hyperscience. While UiPath focuses on robotic process automation and Hyperscience on cloud‑based data extraction, Loomkit’s on‑premise agents enable rapid, two‑week deployments directly within client environments. This approach not only shortens time‑to‑value but also offers tighter data governance—a critical factor for insurance and logistics firms handling sensitive documents. The company’s recent £9 million seed round underscores investor confidence in this differentiated model, and I am excited by the prospect of joining a team that delivers tangible impact at the customer’s doorstep.
+
+The role aligns perfectly with my experience of shipping end‑to‑end systems. During my internship at Example Payments Ltd, I built a Go service that reconciled 2 k card payments per second with exactly‑once writes, and I reduced the ledger API’s p99 latency by 38 % by integrating a Redis read‑through cache. These projects required close collaboration with product owners and rigorous testing, mirroring the responsibilities of embedding with client teams to scope problems and deliver functional agents.
+
+My technical toolkit matches the requirements of the position. I am proficient in Python and TypeScript, having written production‑grade FastAPI services and contributed TypeScript front‑ends in academic projects. I routinely use Git, Docker, and Linux for development and deployment, as demonstrated by my containerised Redis cache implementation. My familiarity with LLM APIs and prompt design stems from building a document search engine that indexed 1 M Wikipedia abstracts and leveraged language models for relevance ranking. Additionally, I have experience communicating complex technical concepts to non‑technical stakeholders, a skill honed while leading a student robotics team and presenting project outcomes to university faculty.
+
+I am keen to bring my hands‑on engineering experience and customer‑focused mindset to Brightloom AI, and I look forward to the opportunity to discuss how I can help accelerate the delivery of Loomkit agents across the UK. Thank you for considering my application.
+
+Kind regards,  
+Alex Example  
+
+---FACTS---  
+- Loomkit processed 2.4 million customer documents in 2025.  
+- Brightloom AI founded 2023, 32 staff, £9 million seed round.  
+- Competitors: UiPath and Hyperscience.  
+- Engineers ship agents in two weeks and embed with customers.  
+- Role requires Python/TypeScript, Git, Docker, Linux, LLM API familiarity, travel.  

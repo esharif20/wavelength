@@ -1,0 +1,39 @@
+Alex Example
+07700 900000
+alex@example.org
+github.com/alex-example
+
+3 December 2026
+
+Hiring Manager
+Brightloom AI
+Manchester, UK
+
+Application for Graduate Forward Deployed Engineer
+
+Dear Hiring Manager,
+
+I am writing to express my strong interest in the Graduate Forward Deployed Engineer position at Brightloom AI. Having graduated with a BSc in Computer Science from the University of Exampleton, I am eager to apply my technical skills in a role that combines engineering with direct customer engagement. The opportunity to build practical solutions for real-world business problems aligns perfectly with my career goals.
+
+Brightloom AI stands out to me because of your unique approach to deploying AI agents. While competitors like UiPath and Hyperscience often focus on broad enterprise platforms, your decision to have engineers sit directly with customers allows for rapid iteration and immediate value. This is evident in the success of your Loomkit agent framework, which processed 2.4 million customer documents in 2025. The ability to ship working agents in just two weeks demonstrates a level of agility and customer focus that I find highly attractive. I am particularly impressed by how this speed enables insurance and logistics firms to integrate complex document understanding directly into their daily operations without lengthy implementation phases.
+
+This role appeals to me because it bridges the gap between software development and client success. I am motivated by the prospect of scoping problems on the ground and building agents that solve tangible issues for non-technical users. The requirement to travel to customer sites in the UK resonates with my desire to work in a dynamic environment where communication is as important as code.
+
+My background demonstrates the skills required for this position. During my internship at Example Payments Ltd, I built a Go service that reconciled 2000 card payments per second with exactly-once writes, proving my ability to ship reliable systems. I also cut p99 latency by 38% using a Redis read-through cache, showing my attention to performance. In my personal Tiny Search project, I utilized Python and PostgreSQL to index one million documents, serving queries in under 20 milliseconds. Furthermore, I led a team of six students in building a ROS 2 navigation stack, which honed my communication and leadership skills. I am comfortable with Git, Docker, and Linux, and I have a strong foundation in Python and TypeScript.
+
+I would welcome the opportunity to discuss how my experience and enthusiasm can contribute to the continued growth of Brightloom AI. Thank you for considering my application. I look forward to the possibility of speaking with you soon.
+
+Kind regards,
+Alex Example
+
+---FACTS---
+- Founded in 2023
+- 32 people
+- 9 million pound seed round
+- Loomkit agent framework
+- Processed 2.4 million customer documents in 2025
+- Competes with UiPath and Hyperscience
+- Engineers sit with the customer
+- Ship working agents in two weeks
+- Office-based in Manchester
+- Customer travel required

@@ -1,0 +1,35 @@
+Alex Example
+07700 900000
+alex@example.org
+github.com/alex-example
+
+3 December 2026
+
+Hiring Manager
+Lumen Ledger
+Shoreditch, London
+
+Application for Graduate AI Engineer
+
+Dear Hiring Manager,
+
+I am writing to express my strong interest in the Graduate AI Engineer position at Lumen Ledger. With a BSc in Computer Science from the University of Exampleton and practical experience in high volume payment systems, I am eager to contribute to your team. I am particularly drawn to the opportunity to work on LLM features that directly improve financial clarity for small and medium enterprises across the United Kingdom.
+
+SpendSense stands out to me because it solves a specific and painful problem for UK businesses. Your 2025 customer study showed that the model cut month end reconciliation time by 41 percent for the 12,000 businesses using it. This is a significant improvement. While competitors like Pleo and Dext offer expense management tools, Lumen Ledger differentiates itself by training on UK specific merchant data and providing clear reasons for every categorisation. This transparency builds trust with users who need to understand why a transaction was classified in a certain way. The focus on explainability aligns with my belief that AI systems must be both accurate and understandable. I admire how your product bridges the gap between complex data processing and user friendly insights for finance teams.
+
+I am excited about the chance to ship and evaluate LLM features within SpendSense. Working with a team of five engineers suggests a collaborative environment where I can learn rapidly and make tangible contributions. I am keen to apply my skills in Python and API development to help refine the model and ensure it delivers reliable results for your users.
+
+My technical background prepares me well for this role. During my internship at Example Payments Ltd, I built a Go service that reconciled 2,000 card payments per second with exactly once writes. I also cut p99 latency of the ledger API by 38 percent by adding a Redis read through cache. I wrote pytest suites for a fraud rules engine, which raised test coverage to 85 percent. Additionally, I led six students in building a ROS 2 navigation stack in C++ for a warehouse robot. My project Tiny Search indexed one million Wikipedia abstracts using BM25 and served queries in under 20 milliseconds on a low cost virtual private server using PostgreSQL. These experiences have given me strong skills in Python, FastAPI, SQL, and Docker, which are central to your requirements.
+
+I am confident that my blend of technical skill and genuine interest in financial data makes me a strong candidate for this role. I would welcome the opportunity to discuss how I can contribute to the continued success of SpendSense. Thank you for considering my application.
+
+Kind regards,
+Alex Example
+
+---FACTS---
+- SpendSense cut month end reconciliation time by 41 percent.
+- SpendSense is used by 12,000 businesses.
+- Lumen Ledger trains on UK specific merchant data.
+- Lumen Ledger shows reasons for every categorisation.
+- Competitors include Pleo and Dext.
+- The team consists of five engineers.
