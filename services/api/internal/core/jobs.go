@@ -1,0 +1,441 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/esharif20/wavelength/services/api/internal/blob"
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
+)
+
+// Publisher sends one Pub/Sub message.
+type Publisher interface {
+	Publish(ctx context.Context, data []byte) error
+}
+
+// JobInfo is the job part of an Event (schemas/event.json); research
+// Events leave it empty.
+type JobInfo struct {
+	Kind      string `json:"kind,omitempty"`
+	Lifecycle string `json:"lifecycle,omitempty"`
+	Company   *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"company,omitempty"`
+	Location *struct {
+		Raw     string  `json:"raw"`
+		Country *string `json:"country"`
+		City    *string `json:"city"`
+	} `json:"location,omitempty"`
+	Remote       string   `json:"remote,omitempty"`
+	Seniority    string   `json:"seniority,omitempty"`
+	ClosesAt     *string  `json:"closes_at,omitempty"`
+	ApplyURL     *string  `json:"apply_url,omitempty"`
+	Sponsor      *bool    `json:"sponsor,omitempty"`
+	Requirements []string `json:"requirements,omitempty"`
+}
+
+func (j JobInfo) cardFields(e store.DeliveryEvent) store.DeliveryEvent {
+	if j.Company != nil {
+		e.Company = j.Company.Name
+	}
+	if j.Location != nil {
+		e.Location = j.Location.Raw
+		if j.Location.Country != nil {
+			e.Country = *j.Location.Country
+		}
+	}
+	e.Remote, e.Seniority, e.Sponsor = j.Remote, j.Seniority, j.Sponsor
+	if j.ClosesAt != nil {
+		e.ClosesAt = *j.ClosesAt
+	}
+	if j.ApplyURL != nil {
+		e.ApplyURL = *j.ApplyURL
+	}
+	return e
+}
+
+// --- requirement_fit
+
+const (
+	maxRequirements = 20
+	reqCacheMax     = 5000
+)
+
+type bulletVecs struct {
+	ids  []string
+	vecs [][]float64
+}
+
+func (s *Service) bulletVectors(ctx context.Context, uid string) (bulletVecs, error) {
+	s.mu.Lock()
+	b, ok := s.bvecs[uid]
+	s.mu.Unlock()
+	if ok {
+		return b, nil
+	}
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return bulletVecs{}, nil
+	}
+	if err != nil {
+		return b, err
+	}
+	raw, _, err := s.Blob.Get(ctx, bulletVecKey(uid))
+	if errors.Is(err, blob.ErrNotFound) {
+		return bulletVecs{}, nil
+	}
+	if err != nil {
+		return b, err
+	}
+	rows, err := vec.DecodeF32(raw, vec.Dim)
+	if err != nil || len(rows) != len(p.Bullets) {
+		// A re-upload is half-written; no fit beats a wrong one.
+		return bulletVecs{}, nil
+	}
+	b = bulletVecs{vecs: rows}
+	for _, x := range p.Bullets {
+		b.ids = append(b.ids, x.ID)
+	}
+	s.mu.Lock()
+	if s.bvecs == nil {
+		s.bvecs = map[string]bulletVecs{}
+	}
+	s.bvecs[uid] = b
+	s.mu.Unlock()
+	return b, nil
+}
+
+func (s *Service) requirementVectors(ctx context.Context, reqs []string) ([][]float64, error) {
+	out := make([][]float64, len(reqs))
+	var missing []string
+	s.mu.Lock()
+	for i, r := range reqs {
+		if v, ok := s.reqs[r]; ok {
+			out[i] = v
+		} else {
+			missing = append(missing, r)
+		}
+	}
+	s.mu.Unlock()
+	if len(missing) == 0 {
+		return out, nil
+	}
+	vs, err := s.Embed.Embed(ctx, missing)
+	if err != nil {
+		return nil, fmt.Errorf("embed requirements: %w", err)
+	}
+	if len(vs) != len(missing) {
+		return nil, fmt.Errorf("embed requirements: %d vectors for %d texts", len(vs), len(missing))
+	}
+	s.mu.Lock()
+	if s.reqs == nil || len(s.reqs) > reqCacheMax {
+		s.reqs = map[string][]float64{}
+	}
+	for i, r := range missing {
+		s.reqs[r] = vs[i]
+	}
+	for i, r := range reqs {
+		if out[i] == nil {
+			out[i] = s.reqs[r]
+		}
+	}
+	s.mu.Unlock()
+	return out, nil
+}
+
+// requirementFit pairs each job requirement with the CV bullet closest to
+// it (cosine; all vectors are unit length).
+func (s *Service) requirementFit(ctx context.Context, uid string, reqs []string) ([]store.RequirementFit, error) {
+	var clean []string
+	for _, r := range reqs {
+		if r = strings.TrimSpace(r); r != "" && !slices.Contains(clean, r) {
+			clean = append(clean, r)
+		}
+		if len(clean) == maxRequirements {
+			break
+		}
+	}
+	if len(clean) == 0 {
+		return nil, nil
+	}
+	bv, err := s.bulletVectors(ctx, uid)
+	if err != nil || len(bv.vecs) == 0 {
+		return nil, err
+	}
+	rv, err := s.requirementVectors(ctx, clean)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.RequirementFit, len(clean))
+	for i, r := range clean {
+		best := -2.0
+		for j, b := range bv.vecs {
+			if d := vec.Dot(rv[i], b); d > best {
+				best = d
+				out[i] = store.RequirementFit{Requirement: r, BulletID: bv.ids[j], Score: d}
+			}
+		}
+	}
+	return out, nil
+}
+
+// --- inbox
+
+// InboxItem is a Delivery plus the owner's application state for it.
+type InboxItem struct {
+	store.Delivery
+	State      string  `json:"state"`
+	SkipReason *string `json:"skip_reason"`
+}
+
+type Inbox struct {
+	Top   []InboxItem `json:"top"`
+	Below struct {
+		Count int         `json:"count"`
+		Items []InboxItem `json:"items"`
+	} `json:"below"`
+}
+
+var inboxWindows = map[string]time.Duration{"24h": 24 * time.Hour, "3d": 72 * time.Hour, "7d": 7 * 24 * time.Hour}
+
+var seniorityRank = map[string]int{"intern": 0, "grad": 1, "junior": 2, "mid": 3, "senior": 4}
+
+// rulesAllow re-applies the profile's current rules to a stored delivery,
+// so tightening a rule hides jobs delivered before the change. Same logic
+// as the matcher's filter (plan "M5 shared contract"): unknown passes.
+func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
+	if r == nil {
+		return true
+	}
+	if max, ok := seniorityRank[r.SeniorityMax]; ok {
+		if got, ok := seniorityRank[e.Seniority]; ok && got > max {
+			return false
+		}
+	}
+	if r.Country != "" && e.Country != "" && !strings.EqualFold(e.Country, "unknown") && !strings.EqualFold(e.Country, r.Country) {
+		if !(r.RemoteOK && e.Remote == "remote") {
+			return false
+		}
+	}
+	if r.VisaNeeded && e.Sponsor != nil && !*e.Sponsor {
+		return false
+	}
+	return true
+}
+
+// Inbox lists the profile subscription's deliveries from the window, best
+// first: the top daily_cap and the rest "below the line". Closed jobs,
+// skipped jobs, and jobs the current threshold or rules exclude are left
+// out.
+func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) {
+	var in Inbox
+	in.Top, in.Below.Items = []InboxItem{}, []InboxItem{}
+	if within == "" {
+		within = "24h"
+	}
+	win, ok := inboxWindows[within]
+	if !ok {
+		return in, errf("invalid", "within must be 24h, 3d or 7d")
+	}
+	p, err := s.GetProfile(ctx, uid)
+	if err != nil {
+		return in, err
+	}
+	sub, err := s.Store.GetSubscription(ctx, p.SubID)
+	if errors.Is(err, store.ErrNotFound) {
+		return in, nil
+	}
+	if err != nil {
+		return in, err
+	}
+	since := s.now().Add(-win).UTC().Format(time.RFC3339Nano)
+	ds, err := s.Store.ListDeliveriesSince(ctx, p.SubID, since)
+	if err != nil {
+		return in, err
+	}
+	apps, err := s.Store.ListApplications(ctx, uid)
+	if err != nil {
+		return in, err
+	}
+	byEvent := map[string]store.Application{}
+	for _, a := range apps {
+		byEvent[a.EventID] = a
+	}
+	var items []InboxItem
+	for _, d := range ds {
+		if d.ClosedAt != nil || d.Score < p.Threshold || !rulesAllow(sub.Rules, d.Event) {
+			continue
+		}
+		it := InboxItem{Delivery: d, State: "new"}
+		if a, ok := byEvent[d.EventID]; ok {
+			if a.State == "skipped" {
+				continue
+			}
+			it.State, it.SkipReason = a.State, a.SkipReason
+		}
+		items = append(items, it)
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Score > items[j].Score })
+	n := min(p.DailyCap, len(items))
+	in.Top = append(in.Top, items[:n]...)
+	in.Below.Items = append(in.Below.Items, items[n:]...)
+	in.Below.Count = len(in.Below.Items)
+	return in, nil
+}
+
+// --- applications
+
+var (
+	AppStates   = []string{"new", "shortlist", "tailoring", "ready", "applied", "interview", "skipped"}
+	SkipReasons = []string{"too_senior", "wrong_stack", "location", "company", "other"}
+)
+
+type tailorRequest struct {
+	UID     string `json:"uid"`
+	EventID string `json:"event_id"`
+}
+
+// SetApplication moves the owner's application for a job to state. The
+// job must be in their inbox (a delivery to their profile subscription) or
+// already have an application (pasted jobs). The first shortlist publishes
+// tailor.requests; later ones do not.
+func (s *Service) SetApplication(ctx context.Context, uid, eventID, state string, skipReason *string) (store.Application, error) {
+	if !slices.Contains(AppStates, state) {
+		return store.Application{}, errf("invalid", "state must be one of %s", strings.Join(AppStates, "|"))
+	}
+	if skipReason != nil && (state != "skipped" || !slices.Contains(SkipReasons, *skipReason)) {
+		return store.Application{}, errf("invalid", "skip_reason is one of %s, with state skipped", strings.Join(SkipReasons, "|"))
+	}
+	defer s.lockUser(uid)()
+	now := s.now().UTC()
+	id := store.UserDocID(uid, eventID)
+	a, err := s.Store.GetApplication(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		p, err := s.Store.GetProfile(ctx, uid)
+		if errors.Is(err, store.ErrNotFound) {
+			return a, s.profileNotFound(uid)
+		}
+		if err != nil {
+			return a, err
+		}
+		d, err := s.Store.GetDelivery(ctx, store.DeliveryID(p.SubID, eventID))
+		if errors.Is(err, store.ErrNotFound) {
+			return a, errf("not_found", "job %s is not in your inbox", eventID)
+		}
+		if err != nil {
+			return a, err
+		}
+		a = store.Application{ID: id, UID: uid, EventID: eventID, Event: d.Event, ClosedAt: d.ClosedAt}
+	case err != nil:
+		return a, err
+	}
+	a.State, a.SkipReason, a.UpdatedAt = state, skipReason, now
+	if a.Event.ClosesAt != "" {
+		if t, err := time.Parse(time.RFC3339, a.Event.ClosesAt); err == nil {
+			a.ClosesAt = &t
+		}
+	}
+	switch state {
+	case "shortlist":
+		if a.ShortlistedAt == nil {
+			a.ShortlistedAt = &now
+		}
+	case "applied":
+		if a.AppliedAt == nil {
+			a.AppliedAt = &now
+		}
+	}
+	if state == "shortlist" && !a.TailorRequested {
+		b, _ := json.Marshal(tailorRequest{UID: uid, EventID: eventID})
+		if err := s.TailorReq.Publish(ctx, b); err != nil {
+			return a, fmt.Errorf("publish tailor request: %w", err)
+		}
+		// If the write below fails, a retry publishes again; tailor creates
+		// tailorings/{uid}__{event_id} if absent, so that is harmless.
+		a.TailorRequested = true
+	}
+	return a, s.Store.PutApplication(ctx, a)
+}
+
+func (s *Service) ListApplications(ctx context.Context, uid string) ([]store.Application, error) {
+	return s.Store.ListApplications(ctx, uid)
+}
+
+// --- paste and CV source
+
+type PasteInput struct {
+	Title   string  `json:"title"`
+	Company string  `json:"company"`
+	Text    string  `json:"text"`
+	URL     *string `json:"url"`
+}
+
+func hexSum(parts ...string) string {
+	h := sha256.Sum256([]byte(strings.Join(parts, "")))
+	return hex.EncodeToString(h[:])
+}
+
+func normWords(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+
+// PasteJob publishes a job the owner pasted as an Event (source paste) and
+// files it in their apply queue as new. The canonical_key hashes company,
+// title and text, so pasting the same ad twice is one Event.
+func (s *Service) PasteJob(ctx context.Context, uid string, in PasteInput) (string, error) {
+	in.Title, in.Company, in.Text = strings.TrimSpace(in.Title), strings.TrimSpace(in.Company), strings.TrimSpace(in.Text)
+	if in.Title == "" || len(in.Title) > 200 || in.Company == "" || len(in.Company) > 200 || in.Text == "" || len(in.Text) > 20000 {
+		return "", errf("invalid", "title and company are 1 to 200 characters, text 1 to 20000")
+	}
+	url := ""
+	if in.URL != nil {
+		url = strings.TrimSpace(*in.URL)
+		if url != "" && !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+			return "", errf("invalid", "url must be http(s)")
+		}
+	}
+	key := "paste:" + hexSum(normWords(in.Company), "|", normWords(in.Title), "|", normWords(in.Text))[:16]
+	eventID := hexSum("job:", key)[:16]
+	now := s.now().UTC()
+	text := in.Title + "\n" + in.Text
+	ev := map[string]any{
+		"event_id": eventID, "source": "paste", "source_id": eventID, "url": url, "title": in.Title,
+		"text": text, "published_at": now.Format(time.RFC3339), "content_hash": hexSum(text),
+		"kind": "job", "lifecycle": "opened", "canonical_key": key,
+		"company": map[string]string{"id": normWords(in.Company), "name": in.Company},
+		"remote":  "unknown", "seniority": "unknown", "apply_url": url, "requirements": []string{},
+		"trace": map[string]string{"published_at": now.Format(time.RFC3339Nano)},
+	}
+	b, _ := json.Marshal(ev)
+	defer s.lockUser(uid)()
+	if err := s.Events.Publish(ctx, b); err != nil {
+		return "", fmt.Errorf("publish pasted job: %w", err)
+	}
+	id := store.UserDocID(uid, eventID)
+	if _, err := s.Store.GetApplication(ctx, id); err == nil {
+		return eventID, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	a := store.Application{ID: id, UID: uid, EventID: eventID, State: "new", UpdatedAt: now,
+		Event: store.DeliveryEvent{Title: in.Title, URL: url, Source: "paste", PublishedAt: now.Format(time.RFC3339), Company: in.Company, ApplyURL: url}}
+	return eventID, s.Store.PutApplication(ctx, a)
+}
+
+// CV returns the owner's stored .tex source.
+func (s *Service) CV(ctx context.Context, uid string) (string, error) {
+	b, _, err := s.Blob.Get(ctx, cvTexKey(uid))
+	if errors.Is(err, blob.ErrNotFound) {
+		return "", s.profileNotFound(uid)
+	}
+	return string(b), err
+}

@@ -65,8 +65,13 @@ type Service struct {
 	locks  [lockStripes]sync.Mutex // per-subscription (striped) locks
 	ulocks [lockStripes]sync.Mutex // per-user (striped) locks for profile changes
 
-	// bvecs caches each profile's bullet vectors for requirement_fit.
-	bvecs map[string][][]float64
+	// bvecs caches each profile's bullet vectors for requirement_fit;
+	// reqs caches requirement vectors by text.
+	bvecs map[string]bulletVecs
+	reqs  map[string][]float64
+
+	Events    Publisher // events.raw: pasted jobs
+	TailorReq Publisher // tailor.requests: shortlisted jobs
 
 	archMu     sync.Mutex
 	arch       map[string]archived
@@ -74,10 +79,12 @@ type Service struct {
 }
 
 type cached struct {
-	sub     store.Subscription
-	base    []float64
-	missing bool
-	until   time.Time
+	sub  store.Subscription
+	base []float64
+	// cv and target are set for profile subscriptions (target may be nil).
+	cv, target []float64
+	missing    bool
+	until      time.Time
 }
 
 type archived struct {
@@ -413,6 +420,11 @@ func (s *Service) isGone(id string) bool {
 }
 
 func (s *Service) remember(sub store.Subscription, base []float64) {
+	s.rememberCached(cached{sub: sub, base: base})
+}
+
+func (s *Service) rememberCached(c cached) {
+	sub := c.sub
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.gone[sub.ID] {
@@ -421,7 +433,8 @@ func (s *Service) remember(sub store.Subscription, base []float64) {
 	if s.cache == nil {
 		s.cache = map[string]cached{}
 	}
-	s.cache[sub.ID] = cached{sub: sub, base: base, until: s.now().Add(cacheTTL)}
+	c.until = s.now().Add(cacheTTL)
+	s.cache[sub.ID] = c
 }
 
 func (s *Service) markMissing(id string) {
@@ -469,6 +482,15 @@ func (s *Service) lookup(ctx context.Context, id string) (cached, bool, error) {
 	if err != nil {
 		return cached{}, false, err
 	}
-	s.remember(sub, base)
-	return cached{sub: sub, base: base}, true, nil
+	nc := cached{sub: sub, base: base}
+	if sub.Kind == store.KindProfile {
+		if nc.cv, err = s.getVec(ctx, cvVecKey(sub.OwnerUID)); err != nil {
+			return cached{}, false, err
+		}
+		if nc.target, err = s.getVec(ctx, targetVecKey(sub.OwnerUID)); err != nil {
+			return cached{}, false, err
+		}
+	}
+	s.rememberCached(nc)
+	return nc, true, nil
 }

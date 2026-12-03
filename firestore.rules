@@ -39,6 +39,17 @@ service cloud.firestore {
       allow read: if true;
     }
 
+    // Job Radar: the owner reads their own profile, applications and tailorings; only the api writes.
+    match /profiles/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+    match /applications/{appId} {
+      allow get: if signedIn() && appId.split('__')[0] == request.auth.uid;
+    }
+    match /tailorings/{tailoringId} {
+      allow get: if signedIn() && tailoringId.split('__')[0] == request.auth.uid;
+    }
+
     // Everything else is server-only, including events and the briefing
     // service's gpu_usage, briefing_visitors and briefings.
     match /{document=**} {

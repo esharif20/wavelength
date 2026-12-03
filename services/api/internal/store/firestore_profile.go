@@ -112,3 +112,35 @@ func (f Firestore) GetTailoring(ctx context.Context, id string) (Tailoring, erro
 func (f Firestore) DeleteTailorings(ctx context.Context, uid string) error {
 	return f.deleteAll(ctx, f.byUID("tailorings", uid))
 }
+
+// ListDeliveriesSince uses the deliveries(sub_id ASC, hops.delivered DESC) index.
+func (f Firestore) ListDeliveriesSince(ctx context.Context, subID, since string) ([]Delivery, error) {
+	it := f.C.Collection("deliveries").Where("sub_id", "==", subID).Where("hops.delivered", ">=", since).
+		OrderBy("hops.delivered", firestore.Desc).Documents(ctx)
+	return all(it, func(d *Delivery, id string) { d.ID = id })
+}
+
+func (f Firestore) CloseEvent(ctx context.Context, eventID string, at time.Time) error {
+	for _, coll := range []string{"deliveries", "applications"} {
+		snaps, err := f.C.Collection(coll).Where("event_id", "==", eventID).Documents(ctx).GetAll()
+		if err != nil {
+			return err
+		}
+		for _, s := range snaps {
+			if v, err := s.DataAt("closed_at"); err == nil && v != nil {
+				continue // keep the first close time on a redelivered message
+			}
+			if _, err := s.Ref.Update(ctx, []firestore.Update{{Path: "closed_at", Value: at}}); err != nil && !errors.Is(mapErr(err), ErrNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// TouchProfile is an Update, not a Set: it fails on a missing document, so
+// a GET racing a DELETE cannot bring the profile (and its CV bullets) back.
+func (f Firestore) TouchProfile(ctx context.Context, uid string, at time.Time) error {
+	_, err := f.C.Collection("profiles").Doc(uid).Update(ctx, []firestore.Update{{Path: "last_active_at", Value: at}})
+	return mapErr(err)
+}

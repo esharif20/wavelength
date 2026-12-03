@@ -42,6 +42,9 @@ push() { # name topic service path audience [dlq] [ack-deadline-s]
 push embedder-push events.raw embedder /push "$(url embedder)"
 push router-push events.embedded router /push "$(url router)"
 push api-matches matches api /push/matches "$API_PUSH_AUDIENCE" matches.dlq
+# Every job Event's vector, archived by the api for search, activity and
+# market (the matchers drop filtered jobs without a record).
+push api-job-vectors events.embedded api /push/job-vectors "$API_PUSH_AUDIENCE"
 # A Lab run's push returns only after the replay is published, which takes
 # count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
 push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600

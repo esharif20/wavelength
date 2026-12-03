@@ -71,6 +71,11 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PATCH /profile", s.patchProfile)
 	m.HandleFunc("DELETE /profile", s.deleteProfile)
 	m.HandleFunc("POST /admin/expire", s.adminExpire)
+	m.HandleFunc("GET /profile/cv", s.getCV)
+	m.HandleFunc("GET /inbox", s.inbox)
+	m.HandleFunc("POST /applications/{event_id}", s.setApplication)
+	m.HandleFunc("GET /applications", s.listApplications)
+	m.HandleFunc("POST /jobs/paste", s.pasteJob)
 	for _, register := range s.Extra {
 		register(s, m)
 	}

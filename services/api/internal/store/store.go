@@ -32,6 +32,9 @@ type Subscription struct {
 	// Kind is "profile" for a Job Radar profile subscription; empty means research.
 	Kind  string `firestore:"kind,omitempty" json:"kind,omitempty"`
 	Rules *Rules `firestore:"rules,omitempty" json:"rules,omitempty"`
+	// Stretch is the profile's CV/target mix, kept here so an Explanation
+	// can split the base into cv and target without reading the profile.
+	Stretch float64 `firestore:"stretch,omitempty" json:"-"`
 }
 
 const KindProfile = "profile"
@@ -71,6 +74,15 @@ type DeliveryEvent struct {
 	URL         string `firestore:"url" json:"url"`
 	Source      string `firestore:"source" json:"source"`
 	PublishedAt string `firestore:"published_at" json:"published_at"`
+	// Job Events only: what an inbox card and the rules re-check need.
+	Company   string `firestore:"company,omitempty" json:"company,omitempty"`
+	Location  string `firestore:"location,omitempty" json:"location,omitempty"`
+	Country   string `firestore:"country,omitempty" json:"country,omitempty"`
+	Remote    string `firestore:"remote,omitempty" json:"remote,omitempty"`
+	Seniority string `firestore:"seniority,omitempty" json:"seniority,omitempty"`
+	Sponsor   *bool  `firestore:"sponsor,omitempty" json:"sponsor,omitempty"`
+	ClosesAt  string `firestore:"closes_at,omitempty" json:"closes_at,omitempty"`
+	ApplyURL  string `firestore:"apply_url,omitempty" json:"apply_url,omitempty"`
 }
 
 type Call struct {
@@ -112,8 +124,10 @@ type Delivery struct {
 	Feedback       *int               `firestore:"feedback" json:"feedback"`
 	Kind           string             `firestore:"kind,omitempty" json:"kind,omitempty"`
 	RequirementFit []RequirementFit   `firestore:"requirement_fit,omitempty" json:"requirement_fit,omitempty"`
-	Sandbox        bool               `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
-	ExpiresAt      *time.Time         `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
+	// ClosedAt is set when ingest reports the job closed (lifecycle closed).
+	ClosedAt  *time.Time `firestore:"closed_at,omitempty" json:"closed_at,omitempty"`
+	Sandbox   bool       `firestore:"sandbox,omitempty" json:"sandbox,omitempty"`
+	ExpiresAt *time.Time `firestore:"expires_at,omitempty" json:"expires_at,omitempty"`
 }
 
 // RequirementFit pairs one job requirement with the CV bullet closest to it.
@@ -196,6 +210,12 @@ type Store interface {
 	// DeleteDeliveries removes a subscription's deliveries; a non-empty owner
 	// limits it to deliveries with that owner_uid.
 	DeleteDeliveries(ctx context.Context, subID, owner string) (int, error)
+	// ListDeliveriesSince returns a subscription's deliveries whose
+	// hops.delivered (RFC3339Nano, UTC) is at or after since.
+	ListDeliveriesSince(ctx context.Context, subID, since string) ([]Delivery, error)
+	// CloseEvent sets closed_at on every delivery and application for the
+	// event that does not have one yet.
+	CloseEvent(ctx context.Context, eventID string, at time.Time) error
 
 	PutEvent(ctx context.Context, e Event) error
 	ListEvents(ctx context.Context, since time.Time) ([]Event, error)
@@ -203,6 +223,9 @@ type Store interface {
 	GetProfile(ctx context.Context, uid string) (Profile, error)
 	PutProfile(ctx context.Context, p Profile) error
 	DeleteProfile(ctx context.Context, uid string) error
+	// TouchProfile sets last_active_at only, and returns ErrNotFound (never
+	// creating the document) if the profile is gone.
+	TouchProfile(ctx context.Context, uid string, at time.Time) error
 	// ListInactiveProfiles returns uids whose last_active_at is before t.
 	ListInactiveProfiles(ctx context.Context, before time.Time) ([]string, error)
 

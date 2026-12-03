@@ -45,14 +45,6 @@ url() {
     --format 'value(status.url)' 2>/dev/null || true
 }
 
-# latex compiles untrusted TeX in its own subnet with no way out; tailor
-# reaches latex's internal ingress through the callers subnet
-# (deploy/bootstrap.sh creates both).
-VPC_NETWORK="wl-vpc"
-SANDBOX_SUBNET="wl-sandbox"
-CALLERS_SUBNET="wl-callers"
-SANDBOX_TAG="wl-sandbox"
-
 log() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
 
 # Audience of the Pub/Sub push token sent to the public api. Private

@@ -8,8 +8,17 @@ services:
   gcs: {ports: !reset []}
   embedder: {ports: !reset []}
   router: {ports: !reset []}
-  api: {ports: !reset []}
   ingest: {ports: !reset []}
+  tailor: {ports: !reset []}
+  # The jobs phase uploads a CV; tailor needs Gemini, so the api talks to
+  # a stub that returns a fixed parse (e2e.py tailor-stub).
+  api:
+    ports: !reset []
+    environment: {TAILOR_URL: "http://tailor-stub:8005"}
+  tailor-stub:
+    image: python:3.12-slim
+    volumes: ["./deploy/local/e2e.py:/e2e/e2e.py:ro"]
+    entrypoint: ["python", "-I", "/e2e/e2e.py", "tailor-stub"]
   e2e:
     image: python:3.12-slim
     profiles: [e2e]

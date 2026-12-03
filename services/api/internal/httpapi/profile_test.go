@@ -24,6 +24,10 @@ func TestAuthProfileRoutesAreOwnerOnly(t *testing.T) {
 		{"POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, 200},
 		{"GET", "/profile", nil, 200},
 		{"PATCH", "/profile", map[string]any{"stretch": 0.4, "target_role": "SRE"}, 200},
+		{"GET", "/profile/cv", nil, 200},
+		{"GET", "/inbox?within=3d", nil, 200},
+		{"POST", "/jobs/paste", map[string]any{"title": "SRE", "company": "Acme", "text": "Run things."}, 201},
+		{"GET", "/applications", nil, 200},
 		{"POST", "/admin/expire", nil, 200},
 		{"DELETE", "/profile", nil, 204}, // last: it removes the profile
 	}
@@ -89,5 +93,34 @@ func TestExtraRoutesGetAuthHelpersAndCORS(t *testing.T) {
 	h.h.ServeHTTP(w, r)
 	if w.Code != 299 || w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.org" {
 		t.Fatalf("extra route: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestApplicationsAreScopedToCaller(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "alice"}), 200, nil)
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "bob"}), 200, nil)
+	var pasted struct {
+		EventID string `json:"event_id"`
+	}
+	h.mustJSON(h.do("POST", "/jobs/paste", map[string]any{"title": "SRE", "company": "Acme", "text": "Run things."}, creds{user: "alice"}), 201, &pasted)
+	path := "/applications/" + pasted.EventID
+	if w := h.do("POST", path, map[string]any{"state": "shortlist"}, creds{user: "alice"}); w.Code != 200 {
+		t.Fatalf("alice shortlist: %d %s", w.Code, w.Body)
+	}
+	// bob has no delivery or application for alice's paste.
+	if w := h.do("POST", path, map[string]any{"state": "shortlist"}, creds{user: "bob"}); w.Code != 404 {
+		t.Fatalf("bob shortlist of alice's job: %d", w.Code)
+	}
+	var apps []store.Application
+	h.mustJSON(h.do("GET", "/applications", nil, creds{user: "bob"}), 200, &apps)
+	if len(apps) != 0 {
+		t.Fatalf("bob sees %d applications", len(apps))
+	}
+	if w := h.do("POST", path, map[string]any{"state": "skipped", "skip_reason": "nope"}, creds{user: "alice"}); w.Code != 400 {
+		t.Fatalf("bad skip reason: %d", w.Code)
+	}
+	if w := h.do("GET", "/inbox?within=2w", nil, creds{user: "alice"}); w.Code != 400 {
+		t.Fatalf("bad window: %d", w.Code)
 	}
 }
