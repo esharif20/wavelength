@@ -59,6 +59,33 @@ describe("CoverWriter", () => {
     expect(log[0][0]).toBe(4);
     expect(log[0][1].length).toBeCloseTo(0.95);
   });
+  it("scrubs back: dragging only dims, release rewrites from that sentence, and a same-place release does nothing (JR-68a)", async () => {
+    const log: [number, Dials][] = [];
+    render(<Harness log={log} />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    const handle = screen.getByLabelText("Rewrite from sentence");
+    expect(handle).toHaveAttribute("aria-valuetext", "End of the note, 4 sentences kept");
+    // Dragging: sentences past the handle dim, and nothing is asked for.
+    fireEvent.change(handle, { target: { value: "1" } });
+    expect(log).toHaveLength(0);
+    expect(screen.getByText(/I would like to bring/)).toHaveStyle({ textDecoration: "line-through" });
+    expect(screen.getByText("Release to keep 1 sentence and rewrite from sentence 2")).toBeInTheDocument();
+    fireEvent.pointerUp(handle);
+    expect(log).toEqual([[1, expect.objectContaining({ length: 1 })]]);
+    // The kept sentence stays verbatim and the rest streams back in.
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    expect(screen.getByTestId("cover-text").textContent).toMatch(/^I am applying for the Backend Engineer role at Acme\. At Beta/);
+    expect(screen.getByText("Pinned at sentence 2: a dial change rewrites from here")).toBeInTheDocument();
+    // Released again where it already is, with the same dials: no new stream.
+    fireEvent.change(handle, { target: { value: "1" } });
+    fireEvent.pointerUp(handle);
+    expect(log).toHaveLength(1);
+    // A dial change now rewrites from the pin, not from the end.
+    const length = screen.getByLabelText(/Length/);
+    fireEvent.change(length, { target: { value: "0.95" } });
+    fireEvent.keyUp(length, { key: "ArrowLeft" });
+    expect(log[1][0]).toBe(1);
+  });
   it("shows a stream error", async () => {
     async function* bad(): AsyncGenerator<CoverEvent> { yield { type: "token", text: "Hi. " }; throw new Error("cap reached"); }
     render(<CoverWriter source={bad()} dials={DEFAULT_DIALS} onDials={() => {}} onRestart={() => {}} />);

@@ -20,6 +20,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   const shown = useRef("");
   // Sentences on screen when a pass opens keep still; only ones written after it land.
   const settled = useRef(0);
+  // JR-68a: where the writer's timeline is pinned (null = the end); a tone release rewrites from there.
+  const pin = useRef<number | null>(null);
 
   const open = (from: number, d: Dials) => {
     abort.current?.abort();
@@ -52,7 +54,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         </div>
       ) : (
         <CoverWriter source={source} dials={dials} onDials={setDials} filename={`cover-${eventId}`}
-          onRestart={(n, d) => open(n, d)}
+          onRestart={(n, d) => open(n, d)} onPin={(k) => { pin.current = k; }}
           renderText={(parts: SentenceProps[], state) => {
             shown.current = state.text;
             return (
@@ -61,7 +63,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
                   const body = <StreamText text={p.text} landOnMount={p.index >= settled.current} className="whitespace-pre-wrap" />;
                   return p.reason
                     ? <u key={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{body}</u>
-                    : <span key={p.index}>{body}</span>;
+                    : <span key={p.index} style={p.scrubbed ? { opacity: 0.4, textDecoration: "line-through" } : undefined}>{body}</span>;
                 })}
               </p>
             );
@@ -72,7 +74,7 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         const next = toneDials(w);
         if (sameDials(next, dials)) return;
         setDials(next);
-        if (source) open(finishedCount({ ...initialCover, text: shown.current }), next);
+        if (source) open(Math.min(pin.current ?? Infinity, finishedCount({ ...initialCover, text: shown.current })), next);
       }} />}
     </div>
   );

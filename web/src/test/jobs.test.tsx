@@ -518,6 +518,28 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(log.filter((c) => c.path.startsWith("/cover/"))).toHaveLength(2);
   }, 15000);
 
+  it("JR-68a: scrubbing back sends only the kept sentences as from, once per new place", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    const first = within(stage).getByTestId("cover-text").textContent!.match(/^[^.]+\.\s*/)![0];
+    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
+    const handle = within(stage).getByRole("slider", { name: "Rewrite from sentence" });
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(handle, { target: { value: "1" } });
+    expect(streams()).toHaveLength(1);  // dragging asks for nothing
+    fireEvent.pointerUp(handle);
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(new URL(streams()[1].path, "http://x").searchParams.get("from")).toBe(first);
+    await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
+    fireEvent.pointerUp(handle);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(streams()).toHaveLength(2);
+  }, 15000);
+
   it("finishes the cover note under StrictMode, whose effects run twice", async () => {
     await at("#/jobs", undefined, true);
     const u = userEvent.setup();
