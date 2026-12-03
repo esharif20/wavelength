@@ -41,13 +41,16 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			if !ok {
 				return
 			}
+			// text, when given, is what is embedded (an acronym spelled
+			// out, or an aim expansion); the chip keeps label.
 			var b struct {
 				Label string `json:"label"`
+				Text  string `json:"text"`
 			}
 			if !decode(w, r, &b) {
 				return
 			}
-			res, err := j.Spokes.Add(r.Context(), uid, b.Label)
+			res, err := j.Spokes.Add(r.Context(), uid, b.Label, b.Text)
 			if err != nil {
 				writeErr(w, r, err)
 				return
@@ -64,6 +67,28 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 				return
 			}
 			res, err := j.Spokes.Preview(r.Context(), uid, r.URL.Query().Get("label"))
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, 200, res)
+		})
+		// POST /profile/aim/propose {text} reads a sentence about what the
+		// owner is open to into proposed phrases (tier, weight, preview)
+		// and role types. It writes nothing: each is saved only when the
+		// owner confirms it.
+		m.HandleFunc("POST /profile/aim/propose", func(w http.ResponseWriter, r *http.Request) {
+			uid, ok := s.owner(w, r)
+			if !ok {
+				return
+			}
+			var b struct {
+				Text string `json:"text"`
+			}
+			if !decode(w, r, &b) {
+				return
+			}
+			res, err := j.Spokes.Propose(r.Context(), uid, b.Text)
 			if err != nil {
 				writeErr(w, r, err)
 				return

@@ -101,3 +101,10 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - Pale "Cap" label contrast (vendored component) and the 2560 stage height.
 - Web Push certificate (console only) and the optional Companies House key.
 - scheduler.sh is manual (CI lacks cloudscheduler.admin): run `bash deploy/scheduler.sh` by hand after a change to the Scheduler jobs (last run for the 03:45 `calibrate` job).
+
+## 2026-12-03 evening: state when the Lead paused (usage limit)
+- Live: search ranks by query; calibrated per-subscription alert bars; Steer/Tailor/Why/dock polish; 60 FPS drags (traced); opens on Jobs; Gmail pairing (keyless, fingerprint, Re-pair); eligibility; What you want.
+- Landed, deploying via CI: dial-save speed-up; aim part 1 (Stretch scales interest phrases, old target role cleared); one-click Connect calendar + Docs (hidden until the owner's OAuth console steps + secrets).
+- In flight: lane jobs (aim chips UI (D), then requirement dedupe, per-source poll counts, cold-start snapshot, 01:44Z duplicate-guard proof); lane editor (live CV editor: CM6 keystroke frames over budget, timeboxed fix, then Tailor stage); lane mail (live Stretch re-rank, Spaceship S2+S1+S3, band snap).
+- Owner to do: Google Auth Platform console steps + GOOGLE_OAUTH_CLIENT_ID/SECRET secrets; Gmail shared-script link; set "What you're open to" once (D) lands.
+- Decided: Cerebras not adopted (US-only, no quality evidence); live feel via Vertex prefetch-on-hover + sentence-level rewrite (next Spaceship batch).
