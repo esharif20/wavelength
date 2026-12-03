@@ -130,3 +130,11 @@ Warmth into the pre-written band and release. rAF log from pointerdown to 1.2 s 
 (An earlier build where the sample wrote the same words at any warmth: 3 runs, 0 over.)
 With the sample's text varying by warmth, before the final build: 1 frame of 33.4 ms in 3 runs.
 Screens: .tsf/review/spaceship/b2-*.png.
+
+## S4 "Add a dial" ranked by measured effect: opening the menu, 6x CPU, HEAVY=1, production mock build, 1512
+
+rAF log from the click on "Add a dial" until the ranked list shows (~0.9 s; the inbox read starts after 400 ms
+open) plus 0.5 s. 9 runs: 6 with 0 frames over 25 ms; 3 with one long frame (33-50 ms), always 40-145 ms after the
+click, before the inbox read, i.e. the popover's own opening render. The same open with the ranked list stubbed
+out: 1 of 6 runs with one 33 ms frame at 98 ms. The measuring itself (idle slices of at most 8 ms) never produced a
+long frame. Screen: .tsf/review/spaceship/s4-add-a-dial.png; cover at 1920: cover-1920-aligned.png.
