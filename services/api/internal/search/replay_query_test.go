@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,10 +91,9 @@ func TestReplayUnrelatedQueriesDiffer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i := 1; i < len(res.Results); i++ {
-			if res.Results[i].Score > res.Results[i-1].Score {
-				t.Fatalf("%q: not in score order at %d", q, i)
-			}
+		// The query's own jobs lead (hybrid order: what was typed decides).
+		if len(res.Results) == 0 || !strings.HasPrefix(res.Results[0].Title, q) {
+			t.Fatalf("%q: led by %v", q, res.Results)
 		}
 		after[q] = top(res.Results)
 		old := slices.Clone(res.Results)
