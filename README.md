@@ -46,9 +46,17 @@ Each distributed piece, in plain words. "Measured" means a number in [docs/resul
 - **Hedging and failover.** The router calls one replica per shard in parallel with a deadline, hedges to the other replica after a delay, and fails over on error. A route is marked degraded only if both replicas of a shard fail. Measured locally: with matcher-1 stopped, no Delivery was lost (`make e2e`). Latency under failure on the cloud: not measured.
 - **Idempotent delivery.** A Delivery is written create-if-absent on `{sub}__{event}`, and an Event's id is a hash of its canonical key, stable across edits, so redelivery and the same job from two sources both collapse to one.
 - **Index versions.** Changing a dial or your target role writes a new index version; the next Event is matched against it, and each Delivery records the version it used. Matchers reload lazily.
-- **Scheduler ticks.** Cloud Scheduler calls `POST /tick` every 15 minutes; ingest polls only sources that are due, one second apart per host, and a 304 writes nothing. Between ticks nothing runs. CPU per tick: not measured (it decides whether the interval stays at 15 minutes or becomes 60, see results).
-- **Windowed signal join.** Planned, not built: funding, launch and first-engineering-post signals per company are joined over a 30-day window, and two different signal types produce a "likely hiring soon" card.
-- **Scale to zero.** Every Cloud Run service has min instances 0, and Firebase Hosting serves the web app, so idle cost is storage only. Cold-start time for the Job Radar path: not measured.
+- **Scheduler ticks.** Cloud Scheduler calls `POST /tick` every 15 minutes; ingest polls only sources that are due, one second apart per host, and a 304 writes nothing. Between ticks nothing runs. Measured: a warm tick is 1.3 s of CPU, so the interval stays at 15 minutes. One tick runs at a time (a Firestore lease), and a second ingest instance serves Lab replays during a tick.
+- **Windowed signal join.** Funding (Sifted/UKTN RSS; Companies House once a key is set), YC launches, GitHub org activity spikes and first-engineering-post signals travel on their own `signals` topic. A 30-day join per company emits one `hiring_soon` per window when two different signal types land, delivered only to people watching that company (keeping or shortlisting a job watches its company).
+- **Scale to zero.** Every Cloud Run service has min instances 0, and Firebase Hosting serves the web app, so idle cost is storage only. Measured: the Briefing GPU service now loads its weights in about 1.3 s (it was 81 s when weights were memory-mapped over the GCS mount); a full cold start is about 70 s.
+
+- **Push to your devices.** The installable web app gets an FCM push only when the delivery writer's create-if-absent actually created the Delivery, so a redelivered match never buzzes twice. Triggers: an above-bar job inside the daily cap, likely hiring soon, tailoring ready, and a kept job closing within 24 h.
+
+#### What the distribution buys one user, honestly
+
+- **Real for one person:** queues absorb flaky job boards and a 12k-job backfill without losing or blocking anything; work happens while you are away (jobs arrive in seconds and tailoring is done before you open them); each service sleeps on its own, so the heavy model and LaTeX only wake when used and idle cost is storage; LaTeX runs in its own IAM-only sandbox; idempotent writes mean retries never double-deliver, double-charge Gemini or double-buzz.
+- **Not yet earning its keep:** the 3 sharded, replicated matchers. They exist so one job can be matched against many people's profiles at once. With one user a single matcher would be as fast; they cost nothing while asleep. They become the point if the Radar is shared (for example with a university society).
+- **Privacy note:** the deadline calendar link is a secret URL; Cloud Run's own request log records request URLs, so rotate the link if you share logs.
 
 Full diagram set: [docs/architecture/README.md](docs/architecture/README.md).
 
@@ -64,7 +72,7 @@ contribution of each Concept, the shards and matchers it went through, and the m
 A Briefing writer (Qwen2.5-1.5B) summarises your recent matches, and the same spider steers its activations
 while it writes: drag a spoke and the next tokens change.
 
-Live (Research Radar): https://wavelength-es01.web.app (services scale to zero, so the first visit wakes them; the Briefing GPU takes about 2 minutes cold).
+Live (both Radars): https://wavelength-es01.web.app (services scale to zero, so the first visit wakes them; the Briefing GPU takes about 70 s cold).
 
 ### 30-second demo (Research Radar)
 
