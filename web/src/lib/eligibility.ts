@@ -31,7 +31,8 @@ function status(s: Omit<EligibilityCheck, "status">, f: Facts): EligibilityCheck
 export function assess(stated: Omit<EligibilityCheck, "status">[], f: Facts): Eligibility {
   if (!stated.length) return { band: "not_checked" };
   const checks = stated.map((s) => ({ ...s, status: status(s, f) }));
-  const blocker = checks.find((c) => c.status === "unmet" && c.essential);
+  // An ad asking one year is open to a graduate with internships: that is "have a chance", never a block (as in the api).
+  const blocker = checks.find((c) => c.status === "unmet" && c.essential && !(c.kind === "years" && c.value === "1"));
   let band: EligibilityBand = blocker ? "blocked" : "eligible";
   if (!blocker && checks.some((c) => c.status === "unmet" || (c.kind === "years" && c.essential && c.value === "1" && c.status !== "met"))) band = "have_a_chance";
   if (band === "eligible" && checks.every((c) => c.status === "unknown")) band = "not_checked";

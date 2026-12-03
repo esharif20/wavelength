@@ -21,7 +21,7 @@ import { useScrollCue } from "../../lib/scrollcue";
 import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
-import { BandBadge } from "./Eligibility";
+import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
@@ -84,9 +84,13 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // re-rank equals its scores once it has caught up (the 1e-6 rescore contract), so nothing is shown twice.
   const saved = profile.state === "ready" ? profile.data.weights : undefined;
   const rank = (xs: InboxItem[]) => { const w = live ?? saved; return w && basis ? rerankInbox(xs, basis, w) : xs; };
-  const top = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
-  const below = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
-  const older = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hb = useHideBlocked();
+  const top0 = useMemo(() => rank(data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const below0 = useMemo(() => rank(data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? []), [data, within, live, saved, basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const older0 = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The owner's choice (off by default): jobs the ad says they can't apply to fold away, counted, with the sentence.
+  const top = top0.filter((x) => !hb.isBlocked(x)), below = below0.filter((x) => !hb.isBlocked(x)), older = older0.filter((x) => !hb.isBlocked(x));
+  const cant = [...top0, ...below0, ...older0].filter((x) => hb.isBlocked(x));
   const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
@@ -259,6 +263,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
             onChange={(v) => void patchProfile({ rules: { ...p?.rules, role_types: v } })} />
+          <HideBlockedToggle on={hb.hide} onChange={hb.set} />
           <SpokeChips own={p?.own_spokes ?? []} disabled={!p} onAdd={addSpoke} onRemove={removeSpoke} preview={(l) => api.previewSpoke(l)} />
           {p && (
             <div className="flex flex-col gap-1">
@@ -312,6 +317,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               )}
             </>
           )}
+          <CantApply items={cant.map((x) => ({ event_id: x.event_id, title: x.event.title, company: x.event.company, eligibility: x.eligibility }))} onShow={hb.show} />
           <FromLinkedIn items={fromLinkedIn(data)} current={current?.event_id} onSelect={select} onHover={setHover} />
         </div>
       </Panel>

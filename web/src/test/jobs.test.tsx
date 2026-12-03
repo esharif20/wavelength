@@ -935,3 +935,34 @@ describe("Eligibility (JR-60)", () => {
     expect(el.blocker?.quote).toBe("At least 3 years of experience building backend services.");
   });
 });
+
+describe("Hide jobs I can't apply to (JR-60)", () => {
+  const blockBackend = (s: JobsApi) => s.putFacts({ degree_level: "", degree_subject: "", degree_class: "", grad_year: 0, right_to_work: ["gb"], needs_sponsorship: null, nationalities: null, clearances: null, languages: null, years_experience: 0 });
+  beforeEach(() => localStorage.removeItem("wl.jobs.hideBlocked"));
+  afterEach(() => localStorage.removeItem("wl.jobs.hideBlocked"));
+
+  it("is off by default: a blocked job stays in the list and nothing is folded", async () => {
+    await at("#/jobs", blockBackend);
+    expect((await screen.findAllByText("Backend Engineer (Go)")).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("checkbox", { name: "Hide jobs I can't apply to", hidden: true })).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: /Can't apply/ })).toBeNull();
+  });
+
+  it("folds blocked jobs into a counted fold with the quoted sentence, and Show anyway labels and restores the job", async () => {
+    await at("#/jobs", blockBackend);
+    await screen.findAllByText("Backend Engineer (Go)");
+    const u = userEvent.setup();
+    // The filters sit under a phone-only fold that jsdom's media handling hides; the checkbox is still the real control.
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Hide jobs I can't apply to", hidden: true }));
+    const fold = await screen.findByRole("button", { name: /Can't apply \(\d+\)/ });
+    await u.click(fold);
+    const list = screen.getByRole("list", { name: "Can't apply" });
+    const row = within(list).getByText(/Backend Engineer \(Go\)/).closest("li")!;
+    expect(row).toHaveTextContent("At least 3 years of experience building backend services.");
+    await u.click(within(row).getByRole("button", { name: "Show anyway" }));
+    await waitFor(() => expect(sent("POST", "/labels")).toHaveLength(1));
+    expect(sent("POST", "/labels")[0].body).toMatchObject({ verdict: "show_anyway" });
+    await waitFor(() => expect(screen.queryByText(/Backend Engineer \(Go\)\s*·/)).toBeNull());
+    expect(localStorage.getItem("wl.jobs.hideBlocked")).toBe("1");
+  });
+});
