@@ -343,3 +343,30 @@ func (s *Service) Preview(ctx context.Context, uid, label string) (Preview, erro
 	}
 	return out, nil
 }
+
+// Scorer is core.Service.LiveScore: e·v.Vector for each archived job (the
+// same steered vector search, the radar summary and the client's rescore
+// use), from the shared Recent scan.
+func (s *Service) Scorer(ctx context.Context, uid string) (func(string) (float64, bool), error) {
+	v, err := s.Profiles.Load(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := s.Archive.Recent(ctx, search.RecentDays)
+	if err != nil {
+		return nil, err
+	}
+	vecs := make(map[string][]float64, len(jobs))
+	for _, j := range jobs {
+		if len(j.Vector) == len(v.Vector) {
+			vecs[j.EventID] = j.Vector
+		}
+	}
+	return func(id string) (float64, bool) {
+		e, ok := vecs[id]
+		if !ok {
+			return 0, false
+		}
+		return vec.Dot(e, v.Vector), true
+	}, nil
+}

@@ -65,6 +65,12 @@ type Service struct {
 	// rule change applies to deliveries already made. Nil: the inbox uses
 	// the verdict each delivery was made with.
 	Verdicts func(ctx context.Context, uid string) (map[string]store.Verdict, error)
+	// LiveScore scores archived jobs against uid's profile as it is now
+	// (current CV and weights), so the inbox judges a delivery by the
+	// score the client shows and the radar counts, not the one it was
+	// delivered with (e2e-live P0 #4). Nil, or a job it does not know:
+	// the delivery's own score.
+	LiveScore func(ctx context.Context, uid string) (func(eventID string) (float64, bool), error)
 	// Skills is the tech taxonomy for pasted jobs; nil extracts no skills.
 	Skills   *skills.Taxonomy
 	Store    store.Store
