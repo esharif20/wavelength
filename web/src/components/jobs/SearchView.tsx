@@ -119,7 +119,7 @@ export function SearchView() {
   const missed = hits.filter((h) => h.outcome !== "above_bar").length;
 
   return (
-    <div className="bench">
+    <div className="bench search">
       <Panel area="a-list" title="Search jobs" titleId="search-title">
         <SampleLine />
         <div className="scroll flex flex-1 flex-col">
