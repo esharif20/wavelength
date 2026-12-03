@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFlip } from "../../lib/flip";
-import { age, useLoad } from "../../lib/jobs";
-import { TECH_DIALS, type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
+import { sounds } from "../../lib/sound/sounds";
+import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
+import { age, postedKnown, useLoad } from "../../lib/jobs";
+import { type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
 import { FitRadar } from "../FitRadar";
@@ -11,7 +13,15 @@ import { BaselinesTab } from "../baselines/BaselinesTab";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { WhatIfPanel } from "../whatif/WhatIfPanel";
 
-const DAYS = ["3", "7", "14"] as const;
+// Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
+const DAYS = ["3", "7", "14", "30"] as const;
+type SortBy = "score" | "newest";
+/** Newest posting first; postings with no usable date go last, best score first among them. */
+export function sortHits(hits: SearchHit[], by: SortBy): SearchHit[] {
+  if (by === "score") return hits;
+  const t = (h: SearchHit) => (postedKnown(h.published_at) ? Date.parse(h.published_at) : -Infinity);
+  return [...hits].sort((a, b) => t(b) - t(a) || b.score - a.score);
+}
 type StageTab = "results" | "dials" | "more";
 
 /**
@@ -22,12 +32,17 @@ export function SearchView() {
   const { api, profile, sample } = useJobs();
   const p = profile.state === "ready" ? profile.data : null;
   const [text, setText] = useState("");
-  const [days, setDays] = useState<(typeof DAYS)[number]>("7");
+  const [days, setDays] = useState<(typeof DAYS)[number]>("30");
+  const [showAll, setShowAll] = useState(false);
+  const [sortBy, setSortBy] = useState<SortBy>("score");
+  const [oldFold, setOldFold] = useState(false);
   const [w, setW] = useState<Weights>({});
   const wRef = useRef(w);
   wRef.current = w;
   const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string }>({ state: "idle" });
   const [sel, setSel] = useState<string | null>(null);
+  const [liveW, setLiveW] = useState<Weights | null>(null);
+  const ticked = useRef(0);
   const [tab, setTab] = useState<StageTab>("results");
   const [opened, setOpened] = useState<Set<StageTab>>(new Set(["results"]));
   const pick = (t: StageTab) => { setTab(t); setOpened((o) => (o.has(t) ? o : new Set(o).add(t))); };
@@ -41,13 +56,13 @@ export function SearchView() {
     catch (e) { setWatching({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
   };
 
-  const run = async (q = text, d = days, weights = wRef.current) => {
+  const run = async (q = text, d = days, weights = wRef.current, everything = showAll) => {
     const n = ++seq.current;
     setRes((r) => ({ ...r, state: "loading" }));
     try {
-      const data = await api.search({ text: q, weights, days: Number(d) });
+      const data = await api.search({ text: q, weights, days: Number(d), all: everything });
       // Only the newest request may land; an older, slower one must not overwrite it.
-      if (n === seq.current) { setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
+      if (n === seq.current) { setLiveW(null); setRes({ state: "ready", data, asked: q }); setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null)); }
     } catch (e) {
       if (n === seq.current) setRes({ state: "error", message: e instanceof Error ? e.message : "Search failed." });
     }
@@ -63,9 +78,19 @@ export function SearchView() {
   if (profile.state === "error") return <ProfileError load={profile} />;
   const [asking, setAsking] = useState<MarketSkill | null>(null);
   // A market skill narrows the results to the postings asking for it.
-  const all = res.data?.results ?? [];
-  const hits = asking ? all.filter((h) => asking.event_ids.includes(h.event_id)) : all;
-  const current = hits.find((h) => h.event_id === sel) ?? null;
+  // JR-49: while a dial is dragged the results re-rank here from the api's dot products; release asks the api again.
+  const basis = basisOf(res.data?.spoke_ids, res.data?.dots, res.data?.results ?? []);
+  const all = useMemo(() => (liveW && basis && res.data ? rerankHits(res.data.results, basis, liveW) : res.data?.results ?? []), [res.data, liveW, basis]);
+  const only = (xs: SearchHit[]) => sortHits(asking ? xs.filter((h) => asking.event_ids.includes(h.event_id)) : xs, sortBy);
+  const hits = only(all);
+  const older = only(res.data?.older ?? []);
+  const current = hits.find((h) => h.event_id === sel) ?? older.find((h) => h.event_id === sel) ?? null;
+  const orderKey = hits.map((h) => h.event_id).join(",");
+  useEffect(() => {
+    if (!liveW || performance.now() - ticked.current < 120) return;
+    ticked.current = performance.now();
+    sounds.step(Math.min(4, 1 + (orderKey.length % 4)), 4, innerWidth / 4);
+  }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const missed = hits.filter((h) => h.outcome !== "above_bar").length;
 
   return (
@@ -79,6 +104,8 @@ export function SearchView() {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(text, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
+            <Segment label="Your rules" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
+              items={[{ value: "rules", label: "Applied" }, { value: "all", label: "Show all" }]} />
             <div className="flex flex-wrap items-center gap-2">
               <button type="submit" className="btn primary t-tab" disabled={res.state === "loading"}><SearchIcon />Search</button>
               <button type="button" className="btn ghost t-tab" onClick={() => void watchSearch()} disabled={watching.state === "busy" || !text.trim()}><Eye />Watch this</button>
@@ -98,18 +125,29 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Scoring." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}</> : null}
+              {res.state === "loading" ? "Scoring." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> postings from the last {res.data.days} days{asking ? ` asking for ${asking.skill}` : ""}, {missed} not above your bar of {res.data.bar.toFixed(2)}{res.data.hidden ? `, ${res.data.hidden} removed by your rules` : ""}</> : null}
             </p>
+            <Segment label="Sort" value={sortBy} onChange={(v) => setSortBy(v as SortBy)} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }]} />
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}
           <div {...tabPanelProps("search", "results")} hidden={tab !== "results"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {res.state === "error" ? <p role="alert" className="t-body text-fault">Couldn't search: {res.message}</p>
-              : <Results hits={hits} sel={sel} onSelect={setSel} />}
+              : <>
+                <Results hits={hits} sel={sel} onSelect={setSel} by={sortBy} />
+                {older.length > 0 && (
+                  <>
+                    <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
+                      <span aria-hidden="true" className={`inline-block transition-transform ${oldFold ? "rotate-90" : ""}`}>›</span> Older, still open ({older.length})
+                    </button>
+                    {oldFold && <div id="search-older"><Results hits={older} sel={sel} onSelect={setSel} by={sortBy} older /></div>}
+                  </>
+                )}
+              </>}
           </div>
           <div {...tabPanelProps("search", "dials")} hidden={tab !== "dials"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             <div className="mx-auto max-w-[560px]">
-              <FitRadar concepts={TECH_DIALS} weights={w} onChange={setW} onDragEnd={() => void run(text, days, wRef.current)} />
+              <FitRadar concepts={dialConcepts(p?.own_spokes)} weights={w} onChange={(x) => { setW(x); setLiveW(x); }} onDragEnd={() => void run(text, days, wRef.current)} />
               <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
             </div>
           </div>
@@ -142,13 +180,13 @@ export function outcomeText(h: Judged): string {
 }
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
-function Results({ hits, sel, onSelect }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void }) {
+function Results({ hits, sel, onSelect, by, older }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean }) {
   const ref = useRef<HTMLTableElement>(null);
   useFlip(ref, hits.map((h) => h.event_id).join(","));
   if (hits.length === 0) return <p className="t-meta">No postings in that window.</p>;
   return (
     <table ref={ref} className="dtable bg-panel">
-      <caption className="sr-only">Search results, best score first</caption>
+      <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : "newest first"}</caption>
       <thead><tr><th scope="col" className="r">Score</th><th scope="col">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (

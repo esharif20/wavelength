@@ -1,4 +1,5 @@
 // Job Radar shapes. They mirror the M5 contract in .tsf/plan.md ("M5 shared contract"); keep field names identical.
+import type { EventDots, SubDots } from "./rescore";
 import type { Concept, Delivery, Weights } from "./types";
 
 export type Seniority = "intern" | "grad" | "junior" | "mid" | "senior" | "unknown";
@@ -9,15 +10,8 @@ export interface Bullet { id: string; section: string; text: string }
 
 export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean }
 
-/**
- * JR-49 (mocked contract until lane jobs posts the real one). A spoke is a dial the owner added by typing a phrase;
- * its id is stable and keys the profile's weights like the curated dials.
- */
-export interface Spoke { id: string; name: string; phrase?: string }
-/** One job's weight-independent dot products: e.b, and e.d_i per dial id (curated dials and own spokes). */
-export interface JobDots { eb: number; ed: Record<string, number> }
-/** The profile subscription's: b.b, b.d_i and d_i.d_j, so the score at any weights is exact (lib/rescore.ts). */
-export interface SubDotsJson { bb: number; bd: Record<string, number>; dd: Record<string, Record<string, number>> }
+/** JR-49: an own spoke; ids look like "own:<slug>". */
+export interface OwnSpoke { id: string; label: string; created_at: string }
 
 /** JR-41: counts from replaying the last 7 days of open jobs through the rules and the bar. */
 export interface FillStats { open: number; passed_rules: number; above_bar: number; picked: number }
@@ -41,9 +35,8 @@ export interface Profile {
   index_version?: number;
   /** JR-41: what the 7-day fill did right after the CV upload. */
   fill_stats?: FillStats;
-  /** JR-49: own spokes, and the dot products that let the browser re-rank at any weights. */
-  spokes?: Spoke[];
-  sub_dots?: SubDotsJson;
+  /** JR-49: spokes the owner added by typing a phrase; their weights live in `weights` under the spoke id. */
+  own_spokes?: OwnSpoke[];
   bullets: Bullet[];
   cv_uri?: string;
   last_active_at?: string;
@@ -101,7 +94,7 @@ export interface InboxItem extends Omit<Delivery, "event"> {
   event: JobEvent;
   requirement_fit?: RequirementFit[];
   /** JR-49: dot products for in-browser re-rank; absent until the api sends them. */
-  dots?: JobDots;
+  dots?: EventDots;
   application?: Application | null;
   /** Delivered by the 7-day replay that runs on the first CV upload, not live. */
   replayed?: boolean;
@@ -112,7 +105,9 @@ export interface CompanySignal { type: SignalType | string; source: string; evid
 export const SIGNAL_LABEL: Record<string, string> = { funding: "Funding", launch: "Launch", first_eng_post: "First engineering post", github_spike: "GitHub activity" };
 export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.reason === "hiring_soon";
 
-export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] } }
+/** `older`: open jobs delivered in the last 30 days but posted before the window ("older, still open"). */
+/** `spoke_ids` is the order of every ed[] and bd[] (curated dials, then own spokes); `dots` are the profile subscription's. */
+export interface Inbox { top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots }
 
 export interface ApplicationRow extends Application { event_id: string; event: JobEvent }
 
@@ -158,7 +153,7 @@ export const PART_NAMES: Record<string, string> = {
   startup: "Startup", research: "Research", infra: "Infra and platform", ml: "ML and AI",
   security: "Security", frontend: "Frontend", data: "Data",
 };
-export const partName = (id: string) => PART_NAMES[id] ?? id;
+export const partName = (id: string) => PART_NAMES[id] ?? (id.startsWith("own:") ? id.slice(4).replace(/-/g, " ") : id);
 
 /** The tech Radar's dials as Concepts (ids from JR-3's radars/tech.json), for the radar on the Job workbench. */
 export const TECH_DIALS: Concept[] = [
@@ -212,7 +207,9 @@ export interface MarketSkill {
 }
 export interface Market { scope: MarketScope; jobs: number; skills: MarketSkill[] }
 
-export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number }
-export interface SearchHit extends Judged { published_at: string; skills?: string[]; dots?: JobDots }
-export interface SearchResult { bar: number; days: number; results: SearchHit[] }
+/** `days` is the posted-date window (1..30); `all` also shows the jobs your hard rules and junk-title rule remove. */
+export interface SearchRequest { text: string; weights?: Record<string, number>; days?: number; all?: boolean }
+export interface SearchHit extends Judged { published_at: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
+/** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
+export interface SearchResult { bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number }
 export interface CheckNow { started: boolean }

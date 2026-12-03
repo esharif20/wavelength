@@ -27,6 +27,7 @@ type Mem struct {
 	companyNames map[string]string
 	markers      map[string]bool
 	tails        map[string]Tailoring
+	sights       map[string]Sighting
 	// Fail, if set, is returned by every call (to test transient errors).
 	Fail error
 }

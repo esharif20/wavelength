@@ -56,10 +56,20 @@ export function useLoad<T>(fn: ((a: JobsApi) => Promise<T>) | null, api: JobsApi
 
 /** "posted 3 h ago" style ages, in the shell's plain voice. */
 export function age(iso: string, now = Date.now()): string {
+  if (!postedKnown(iso, now)) return "date unknown";
   const h = Math.max(0, (now - Date.parse(iso)) / 3600e3);
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min ago`;
   if (h < 48) return `${Math.round(h)} h ago`;
   return `${Math.round(h / 24)} days ago`;
+}
+
+/**
+ * A usable posted date: parseable, from 2000 on, and not more than a day ahead. Boards send zero dates
+ * ("0001-01-01"), which once read as "739952 days ago"; the api treats them as unknown too (jobclass.Posted).
+ */
+export function postedKnown(iso: string | null | undefined, now = Date.now()): boolean {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) && new Date(t).getUTCFullYear() >= 2000 && t <= now + 86400e3;
 }
 
 /** Whole days until a closing date (negative when past). */

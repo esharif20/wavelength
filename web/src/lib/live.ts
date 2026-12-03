@@ -1,53 +1,48 @@
-// JR-49: re-rank inbox items and search hits in the browser from per-job dot products, so a dial drag moves the
-// list at once (the exact maths of the Research feed, lib/rescore.ts) and the api is asked only when it is released.
-import { rescore, type EventDots, type SubDots } from "./rescore";
-import { TECH_DIALS, type InboxItem, type JobDots, type Profile, type SearchHit, type Spoke, type SubDotsJson } from "./jobtypes";
+// JR-49: re-rank inbox items and search hits in the browser from the api's dot products (the contract in plan.md),
+// so a dial drag moves the list at once with the exact maths of the Research feed (lib/rescore.ts) and the api is
+// asked only when the drag is released.
+import { rescore, type SubDots } from "./rescore";
+import { TECH_DIALS, type InboxItem, type OwnSpoke, type SearchHit } from "./jobtypes";
 import type { Concept, Weights } from "./types";
 
-export const dialIds = (spokes: Spoke[] = []) => [...TECH_DIALS.map((d) => d.id), ...spokes.map((s) => s.id)];
-
 /** The radar's spokes: the curated dials, then the owner's own. */
-export const dialConcepts = (spokes: Spoke[] = []): Concept[] => [
+export const dialConcepts = (own: OwnSpoke[] = []): Concept[] => [
   ...TECH_DIALS,
-  ...spokes.map((s) => ({ id: s.id, name: s.name, description: s.phrase ?? s.name, max_weight: 0.5 })),
+  ...own.map((s) => ({ id: s.id, name: s.label, description: s.label, max_weight: 0.5 })),
 ];
 
-const subDots = (ids: string[], s: SubDotsJson): SubDots => ({
-  bb: s.bb, bd: ids.map((id) => s.bd[id] ?? 0), dd: ids.map((a) => ids.map((b) => s.dd[a]?.[b] ?? 0)),
-});
-const evDots = (ids: string[], d: JobDots): EventDots => ({ eb: d.eb, ed: ids.map((id) => d.ed[id] ?? 0) });
-
-/** True when the profile and every item carry dots, i.e. a drag can be answered locally. */
-export const canRerank = (p: Profile | null, items: { dots?: JobDots }[]) => !!p?.sub_dots && items.length > 0 && items.every((x) => x.dots);
+/** What a re-rank needs: the id order, the subscription's dots, and at least one item carrying its own (an item with no
+ *  stored vector has none and keeps its server score). */
+export interface Basis { ids: string[]; sub: SubDots }
+export function basisOf(ids: string[] | undefined, sub: SubDots | undefined, items: { dots?: unknown }[]): Basis | null {
+  return ids && sub && items.some((x) => x.dots) ? { ids, sub } : null;
+}
 
 /** Inbox items at weights `w`, best first. Base parts (cv, target) keep their split; each dial's part is w_i·(e·d_i)/Z. */
-export function rerankInbox(items: InboxItem[], p: Profile, w: Weights): InboxItem[] {
-  const ids = dialIds(p.spokes);
-  const sub = subDots(ids, p.sub_dots!);
+export function rerankInbox(items: InboxItem[], b: Basis, w: Weights): InboxItem[] {
   return items
     .map((it) => {
-      const r = rescore(ids, sub, evDots(ids, it.dots!), w);
+      if (!it.dots) return it;
+      const r = rescore(b.ids, b.sub, it.dots, w);
       const oldBase = (it.contributions.cv ?? 0) + (it.contributions.target ?? 0) + (it.contributions.base ?? 0);
       const k = oldBase ? r.contributions.base / oldBase : 0;
       const contributions: Record<string, number> = {};
       for (const key of ["cv", "target", "base"]) if (key in it.contributions) contributions[key] = it.contributions[key] * k;
       if (!Object.keys(contributions).length) contributions.base = r.contributions.base;
-      for (const id of ids) if (id in r.contributions) contributions[id] = r.contributions[id];
+      for (const id of b.ids) if (id in r.contributions) contributions[id] = r.contributions[id];
       return { ...it, score: r.score, contributions };
     })
-    .sort((a, b) => b.score - a.score);
+    .sort((a, c) => c.score - a.score);
 }
 
 /** Search hits at weights `w`: new score, gap and above/below outcome (removed, closed and delivered stay as they are). */
-export function rerankHits(hits: SearchHit[], p: Profile, w: Weights): SearchHit[] {
-  const ids = dialIds(p.spokes);
-  const sub = subDots(ids, p.sub_dots!);
+export function rerankHits(hits: SearchHit[], b: Basis, w: Weights): SearchHit[] {
   return hits
     .map((h) => {
       if (!h.dots) return h;
-      const score = rescore(ids, sub, evDots(ids, h.dots), w).score;
+      const score = rescore(b.ids, b.sub, h.dots, w).score;
       const outcome: SearchHit["outcome"] = h.outcome === "above_bar" || h.outcome === "below_bar" ? (score >= h.bar ? "above_bar" : "below_bar") : h.outcome;
       return { ...h, score, gap: score - h.bar, outcome };
     })
-    .sort((a, b) => b.score - a.score);
+    .sort((a, c) => c.score - a.score);
 }

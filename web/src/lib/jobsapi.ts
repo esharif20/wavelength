@@ -2,6 +2,8 @@ import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
+import type { SubDots } from "./rescore";
+import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
@@ -10,9 +12,9 @@ import type { Weights } from "./types";
 export interface JobsApi {
   uploadCv(tex: string): Promise<Profile>;
   getProfile(): Promise<Profile>;
-  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; spokes?: { name: string; phrase: string }[]; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
+  patchProfile(b: { target_role?: string; stretch?: number; weights?: Weights; threshold?: number; daily_cap?: number; rules?: Rules }): Promise<{ profile: Profile; index_version: number }>;
   deleteProfile(): Promise<void>;
-  /** `within` (24h|3d|7d) is asked of the Lead; the contract's inbox covers 24 h, and the UI filters what comes back. */
+  /** `within` (24h|3d|7d|14d|30d, default 30d) filters on each posting's own date; older open jobs come back in `older`. */
   inbox(within?: string): Promise<Inbox>;
   paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
   setApplication(eventId: string, b: { state: AppState; skip_reason?: SkipReason }): Promise<Application>;
@@ -60,6 +62,9 @@ export interface JobsApi {
   market(scope: MarketScope): Promise<Market>;
   /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
   baselines(days: number): Promise<Baselines>;
+  /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
+  addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
+  removeSpoke(id: string): Promise<void>;
 }
 
 const enc = encodeURIComponent;
@@ -69,7 +74,8 @@ const enc = encodeURIComponent;
 export function normInbox(inb: Inbox): Inbox {
   const one = (x: InboxItem & { state?: AppState; skip_reason?: SkipReason | null }): InboxItem =>
     x.application || !x.state ? x : { ...x, application: { state: x.state, skip_reason: x.skip_reason ?? null } };
-  return { top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) } };
+  return { ...inb, top: (inb.top ?? []).map(one), below: { count: inb.below?.count ?? 0, items: (inb.below?.items ?? []).map(one) },
+    older: { count: inb.older?.count ?? 0, items: (inb.older?.items ?? []).map(one) } };
 }
 
 /** The server marshals a Go nil slice as null (a profile whose upload was cut off mid-way is stored with status "pending" and no skills); the views read these as arrays. */
@@ -114,6 +120,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
     baselines: (days) => call("GET", `/baselines?days=${days}`),
+    addSpoke: (label) => call("POST", "/profile/spokes", { label }),
+    removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
   };
 }
 

@@ -1,8 +1,9 @@
 // In-browser stand-in for the Job Radar api: the M5 contract's behaviour on made-up data. Used for public
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
 import { ApiRequestError } from "./api";
+import { postedKnown } from "./jobs";
 import type { JobsApi } from "./jobsapi";
-import type { Spoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { OwnSpoke, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { parseBullets } from "./tex";
 import { mockTaste, mockWhatIf } from "./whatif";
@@ -132,8 +133,10 @@ export function createSampleStore(): JobsApi {
   };
   // JR-49 mock: own spokes the owner added, and dots so the browser can re-rank. The sample's score is linear
   // (cv + target + Σ w·affinity), so the sub dots are b.b = 1 and zeros: Z = 1 and the local maths matches it.
-  let spokes: Spoke[] = [];
-  const ids = () => [...DIALS, ...spokes.map((s) => s.id)];
+  let own: OwnSpoke[] = [];
+  const ids = () => [...DIALS, ...own.map((s) => s.id)];
+  // A zero matrix: the sample's score is linear, so Z = 1 and the browser's maths gives the same numbers.
+  const subDots = () => ({ bb: 1, bd: ids().map(() => 0), dd: ids().map(() => ids().map(() => 0)) });
   const aff = new Map(jobs.map((j) => [j.event_id, affinities(j, SAMPLE_PROFILE.weights)]));
   const rescore = (w: Record<string, number>) => {
     jobs = jobs.map((j) => {
@@ -144,8 +147,8 @@ export function createSampleStore(): JobsApi {
       return { ...j, contributions: parts, score };
     });
   };
-  const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: { ...(aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids())) } });
-  const live = (p: Profile): Profile => ({ ...p, spokes: clone(spokes), sub_dots: { bb: 1, bd: {}, dd: {} } });
+  const dotsOf = (j: InboxItem) => ({ eb: (j.contributions.cv ?? 0) + (j.contributions.target ?? 0), ed: ids().map((d) => (aff.get(j.event_id) ?? affinities(j, SAMPLE_PROFILE.weights, ids()))[d] ?? 0) });
+  const live = (p: Profile): Profile => ({ ...p, own_spokes: clone(own) });
   const tailorings: Record<string, Tailoring> = clone(SAMPLE_TAILORINGS);
   const need = () => { if (!profile) throw notFound("Profile"); return profile; };
   const find = (id: string) => { const j = jobs.find((x) => x.event_id === id); if (!j) throw notFound("Job"); return j; };
@@ -167,16 +170,27 @@ export function createSampleStore(): JobsApi {
     },
     async getProfile() { return delay(clone(live(need()))); },
     async patchProfile(b) {
-      const { spokes: asked, ...rest } = b;
-      const next: Profile = { ...need(), ...rest, rules: { ...need().rules, ...b.rules } };
+      const next: Profile = { ...need(), ...b, rules: { ...need().rules, ...b.rules } };
       profile = next;
-      if (asked) {
-        // The api embeds each phrase; here a spoke is an id, a name and made-up affinities per job.
-        spokes = asked.map((a) => ({ id: `own-${a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, name: a.name, phrase: a.phrase }));
-        for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; for (const sp of spokes) a[sp.id] ??= (((seed(j.event_id + sp.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
-      }
-      if (b.weights || asked) rescore(next.weights);
+      if (b.weights) rescore(next.weights);
       return delay({ profile: clone(live(next)), index_version: 2 });
+    },
+    async addSpoke(label) {
+      need();
+      const l = label.trim();
+      if (l.length < 2 || l.length > 40) throw new ApiRequestError(400, "bad_label", "A spoke's name is 2 to 40 characters.");
+      if (own.length >= 6) throw new ApiRequestError(409, "too_many_spokes", "You can have up to 6 own spokes.");
+      // The api embeds the phrase against the profile's top results; here a spoke gets made-up affinities per job.
+      const spoke: OwnSpoke = { id: `own:${l.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, label: l, created_at: new Date().toISOString() };
+      own = [...own, spoke];
+      for (const j of jobs) { const a = aff.get(j.event_id) ?? {}; a[spoke.id] ??= (((seed(j.event_id + spoke.id) % 1000) / 1000) - 0.5) * 0.24; aff.set(j.event_id, a); }
+      return delay({ spoke: clone(spoke), dots: subDots() });
+    },
+    async removeSpoke(id) {
+      need();
+      own = own.filter((s) => s.id !== id);
+      if (profile) { const w = { ...profile.weights }; delete w[id]; profile = { ...profile, weights: w }; rescore(w); }
+      return delay(undefined);
     },
     async deleteProfile() {
       profile = null;
@@ -192,7 +206,7 @@ export function createSampleStore(): JobsApi {
       const rest = live.filter((j) => !top.includes(j));
       // Hiring-soon cards ride in today's list but are not jobs: no score, and outside the daily cap.
       const dots = (j: InboxItem): InboxItem => ({ ...j, dots: dotsOf(j) });
-      return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) } }));
+      return delay(clone({ top: [...top.map(dots), ...hiring], below: { count: rest.length, items: rest.map(dots) }, spoke_ids: ids(), dots: subDots() }));
     },
     async paste(b) {
       // The api keys pasted jobs "paste:<hash>" (core/jobs.go); the views tell them apart by it.
@@ -287,7 +301,7 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
-    async search({ text, weights, days = 7 }) {
+    async search({ text, weights, days = 30, all = false }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -305,16 +319,23 @@ export function createSampleStore(): JobsApi {
         // Rules first, as in the matcher: a removed job shows its score but is never above the bar.
         outcome: e.lifecycle === "closed" ? "closed" : rule ? "removed" : score >= p.threshold ? "above_bar" : "below_bar", ...(rule ? { rule } : {}),
       });
-      const results: SearchHit[] = [];
+      const scored: SearchHit[] = [];
       for (const j of jobs) {
-        if (Date.parse(j.event.published_at) < cut) continue;
         const a = aff.get(j.event_id) ?? affinities(j, w);
         let score = (j.contributions.cv ?? 0) + qpart(j.event);
         for (const d of ids()) score += (w[d] ?? 0) * (a[d] ?? 0);
-        results.push({ ...judge(j.event_id, j.event, score), dots: { eb: (j.contributions.cv ?? 0) + qpart(j.event), ed: { ...a } } });
+        scored.push({ ...judge(j.event_id, j.event, score), dots: { eb: (j.contributions.cv ?? 0) + qpart(j.event), ed: ids().map((d) => a[d] ?? 0) } });
       }
-      for (const r of removed) if (Date.parse(r.event.published_at) >= cut) results.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
-      return delay<SearchResult>({ bar: p.threshold, days, results: results.sort((a, b) => b.score - a.score) }, 200);
+      for (const r of removed) scored.push(judge(r.event_id, r.event, r.score + qpart(r.event), r.rule));
+      // As the api: rules apply unless `all`, and the window is the posting's own date.
+      const results: SearchHit[] = [], older: SearchHit[] = [];
+      let hidden = 0;
+      for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => b.score - a.score)) {
+        if (!all && h.outcome === "removed") { hidden++; continue; }
+        const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
+        (posted === "old" ? older : results).push({ ...h, posted });
+      }
+      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden, spoke_ids: ids(), dots: subDots() }, 200);
     },
     async checkNow() {
       need();
