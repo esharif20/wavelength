@@ -253,6 +253,9 @@ def test_push_endpoint_acks_malformed_and_runs_valid(env):
         r = c.post("/render", json={"uid": UID, "event_id": EID, "choices": {}})
         assert r.status_code == 200 and r.headers["X-Pages"] == "1" and r.headers["X-Overflow-Lines"] == "0"
         assert c.post("/render", json={"uid": UID, "event_id": "nope", "choices": {}}).status_code == 404
+        # e2e-live P0 #1: an api that sends null maps still gets its PDF.
+        r = c.post("/render", json={"uid": UID, "event_id": EID, "choices": None, "alts": None})
+        assert r.status_code == 200, r.text
     finally:
         appmod.app.dependency_overrides.clear()
 

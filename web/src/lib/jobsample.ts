@@ -270,6 +270,11 @@ const APPS: Record<number, (closes: string | null) => Application> = {
   3: (c) => ({ state: "shortlist", shortlisted_at: hoursAgo(1), updated_at: hoursAgo(1), ...(c ? { closes_at: c } : {}) }),
   4: (c) => ({ state: "interview", shortlisted_at: hoursAgo(120), applied_at: hoursAgo(96), updated_at: hoursAgo(10), ...(c ? { closes_at: c } : {}) }),
   5: (c) => ({ state: "applied", shortlisted_at: hoursAgo(30), applied_at: hoursAgo(12), updated_at: hoursAgo(12), ...(c ? { closes_at: c } : {}) }),
+  // JR-70: an assessment found in the owner's mail, with its deadline and the sentence that said so.
+  6: (c) => ({ state: "assessment", shortlisted_at: hoursAgo(70), applied_at: hoursAgo(60), updated_at: hoursAgo(8), ...(c ? { closes_at: c } : {}),
+    mail: { label: "assessment", platform: "HackerRank", deadline: daysAhead(2), deadline_found: true, deadline_sentence: "Please complete the test within 48 hours of this email.", link: "https://www.hackerrank.com/test/abc123", link_host: "hackerrank.com", sentence: "You have been invited to complete an online coding assessment.", at: hoursAgo(8) } }),
+  7: (c) => ({ state: "assessment", shortlisted_at: hoursAgo(90), applied_at: hoursAgo(80), updated_at: hoursAgo(20), ...(c ? { closes_at: c } : {}),
+    mail: { label: "assessment", platform: "Codility", deadline: null, deadline_found: false, link: null, link_host: "", sentence: "We would like you to take a short Codility challenge.", at: hoursAgo(20) } }),
   17: (c) => ({ state: "skipped", skip_reason: "too_senior", updated_at: hoursAgo(40), ...(c ? { closes_at: c } : {}) }),
 };
 
