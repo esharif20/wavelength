@@ -1,0 +1,91 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/esharif20/wavelength/services/api/internal/store"
+	"github.com/esharif20/wavelength/services/api/internal/tailor"
+)
+
+const maxCoverKitText = 12000
+
+var docID = regexp.MustCompile(`^https://docs\.google\.com/document/d/([A-Za-z0-9_-]{20,100})(?:[/?#].*)?$`)
+
+// CoverKit returns the owner's saved cover letter routine (empty if none).
+func (s *Service) CoverKit(ctx context.Context, uid string) (store.CoverKit, error) {
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.CoverKit{}, s.profileNotFound(uid)
+	} else if err != nil {
+		return store.CoverKit{}, err
+	}
+	if p.Cover == nil {
+		return store.CoverKit{}, nil
+	}
+	return *p.Cover, nil
+}
+
+// SetCoverKit saves the prompt, example letter and Docs template (JR-52).
+// The template may be given as a Docs link; only its document id is kept,
+// so the web builds the /copy link and no other URL is stored.
+func (s *Service) SetCoverKit(ctx context.Context, uid string, k store.CoverKit) (store.CoverKit, error) {
+	k.Prompt, k.Example, k.DocTemplate = strings.TrimSpace(k.Prompt), strings.TrimSpace(k.Example), strings.TrimSpace(k.DocTemplate)
+	if len(k.Prompt) > maxCoverKitText || len(k.Example) > maxCoverKitText {
+		return k, errf("invalid", "prompt and example are at most %d characters each", maxCoverKitText)
+	}
+	if k.DocTemplate != "" {
+		if m := docID.FindStringSubmatch(k.DocTemplate); m != nil {
+			k.DocTemplate = m[1]
+		} else if !regexp.MustCompile(`^[A-Za-z0-9_-]{20,100}$`).MatchString(k.DocTemplate) {
+			return k, errf("invalid", "doc_template is a Google Docs link (https://docs.google.com/document/d/...)")
+		}
+	}
+	defer s.lockUser(uid)()
+	p, err := s.Store.GetProfile(ctx, uid)
+	if errors.Is(err, store.ErrNotFound) {
+		return k, s.profileNotFound(uid)
+	} else if err != nil {
+		return k, err
+	}
+	p.Cover = &k
+	return k, s.Store.PutProfile(ctx, p)
+}
+
+// CoverChecker checks a finished letter's sentences (tailor /cover/check).
+type CoverChecker interface {
+	CoverCheck(ctx context.Context, uid, eventID, text string) ([]store.SentenceCheck, error)
+}
+
+const maxPastedLetter = 8000
+
+// CheckCover runs the paragraph claim check over a letter the owner wrote
+// elsewhere and pasted back, so unsupported sentences are marked before
+// export (JR-52).
+func (s *Service) CheckCover(ctx context.Context, uid, eventID, text string) ([]store.SentenceCheck, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || len(text) > maxPastedLetter {
+		return nil, errf("invalid", "the letter is 1 to %d characters", maxPastedLetter)
+	}
+	if err := s.coverProfileOK(ctx, uid); err != nil {
+		return nil, err
+	}
+	c, ok := s.Cover.(CoverChecker)
+	if !ok {
+		return nil, errf("model_unavailable", "the claim check is not configured")
+	}
+	checks, err := c.CoverCheck(ctx, uid, eventID, text)
+	switch {
+	case errors.Is(err, tailor.ErrNotFound):
+		return nil, errf("not_found", "no job %s", eventID)
+	case errors.Is(err, tailor.ErrInvalid):
+		return nil, errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrBudget):
+		return nil, errf("budget_exhausted", "the daily model budget is spent")
+	case errors.Is(err, tailor.ErrUnavailable):
+		return nil, errf("model_unavailable", "the model is unavailable; try again in a minute")
+	}
+	return checks, err
+}

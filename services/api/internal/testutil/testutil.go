@@ -344,3 +344,23 @@ func repoSkills() *skills.Taxonomy {
 	}
 	return t
 }
+
+// CoverCheck marks a sentence unsupported when it names "Google" (JR-52
+// tests); Err, if set, is returned instead.
+func (c *CoverFake) CoverCheck(_ context.Context, uid, eventID, text string) ([]store.SentenceCheck, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Err != nil {
+		return nil, c.Err
+	}
+	var out []store.SentenceCheck
+	for _, s := range strings.Split(text, ". ") {
+		bad := strings.Contains(s, "Google")
+		ch := store.SentenceCheck{Text: s, Supported: !bad, Unsupported: []string{}}
+		if bad {
+			ch.Unsupported = []string{"Google"}
+		}
+		out = append(out, ch)
+	}
+	return out, nil
+}
