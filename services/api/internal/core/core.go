@@ -74,11 +74,14 @@ type Service struct {
 	// JobConcepts are the Job radar dials; nil steers job subscriptions
 	// with Concepts.
 	JobConcepts *steer.Set
-	Embed       Embedder
-	Lab         LabSink
-	Tailor      CVParser
-	Render      Renderer
-	Cover       CoverStreamer
+	// LiveByURL finds the open archived job with this apply URL
+	// (search.Archive.LiveByURL); nil skips the re-key check (Rekey).
+	LiveByURL func(ctx context.Context, url string) (eventID string, ok bool, err error)
+	Embed     Embedder
+	Lab       LabSink
+	Tailor    CVParser
+	Render    Renderer
+	Cover     CoverStreamer
 	// Capture reads captured ATS postings; nil stores links only.
 	Capture Fetcher
 	Now     func() time.Time

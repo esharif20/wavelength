@@ -430,3 +430,8 @@ def test_duplicate_claim_keys_keep_the_unsupported_verdict(env):
         {"key": p["key"], "supported": True, "unsupported": []})]}
     tailoring.handle(env, UID, EID, 1)
     assert all(not r["guard"]["claim_ok"] for r in ladder(env, go)[1:])
+
+
+def test_tailoring_cap_counts_per_uid(env):
+    tailoring.handle(env, UID, EID, 1)
+    assert env.store.calls and all(k.startswith(f"gemini_{UID}_") for k in env.store.calls)

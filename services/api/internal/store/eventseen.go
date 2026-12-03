@@ -60,3 +60,44 @@ func (m *Mem) EventFirstSeen(_ context.Context, eventID string) (EventSeen, erro
 	}
 	return m.seen[eventID], nil
 }
+
+func (f Firestore) OpenTwinByURL(ctx context.Context, url, exceptID string) (bool, error) {
+	if url == "" {
+		return false, nil
+	}
+	docs, err := f.C.Collection("events").Where("url", "==", url).Limit(10).Documents(ctx).GetAll()
+	if err != nil {
+		return false, mapErr(err)
+	}
+	for _, d := range docs {
+		if d.Ref.ID == exceptID {
+			continue
+		}
+		if lc, _ := d.Data()["lifecycle"].(string); lc != "closed" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// IngestEvent is a test helper: ingest's events/{id} url and lifecycle.
+func (m *Mem) IngestEvent(eventID, url, lifecycle string) {
+	defer m.lock()()
+	if m.ingest == nil {
+		m.ingest = map[string][2]string{}
+	}
+	m.ingest[eventID] = [2]string{url, lifecycle}
+}
+
+func (m *Mem) OpenTwinByURL(_ context.Context, url, exceptID string) (bool, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return false, m.Fail
+	}
+	for id, e := range m.ingest {
+		if id != exceptID && url != "" && e[0] == url && e[1] != "closed" {
+			return true, nil
+		}
+	}
+	return false, nil
+}

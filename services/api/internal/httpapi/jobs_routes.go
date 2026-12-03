@@ -312,6 +312,19 @@ func (j *JobsRoutes) pushJobVector(s *Server) http.HandlerFunc {
 			w.WriteHeader(204)
 			return
 		}
+		// A re-keyed posting (core.Rekey) is a refresh of its live twin, and
+		// a closing of an id still open under another is ignored.
+		id, life, drop, err := s.Core.Rekey(r.Context(), job.EventID, job.Lifecycle, job.URL)
+		if err != nil {
+			slog.Warn("job vector re-key check failed, will retry", "event_id", job.EventID, "err", err)
+			fail(w, "unavailable", "re-key check failed")
+			return
+		}
+		if drop {
+			w.WriteHeader(204)
+			return
+		}
+		job.EventID, job.Lifecycle = id, life
 		if err := j.Archive.Put(r.Context(), job); err != nil {
 			slog.Warn("archive job vector failed, will retry", "event_id", job.EventID, "err", err)
 			fail(w, "unavailable", "archive write failed")

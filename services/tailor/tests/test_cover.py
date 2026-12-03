@@ -342,3 +342,8 @@ def test_an_embedder_outage_drops_highlights_not_the_note(env):
     env.embedder = Down()
     ev = run(env, StreamLLM(NOTE))
     assert ev[-1][0] == "done" and not [n for n, _ in ev if n == "draws"]
+
+
+def test_cover_cap_counts_per_uid(env):
+    run(env, StreamLLM(NOTE))
+    assert env.store.calls and all(k.startswith(f"cover_{UID}_") for k in env.store.calls)

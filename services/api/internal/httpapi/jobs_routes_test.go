@@ -455,3 +455,47 @@ func TestConceptsByRadar(t *testing.T) {
 		t.Fatalf("bad radar %d", res.Code)
 	}
 }
+
+// 2026-12-03: a parser change re-keyed every Workable job: each came again
+// as 'opened' under a new event_id and its old id as 'closed'. The archive
+// keeps the live job (old id) with only its card fixed, and the closing of
+// an id still open in ingest under another id is ignored.
+func TestRekeyedPostingIsARefresh(t *testing.T) {
+	h, a, _ := jobsHarness(t)
+	h.e.Core.LiveByURL = a.LiveByURL
+	ctx := context.Background()
+	vecJSON, _ := json.Marshal(testutil.RandUnit(5))
+	push := func(ev string) {
+		t.Helper()
+		if w := h.do("POST", "/push/job-vectors", jobPush(ev), creds{}); w.Code != 204 {
+			t.Fatalf("push %d %s", w.Code, w.Body)
+		}
+	}
+	old := `{"event_id":"old1","kind":"job","lifecycle":"opened","title":"Graduate Engineer","url":"\n   https://apply.workable.com/j/85A14A8F39\n  ",` +
+		`"company":{"id":"treatwell","name":"\n  Treatwell\n "},"vector":` + string(vecJSON) + `}`
+	push(old)
+	h.e.Clock.Add(time.Hour)
+	// The same posting under a new id, now with a date.
+	push(`{"event_id":"new1","kind":"job","lifecycle":"opened","title":"Graduate Engineer","url":"https://apply.workable.com/j/85A14A8F39",` +
+		`"published_at":"2026-12-01T09:12:00Z","company":{"id":"treatwell","name":"Treatwell"},"vector":` + string(vecJSON) + `}`)
+	h.e.Store.IngestEvent("new1", "https://apply.workable.com/j/85A14A8F39", "opened")
+	h.e.Store.IngestEvent("old1", "\n   https://apply.workable.com/j/85A14A8F39\n  ", "closed")
+	// The old id's closing, still open under new1: ignored.
+	push(`{"event_id":"old1","kind":"job","lifecycle":"closed","title":"Graduate Engineer","url":"\n   https://apply.workable.com/j/85A14A8F39\n  "}`)
+
+	fresh := &search.Archive{Blob: h.e.Blob, Lister: search.MemLister{Mem: h.e.Blob}, Now: h.e.Clock.Now}
+	for name, ar := range map[string]*search.Archive{"live": a, "rescan": fresh} {
+		js, err := ar.Recent(ctx, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(js) != 1 || js[0].EventID != "old1" || js[0].Lifecycle != "opened" || js[0].PublishedAt != "2026-12-01T09:12:00Z" {
+			t.Fatalf("%s: %+v", name, js)
+		}
+	}
+	// A real closing (no open twin) still closes.
+	push(`{"event_id":"old1","kind":"job","lifecycle":"closed","title":"Graduate Engineer","url":"https://elsewhere.example/j/1"}`)
+	if js, _ := a.Recent(ctx, 7); len(js) != 1 || js[0].Lifecycle != "closed" {
+		t.Fatalf("real close: %+v", js)
+	}
+}

@@ -3,6 +3,7 @@ the truth guard. Each is a small protocol so tests pass in-memory fakes (tests/f
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json as _json
 import logging
@@ -91,6 +92,14 @@ class Budgeted:
         self.llm, self.store, self.cap, self.now, self.name = llm, store, cap, now, name
         self.ceiling = monthly_ceiling() if ceiling is None else ceiling
         self.model = llm.model
+        self.uid = ""
+
+    def for_uid(self, uid: str) -> "Budgeted":
+        """The same guard counting the daily cap for one user, so a test account's calls never
+        spend the owner's. The monthly ceiling stays shared: it is the money guard."""
+        b = copy.copy(self)
+        b.uid = uid
+        return b
 
     def worst_case(self, prompt: str, system: str, schema: dict | None, max_output: int) -> int:
         """An upper bound on the call's cost. Gemini tokens are at least one byte, so the
@@ -105,7 +114,8 @@ class Budgeted:
         now = self.now()
         call_id = uuid.uuid4().hex
         month = f"gemini_month_{now.strftime('%Y-%m')}"
-        got = self.store.reserve(f"{self.name}_{now.strftime('%Y-%m-%d')}", self.cap, month, worst,
+        who = f"{self.uid}_" if self.uid else ""
+        got = self.store.reserve(f"{self.name}_{who}{now.strftime('%Y-%m-%d')}", self.cap, month, worst,
                                  self.ceiling, call_id)
         if got == "month":
             raise MonthlyBudgetExceeded("monthly gemini budget spent")
