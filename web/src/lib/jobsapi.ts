@@ -10,6 +10,7 @@ import type { Baselines } from "../components/baselines/types";
 import type { Loops } from "../components/loops/types";
 import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Route, Weights } from "./types";
+import type { CvEditorApi } from "../components/editor/client";
 
 /** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
 export interface CoverKit { prompt: string; example: string; doc_template: string }
@@ -98,6 +99,8 @@ export interface JobsApi {
   deleteEmailIngestToken(): Promise<void>;
   /** The api's base URL, for links a calendar app subscribes to. */
   base?: string;
+  /** Live CV editor (preview, versions). Absent for the sample store, which has no compiler. */
+  cvEditor?: CvEditorApi;
   /** JR-26: jobs that would cross the bar with one more bullet naming each skill. */
   whatIf(skills: string[]): Promise<WhatIfResult>;
   /** JR-26: kept vs skipped per dial, with proposed weight changes. */

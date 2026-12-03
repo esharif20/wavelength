@@ -148,7 +148,7 @@ function Missed({ list, api }: { list: MissedCompany[]; api: BaselinesApi }) {
               <span className="t-data">{c.count} {c.count === 1 ? "job" : "jobs"}</span>
               <button type="button" className="btn ghost t-tab" disabled={!c.company_id || st === "busy" || st === "done"}
                 title={c.company_id ? undefined : "No company id on these sightings yet"}
-                onClick={() => void follow(c)} aria-label={`Follow ${c.company}`}>
+                onClick={() => void follow(c)} aria-label={`${st === "done" ? "Following" : "Follow this company"}: ${c.company}`}>
                 {st === "done" ? "Following" : st === "busy" ? "Following." : "Follow this company"}
               </button>
               {err && <span role="alert" className="t-meta text-fault">Couldn't follow {c.company}: {err}</span>}

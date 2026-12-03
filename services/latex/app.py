@@ -1,4 +1,5 @@
 """Latex service: POST /compile (tex -> pdf), POST /measure (page count and per-bullet line counts)."""
+import logging
 import os
 
 from fastapi import FastAPI, Request
@@ -9,6 +10,16 @@ from pydantic import BaseModel
 import guard
 import runner
 from runner import LatexError
+
+
+# The "latex" logger's timing lines are INFO; uvicorn configures only its own loggers, so without
+# a handler here they would be dropped and the compile times would not reach Cloud Logging.
+_log = logging.getLogger("latex")
+if not _log.handlers:
+    _h = logging.StreamHandler()
+    _h.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+    _log.addHandler(_h)
+    _log.setLevel(logging.INFO)
 
 
 class CompileRequest(BaseModel):
@@ -81,7 +92,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(LatexError)
     async def _latex(_: Request, e: LatexError):
-        return _err(e.code, e.message, e.status)
+        r = _err(e.code, e.message, e.status)
+        if e.line is not None or e.errors:
+            r = JSONResponse({"code": e.code, "message": e.message, "line": e.line, "errors": e.errors},
+                             status_code=e.status)
+        return r
 
     @app.exception_handler(RequestValidationError)
     async def _bad_body(_: Request, e: RequestValidationError):
@@ -96,13 +111,17 @@ def create_app() -> FastAPI:
         try:
             guard.check(tex)
         except guard.Rejected as e:
-            raise LatexError("invalid", str(e), 400)
+            # Point the editor at the first use of a refused command, when the message names one.
+            word = str(e).split(" ", 1)[0]
+            at = tex.find(word) if word.startswith("\\") else -1
+            raise LatexError("invalid", str(e), 400, line=tex[:at].count("\n") + 1 if at >= 0 else None)
 
     # Sync endpoints run in the threadpool, so a blocked compile never stalls the event loop.
     @app.post("/compile")
     def compile_(req: CompileRequest):
         _checked(req.tex)
-        return Response(runner.run(req.tex).pdf, media_type="application/pdf")
+        res = runner.run(req.tex)
+        return Response(res.pdf, media_type="application/pdf", headers={"X-Compile-Ms": str(res.compile_ms)})
 
     @app.post("/measure")
     def measure(req: MeasureRequest):
