@@ -31,7 +31,7 @@ export function ProfileView() {
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="scroll relative z-[1] flex-1 p-4">
-            {p ? <Bullets p={p} /> : <EmptyStage loading={profile.state === "loading"} />}
+            {p ? <CvStage p={p} /> : <EmptyStage loading={profile.state === "loading"} />}
           </div>
         </div>
       </section>
@@ -245,6 +245,47 @@ function EmptyStage({ loading }: { loading: boolean }) {
     <div className="mx-auto mt-16 max-w-[52ch] border bg-panel p-6" style={{ borderColor: "var(--line)" }}>
       <h3 className="t-object m-0">{loading ? "Loading your profile" : "No CV yet"}</h3>
       {!loading && <p className="t-lede mb-0">Upload your CV's .tex source. We pull out each bullet, your skills, seniority and where you can work, then match jobs against them.</p>}
+    </div>
+  );
+}
+
+type PdfState = { state: "loading" } | { state: "ready"; url: string; pages: number } | { state: "error"; message: string };
+
+/** The CV as it prints (the compiled PDF of the owner's own .tex) by default; "What we read" shows the bullets we matched on. */
+function CvStage({ p }: { p: Profile }) {
+  const { api, sample } = useJobs();
+  const [view, setView] = useState<"pdf" | "read">(sample ? "read" : "pdf");
+  const [pdf, setPdf] = useState<PdfState>({ state: "loading" });
+  const cv = p.bullets.map((b) => b.id).join(",");
+  useEffect(() => {
+    if (sample) { setPdf({ state: "error", message: "The sample CV has no PDF." }); return; }
+    let live = true;
+    setPdf({ state: "loading" });
+    api.cvPdf().then(
+      (r) => live && setPdf({ state: "ready", url: r.pdf_url, pages: r.pages }),
+      (e: unknown) => live && setPdf({ state: "error", message: e instanceof Error ? e.message : "It did not compile." }),
+    );
+    return () => { live = false; };
+  }, [api, sample, cv]);
+  // A CV that will not compile still has its bullets: fall back to them rather than an empty stage.
+  const showPdf = view === "pdf" && pdf.state !== "error";
+  return (
+    <div className="flex h-full min-h-[420px] flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="CV view" className="flex gap-1">
+          <button type="button" className="chip t-tab" aria-pressed={showPdf} onClick={() => setView("pdf")} disabled={pdf.state === "error"}>As it prints</button>
+          <button type="button" className="chip t-tab" aria-pressed={!showPdf} onClick={() => setView("read")}>What we read</button>
+        </div>
+        <p className="t-meta m-0" role="status">
+          {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}, compiled from your .tex.` : ""}
+          {pdf.state === "error" && <span className={sample ? "" : "text-fault"}>{sample ? "The sample has no PDF. " : `No PDF: ${pdf.message} `}Showing what we read.</span>}
+        </p>
+      </div>
+      {showPdf ? (
+        pdf.state === "ready"
+          ? <iframe title="Your CV as it prints" src={pdf.url} className="min-h-[420px] w-full flex-1 border bg-panel" style={{ borderColor: "var(--line)" }} />
+          : <p className="t-meta m-0">Compiling your CV.</p>
+      ) : <Bullets p={p} />}
     </div>
   );
 }

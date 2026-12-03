@@ -55,6 +55,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     }),
     http.post(`${base}/profile/cv`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/cv", b, () => store().uploadCv(b.tex)); }),
     http.get(`${base}/profile`, () => run("GET", "/profile", undefined, () => store().getProfile())),
+    http.post(`${base}/profile/cv/pdf`, () => run("POST", "/profile/cv/pdf", undefined, () => store().cvPdf())),
     http.get(`${base}/profile/cv`, () => run("GET", "/profile/cv", undefined, async () => ({ tex: await store().cvSource() }))),
     http.post(`${base}/search`, async ({ request }) => { const b = await json(request); return run("POST", "/search", b, () => store().search(b)); }),
     http.post(`${base}/subscriptions`, async ({ request }) => { const b = await json(request); return run("POST", "/subscriptions", b, () => store().watchSearch(b)); }),

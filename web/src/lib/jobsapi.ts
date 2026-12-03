@@ -21,6 +21,8 @@ export interface JobsApi {
   render(eventId: string, choices: Record<string, number>): Promise<RenderResult>;
   /** GET /profile/cv (lane profile): the stored .tex, for the editor's source view. */
   cvSource(): Promise<string>;
+  /** JR-42: the owner's own .tex compiled as it prints; the link is signed and lasts 10 minutes. */
+  cvPdf(): Promise<{ pdf_url: string; pages: number }>;
   /** JR-20: recent job events with their outcome, plus the sources' sweep status. */
   activity(): Promise<Activity>;
   /** JR-20: exact scores for a query over the last `days` of jobs, with outcomes. */
@@ -101,6 +103,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     tailoring: (id) => call("GET", `/tailorings/${enc(id)}`),
     render: (id, choices) => call("POST", `/tailorings/${enc(id)}/render`, { choices }),
     cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
+    cvPdf: () => call("POST", "/profile/cv/pdf"),
     activity: () => call("GET", "/activity"),
     search: (b) => call("POST", "/search", b),
     checkNow: () => call("POST", "/check-now"),

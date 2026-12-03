@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /profile", s.deleteProfile)
 	m.HandleFunc("POST /admin/expire", s.adminExpire)
 	m.HandleFunc("GET /profile/cv", s.getCV)
+	m.HandleFunc("POST /profile/cv/pdf", s.cvPDF)
 	m.HandleFunc("GET /inbox", s.inbox)
 	m.HandleFunc("POST /applications/{event_id}", s.setApplication)
 	m.HandleFunc("GET /applications", s.listApplications)

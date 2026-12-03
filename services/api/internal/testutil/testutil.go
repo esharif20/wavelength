@@ -159,6 +159,21 @@ type Renderer struct {
 	During func()
 }
 
+// RenderCV returns the stub PDF (or Err) for the owner's own CV.
+func (r *Renderer) RenderCV(_ context.Context, uid string) ([]byte, int, error) {
+	r.mu.Lock()
+	r.Calls = append(r.Calls, RenderCall{uid, "cv", nil})
+	err := r.Err
+	r.mu.Unlock()
+	if err != nil {
+		return nil, 0, err
+	}
+	if r.PDF != nil {
+		return r.PDF, max(r.Pages, 1), nil
+	}
+	return []byte("%PDF-1.4 cv"), 1, nil
+}
+
 func (r *Renderer) Render(_ context.Context, uid, eventID string, choices map[string]int) ([]byte, int, int, error) {
 	r.mu.Lock()
 	r.Calls = append(r.Calls, RenderCall{uid, eventID, choices})

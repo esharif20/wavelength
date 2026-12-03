@@ -475,6 +475,15 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
     return "ready"
 
 
+def render_cv(d: Deps, uid: str) -> tuple[bytes, int]:
+    """The owner's own CV as it prints (JR-42): their .tex compiled unchanged, with its page count."""
+    tex_raw = d.blob.get(f"private/{uid}/cv.tex")
+    if tex_raw is None:
+        raise LookupError("no CV")
+    tex = tex_raw.decode()
+    return d.latex.compile(tex), int(d.latex.measure(tex, []).get("pages") or 0)
+
+
 def render(d: Deps, uid: str, event_id: str, choices: dict[str, int]) -> tuple[bytes, int, int]:
     """The CV with the chosen step per bullet, compiled. Only versions that passed every check
     are offered by the ladder (refused ones hold the original), so any choice is safe."""

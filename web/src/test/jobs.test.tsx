@@ -59,6 +59,7 @@ describe("Profile onboarding", () => {
     await userEvent.setup().upload(screen.getByLabelText("CV file (.tex)"), file);
     expect(await screen.findByText("Read 10 bullets from cv.tex.")).toHaveAttribute("role", "status");
     expect(sent("POST", "/profile/cv")[0].body).toEqual({ tex: SAMPLE_TEX });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "What we read" }));
     expect(screen.getByText(/Read from your CV · 10 bullets/)).toBeInTheDocument();
   });
 
@@ -555,5 +556,22 @@ describe("Apply queue", () => {
     fireEvent.dragOver(column("Applied"));
     fireEvent.drop(column("Applied"));
     await waitFor(() => expect(sent("POST", `/applications/${id}`)[0]?.body).toEqual({ state: "applied" }));
+  });
+});
+
+describe("JR-42 CV as it prints", () => {
+  it("shows the compiled PDF by default, with What we read for the bullets", async () => {
+    await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });
+    const frame = await screen.findByTitle("Your CV as it prints");
+    expect(frame.getAttribute("src")).toBe("https://files.test/cv.pdf");
+    expect(sent("POST", "/profile/cv/pdf")).toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole("button", { name: "What we read" }));
+    expect(await screen.findByText(/Each one is matched against job requirements/)).toBeTruthy();
+    expect(screen.queryByTitle("Your CV as it prints")).toBeNull();
+  });
+  it("falls back to the bullets when the CV does not compile", async () => {
+    await at("#/profile", async (s) => { s.cvPdf = async () => { throw new ApiRequestError(422, "invalid", "did not compile"); }; });
+    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
+    expect(screen.getByText(/Each one is matched against job requirements/)).toBeTruthy();
   });
 });
