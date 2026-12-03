@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 )
 
@@ -149,6 +150,8 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// One profile view for the whole request (verdicts, scores, dots).
+	r = r.WithContext(search.WithViewCache(r.Context()))
 	in, err := s.Core.Inbox(r.Context(), uid, r.URL.Query().Get("within"))
 	if err != nil {
 		writeErr(w, r, err)

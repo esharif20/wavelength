@@ -1,6 +1,6 @@
 import type { RoleType } from "./roletype";
 // Job Radar shapes. They mirror the M5 contract in .tsf/plan.md ("M5 shared contract"); keep field names identical.
-import type { EventDots, SubDots } from "./rescore";
+import type { EventDots, MixDots, SubDots } from "./rescore";
 import type { Concept, Delivery, Weights } from "./types";
 
 export type Seniority = "intern" | "grad" | "junior" | "mid" | "senior" | "unknown";
@@ -137,7 +137,7 @@ export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.r
 
 /** `older`: open jobs delivered in the last 30 days but posted before the window ("older, still open"). */
 /** `spoke_ids` is the order of every ed[] and bd[] (curated dials, then own spokes); `dots` are the profile subscription's. */
-export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots }
+export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots; /** CV and target parts for a live Stretch preview (rescore.ts rebase); absent without a target role. */ mix?: MixDots }
 
 export interface ApplicationRow extends Application { event_id: string; event: JobEvent }
 

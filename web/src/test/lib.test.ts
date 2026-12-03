@@ -3,6 +3,7 @@ import { hopSpans } from "../lib/hops";
 import { placeChips, pointToWeight, spokeAngle, splitLabel, weightToRadius } from "../components/Radar";
 import { debounce } from "../lib/debounce";
 import { delivery } from "./fixtures";
+import type { EventDots, SubDots } from "../lib/rescore";
 
 describe("hopSpans", () => {
   it("derives durations from recorded timestamps only", () => {
@@ -103,5 +104,28 @@ describe("placeChips", () => {
       expect(overlap, `${all[i]} over ${all[j]}`).toBe(false);
     }
     expect(chips.some((c) => c.pushed)).toBe(true);
+  });
+});
+
+describe("Stretch preview (lag.md R2)", () => {
+  it("rebased dots score exactly what the blended base would", async () => {
+    const { rescore, rebase } = await import("../lib/rescore");
+    const dot = (x: number[], y: number[]) => x.reduce((s, v, i) => s + v * y[i], 0);
+    const unit = (x: number[]) => { const n = Math.sqrt(dot(x, x)); return x.map((v) => v / n); };
+    const cv = unit([1, 0.2, 0, 0.1]), t = unit([0.3, 1, 0.2, 0]), d = unit([0, 0.4, 1, 0]), e = unit([0.5, 0.6, 0.3, 0.2]);
+    const base = (s: number) => unit(cv.map((v, i) => (1 - s) * v + s * t[i]));
+    const served = (s: number): [SubDots, EventDots] => {
+      const b = base(s);
+      return [{ bb: dot(b, b), bd: [dot(b, d)], dd: [[1]] }, { eb: dot(e, b), ed: [dot(e, d)], mix: [dot(e, cv), dot(e, t)] }];
+    };
+    const mix = { stretch: 0.3, cc: 1, tt: 1, ct: dot(cv, t), bd_cv: [dot(cv, d)], bd_t: [dot(t, d)] };
+    const [sub0, ev0] = served(0.3);
+    const w = { practical: 0.4 };
+    const [sub1, ev1] = rebase(sub0, mix, ev0, 0.8);
+    const [want1, wantEv1] = served(0.8);
+    expect(rescore(["practical"], sub1, ev1, w).score).toBeCloseTo(rescore(["practical"], want1, wantEv1, w).score, 12);
+    // At the saved stretch nothing moves; without a target part the base is kept.
+    expect(rescore(["practical"], ...rebase(sub0, mix, ev0, 0.3), w).score).toBeCloseTo(rescore(["practical"], sub0, ev0, w).score, 12);
+    expect(rebase(sub0, mix, { eb: 0.5, ed: [0.1] }, 0.8)[1].eb).toBe(0.5);
   });
 });
