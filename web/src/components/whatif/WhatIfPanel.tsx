@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { Panel } from "../shell/Panel";
 import { Figure } from "../bits";
-import { parseSkills, plusRoles, type WhatIfResult } from "../../lib/whatif";
+import { parseSkills, type WhatIfResult } from "../../lib/whatif";
 
 /**
  * Market tab: type skills you could add, see how many current jobs would cross your bar if your CV had one
@@ -74,4 +74,3 @@ export function WhatIfPanel({ load }: { load(skills: string[]): Promise<WhatIfRe
     </Panel>
   );
 }
-export { plusRoles };
