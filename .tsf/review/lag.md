@@ -94,3 +94,11 @@ Stretch now re-ranks the list during the drag from the dots (rescore.ts rebase, 
 | Why spider | 1/143 | 33.3 ms | 1.3 ms | 0 of 6 |
 
 The harness now skips the tour and opens Why it fits first (the page can open on Tailor, where the dials step aside), and finds the Stretch track with `:has()` since the label gained a help wrapper.
+
+## S2 requirement pins (cover note streaming), 6x CPU, production mock build, 1512
+
+rAF frame log from "Write a cover note" to Done (~230 frames). Pins on: 1-2 frames >25 ms, max 33.4, p95 16.8.
+Same run with RequirementPins stubbed out: 1-4 frames >25 ms, max 33.4, p95 16.8. The 33 ms frames
+belong to the existing streaming (StreamText word landing), not to the pins. Placement reads layout once
+per finished sentence (it read layout per token in the first cut: one 49.9 ms frame, now gone).
+Screens: .tsf/review/spaceship/s2-1512.png, s2-2560.png.
