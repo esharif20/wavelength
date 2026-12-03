@@ -38,3 +38,12 @@ describe("alternatives (JR-68c)", () => {
     expect(altsFor({ b1: 2 }, { "b1:1": 2 })).toEqual({});
   });
 });
+
+describe("failed tailoring reasons (F6)", async () => {
+  const { failedWhy } = await import("../components/jobs/TailorEditor");
+  it("says the budget is used up and when it resets, and the rest plainly", () => {
+    expect(failedWhy("budget")).toBe("Today's AI budget is used up; it resets at midnight UTC.");
+    expect(failedWhy("latex_timeout")).toMatch(/didn't compile/);
+    expect(failedWhy(undefined)).toBe("Tailoring failed after several tries.");
+  });
+});

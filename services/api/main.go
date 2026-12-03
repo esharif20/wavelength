@@ -318,7 +318,7 @@ func main() {
 	// the job-vector archive fed by events.embedded.
 	{
 		archive := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
-		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts}
+		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts, Skills: svc.Skills}
 		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
 		// locally there is no Scheduler, so it posts ingest /tick directly.
 		var trigger activity.Trigger
@@ -333,7 +333,7 @@ func main() {
 			trigger = activity.HTTPTrigger(client(ctx, ingestURL, 15*time.Minute), ingestURL)
 		}
 		jobs := &httpapi.JobsRoutes{
-			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts},
+			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts, Remember: svc.RememberSearch},
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
 			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed},
 			Archive:  archive,
@@ -352,7 +352,7 @@ func main() {
 	// JR-26 what-if and taste mirror (lane profile).
 	{
 		wi := &whatif.Service{
-			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts},
+			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts, Skills: svc.Skills},
 			Archive:  &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now},
 			Embed:    svc.Embed, Concepts: jobConcepts, Store: svc.Store, Blob: st,
 		}

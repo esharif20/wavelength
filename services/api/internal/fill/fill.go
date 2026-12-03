@@ -184,9 +184,9 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	})
 	// JR-67: the picks come from the best core.ReorderTop ordered by
 	// evidence (the CV bullets matching each job best), dated ones first.
-	if ids := v.BulletIDs(); ids != nil {
+	if evVecs, ids := v.EvidenceBullets(); ids != nil {
 		for i := range above {
-			above[i].ev, _ = core.Evidence(above[i].j.Vector, v.BulletVecs, ids)
+			above[i].ev, _ = core.Evidence(above[i].j.Vector, evVecs, ids)
 		}
 		dated := func(c cand) bool { return c.dated }
 		undated := func(c cand) bool { return !c.dated }

@@ -113,6 +113,20 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		}
 		writeJSON(w, 200, res)
 	})
+	// GET /search/{id}/new: jobs delivered to a recent search (JR-66) since
+	// the owner last looked; reading marks them seen.
+	m.HandleFunc("GET /search/{id}/new", func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		res, err := s.Core.NewForSearch(r.Context(), uid, r.PathValue("id"))
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
 	m.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := s.owner(w, r)
 		if !ok {
