@@ -10,6 +10,22 @@ Two Radars on one distributed matching engine. **Job Radar** is the first: it wa
 
 Live: the deployed site at https://wavelength-es01.web.app serves Research Radar today; Job Radar is not deployed to it yet (cloud deploy waits on a measured cold search, see [docs/results.md](docs/results.md#not-measured-yet)). Everything below runs locally.
 
+### One path, and what the 2026-12-03 push added
+
+1. **Add a job.** One box on Jobs takes a job link or the pasted ad. Greenhouse, Lever, Ashby and Workable links are read through each board's public API (a fixed host list; the pasted URL itself is never fetched). Any other link, such as LinkedIn or Trackr, is stored and the pasted text supplies the ad. A bookmarklet (Profile > More) and the Android share sheet open the same box. The job opens straight in Tailor.
+2. **Inbox.** Jobs posted in the last 30 days by the posting's own date, with your hard rules on. **Role types** are an allow-list (internship, placement, graduate, junior, unstated; graduate by default). **Own spokes:** type any phrase and it becomes a direction on the Dials radar; dragging any spoke re-ranks the inbox and search in the browser with no request, and saves on release.
+3. **Tailor.** The centre is your compiled PDF, with Download PDF, Download .tex and Mark applied. A requirement spider picks among the already-checked ladder steps; no model call on drag.
+4. **Cover letter.** Copy one packet (your saved prompt, your example letter as style only, your CV, the ad and what we hold on the company) and paste it into your own Claude or ChatGPT; the packet is built in the browser and goes nowhere else. Paste the finished letter back: one Gemini call checks every sentence against your CV and the ad and lists the ones they do not back. Then open a copy of your Google Docs template and paste it formatted (no Google permission). The in-app writer is still there and uses the same prompt and example for style only.
+5. **Market: what to learn next.** Skills ranked by how many near-miss jobs (within 0.08 of your bar) would clear it if your CV had a bullet naming that skill, minus picks that would drop, with the jobs it lifts.
+6. **Vs LinkedIn and Trackr.** Forward your LinkedIn alert emails (Gmail Apps Script) and capture Trackr jobs by hand. Each becomes a *sighting*: did Wavelength have the job first, and by how long. Alert jobs that pass your rules reach you even below the bar, in a "From LinkedIn" group that never pushes. Companies a baseline showed and we missed get their public ATS board probed and, if found, followed (learned boards) and polled every 5 minutes with conditional GETs.
+
+**Three loops, one number each.**
+- *First to know:* lead over LinkedIn alerts and captures (median and p90), counting only jobs posted after our first sweep of that source.
+- *Right for you:* kept / shown, and the wrong-level rate (skip reasons feed a labelled set with a held-out part).
+- *Never invents:* fabrications caught and honest rewrites wrongly refused; every refusal and correction joins the set (kept in private storage, never in repo fixtures).
+
+**Replay-diff rule.** No ranking, rule, prompt or model change ships without a replay diff in its hand-off: the top 20 before and after on a fixed fictional profile, plus counts. UI-only changes are exempt.
+
 ### 30-second demo (mock data, no backend)
 
 The mock build uses made-up companies and a made-up CV, so it shows the whole UI with nothing private.
