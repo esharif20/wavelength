@@ -1,5 +1,5 @@
 import type { Call } from "./api";
-import type { AppState, Application, ApplicationRow, Inbox, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Activity, AppState, Application, ApplicationRow, Inbox, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
 /** The Job Radar REST surface from the M5 contract. The sample store implements the same interface. */
@@ -15,8 +15,12 @@ export interface JobsApi {
   applications(): Promise<ApplicationRow[]>;
   tailoring(eventId: string): Promise<Tailoring>;
   render(eventId: string, choices: Record<string, number>): Promise<RenderResult>;
-  /** Not in the contract yet (asked of the Lead): the stored .tex, for the editor's source view. */
-  cvSource?(): Promise<string>;
+  /** GET /profile/cv (lane profile): the stored .tex, for the editor's source view. */
+  cvSource(): Promise<string>;
+  /** JR-20: recent job events with their outcome, plus the sources' sweep status. */
+  activity(): Promise<Activity>;
+  /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
+  market(scope: MarketScope): Promise<Market>;
 }
 
 const enc = encodeURIComponent;
@@ -33,6 +37,9 @@ export function createJobsApi(call: Call): JobsApi {
     applications: () => call("GET", "/applications"),
     tailoring: (id) => call("GET", `/tailorings/${enc(id)}`),
     render: (id, choices) => call("POST", `/tailorings/${enc(id)}/render`, { choices }),
+    cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
+    activity: () => call("GET", "/activity"),
+    market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
   };
 }
 

@@ -10,7 +10,7 @@ import { createSampleStore } from "../lib/jobstore";
 import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
-import { SAMPLE_TEX } from "../lib/jobsample";
+import { SAMPLE_TAILORINGS, SAMPLE_TEX } from "../lib/jobsample";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let store: JobsApi;
@@ -35,7 +35,8 @@ describe("Radar switch", () => {
     await userEvent.setup().click(screen.getByRole("radio", { name: "Job" }));
     await waitFor(() => expect(location.hash).toBe("#/jobs"));
     const nav2 = screen.getAllByRole("navigation", { name: "Views" })[0];
-    expect(within(nav2).getByRole("link", { name: "Inbox" })).toBeInTheDocument();
+    expect(within(nav2).getByRole("link", { name: "Jobs" })).toBeInTheDocument();
+    expect(within(nav2).queryByRole("link", { name: "Tailor" })).toBeNull();
     expect(within(nav2).queryByRole("link", { name: "Steer" })).toBeNull();
   });
 });
@@ -103,63 +104,101 @@ describe("tex helpers", () => {
   });
 });
 
-describe("Inbox", () => {
-  const cards = () => within(screen.getByRole("list", { name: "Picked for you" })).queryAllByRole("article");
-  const keepable = () => cards().find((c) => within(c).queryByRole("button", { name: "Keep" }))!;
+describe("Job workbench", () => {
+  const rows = () => within(screen.getByRole("list", { name: "Picked for you" })).queryAllByRole("button");
+  const why = () => screen.getByRole("region", { name: "Why" });
+  const stage = () => screen.getByRole("region", { name: "Job stage" });
+  /** The first pick nobody has kept or skipped yet. */
+  const fresh = async () => {
+    const i = await store.inbox();
+    return [...i.top, ...i.below.items].find((x) => !x.application || x.application.state === "new")!;
+  };
+  /** Selects a job, opening the fold when it sits below the line. */
+  const pick = async (title: string) => {
+    const u = userEvent.setup();
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    if (!screen.queryByRole("button", { name: new RegExp(title) })) await u.click(screen.getByRole("button", { name: /Below the line/ }));
+    await u.click(screen.getByRole("button", { name: new RegExp(title) }));
+  };
+  const listed = () => screen.getAllByRole("button", { name: / ago/ }).length;
 
-  it("shows the day's picks as cards with a why line and requirement fit, the rest folded below the line", async () => {
+  it("lists today's picks, folds the rest below the line, and maps the job's requirements to my bullets", async () => {
     await at("#/jobs");
-    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const inbox = await store.inbox();
-    expect(cards()).toHaveLength(inbox.top.length);
-    expect(within(cards()[0]).getByText(/^Matched 0\.\d\d ≥ bar 0\.60: your CV/)).toBeInTheDocument();
-    expect(within(cards()[0]).getByText(/requirements met by your bullets/)).toBeInTheDocument();
+    expect(rows()).toHaveLength(inbox.top.length);
+    expect(rows()[0]).toHaveAttribute("aria-pressed", "true");
     const fold = screen.getByRole("button", { name: `Below the line (${inbox.below.items.length})` });
     expect(fold).toHaveAttribute("aria-expanded", "false");
     await userEvent.setup().click(fold);
     expect(fold).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getAllByText(/below the bar|over the daily cap/).length).toBe(inbox.below.items.length);
-    // Details pair each requirement with the CV bullet that best meets it.
-    expect(within(screen.getByRole("list", { name: "Requirement fit" })).getAllByRole("listitem").length).toBe(inbox.top[0].requirement_fit!.length);
+    expect(within(screen.getByRole("list", { name: "Below the line" })).getAllByRole("button")).toHaveLength(inbox.below.items.length);
+    // The kept first pick opens on Tailor; the Fit tab maps each requirement to the bullet that meets it.
+    await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Fit to your CV" }));
+    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(inbox.top[0].requirement_fit!.length);
+    expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
   });
 
-  it("keeps a job: POSTs shortlist and offers Tailor", async () => {
+  it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
-    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
-    const card = keepable();
-    const title = within(card).getByRole("heading").textContent!;
-    await userEvent.setup().click(within(card).getByRole("button", { name: "Keep" }));
-    const id = (await store.inbox()).top.find((x) => x.event.title === title)!.event_id;
-    await waitFor(() => expect(sent("POST", `/applications/${id}`)[0]?.body).toEqual({ state: "shortlist" }));
-    expect(await within(card).findByRole("link", { name: /Tailor/ })).toHaveAttribute("href", `#/tailor/${id}`);
+    const top = (await store.inbox()).top[0];
+    const sum = await within(await screen.findByRole("region", { name: "Why" })).findByLabelText(/^Score \d/);
+    const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
+    expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
+    expect(sum).toHaveTextContent(top.score.toFixed(3));
+    expect(why()).toHaveTextContent("Bar 0.69");
   });
 
-  it("skips with a one-tap reason, removes the card, and Undo brings it back", async () => {
+  it("keeps a job: POSTs shortlist and the stage switches to the tailor editor", async () => {
     await at("#/jobs");
-    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    const job = await fresh();
+    await pick(job.event.title);
+    await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
+    expect(within(stage()).getByRole("tab", { name: "Tailor" })).toBeDisabled();
+    await userEvent.setup().click(within(why()).getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
+    await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Tailor" })).toHaveAttribute("aria-selected", "true"));
+    expect(await within(stage()).findByText("Writing tailored bullets for this job")).toBeInTheDocument();
+  });
+
+  it("skips with a one-tap reason, removes the row, and Undo brings it back", async () => {
+    await at("#/jobs");
+    const job = await fresh();
     const u = userEvent.setup();
-    const card = keepable();
-    const title = within(card).getByRole("heading").textContent!;
-    const n = cards().length;
-    await u.click(within(card).getByRole("button", { name: "Skip" }));
-    await u.click(within(card).getByRole("button", { name: "Too senior" }));
-    await waitFor(() => expect(cards()).toHaveLength(n - 1));
-    const post = log.find((c) => c.m === "POST" && c.path.startsWith("/applications/"));
-    expect(post?.body).toEqual({ state: "skipped", skip_reason: "too_senior" });
-    expect(screen.getByText(`Skipped ${title}: Too senior.`)).toBeInTheDocument();
+    await pick(job.event.title);
+    const n = listed();
+    await u.click(within(why()).getByRole("button", { name: "Skip" }));
+    await u.click(within(why()).getByRole("button", { name: "Too senior" }));
+    await waitFor(() => expect(listed()).toBe(n - 1));
+    expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "skipped", skip_reason: "too_senior" });
+    expect(screen.getByText(`Skipped ${job.event.title}: Too senior.`)).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(log.filter((c) => c.path === post!.path).map((c) => c.body)).toContainEqual({ state: "new" }));
-    await waitFor(() => expect(cards()).toHaveLength(n));
+    await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`).map((c) => c.body)).toContainEqual({ state: "new" }));
+    await waitFor(() => expect(listed()).toBe(n));
   });
 
   it("filters by posting age", async () => {
     await at("#/jobs");
-    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const inbox = await store.inbox();
-    const day = inbox.top.filter((x) => Date.now() - Date.parse(x.event.published_at) <= 24 * 3600e3).length;
-    expect(day).toBeLessThan(inbox.top.length);
+    // The default window is 7 days.
+    const all = [...inbox.top, ...inbox.below.items].filter((x) => Date.now() - Date.parse(x.event.published_at) <= 168 * 3600e3);
+    const day = all.filter((x) => Date.now() - Date.parse(x.event.published_at) <= 24 * 3600e3);
+    expect(day.length).toBeLessThan(all.length);
+    await userEvent.setup().click(screen.getByRole("button", { name: /Below the line/ }));
+    await waitFor(() => expect(listed()).toBe(all.length));
     await userEvent.setup().click(screen.getByRole("radio", { name: "24 h" }));
-    await waitFor(() => expect(cards()).toHaveLength(day));
+    await waitFor(() => expect(listed()).toBe(day.length));
+  });
+
+  it("logs every job event with its outcome: delivered, below the bar by a gap, or removed by a rule", async () => {
+    await at("#/jobs");
+    const logEl = await screen.findByRole("log", { name: "Event log" });
+    await waitFor(() => expect(within(logEl).getAllByText(/removed: too senior/).length).toBeGreaterThan(0));
+    expect(within(logEl).getAllByText(/below bar by 0\.\d\d/).length).toBeGreaterThan(0);
+    expect(within(logEl).getAllByText(/delivered:/).length).toBeGreaterThan(0);
+    expect(sent("GET", "/activity")).toHaveLength(1);
+    expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
   });
 
   it("pastes a job through a dialog that returns focus", async () => {
@@ -179,6 +218,41 @@ describe("Inbox", () => {
     expect(sent("POST", "/jobs/paste")[0].body).toEqual({ title: "Platform Engineer", company: "Acme Rail", text: "- Kubernetes in production\n- Go or Python services\n- On-call experience" });
     expect(screen.getByText(/Added Platform Engineer/)).toBeInTheDocument();
     expect(open).toHaveFocus();
+  });
+});
+
+describe("Tailor editor", () => {
+  const [id, t] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready" && x.bullets.some((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok)))!;
+  const bi = t.bullets.findIndex((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok));
+  const bad = t.bullets[bi].ladder.findIndex((l) => !l.guard.ok || !l.guard.claim_ok);
+
+  it("walks a bullet along the ladder with no network, blocks guard failures, and renders the accepted steps", async () => {
+    await at(`#/tailor/${id}`);
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    expect(within(stage).getByRole("tab", { name: "Tailor" })).toHaveAttribute("aria-selected", "true");
+    await u.click(await within(stage).findByRole("button", { name: new RegExp(`Bullet ${bi + 1}$`) }));
+    const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
+    expect(dial).toHaveAttribute("aria-valuetext", "Step 1 of 5, closest to you");
+    const before = log.length;
+    dial.focus();
+    for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
+    expect(log.length).toBe(before);
+    expect(within(stage).getByText(t.bullets[bi].ladder[bad].why)).toBeInTheDocument();
+    expect(within(stage).getByRole("button", { name: `Accept step ${bad + 1}` })).toBeDisabled();
+    // Back to a clean step: accept it, and the .tex marks the changed line.
+    dial.focus();
+    await u.keyboard("{Home}");
+    const ok = t.bullets[bi].ladder.findIndex((l) => l.guard.ok && l.guard.claim_ok && l.text !== t.bullets[bi].original);
+    for (let i = 0; i < ok; i++) await u.keyboard("{ArrowRight}");
+    await u.click(within(stage).getByRole("button", { name: `Accept step ${ok + 1}` }));
+    expect(within(stage).getByText(/^1 of \d+ decided$/)).toBeInTheDocument();
+    const src = within(stage).getByLabelText("CV source with changes");
+    expect(src.querySelectorAll(".texline.is-changed").length).toBeGreaterThan(0);
+    await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)[0]?.body).toEqual({ choices: { [t.bullets[bi].bullet_id]: ok } }));
+    expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
+    expect(within(stage).getByRole("link", { name: ".tex" })).toHaveAttribute("download", "cv-tailored.tex");
   });
 });
 

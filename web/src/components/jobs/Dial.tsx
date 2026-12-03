@@ -34,7 +34,8 @@ export function Dial({ id, label, value, onChange, onCommit, min = 0, max = 1, s
       ArrowRight: value + st, ArrowUp: value + st, ArrowLeft: value - st, ArrowDown: value - st,
       PageUp: value + big, PageDown: value - big, Home: min, End: max,
     };
-    if (e.key in map) { e.preventDefault(); onCommit?.(set(map[e.key])); }
+    // set() must run even without onCommit; an optional call would skip evaluating its argument.
+    if (e.key in map) { e.preventDefault(); const v = set(map[e.key]); onCommit?.(v); }
   };
 
   return (
