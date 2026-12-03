@@ -671,6 +671,9 @@ describe("Search, sweep and market", () => {
     });
     await screen.findByRole("table", { name: /Search results/ });
     const bodies = () => sent("POST", "/search").map((c) => c.body as { text: string });
+    // The table can render from the cache before the start-up search reaches the request log: wait for that request,
+    // or it lands inside the fake-timer window and reads as a keystroke's.
+    await waitFor(() => expect(bodies().some((b) => b.text === "ML platform engineer")).toBe(true));
     const before = bodies().length;
     const q = screen.getByLabelText("What are you looking for?");
     // Fake timers, stepped by hand: every key lands with no time passing, so the pause is exactly TYPE_PAUSE_MS
