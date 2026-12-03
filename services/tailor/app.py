@@ -189,9 +189,12 @@ def cover_check(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
         note = cover.Note(d, body.uid, body.event_id, {}, "")
     except LookupError:
         return error(404, "not_found", "no profile or job for this letter")
-    checks = cover.check_letter(note, body.text)
-    if checks and all(c["unsupported"] == ["not checked: budget"] for c in checks):
+    try:
+        checks = cover.check_letter(note, body.text)
+    except deps.BudgetExceeded:
         return error(429, "budget", "the daily cover note budget is spent")
+    except deps.LLMError:
+        return error(503, "model_unavailable", "the model is unavailable")
     return {"checks": checks}
 
 

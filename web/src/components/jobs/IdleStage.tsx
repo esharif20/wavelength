@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { TECH_DIALS, type FillStats, type InboxItem } from "../../lib/jobtypes";
+import { type FillStats, type InboxItem, type OwnSpoke } from "../../lib/jobtypes";
+import { dialConcepts } from "../../lib/live";
 import type { Weights } from "../../lib/types";
 import { Figure } from "../bits";
 import { handlePoint, Radar, RADAR_H, RADAR_W } from "../Radar";
@@ -11,7 +12,18 @@ const CW = 220, CH = 64;
  * The Jobs stage when no job is open: the Research radar's dial ring with its callout boxes, bound to your real
  * dial weights, or to the contributions of the inbox row under the pointer. Dragging a spoke saves the dial.
  */
-export function IdleStage({ weights, hovered, onWeights, fill }: { weights: Weights; hovered: InboxItem | null; onWeights(w: Weights): void; fill?: FillStats | null }) {
+export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = [], onAddSpoke, onRemoveSpoke }: {
+  weights: Weights; hovered: InboxItem | null;
+  /** Every change of a spoke while it is dragged: the list re-ranks from it at once. */
+  onChange(w: Weights): void;
+  /** The drag ended: save. */
+  onCommit(w: Weights): void;
+  fill?: FillStats | null; own?: OwnSpoke[];
+  onAddSpoke?(label: string): Promise<void>; onRemoveSpoke?(id: string): Promise<void>;
+}) {
+  const concepts = dialConcepts(own);
+  const latest = useRef(weights);
+  latest.current = weights;
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ cw: 0, ch: 0 });
   useLayoutEffect(() => {
@@ -24,12 +36,14 @@ export function IdleStage({ weights, hovered, onWeights, fill }: { weights: Weig
     return () => ro.disconnect();
   }, []);
   const aspect = RADAR_W / RADAR_H;
-  const w = Math.max(0, Math.min(box.cw - 24, (box.ch - 24) * aspect));
+  // The bottom 130 px belong to the add-a-spoke box and the hint.
+  const room = onAddSpoke ? 130 : 24;
+  const w = Math.max(0, Math.min(box.cw - 24, (box.ch - room) * aspect));
   const h = w / aspect, s = w / RADAR_W;
-  const ox = (box.cw - w) / 2, oy = (box.ch - h) / 2;
+  const ox = (box.cw - w) / 2, oy = (box.ch - room - h) / 2 + 12;
   const cards = cardsFor(hovered, weights);
   const placed = cards.flatMap((c, i) => {
-    const p = handlePoint(TECH_DIALS, weights, c.id);
+    const p = handlePoint(concepts, weights, c.id);
     if (!p || !box.cw) return [];
     const right = Math.cos(p.a) >= 0;
     const x = right ? box.cw - CW - 12 : 12, y = 56 + i * (CH + 8);
@@ -39,7 +53,7 @@ export function IdleStage({ weights, hovered, onWeights, fill }: { weights: Weig
     <div ref={ref} className="absolute inset-0" aria-label="Your dials">
       {w > 0 && (
         <div className="absolute" style={{ left: ox, top: oy, width: w, height: h }}>
-          <Radar concepts={TECH_DIALS} weights={weights} onChange={onWeights} scale={s} highlight={cards.map((c) => c.id)} />
+          <Radar concepts={concepts} weights={weights} onChange={onChange} onDragEnd={() => onCommit(latest.current)} scale={s} highlight={cards.map((c) => c.id)} />
         </div>
       )}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[3]">
@@ -62,6 +76,7 @@ export function IdleStage({ weights, hovered, onWeights, fill }: { weights: Weig
         {hovered ? `${hovered.event.title}: what each dial added to its score.` : cards.length ? "Your dials. Hover a job to see what each added to its score." : "Your dials are all at zero. Drag a spoke to steer."}
       </p>
       {fill && <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>}
+      {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke} />}
     </div>
   );
 }
@@ -79,5 +94,41 @@ export function FillCounts({ fill }: { fill: FillStats }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** "Add a spoke": type a phrase, the api embeds it as a new direction on the radar. Up to 6; each can be removed. */
+function AddSpoke({ own, onAdd, onRemove }: { own: OwnSpoke[]; onAdd(label: string): Promise<void>; onRemove?(id: string): Promise<void> }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = text.trim();
+    if (label.length < 2) { setErr("Type a few letters: a topic like robotics, or a kind of company."); return; }
+    setBusy(true); setErr(null);
+    try { await onAdd(label); setText(""); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't add it."); } finally { setBusy(false); }
+  };
+  return (
+    <div className="absolute bottom-12 left-1/2 z-[4] flex w-[min(420px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2 border bg-panel p-3" style={{ borderColor: "var(--line-soft)" }}>
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a spoke">
+        <label htmlFor="spoke-phrase" className="t-label">Add a spoke</label>
+        <div className="flex gap-2">
+          <input id="spoke-phrase" className="field t-body min-w-0 flex-1" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. robotics" disabled={busy || own.length >= 6} />
+          <button type="submit" className="btn primary t-tab" disabled={busy || own.length >= 6}>{busy ? "Adding…" : "Add"}</button>
+        </div>
+        {own.length >= 6 && <p className="t-meta m-0">Six spokes is the most. Remove one to add another.</p>}
+        {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
+      </form>
+      {own.length > 0 && (
+        <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Your own spokes">
+          {own.map((s) => (
+            <li key={s.id} className="chip t-tab">{s.label}
+              {onRemove && <button type="button" className="linkbtn" aria-label={`Remove the ${s.label} spoke`} onClick={() => void onRemove(s.id)}>×</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

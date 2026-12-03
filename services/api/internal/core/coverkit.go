@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
@@ -17,7 +18,7 @@ var docID = regexp.MustCompile(`^https://docs\.google\.com/document/d/([A-Za-z0-
 // CoverKit returns the owner's saved cover letter routine (empty if none).
 func (s *Service) CoverKit(ctx context.Context, uid string) (store.CoverKit, error) {
 	p, err := s.Store.GetProfile(ctx, uid)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
 		return store.CoverKit{}, s.profileNotFound(uid)
 	} else if err != nil {
 		return store.CoverKit{}, err
@@ -33,7 +34,7 @@ func (s *Service) CoverKit(ctx context.Context, uid string) (store.CoverKit, err
 // so the web builds the /copy link and no other URL is stored.
 func (s *Service) SetCoverKit(ctx context.Context, uid string, k store.CoverKit) (store.CoverKit, error) {
 	k.Prompt, k.Example, k.DocTemplate = strings.TrimSpace(k.Prompt), strings.TrimSpace(k.Example), strings.TrimSpace(k.DocTemplate)
-	if len(k.Prompt) > maxCoverKitText || len(k.Example) > maxCoverKitText {
+	if utf8.RuneCountInString(k.Prompt) > maxCoverKitText || utf8.RuneCountInString(k.Example) > maxCoverKitText {
 		return k, errf("invalid", "prompt and example are at most %d characters each", maxCoverKitText)
 	}
 	if k.DocTemplate != "" {
@@ -45,7 +46,7 @@ func (s *Service) SetCoverKit(ctx context.Context, uid string, k store.CoverKit)
 	}
 	defer s.lockUser(uid)()
 	p, err := s.Store.GetProfile(ctx, uid)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Status == store.ProfileDeleting) {
 		return k, s.profileNotFound(uid)
 	} else if err != nil {
 		return k, err
@@ -66,7 +67,7 @@ const maxPastedLetter = 8000
 // export (JR-52).
 func (s *Service) CheckCover(ctx context.Context, uid, eventID, text string) ([]store.SentenceCheck, error) {
 	text = strings.TrimSpace(text)
-	if text == "" || len(text) > maxPastedLetter {
+	if text == "" || utf8.RuneCountInString(text) > maxPastedLetter {
 		return nil, errf("invalid", "the letter is 1 to %d characters", maxPastedLetter)
 	}
 	if err := s.coverProfileOK(ctx, uid); err != nil {

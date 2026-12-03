@@ -2,8 +2,10 @@ import type { Call, OpenStream } from "./api";
 import type { CoverEvent, Dials } from "./cover";
 import { coverSource } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
+import type { SubDots } from "./rescore";
+import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
-import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
+import type { Activity, CheckNow, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, Tailoring } from "./jobtypes";
 import type { Weights } from "./types";
 
 /** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
@@ -72,8 +74,13 @@ export interface JobsApi {
   checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
+  /** JR-54: skills you lack, ranked by the near-miss jobs one bullet naming them would lift. */
+  marketNext(): Promise<MarketNext>;
   /** JR-38b: what a baseline (LinkedIn alerts, captures) showed vs when we had it. */
   baselines(days: number): Promise<Baselines>;
+  /** JR-49: add an own spoke from a phrase (2 to 40 characters, up to 6): the api embeds it and returns the subscription's new dots. */
+  addSpoke(label: string): Promise<{ spoke: OwnSpoke; spoke_ids?: string[]; dots: SubDots }>;
+  removeSpoke(id: string): Promise<void>;
 }
 
 const enc = encodeURIComponent;
@@ -132,7 +139,10 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     // radar "job": a Job Radar search, so it receives jobs (the matcher keeps radars apart).
     watchSearch: (b) => call("POST", "/subscriptions", { ...b, radar: "job" }),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
+    marketNext: () => call("GET", "/market/next"),
     baselines: (days) => call("GET", `/baselines?days=${days}`),
+    addSpoke: (label) => call("POST", "/profile/spokes", { label }),
+    removeSpoke: (id) => call("DELETE", `/profile/spokes/${enc(id)}`),
   };
 }
 
