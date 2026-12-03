@@ -119,14 +119,18 @@ export function SpaceshipWriter({ write, base, initial, initialChecks, filename 
       },
     });
     writer.current = w;
-    if (!initial) w.start();
-    return () => { w.dispose(); writer.current = null; };
+    // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
+    const kick = initial ? 0 : window.setTimeout(() => w.start());
+    return () => { window.clearTimeout(kick); w.dispose(); writer.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tone spokes (CoverHandoff) moved the base dials: everything past the knob is written again, as a knob would.
-  const firstBase = useRef(true);
+  // Compared with the dials last seen, not a first-run flag: StrictMode runs this effect twice on mount.
+  const lastBase = useRef(`${base.warmth},${base.technical},${base.length}`);
   useEffect(() => {
-    if (firstBase.current) { firstBase.current = false; return; }
+    const key = `${base.warmth},${base.technical},${base.length}`;
+    if (key === lastBase.current) return;
+    lastBase.current = key;
     writer.current?.invalidate();
   }, [base.warmth, base.technical, base.length]);
 

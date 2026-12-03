@@ -742,6 +742,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const text = await writeNote(stage, u, 8000);
     expect(text.textContent!.replace(/\s+/g, " ")).toMatch(/^I am applying for the .+ role at [^.]+\. In my last role/);
+    // StrictMode's second mount must not mark the letter stale and cut the first pass for a second one.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(coverStreams()).toHaveLength(1);
   }, 15000);
 
   it("JR-52: a cover spider release rewrites past the knob only when a tone spoke changed its dials", async () => {

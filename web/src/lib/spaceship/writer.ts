@@ -308,7 +308,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function regenerateFuture() {
     // Nothing written yet: the first draft is the owner's to start. The knob at the end of a finished letter has
     // nothing past it to steer: the change waits until the knob is dragged back.
-    if (!stream.text && !stream.activity().isGenerating) return
+    // (Not stale either: the first pass reads the steering as it is then.)
+    if (!stream.text && !stream.activity().isGenerating) { isFutureStale = false; return }
     if (isComplete && (shownCount ?? 0) >= countWords(stream.text)) return
     isFutureStale = false
     restCount = shownCount ?? 0
