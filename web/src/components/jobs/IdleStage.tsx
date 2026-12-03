@@ -39,7 +39,8 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const aspect = RADAR_W / RADAR_H;
   // The bottom belongs to the add-a-spoke box and the hint: measured, so the radar's lowest labels never sit under it.
   const [addH, setAddH] = useState(0);
-  const room = onAddSpoke ? Math.max(130, addH + 56) : 24;
+  // 48 px under the box (its bottom offset and the hint) plus 36 px for the lowest spoke labels, which sit outside the radar box.
+  const room = onAddSpoke ? Math.max(130, addH + 48 + 36) : 24;
   // JR-F4: on a phone the fill counts are one line above the radar, never a card on top of it.
   const narrow = box.cw > 0 && box.cw < 600;
   const strip = fill && narrow ? 44 : 0;

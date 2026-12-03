@@ -62,7 +62,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [market] = useLoad<Market>((a) => a.market("seen"), api);
   const [said, setSaid] = useState<{ text: string; undo?: () => void } | null>(null);
   const [fold, setFold] = useState(false);
-  // The filters fold into one summary row, so the matches lead the panel (they were below the fold at 1512x982).
+  // The filters fold into one summary row at every width, so the first jobs are on the first screen (impeccable #5;
+  // this one fold replaces the phone-only one).
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [oldFold, setOldFold] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
