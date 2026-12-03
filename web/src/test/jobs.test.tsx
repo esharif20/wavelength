@@ -154,7 +154,12 @@ describe("Job workbench", () => {
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
-    const sum = await within(await screen.findByRole("region", { name: "Why" })).findByLabelText(/^Score \d/);
+    const whyPanel = await screen.findByRole("region", { name: "Why" });
+    // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
+    expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
+    expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
+    const sum = await within(whyPanel).findByLabelText(/^Score \d/);
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
     expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
     expect(sum).toHaveTextContent(top.score.toFixed(3));
