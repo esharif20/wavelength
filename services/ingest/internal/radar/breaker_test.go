@@ -70,3 +70,32 @@ func TestBreakerStateInTheSourcesTable(t *testing.T) {
 		t.Fatalf("release: limit %v, flag %v", p.limits["workable:feed"], st.states["workable:feed"].ReleaseHold)
 	}
 }
+
+// countPipe reports fixed per-poll counts, or holds.
+type countPipe struct{ hold map[string]bool }
+
+func (p countPipe) Process(_ context.Context, src sources.Source, res sources.Result, _ *bool) (int, error) {
+	if p.hold[src.ID] {
+		return 0, &pipeline.HeldError{Closes: 7900, Open: 7900, Limit: res.CloseLimit}
+	}
+	*res.Report = sources.PollReport{Open: 100, Closes: 4, Opened: 3, Closed: 4, Edited: 2, Refreshed: 9}
+	return 18, nil
+}
+
+// Each poll's counts go on its ingest_sources doc; a held poll shows the
+// closes it held and nothing published; an unchanged poll shows zeros.
+func TestSourceStateCarriesPollCounts(t *testing.T) {
+	tk, st, _, _ := setup(t)
+	tk.Pipeline = countPipe{hold: map[string]bool{"workable:feed": true}}
+	if _, err := tk.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gh := st.states["greenhouse:gocardless"]
+	if gh.Opened != 3 || gh.Closed != 4 || gh.Edited != 2 || gh.Refreshed != 9 || gh.Held != 0 {
+		t.Fatalf("counts %+v", gh)
+	}
+	w := st.states["workable:feed"]
+	if w.Held != 7900 || w.Opened+w.Closed+w.Edited+w.Refreshed != 0 {
+		t.Fatalf("held counts %+v", w)
+	}
+}

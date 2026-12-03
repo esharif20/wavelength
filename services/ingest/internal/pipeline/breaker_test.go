@@ -129,3 +129,44 @@ func TestRekeyedPollIsATwin(t *testing.T) {
 		t.Fatalf("second trimmed poll published %d", n)
 	}
 }
+
+// The poll report counts what one poll published, by lifecycle, so the
+// sources table shows exact per-poll numbers (Lead, 2026-12-03). A held
+// poll publishes nothing and reports the closes it held.
+func TestPollReportCountsWhatWasPublished(t *testing.T) {
+	pl, pub, _ := newPL()
+	var ps []jobs.Posting
+	for i := range 60 {
+		ps = append(ps, workablePosting(i, false))
+	}
+	rep := &PollReport{}
+	if _, err := pl.Process(context.Background(), wk, sources.Result{Postings: ps, Complete: true, CloseLimit: 0.5, Report: rep}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Opened != 60 || rep.Closed+rep.Edited+rep.Refreshed+rep.Held != 0 {
+		t.Fatalf("first sweep %+v", rep)
+	}
+	pub.take()
+	next := append([]jobs.Posting(nil), ps[5:]...)
+	next[0].HTML = "<p>Build other things</p>" // edited
+	next[1].Company.Name = "Acme Ltd"          // same ad, better card: refreshed
+	next = append(next, workablePosting(500, false))
+	rep = &PollReport{}
+	if _, err := pl.Process(context.Background(), wk, sources.Result{Postings: next, Complete: true, CloseLimit: 0.5, Report: rep}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Opened != 1 || rep.Closed != 5 || rep.Edited != 1 || rep.Refreshed != 1 || rep.Held != 0 {
+		t.Fatalf("normal poll %+v", rep)
+	}
+	var gone []jobs.Posting
+	for i := range 40 {
+		gone = append(gone, workablePosting(2000+i, false))
+	}
+	rep = &PollReport{}
+	if _, err := pl.Process(context.Background(), wk, sources.Result{Postings: gone, Complete: true, CloseLimit: 0.5, Report: rep}, nil); err == nil {
+		t.Fatal("not held")
+	}
+	if rep.Held != 56 || rep.Opened+rep.Closed+rep.Edited+rep.Refreshed != 0 {
+		t.Fatalf("held poll %+v", rep)
+	}
+}
