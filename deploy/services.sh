@@ -127,7 +127,7 @@ deploy_service() {
       # trying to write to it or reach huggingface.co.
       ENV_EXTRA="|AUTH_MODE=firebase|HF_HOME=/models|HF_HUB_OFFLINE=1"
       deploy briefing --port 8004 --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy \
-        --cpu 4 --memory 16Gi --no-cpu-throttling --max-instances 1 --concurrency 8 --timeout 3600 \
+        --cpu 4 --memory 16Gi --no-cpu-throttling --cpu-boost --max-instances 1 --concurrency 8 --timeout 3600 \
         $(gcs_mount models models /models)
       ;;
     *) echo "unknown service ${svc}" >&2; return 1 ;;

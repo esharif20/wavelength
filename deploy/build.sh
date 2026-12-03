@@ -33,6 +33,36 @@ if [ ${#images[@]} -eq 0 ]; then
   done
 fi
 
+# BUILDER=cloudbuild builds on Cloud Build instead of the local docker,
+# for laptops that are busy or not amd64. Uploads skip .gitignore'd files.
+if [ "${BUILDER:-docker}" = cloudbuild ]; then
+  cfg="$(mktemp)"
+  cat >"$cfg" <<'YAML'
+steps:
+- name: gcr.io/cloud-builders/docker
+  args: [build, -f, $_DF, -t, $_IMG, -t, $_LATEST, .]
+images: [$_IMG, $_LATEST]
+options: {machineType: E2_HIGHCPU_8}
+timeout: 1800s
+YAML
+  pids=()
+  for s in ${images[@]+"${images[@]}"}; do
+    ctx="$(context "$s")"
+    df="$(dockerfile "$s")"
+    log "cloud build $s"
+    gcloud builds submit "$ctx" --project "$PROJECT_ID" --region "$REGION" --config "$cfg" --quiet \
+      --substitutions "_DF=${df#"$ctx"/},_IMG=${REGISTRY}/${s}:${IMAGE_TAG},_LATEST=${REGISTRY}/${s}:latest" \
+      >"${TMPDIR:-/tmp}/build-$s.log" 2>&1 &
+    pids+=("$!:$s")
+  done
+  fail=0
+  for p in ${pids[@]+"${pids[@]}"}; do
+    wait "${p%%:*}" || { echo "build ${p#*:} failed: ${TMPDIR:-/tmp}/build-${p#*:}.log" >&2; fail=1; }
+  done
+  rm -f "$cfg"
+  exit "$fail"
+fi
+
 gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet >/dev/null
 for s in ${images[@]+"${images[@]}"}; do
   df="$(dockerfile "$s")"
