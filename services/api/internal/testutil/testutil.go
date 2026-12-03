@@ -205,13 +205,24 @@ func Concepts() *steer.Set {
 	})
 }
 
+// JobConcepts are the Job radar's dials (radars/tech.json ids) with fixed
+// random directions (the seeds of Concepts, so geometry-tuned tests hold
+// for either set): profile and watched-search subscriptions steer with
+// them, research subscriptions with Concepts.
+func JobConcepts() *steer.Set {
+	return steer.NewSet([]steer.Concept{
+		{ID: "startup", Name: "Startup vs big company", MaxWeight: 0.6, Dir: RandUnit(101)},
+		{ID: "ml_ai", Name: "ML and AI", MaxWeight: 0.6, Dir: RandUnit(102)},
+	})
+}
+
 func New() *Env {
 	e := &Env{Store: store.NewMem(), Blob: blob.NewMem(), Embed: &Embedder{Vectors: map[string][]float64{}},
 		Clock: &Clock{T: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}, Pub: &Publisher{}, Faults: &Faults{}, Events: &Publisher{}, TailorReq: &Publisher{},
 		Parser: &Parser{Results: map[string]tailor.Parsed{}, Default: tailor.Parsed{Bullets: CVBullets, Skills: []string{"Go", "PyTorch"},
 			Seniority: "grad", Locations: []string{"London, UK"}, VisaNeeded: new(bool)}}}
 	idx := &index.Writer{Blob: e.Blob, Now: e.Clock.Now}
-	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), Embed: e.Embed, Now: e.Clock.Now}
+	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), JobConcepts: JobConcepts(), Embed: e.Embed, Now: e.Clock.Now}
 	e.Core.Tailor = e.Parser
 	e.Render = &Renderer{}
 	e.Core.Render = e.Render

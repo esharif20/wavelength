@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -36,9 +37,9 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{e: e, a: &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}}
-	f.ps = &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}
+	f.ps = &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.JobConcepts()}
 	f.sp = &spokes.Service{Core: e.Core, Profiles: f.ps, Archive: f.a, Embed: e.Embed}
-	f.srch = &search.Service{Profiles: f.ps, Archive: f.a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	f.srch = &search.Service{Profiles: f.ps, Archive: f.a, Embed: e.Embed, Concepts: testutil.JobConcepts()}
 	v, err := f.ps.Load(ctx, "alice")
 	if err != nil {
 		t.Fatal(err)
@@ -141,10 +142,15 @@ func TestRescoreOfDotsEqualsServerScore(t *testing.T) {
 	if _, err := f.sp.Add(ctx, "alice", "robotics"); err != nil {
 		t.Fatal(err)
 	}
-	cur := testutil.Concepts().List()[0].ID
-	w := map[string]float64{"own:robotics": 0.5, cur: 0.3}
-	if _, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: w}); err != nil {
+	// A Job radar dial (radars/tech.json) and an own spoke together: the
+	// dial must be kept, steer the server score and be in spoke_ids.
+	w := map[string]float64{"own:robotics": 0.5, "startup": 0.3}
+	p, _, err := f.e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Weights: w})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if p.Weights["startup"] != 0.3 {
+		t.Fatalf("job dial dropped: %v", p.Weights)
 	}
 	v, err := f.ps.Load(ctx, "alice")
 	if err != nil {
@@ -159,6 +165,9 @@ func TestRescoreOfDotsEqualsServerScore(t *testing.T) {
 	}
 	if res.Dots == nil || len(res.Results) == 0 {
 		t.Fatalf("no dots: %+v", res)
+	}
+	if !slices.Contains(res.SpokeIDs, "startup") || !slices.Contains(res.SpokeIDs, "own:robotics") {
+		t.Fatalf("search spoke_ids %v", res.SpokeIDs)
 	}
 	qs, _ := v.Set.Steer(testutil.RandUnit(8), w)
 	for _, r := range res.Results {
@@ -189,6 +198,9 @@ func TestRescoreOfDotsEqualsServerScore(t *testing.T) {
 	items := append(append([]core.InboxItem{}, in.Top...), in.Below.Items...)
 	if len(items) == 0 || in.Dots == nil {
 		t.Fatalf("inbox %d items, dots %v", len(items), in.Dots)
+	}
+	if !slices.Contains(in.SpokeIDs, "startup") {
+		t.Fatalf("inbox spoke_ids %v", in.SpokeIDs)
 	}
 	for _, it := range items {
 		got := steer.Rescore(in.SpokeIDs, *in.Dots, *it.Dots, w)
@@ -282,7 +294,8 @@ func TestUnknownWeightIsDroppedNotRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.e.Embed.Vectors["graduate engineer"] = testutil.RandUnit(77)
-	w := map[string]float64{"startup": 0.2, a.Spoke.ID: 0.25}
+	// "practical" is a Research concept: on a profile it is a stale id.
+	w := map[string]float64{"practical": 0.2, "startup": 0.2, a.Spoke.ID: 0.25}
 	res, err := f.srch.Search(ctx, "alice", search.Query{Text: "graduate engineer", Weights: w})
 	if err != nil {
 		t.Fatalf("search with an unknown weight: %v", err)
@@ -294,7 +307,7 @@ func TestUnknownWeightIsDroppedNotRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("patch with an unknown weight: %v", err)
 	}
-	if _, ok := p.Weights["startup"]; ok || p.Weights[a.Spoke.ID] != 0.25 {
+	if _, ok := p.Weights["practical"]; ok || p.Weights["startup"] != 0.2 || p.Weights[a.Spoke.ID] != 0.25 {
 		t.Fatalf("weights %v", p.Weights)
 	}
 	// A known weight out of range is still an error.

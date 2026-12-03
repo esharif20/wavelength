@@ -204,6 +204,13 @@ func main() {
 		slog.Warn("no concepts loaded; weights will be rejected", "err", err)
 		concepts = steer.NewSet(nil)
 	}
+	// The Job radar dials (startup, research, platform, ...) the web shows
+	// on /jobs; profile subscriptions steer with these, not the curated set.
+	jobConcepts, err := steer.LoadRadar(env("JOB_RADAR_SPEC", "/radars/tech.json"), env("JOB_RADAR_VECTORS", "/radars/vectors/tech"))
+	if err != nil {
+		slog.Warn("no job radar concepts loaded; job dials will be dropped", "err", err)
+		jobConcepts = steer.NewSet(nil)
+	}
 
 	names, addrs := matchers()
 	embedderURL := env("EMBEDDER_URL", "http://embedder:8001")
@@ -213,7 +220,7 @@ func main() {
 	routerHC := client(ctx, routerURL, 30*time.Second)
 	st := blob.GCS{Bucket: gcs.Bucket(bucket), Name: bucket}
 	idx := &index.Writer{Blob: st, Shards: index.DefaultShards, Workers: names}
-	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC},
+	svc := &core.Service{Store: store.Firestore{C: fs}, Blob: st, Index: idx, Concepts: concepts, JobConcepts: jobConcepts, Embed: &embed.Client{URL: embedderURL, HTTP: embedderHC},
 		// Captured ATS links are read through public APIs only (JR-45).
 		Capture: capture.NewClient()}
 	idx.Drop = svc.SandboxExpired
@@ -311,7 +318,7 @@ func main() {
 	// the job-vector archive fed by events.embedded.
 	{
 		archive := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
-		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: concepts}
+		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts}
 		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
 		// locally there is no Scheduler, so it posts ingest /tick directly.
 		var trigger activity.Trigger
@@ -326,7 +333,7 @@ func main() {
 			trigger = activity.HTTPTrigger(client(ctx, ingestURL, 15*time.Minute), ingestURL)
 		}
 		jobs := &httpapi.JobsRoutes{
-			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: concepts},
+			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: jobConcepts},
 			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
 			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed},
 			Archive:  archive,
@@ -345,9 +352,9 @@ func main() {
 	// JR-26 what-if and taste mirror (lane profile).
 	{
 		wi := &whatif.Service{
-			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: concepts},
+			Profiles: &search.Profiles{Store: svc.Store, Blob: st, Concepts: jobConcepts},
 			Archive:  &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now},
-			Embed:    svc.Embed, Concepts: concepts, Store: svc.Store, Blob: st,
+			Embed:    svc.Embed, Concepts: jobConcepts, Store: svc.Store, Blob: st,
 		}
 		srv.Extra = append(srv.Extra, (&httpapi.WhatIfRoutes{Svc: wi}).Register)
 	}
@@ -364,7 +371,7 @@ func main() {
 	srv.Extra = append(srv.Extra, (&loops.Routes{Svc: &loops.Service{Store: svc.Store, Sightings: loops.FirestoreSightings{C: fs}, Now: time.Now}}).Register)
 	srv.Extra = append(srv.Extra, (&baselines.Routes{Svc: &baselines.Service{Source: baselines.FirestoreSource{C: fs}, Now: time.Now}}).Register)
 	addr := ":" + env("PORT", "8000")
-	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
+	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()), "job_concepts", len(jobConcepts.List()))
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
 		fatal("serve", err)
 	}

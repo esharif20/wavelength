@@ -177,7 +177,7 @@ func TestPatchProfileValidatesAndKeepsDialsOnReupload(t *testing.T) {
 	}
 	for _, in := range []core.ProfileInput{
 		{Stretch: ptr(1.5)}, {Stretch: ptr(math.NaN())}, {DailyCap: ptr(0)}, {Threshold: ptr(2.0)},
-		{Weights: map[string]float64{"practical": 9}}, {Rules: &store.Rules{SeniorityMax: "boss"}}, {Rules: &store.Rules{Country: "Britain"}},
+		{Weights: map[string]float64{"startup": 9}}, {Rules: &store.Rules{SeniorityMax: "boss"}}, {Rules: &store.Rules{Country: "Britain"}},
 		{Rules: &store.Rules{Fields: []string{"software", "sales"}}},
 	} {
 		if _, _, err := e.Core.PatchProfile(ctx, "alice", in); codeOf(err) != "invalid" {
@@ -186,7 +186,7 @@ func TestPatchProfileValidatesAndKeepsDialsOnReupload(t *testing.T) {
 	}
 	rules := store.Rules{Country: "IE", SeniorityMax: "mid", VisaNeeded: true, RemoteOK: false, Fields: []string{"ml", "infra"}}
 	p, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{DailyCap: ptr(5), Threshold: ptr(0.5),
-		Weights: map[string]float64{"practical": 0.3}, Rules: &rules})
+		Weights: map[string]float64{"startup": 0.3}, Rules: &rules})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestPatchProfileValidatesAndKeepsDialsOnReupload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p2.SubID != p.SubID || p2.DailyCap != 5 || p2.Threshold != 0.5 || p2.Weights["practical"] != 0.3 || p2.RemoteOK ||
+	if p2.SubID != p.SubID || p2.DailyCap != 5 || p2.Threshold != 0.5 || p2.Weights["startup"] != 0.3 || p2.RemoteOK ||
 		!reflect.DeepEqual(p2.Rules.Fields, []string{"ml", "infra"}) {
 		t.Fatalf("re-upload lost dials: %+v", p2)
 	}
