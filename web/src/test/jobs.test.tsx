@@ -366,9 +366,23 @@ describe("Job workbench", () => {
     expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
     await u.click(within(dock).getByRole("radio", { name: "Pipeline" }));
     expect(within(dock).getByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ })).toBeInTheDocument();
-    expect(within(dock).queryByLabelText("Today")).toBeNull();
+    expect(within(dock).getByLabelText("Today")).toBeInTheDocument();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);
+  });
+
+  it("a removed job on the Live radar says why in two words, and Show anyway lists it and labels the rule wrong", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const dock = await screen.findByRole("region", { name: "Live" });
+    const jobs = await within(dock).findByRole("list", { name: "Today's jobs" });
+    const show = (await within(jobs).findAllByRole("button", { name: /^Show anyway: / }))[0];
+    expect(show.closest("li")).toHaveTextContent(/ · [A-Z][a-z]+( [a-z]+)? Show anyway$/);
+    await u.click(show);
+    expect(await within(jobs).findByRole("status")).toHaveTextContent("Shown");
+    await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
+    // e2e-live #12: the job joins today's list at once, marked as shown at the owner's request.
+    expect(await screen.findAllByText("Shown anyway")).not.toHaveLength(0);
   });
 
   it("How picky is a rank: the dial says about N a day and saves pick_k only, never a threshold", async () => {
@@ -689,112 +703,111 @@ describe("Search, sweep and market", () => {
 });
 
 describe("Mounted panels (JR-25, JR-28)", () => {
+  // Cover v2 (Spaceship's writer): the letter is shown up to the knob. Its keyboard reads it: End shows it all,
+  // arrows move a word; moving back and resting writes everything past the knob again.
+  const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
+  const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout });
+    knobOf(stage).focus();
+    await u.keyboard("{End}");
+    return within(stage).getByTestId("cover-text");
+  };
+  const coverStreams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream"));
+
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
-    const written = within(stage).getByTestId("cover-text").textContent;
-    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream")).length;
-    expect(streams()).toBe(1);
+    const written = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
+    expect(written).toMatch(/^I am applying/);
+    expect(coverStreams()).toHaveLength(1);
     await u.click(within(stage).getByRole("tab", { name: "Why it fits" }));
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     const back = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
-    expect(back.textContent).toBe(written);
+    // A saved letter opens with all of it shown and its check said.
+    await waitFor(() => expect(back.textContent!.replace(/\s+/g, " ")).toBe(written));
     expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
     expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
-    expect(streams()).toBe(1);
+    expect(within(stage).getByText(/^Checked: 1 unbacked/)).toBeInTheDocument();
+    expect(coverStreams()).toHaveLength(1);
   }, 20000); // the sample writes at the real model's pace, so a loaded run needs more than vitest's 5 s
 
-  it("writes the cover note over the JR-24 stream and reopens from the shown text when a dial moves", async () => {
+  it("writes the cover note over the JR-24 stream, checked, with the dials at midway", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    const text = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    const text = await writeNote(stage, u);
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
-    expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
+    expect(text.textContent!.replace(/\s+/g, " ")).toMatch(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
     // e2e-live #20: what the check couldn't find is said on the page, not only in a hover title.
     const flagged = within(stage).getByRole("list", { name: "Claims the check couldn't find" });
     expect(within(flagged).getAllByRole("listitem")).toHaveLength(1);
     expect(flagged).toHaveTextContent(/^Sentence 4: No CV bullet or line in the ad shows .*kubernetes/i);
-    const first = log.find((c) => c.path.startsWith("/cover/"))!;
-    expect(first).toMatchObject({ m: "POST", path: expect.stringMatching(/\/stream$/), body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
-    // A dial change reopens with from = the sentences already shown.
-    const length = within(stage).getByRole("slider", { name: /Length/ });
-    // jsdom's range input ignores arrow keys, so set the value as the browser would, then release the key.
-    const { fireEvent } = await import("@testing-library/react");
-    fireEvent.change(length, { target: { value: "0.55" } });
-    fireEvent.keyUp(length, { key: "ArrowRight" });
-    await waitFor(() => expect(log.filter((c) => c.path.startsWith("/cover/")).length).toBe(2));
-    expect(log.filter((c) => c.path.startsWith("/cover/"))[1].body).toMatchObject({ length: 0.55, from: expect.stringMatching(/^I am applying/) });
-    // Releasing a dial on the value already streamed changes nothing, so it costs no model call.
-    fireEvent.keyUp(length, { key: "ArrowRight" });
-    fireEvent.pointerUp(within(stage).getByRole("slider", { name: /Warmth/ }));
-    await new Promise((r) => setTimeout(r, 300));
-    expect(log.filter((c) => c.path.startsWith("/cover/"))).toHaveLength(2);
+    expect(coverStreams()[0]).toMatchObject({ m: "POST", body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
+    expect(coverStreams()[0].body).not.toHaveProperty("from");
   }, 15000);
 
-  it("JR-68a: scrubbing back sends only the kept sentences as from, once per new place", async () => {
+  it("Spaceship: moving the knob back and resting writes everything past it again, once, from exactly the words kept", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
-    const first = within(stage).getByTestId("cover-text").textContent!.match(/^[^.]+\.\s*/)![0];
-    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
-    const handle = within(stage).getByRole("slider", { name: "Rewrite from sentence" });
-    const { fireEvent } = await import("@testing-library/react");
-    fireEvent.change(handle, { target: { value: "1" } });
-    expect(streams()).toHaveLength(1);  // dragging asks for nothing
-    fireEvent.pointerUp(handle);
-    await waitFor(() => expect(streams()).toHaveLength(2));
-    expect((streams()[1].body as { from?: string }).from).toBe(first);
-    expect(streams().every((c) => !c.path.includes("?"))).toBe(true);
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
-    fireEvent.pointerUp(handle);
+    const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
+    expect(coverStreams()).toHaveLength(1);
+    // Steering with the knob at the end of a finished letter has nothing past it to change: no call.
+    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
     await new Promise((r) => setTimeout(r, 300));
-    expect(streams()).toHaveLength(2);
-  }, 15000);
+    expect(coverStreams()).toHaveLength(1);
+    // Back five words, quickly: one rest, one call, the kept words as `from`, the knob's length past midway.
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(coverStreams()).toHaveLength(2));
+    const words = all.trim().split(" ");
+    const body = coverStreams()[1].body as { from?: string; length: number };
+    expect(body.from!.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 5).join(" "));
+    expect(body.length).toBeGreaterThan(0.5);
+    expect(coverStreams().every((c) => !c.path.includes("?"))).toBe(true);
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(coverStreams()).toHaveLength(2);
+  }, 20000);
 
   it("finishes the cover note under StrictMode, whose effects run twice", async () => {
     await at("#/jobs", undefined, true);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 8000 });
-    expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
+    const text = await writeNote(stage, u, 8000);
+    expect(text.textContent!.replace(/\s+/g, " ")).toMatch(/^I am applying for the .+ role at [^.]+\. In my last role/);
+    // StrictMode's second mount must not mark the letter stale and cut the first pass for a second one.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(coverStreams()).toHaveLength(1);
   }, 15000);
 
-  it("JR-52: a cover spider release reopens the writer only when a tone spoke changed its dials", async () => {
+  it("JR-52: a cover spider release rewrites past the knob only when a tone spoke changed its dials", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
-    const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
-    expect(streams()).toHaveLength(1);
+    // Nothing read yet: the knob is at the start, so all of the letter is past it.
+    expect(coverStreams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));
     const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? "") && el.getAttribute("type") !== "range")!;
     req.focus();
     await u.keyboard("{End}");
     await new Promise((r) => setTimeout(r, 300));
-    expect(streams()).toHaveLength(1); // requirement spokes only rewrite the hand-off instructions
+    expect(coverStreams()).toHaveLength(1); // requirement spokes only rewrite the hand-off instructions
     within(stage).getByRole("slider", { name: "Warm" }).focus();
     await u.keyboard("{End}");
-    await waitFor(() => expect(streams()).toHaveLength(2));
-    expect(streams()[1].body).toMatchObject({ warmth: 1, technical: 0.5, length: 0.5 });
+    await waitFor(() => expect(coverStreams()).toHaveLength(2));
+    expect(coverStreams()[1].body).toMatchObject({ warmth: 1, technical: 0.5, length: 0.5 });
     await u.keyboard("{End}"); // already at the end: same dials, no new stream
     await new Promise((r) => setTimeout(r, 300));
-    expect(streams()).toHaveLength(2);
+    expect(coverStreams()).toHaveLength(2);
   }, 20000);
 
   it("wakes the services once, even under StrictMode", async () => {
