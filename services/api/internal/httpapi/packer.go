@@ -10,7 +10,8 @@ import (
 // with ROLE=packer. Packing reads every archived job of 30 days, which on
 // the api's single instance (one index writer) starved owner requests into
 // 429s, so it runs in its own private service. Cloud Run IAM admits only
-// the Scheduler's identity; there is no other route.
+// the Scheduler's identity; there is no other route. After packing it
+// writes the archive snapshot (search/snapshot.go).
 func PackerHandler(a *search.Archive) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
@@ -23,7 +24,14 @@ func PackerHandler(a *search.Archive) http.Handler {
 		if days == nil {
 			days = []string{}
 		}
-		writeJSON(w, 200, map[string][]string{"packed": days})
+		// The snapshot a cold api answers its first reads from. A failure
+		// is a 500 so the Scheduler retries; packing again is idempotent.
+		n, err := a.WriteSnapshot(r.Context())
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"packed": days, "snapshot": n})
 	})
 	return m
 }
