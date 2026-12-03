@@ -8,6 +8,7 @@
 # is not an untruth); tokens are returned as written, in order; a token
 # whose parts are all source words ("FastAPI-based" against "FastAPI") is
 # judged by its parts; an acronym of consecutive source words is not new;
+# a capital at a sentence start counts unless the word is a common opener;
 # there are no allowed additions, because a name from
 # the job ad ("for Lumen Labs") is exactly what must not appear.
 """Names, acronyms and tool-like tokens a rewrite adds to its source."""
@@ -34,6 +35,24 @@ def _starts_sentence(prefix: str) -> bool:
     return _SENTENCE_BREAK_RE.search(prefix[len(prefix) - tail:]) is not None
 
 
+# Words a CV bullet or sentence commonly opens with that are not names.
+# Past tenses, gerunds and adverbs are recognised by their ending.
+_OPENERS = frozenset("""
+a an the this that these those our my their its it we i they he she
+over across under within using with without for in on at as by from to into onto
+and or but so then also after before during while when where through via per each
+led ran won wrote made cut set grew drove took kept built rebuilt brought bought
+own owns lead leads run runs build builds design designs ship ships
+""".split())
+
+
+def _opener(token: str) -> bool:
+    w = token.casefold()
+    if w in _OPENERS:
+        return True
+    return len(w) > 4 and w.isalpha() and w.endswith(("ed", "ing", "ly"))
+
+
 def _clean(token: str) -> str:
     return token.rstrip(".-/")
 
@@ -52,7 +71,9 @@ def _spans(text: str) -> list[tuple[str, int, int]]:
             continue
         tool_like = bool(re.search(r"[\d+#]|\w[./]\w", token))
         acronym = token.isupper() and any(c.isalpha() for c in token)
-        capitalised = token[0].isupper() and not _starts_sentence(text[: m.start()])
+        # A capital at a sentence start says nothing, unless the word is
+        # not a common sentence opener: "Monzo payments ledger" is a name.
+        capitalised = token[0].isupper() and (not _starts_sentence(text[: m.start()]) or not _opener(token))
         if tool_like or acronym or capitalised:
             out.append((token, m.start(), m.start() + len(token)))
     return out
