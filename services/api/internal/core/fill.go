@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -53,11 +54,13 @@ func (s *Service) DeliverFill(ctx context.Context, subID string, threshold float
 		// Requirement fit needs the ad's requirements: the job text the
 		// api stored when the job was routed, when there is one.
 		m.Event.Requirements = s.storedRequirements(ctx, p.EventID)
-		before, _ := s.Store.GetDelivery(ctx, store.DeliveryID(subID, p.EventID))
+		// The Firestore store fills in the ID even for a missing doc, so
+		// "new" is judged by ErrNotFound, not by an empty ID.
+		_, berr := s.Store.GetDelivery(ctx, store.DeliveryID(subID, p.EventID))
 		if err := s.deliver(ctx, m, Match{SubID: subID, Score: p.Score, Threshold: threshold}, now); err != nil {
 			return n, err
 		}
-		if before.ID == "" {
+		if errors.Is(berr, store.ErrNotFound) {
 			if _, err := s.Store.GetDelivery(ctx, store.DeliveryID(subID, p.EventID)); err == nil {
 				n++
 			}
