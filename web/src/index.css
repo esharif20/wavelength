@@ -76,7 +76,8 @@
   --fs-item: 20px; --lh-item: 26px;
   --fs-object: 26px; --lh-object: 30px;
   --fs-figure: 34px; --lh-figure: 38px;
-  --topbar-h: 56px; --dock-h: 232px; --list-w: 320px; --details-w: 300px;
+  /* The dock gives way on short screens (26vh is 208 px at 800 tall) so the stage above keeps its rows. */
+  --topbar-h: 56px; --dock-h: clamp(200px, 26vh, 232px); --list-w: 320px; --details-w: 300px;
   --r-struct: 2px; --r-float: 8px; --r-dot: 999px;
   --hairline: 1px solid var(--line);
   --rule: 1px solid var(--line-soft);
@@ -454,7 +455,8 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 /* Apply queue: one framed panel, a column per state, horizontal scroll when the window is narrow. */
 .bench.board { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .bench.board > .panel { grid-column: 1 / -1; grid-row: 1 / -1; }
-.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 0; overflow: auto; }
+/* Six stages fit across a 1280 screen (6 x 200 px); narrower boards scroll sideways. */
+.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 0; overflow: auto; }
 /* Columns with nothing in them step aside; while a card is dragged they all show, so it can land anywhere. */
 .columns:not(.is-dragging) .column.col-empty { display: none; }
 .column { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-soft); background: var(--stage); transition: background-color var(--d-instant) linear; }
