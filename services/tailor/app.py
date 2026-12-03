@@ -106,15 +106,16 @@ def push_tailor(body: PushIn, d: tailoring.Deps = Depends(get_deps)):
 class RenderIn(BaseModel):
     uid: str
     event_id: str
-    choices: dict[str, int] = {}
+    # null is read as {}: a Go client marshals a nil map as null (e2e-live P0 #1).
+    choices: dict[str, int] | None = None
     # Which of the chosen rung's alternatives, per bullet; absent means the rung's first.
-    alts: dict[str, int] = {}
+    alts: dict[str, int] | None = None
 
 
 @app.post("/render")
 def render(body: RenderIn, d: tailoring.Deps = Depends(get_deps)):
     try:
-        pdf, pages, overflow = tailoring.render(d, body.uid, body.event_id, body.choices, body.alts)
+        pdf, pages, overflow = tailoring.render(d, body.uid, body.event_id, body.choices or {}, body.alts or {})
     except LookupError:
         return error(404, "not_found", "no ready tailoring for this job")
     except ValueError as e:
