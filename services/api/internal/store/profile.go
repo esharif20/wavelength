@@ -88,6 +88,29 @@ type TailoredBullet struct {
 	LinesBudget int    `firestore:"lines_budget" json:"lines_budget"`
 }
 
+// CoverDials are the sliders a cover note is generated with, each in [0,1].
+type CoverDials struct {
+	Warmth    float64 `firestore:"warmth" json:"warmth"`
+	Technical float64 `firestore:"technical" json:"technical"`
+	Length    float64 `firestore:"length" json:"length"`
+}
+
+// SentenceCheck is the claim check of one sentence of a cover note.
+type SentenceCheck struct {
+	Text        string   `firestore:"text" json:"text"`
+	Supported   bool     `firestore:"supported" json:"supported"`
+	Unsupported []string `firestore:"unsupported" json:"unsupported"`
+}
+
+// CoverNote is the last cover note generated for a tailoring.
+type CoverNote struct {
+	Text      string          `firestore:"text" json:"text"`
+	Dials     CoverDials      `firestore:"dials" json:"dials"`
+	Checks    []SentenceCheck `firestore:"checks" json:"checks"`
+	Model     string          `firestore:"model" json:"model"`
+	CreatedAt time.Time       `firestore:"created_at" json:"created_at"`
+}
+
 // Tailoring is tailorings/{uid}__{event_id}, written by the tailor service.
 type Tailoring struct {
 	ID        string           `firestore:"-" json:"id"`
@@ -103,6 +126,8 @@ type Tailoring struct {
 	Reason string `firestore:"reason,omitempty" json:"reason,omitempty"`
 	// JobFlags are what the posting guard stripped from the job text.
 	JobFlags []string `firestore:"job_flags,omitempty" json:"job_flags,omitempty"`
+	// Cover is written by the api after a cover note stream finishes.
+	Cover *CoverNote `firestore:"cover,omitempty" json:"cover,omitempty"`
 	// CVHash and JobHash identify the inputs, so a repeat request is skipped.
 	CVHash  string `firestore:"cv_hash" json:"-"`
 	JobHash string `firestore:"job_hash" json:"-"`

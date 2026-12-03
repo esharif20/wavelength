@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Protocol
+from typing import Iterator, Protocol
 
 
 class LLM(Protocol):
     model: str
 
     def json(self, prompt: str, schema: dict, system: str = "") -> dict: ...
+
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024) -> Iterator[str]: ...
 
 
 class LLMError(RuntimeError):
@@ -34,6 +36,8 @@ class Gemini:
         # README.md. gemini-2.5-flash retired on 2026-10-20.
         self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
         self.thinking = os.environ.get("GEMINI_THINKING", "LOW")
+        # Streamed prose waits on thinking before the first token, so it thinks least.
+        self.stream_thinking = os.environ.get("GEMINI_STREAM_THINKING", "MINIMAL")
         self.max_output = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", str(MAX_OUTPUT_TOKENS)))
         self._client = genai.Client(
             vertexai=True,
@@ -65,3 +69,29 @@ class Gemini:
         except Exception as e:  # the SDK raises many types; callers only need "it failed"
             # Never include the prompt: it holds CV text.
             raise LLMError(f"gemini call failed: {type(e).__name__}") from None
+
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024) -> Iterator[str]:
+        """Text pieces as Gemini writes them. Closing the generator (the client went away or a
+        dial changed) closes the HTTP stream, so Vertex stops generating."""
+        from google.genai import types
+
+        it = None
+        try:
+            it = self._client.models.generate_content_stream(
+                model=self.model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system or None,
+                    temperature=0.7,
+                    max_output_tokens=max_output,
+                    thinking_config=types.ThinkingConfig(thinking_level=self.stream_thinking),
+                ),
+            )
+            for chunk in it:
+                if chunk.text:
+                    yield chunk.text
+        except Exception as e:
+            raise LLMError(f"gemini stream failed: {type(e).__name__}") from None
+        finally:
+            if it is not None and hasattr(it, "close"):
+                it.close()

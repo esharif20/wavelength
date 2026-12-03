@@ -109,6 +109,13 @@ func (f Firestore) GetTailoring(ctx context.Context, id string) (Tailoring, erro
 	return t, err
 }
 
+func (f Firestore) SetCover(ctx context.Context, uid, eventID string, note CoverNote) error {
+	_, err := f.C.Collection("tailorings").Doc(UserDocID(uid, eventID)).Set(ctx,
+		map[string]any{"uid": uid, "event_id": eventID, "cover": note},
+		firestore.Merge([]string{"uid"}, []string{"event_id"}, []string{"cover"}))
+	return mapErr(err)
+}
+
 func (f Firestore) DeleteTailorings(ctx context.Context, uid string) error {
 	return f.deleteAll(ctx, f.byUID("tailorings", uid))
 }

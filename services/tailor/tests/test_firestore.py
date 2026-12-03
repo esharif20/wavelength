@@ -41,3 +41,16 @@ def test_application_state_moves_only_from_allowed_states(fs):
     assert ref.get().to_dict()["state"] == "tailoring"
     s.set_application_state(uid + "__missing", {"shortlist"}, "tailoring")
     assert not s.db.collection("applications").document(uid + "__missing").get().exists
+
+
+def test_merge_tailoring_merges_nested_checks_and_respects_deleting(fs):
+    s, uid = fs
+    did = uid + "__e"
+    s.db.collection("profiles").document(uid).set({"status": "ready"})
+    s.db.collection("tailorings").document(did).set({"status": "ready", "bullets": [{"bullet_id": "b"}]})
+    assert s.merge_tailoring(uid, did, {"cover_checks": {"k1": {"supported": True}}})
+    assert s.merge_tailoring(uid, did, {"cover_checks": {"k2": {"supported": False}}})
+    t = s.get_tailoring(did)
+    assert set(t["cover_checks"]) == {"k1", "k2"} and t["bullets"] == [{"bullet_id": "b"}]
+    s.db.collection("profiles").document(uid).set({"status": "deleting"})
+    assert not s.merge_tailoring(uid, did, {"cover_checks": {"k3": {}}})

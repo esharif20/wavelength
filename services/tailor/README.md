@@ -2,6 +2,7 @@
 
 - `POST /parse {tex}`: CV source to bullets and profile fields. TeX is never run.
 - `POST /push/tailor`: the `tailor.requests` consumer. It rewrites the bullets that best match a shortlisted job.
+- `POST /cover/stream {uid, event_id, dials, prefix}`: a cover note as Server-Sent Events. See Cover notes below.
 - `POST /render {uid, event_id, choices}`: the tailored CV as a PDF. The response headers `X-Pages` and `X-Overflow-Lines` give the page count and overflow.
 
 Environment variables:
@@ -11,7 +12,9 @@ Environment variables:
 | `GOOGLE_CLOUD_PROJECT` | (none) | Project for Firestore, GCS and Vertex |
 | `VERTEX_LOCATION` | `eu` | Vertex endpoint (EU multi-region) |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Model used for every Gemini call |
-| `GEMINI_DAILY_CALLS` | `14` | Daily cap on Gemini calls |
+| `GEMINI_DAILY_CALLS` | `14` | Daily cap on Gemini calls for tailoring and `/parse` |
+| `COVER_DAILY_CALLS` | `16` | Separate daily cap for cover notes |
+| `GEMINI_STREAM_THINKING` | `MINIMAL` | Thinking level for streamed notes |
 | `GEMINI_THINKING` | `LOW` | Thinking level |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `4096` | Output cap per call |
 | `GCS_BUCKET` | (none) | Bucket holding CVs and job text |
@@ -30,6 +33,34 @@ Environment variables:
 5. **Before any prompt,** lines in the job text that address the model are dropped and reported in `job_flags`.
 6. **Skip repeats.** A request is skipped when a ready tailoring already exists for the same CV hash and job content hash.
 7. **Retry or fail.** Errors are retried by Pub/Sub. On the 5th attempt the tailoring is marked `failed`.
+
+## Cover notes
+
+Gemini streams a note in the owner's voice, built from their CV bullets and the job ad (the posting guard runs on the ad first).
+
+**Dials.** `warmth`, `technical` and `length` each take a value from 0 to 1 and set tone, level of detail and length (80 to 300 words).
+
+**Streaming.** Text is sent ahead of display in chunks of 1 or 2 whole sentences.
+
+**Dial changes.** A dial change is a new stream. The client closes the old one, which stops generation, and sends the text it actually showed as `prefix`. The note then continues from there.
+
+**Claim check.** Each finished paragraph is checked against the bullets and the ad.
+- Unsupported sentences are marked with their claims; they are not dropped quietly.
+- Results are cached by sentence on the tailoring doc, so a dial change does not pay for them again.
+- A sentence that could not be checked (cap spent, model down) is marked `not checked`.
+
+**Events:**
+- `chunk {text, para}`
+- `check {para, sentences[]}`
+- then one of `done {text, dials, checks, model}` or `error {code, message}`
+
+A spent cap returns 429 before any event.
+
+**Cap.** Cover notes get £0.05 a day ($0.0635). The worst call is 8k tokens in and 1024 out, which costs $0.0039, so `COVER_DAILY_CALLS` is 16. A note takes 1 stream plus 1 check per paragraph, about 4 calls.
+
+**Latency.** Measured 2026-12-03 on gemini-3.1-flash-lite via `eu`, thinking MINIMAL, fictional CV, 5 runs:
+- First token: 1.12 to 1.65 s (median 1.21 s).
+- Whole note with checks: 3.3 to 4.1 s, for 126 to 212 words.
 
 ## Model and cost
 
