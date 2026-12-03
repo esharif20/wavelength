@@ -20,6 +20,7 @@ import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import { RoleChips } from "./RoleChips";
+import { JobsTour } from "./JobsTour";
 import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
@@ -307,6 +308,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
         onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} />
+
+      <JobsTour ready={!!data && !!p} />
 
       <TripDock latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 

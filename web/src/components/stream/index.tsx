@@ -125,14 +125,25 @@ export function useSound(): [boolean, (on: boolean) => void] {
   return [on, setSoundOn];
 }
 
+const HINT_KEY = "wl-sound-hint";
 export function SoundToggle({ className }: { className?: string }) {
   const [on, set] = useSound();
+  // One-time hint: browsers keep audio silent until a click, so say so and let the owner hear a chime now.
+  const [hint, setHint] = useState(() => { try { return localStorage.getItem(HINT_KEY) !== "1"; } catch { return false; } });
+  const heardIt = () => { try { localStorage.setItem(HINT_KEY, "1"); } catch { /* shown again next visit */ } setHint(false); };
   return (
-    <button type="button" className={`btn ghost icon ${className ?? ""}`} aria-pressed={on} aria-label="Sound" title={on ? "Sound on" : "Sound off"} onClick={() => set(!on)}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="square" aria-hidden="true">
-        <path d="M4 9h4l5-4v14l-5-4H4z" />
-        {on ? <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="M16 9l5 6M21 9l-5 6" />}
-      </svg>
-    </button>
+    <>
+      {on && hint && (
+        <button type="button" className="btn ghost t-meta hide-phone" onClick={() => { sounds.ladderReady(innerWidth - 40); heardIt(); }}>
+          Sound on, click to hear
+        </button>
+      )}
+      <button type="button" className={`btn ghost icon ${className ?? ""}`} aria-pressed={on} aria-label="Sound" title={on ? "Sound on" : "Sound off"} onClick={() => { set(!on); heardIt(); }}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="square" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z" />
+          {on ? <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="M16 9l5 6M21 9l-5 6" />}
+        </svg>
+      </button>
+    </>
   );
 }
