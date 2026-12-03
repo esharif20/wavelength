@@ -7,6 +7,7 @@ import { IsoGrid, Panel } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
 import { TastePanel } from "../taste/TastePanel";
+import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
 import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../lib/push";
 
 export function ProfileView() {
@@ -22,6 +23,7 @@ export function ProfileView() {
           <UploadBox has={!!p} />
           {p && !sample && <NotifyMe />}
           {p && !sample && <CalendarFeed />}
+          {p && !sample && <LinkedInAlerts />}
           {p && <DeleteData />}
         </div>
       </Panel>

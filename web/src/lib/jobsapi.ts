@@ -41,6 +41,10 @@ export interface JobsApi {
   calendarToken(): Promise<{ token: string; path: string }>;
   /** JR-27: turn the feed off. */
   deleteCalendarToken(): Promise<void>;
+  /** JR-34: a new token for the Gmail script that forwards LinkedIn alerts (rotates any old one). */
+  emailIngestToken(): Promise<{ token: string }>;
+  /** JR-34: turn LinkedIn alert ingest off. */
+  deleteEmailIngestToken(): Promise<void>;
   /** The api's base URL, for links a calendar app subscribes to. */
   base?: string;
   /** JR-26: jobs that would cross the bar with one more bullet naming each skill. */
@@ -75,6 +79,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     addPushDevice: (fcm_token) => call("POST", "/push/devices", { fcm_token }),
     removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
+    emailIngestToken: () => call("POST", "/email-ingest/token"),
+    deleteEmailIngestToken: () => call("DELETE", "/email-ingest/token"),
     whatIf: (skills) => call("POST", "/whatif", { skills }),
     taste: () => call("GET", "/taste"),
     cover: (id, dials, shown, from, signal) => {
