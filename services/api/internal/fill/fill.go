@@ -119,6 +119,12 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	if err != nil {
 		return res, err
 	}
+	mean, err := f.Archive.Mean(ctx, Days)
+	if err != nil {
+		return res, err
+	}
+	gate := core.NewGate(mean, v.Sub.Spokes, v.Sub.Weights)
+	rules := search.GateRules(v.Sub.Rules, gate)
 	bar := v.Sub.Threshold
 	// The profile vector mixes in the target role only when there is one
 	// (core.MixBase); say so when a stretch was set with no target.
@@ -150,7 +156,11 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 			res.Stats.ByRoleType = map[string]int{}
 		}
 		res.Stats.ByRoleType[attrs["role_type"]]++
-		if search.Removed(v.Sub.Rules, attrs) != "" {
+		if search.Removed(rules, attrs) != "" {
+			continue
+		}
+		if !gate.Pass(j.Title, j.Vector) {
+			res.Stats.Gated++
 			continue
 		}
 		res.Stats.PassedRules++
