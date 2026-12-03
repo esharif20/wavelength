@@ -133,7 +133,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     for (const name of [/Below the line/, /Older, still open/, /^\+\d+ more/]) await click(screen.queryByRole("button", { name }));
     await click(screen.queryByRole("radio", { name: "Boxes" }));
     const stage = screen.getByRole("region", { name: "Job stage" });
-    for (const name of ["Fit to your CV", "Dials", "Tailor"]) { await click(within(stage).getByRole("tab", { name })); await settle(); }
+    for (const name of ["Why it fits", "Steer", "Tailor CV"]) { await click(within(stage).getByRole("tab", { name })); await settle(); }
     await clean();
   }, 20000);
 
@@ -152,7 +152,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await at(`#/tailor/${readyTailoring}`, mode, { keep: { inbox: mode === "leaves" ? "leaves" : "empty" } });
     await heading("Today");
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Tailor" })).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true"));
     await asked(`GET /tailorings/${readyTailoring}`);
     await settle();
     await click(within(stage).queryAllByRole("button", { name: /^Bullet \d+$/ })[0] ?? null);

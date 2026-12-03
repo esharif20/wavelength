@@ -6,6 +6,7 @@ import { RouteDock } from "./RouteDock";
 import { hopCounts, hopOf, HOPS, indexVersion, sweepText, type Hop } from "./idle";
 import type { Load } from "../../lib/jobs";
 import { useReducedMotionPref } from "../../lib/theme";
+import { devTools } from "../../lib/devtools";
 import { Play } from "../shell/Icons";
 import { Segment } from "../bits";
 import { Panel, SampleNote } from "../shell/Panel";
@@ -13,20 +14,40 @@ import { Panel, SampleNote } from "../shell/Panel";
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
-export function TripDock({ it, activity, sample, ready, profile }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
+export function TripDock({ it, activity, sample, ready, profile, latestLive }: { latestLive?: InboxItem | null; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
-  const [view, setView] = useState<"route" | "boxes">("route");
+  const [view, setView] = useState<"route" | "boxes">("boxes");
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  // JR-57: a live arrival pops its boxes over the stage, then they settle into the dock.
+  const arrivedId = latestLive?.event_id ?? null;
+  const seen = useRef<string | null>(arrivedId);
+  const [pop, setPop] = useState<InboxItem | null>(null);
+  const reduceMotion = useReducedMotionPref();
+  useEffect(() => {
+    if (arrivedId === seen.current) return;
+    const first = seen.current === null;
+    seen.current = arrivedId;
+    if (first || !latestLive || reduceMotion) return;
+    setPop(latestLive);
+  }, [arrivedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!pop) return;
+    const t = window.setTimeout(() => setPop(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [pop]);
   const act = activity.state === "ready" ? activity.data : null;
   const h = it?.hops;
   const lastHop = h?.matched && h.delivered ? Date.parse(h.delivered) - Date.parse(h.matched) : undefined;
   const total = h?.published && h.delivered ? Date.parse(h.delivered) - Date.parse(h.published) : undefined;
   const idx = indexVersion(it, profile ?? null, act);
   return (
+    <>
+    {pop && <ArrivalPop it={pop} />}
     <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
       actions={<>
+        {sample && it && devTools(sample) && <button type="button" className="btn ghost t-tab" onClick={() => setPop(it)}>Simulate arrival</button>}
         {sample && <SampleNote>Sample timings</SampleNote>}
-        {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "route", label: "Route" }, { value: "boxes", label: "Boxes" }]} />}
+        {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "boxes", label: "Boxes" }, { value: "route", label: "Route" }]} />}
       </>}>
       <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
         <StatusStrip label="Pipeline readings" readings={[
@@ -38,11 +59,30 @@ export function TripDock({ it, activity, sample, ready, profile }: { it: InboxIt
         ]} />
       </div>
       <div className="tripdock min-h-0 flex-1">
-        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
+        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} latest={latestLive} idle={<IdleTrip activity={act} hint={false} />} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>
     </Panel>
+    </>
+  );
+}
+
+/** The reference-site pop-up: the new job's boxes spring up over the stage one after another, then drop away. */
+function ArrivalPop({ it }: { it: InboxItem }) {
+  const steps = tripOf(it);
+  return (
+    <div className="boxpop" role="status" aria-label={`New job arrived: ${it.event.title}`}>
+      <p className="t-label m-0">New match · {it.event.title}</p>
+      <ol className="m-0 flex list-none flex-wrap justify-center gap-2 p-0">
+        {steps.map((s, i) => (
+          <li key={s.key} className="boxpop-box" style={{ animationDelay: `${i * 110}ms` }}>
+            <span className="t-tab">{s.node}</span>
+            <span className="t-data text-soft">{s.ms !== null ? `+${s.ms < 1000 ? `${Math.round(s.ms)} ms` : `${(s.ms / 1000).toFixed(1)} s`}` : s.at ? hhmmss(s.at) : "–"}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -121,7 +161,7 @@ const HOP_NODE: Record<Hop, { node: string; via?: { kind: "pubsub" | "grpc" | "h
 };
 
 /** No job open: the same boxes with how many events reached each hop, and a pulse on the hop the newest log line names. */
-function IdleTrip({ activity }: { activity: Activity | null }) {
+function IdleTrip({ activity, hint = true }: { activity: Activity | null; hint?: boolean }) {
   const counts = hopCounts(activity);
   const lines = activity ? logOf(activity.events) : [];
   const last = lines[lines.length - 1];
@@ -136,7 +176,7 @@ function IdleTrip({ activity }: { activity: Activity | null }) {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="trip scroll p-3">
-      <p className="t-meta m-0 mb-2">Pick a job to see its own trip. These are the jobs in the log, by hop.</p>
+      {hint && <p className="t-meta m-0 mb-2">Pick a job to see its own trip. These are the jobs in the log, by hop.</p>}
       <ol className="tripline m-0 list-none p-0" aria-label="Pipeline hops with counts">
         {HOPS.map((h) => (
           <li key={h} className="tripstep is-lit" data-pulse={pulse === h ? "on" : undefined}>
