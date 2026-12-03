@@ -376,9 +376,15 @@ describe("Tailor editor", () => {
     dial.focus();
     for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
     expect(log.length).toBe(before);
-    expect(within(stage).getByText(t.bullets[bi].ladder[bad].why)).toBeInTheDocument();
+    // e2e-live #8: a refused rung is not shown as "your original": the nearest rung that passed is, with why.
+    const lad = t.bullets[bi].ladder;
+    let fb = bad - 1;
+    while (fb > 0 && !(lad[fb].guard.ok && lad[fb].guard.claim_ok)) fb--;
+    expect(within(stage).getByText(new RegExp(`^Step ${bad + 1} refused: it adds`))).toHaveTextContent(fb === 0 ? /Showing your original\.$/ : new RegExp(`Showing step ${fb + 1}, the closest that passed\.$`));
+    expect(within(stage).queryByText("kept your original")).toBeNull();
     expect(within(stage).getByText(/^Addresses \d+ of \d+:$/)).toBeInTheDocument();
-    expect(within(stage).getByRole("button", { name: `Accept step ${bad + 1}` })).toBeDisabled();
+    if (fb > 0) expect(within(stage).getByRole("button", { name: `Accept step ${fb + 1}` })).toBeEnabled();
+    expect(within(stage).queryByRole("button", { name: `Accept step ${bad + 1}` })).toBeNull();
     // Back to a clean step: accept it, and the .tex marks the changed line.
     dial.focus();
     await u.keyboard("{Home}");
@@ -562,6 +568,10 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
     expect(text).toHaveTextContent(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
+    // e2e-live #20: what the check couldn't find is said on the page, not only in a hover title.
+    const flagged = within(stage).getByRole("list", { name: "Claims the check couldn't find" });
+    expect(within(flagged).getAllByRole("listitem")).toHaveLength(1);
+    expect(flagged).toHaveTextContent(/^Sentence 4: Not in your CV or the job ad: .*kubernetes/i);
     const first = log.find((c) => c.path.startsWith("/cover/"))!;
     expect(first).toMatchObject({ m: "POST", path: expect.stringMatching(/\/stream$/), body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     // A dial change reopens with from = the sentences already shown.

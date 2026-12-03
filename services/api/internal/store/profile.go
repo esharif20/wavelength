@@ -192,6 +192,8 @@ type Guard struct {
 	// Reasons say why a version was refused (the guard's, claim_check,
 	// adds_facts, over_budget); a refused version's text is the original.
 	Reasons []string `firestore:"reasons" json:"reasons"`
+	// Unsupported is what the claim check found new, in its own words (e2e-live #8).
+	Unsupported []string `firestore:"unsupported,omitempty" json:"unsupported,omitempty"`
 }
 
 type Rung struct {

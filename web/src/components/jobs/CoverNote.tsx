@@ -79,7 +79,11 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
           onRestart={(n, d) => open(n, d)} onPin={(k) => { pin.current = k; }}
           renderText={(parts: SentenceProps[], state) => {
             shown.current = state.text;
+            // e2e-live #20: a title tooltip is invisible on touch and easy to miss, so say what the check
+            // couldn't find under the note, sentence by sentence.
+            const flagged = parts.filter((p) => p.reason && !p.scrubbed);
             return (
+              <>
               <p className="t-body m-0" data-testid="cover-text">
                 {parts.map((p) => {
                   const body = <StreamText text={p.text} landOnMount={p.index >= settled.current} className="whitespace-pre-wrap" />;
@@ -88,6 +92,12 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
                     : <span key={p.index} style={p.scrubbed ? { opacity: 0.4, textDecoration: "line-through" } : undefined}>{body}</span>;
                 })}
               </p>
+              {flagged.length > 0 && (
+                <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">
+                  {flagged.map((p) => <li key={p.index} className="t-meta"><span className="text-fault">Sentence {p.index + 1}:</span> {p.reason}</li>)}
+                </ul>
+              )}
+              </>
             );
           }} />
       )}

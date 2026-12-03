@@ -145,7 +145,8 @@ export interface LadderStep {
   adds_facts: boolean;
   /** Indexes into the job's requirements that this version addresses. */
   addresses?: number[];
-  guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean };
+  /** reasons say why a rung was refused; unsupported is what the claim check found new, in its words (e2e-live #8). */
+  guard: { ok: boolean; new_tokens: string[]; claim_ok: boolean; reasons?: string[]; unsupported?: string[] };
   fit: number;
   /** JR-68b: the CV bullet this version is closest to on our embedder; bullet_id null when none is close enough. */
   draws_on?: { bullet_id: string | null; score: number };
