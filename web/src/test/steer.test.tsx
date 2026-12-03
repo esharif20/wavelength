@@ -26,7 +26,8 @@ describe("Steer + Feed", () => {
     setup();
     const slider = await screen.findByRole("slider", { name: "Practical implementation" });
     slider.focus();
-    const u = userEvent.setup();
+    // No delay between keys: the 150 ms debounce must see all three, even on a loaded test machine.
+    const u = userEvent.setup({ delay: null });
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({ weights: { practical: 0.15 } });

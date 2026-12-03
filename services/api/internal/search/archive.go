@@ -75,7 +75,8 @@ func (m MemLister) List(_ context.Context, prefix string) ([]string, error) {
 
 const archivePrefix = "jobs/vectors/"
 
-// Fetches run 16 at a time: a week of jobs is a few thousand small objects.
+// Single objects are fetched 16 at a time; a day with many uncached
+// objects is read from its pack instead (pack.go).
 const fetchParallel = 16
 
 // Archive stores one small object per job Event under
@@ -90,6 +91,9 @@ type Archive struct {
 
 	mu    sync.Mutex
 	cache map[string]Job // by object name; objects are rewritten only by redelivery of the same Event
+	// sealedDays holds the names of days whose pack is sealed: those days
+	// never change, so they are not listed again.
+	sealedDays map[string][]string
 }
 
 // objectName is the archive key for j. A closed Event gets its own name:
@@ -129,19 +133,29 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 	today := a.Now().UTC()
 	var names []string
 	for d := 0; d < days; d++ {
-		ns, err := a.Lister.List(ctx, archivePrefix+today.AddDate(0, 0, -d).Format("2006-01-02")+"/")
+		ns, err := a.dayNames(ctx, today.AddDate(0, 0, -d).Format("2006-01-02"), d == 0)
 		if err != nil {
 			return nil, err
 		}
 		names = append(names, ns...)
 	}
-	jobs, err := a.fetch(ctx, names)
+	byName, err := a.fetchNamed(ctx, names)
 	if err != nil {
 		return nil, err
 	}
+	jobs := make([]Job, 0, len(byName))
+	for _, n := range names {
+		if j, ok := byName[n]; ok {
+			jobs = append(jobs, j)
+		}
+	}
 	latest := map[string]Job{}
 	for _, j := range jobs {
-		if prev, ok := latest[j.EventID]; !ok || j.ArrivedAt.After(prev.ArrivedAt) {
+		prev, ok := latest[j.EventID]
+		// On a tie the closing is the later state: a job closes after it opens.
+		newer := !ok || j.ArrivedAt.After(prev.ArrivedAt) ||
+			j.ArrivedAt.Equal(prev.ArrivedAt) && j.Lifecycle == "closed" && prev.Lifecycle != "closed"
+		if newer {
 			// A closed Event carries no useful vector (its text is the
 			// title); keep the open job's vector and record the closing.
 			if ok && j.Lifecycle == "closed" && len(j.Vector) == 0 {
@@ -166,26 +180,83 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 	return out, nil
 }
 
-func (a *Archive) fetch(ctx context.Context, names []string) ([]Job, error) {
-	out := make([]Job, len(names))
-	ok := make([]bool, len(names))
-	errs := make(chan error, len(names))
+// dayNames returns the object names of one arrival day. A sealed pack
+// answers for its day without listing, once per process. Today is listed;
+// its pack is read only when enough of the listing is uncached to make
+// one large GET cheaper than many small ones.
+func (a *Archive) dayNames(ctx context.Context, day string, today bool) ([]string, error) {
+	a.mu.Lock()
+	names, ok := a.sealedDays[day]
+	a.mu.Unlock()
+	if ok {
+		return names, nil
+	}
+	packRead := false
+	if !today {
+		p, err := a.loadPack(ctx, day)
+		if err != nil {
+			return nil, err
+		}
+		packRead = true
+		if p != nil && p.Sealed {
+			a.mu.Lock()
+			if a.sealedDays == nil {
+				a.sealedDays = map[string][]string{}
+			}
+			a.sealedDays[day] = p.Names
+			a.mu.Unlock()
+			return p.Names, nil
+		}
+	}
+	names, err := a.Lister.List(ctx, archivePrefix+day+"/")
+	if err != nil {
+		return nil, err
+	}
+	if !packRead && a.uncached(names) > packWorth {
+		if _, err := a.loadPack(ctx, day); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+func (a *Archive) uncached(names []string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := 0
+	for _, name := range names {
+		if _, ok := a.cache[name]; !ok {
+			n++
+		}
+	}
+	return n
+}
+
+// fetchNamed returns the archived job of each name, from the cache or
+// fetched fetchParallel at a time. A name deleted since it was listed is
+// left out.
+func (a *Archive) fetchNamed(ctx context.Context, names []string) (map[string]Job, error) {
+	out := make(map[string]Job, len(names))
+	var mu sync.Mutex
+	errs := make(chan error, 1)
 	sem := make(chan struct{}, fetchParallel)
 	var wg sync.WaitGroup
-	for i, n := range names {
-		if !strings.HasSuffix(n, ".json.gz") {
+	for _, n := range names {
+		if !strings.HasSuffix(n, ".json.gz") || strings.HasSuffix(n, ".pack.json.gz") {
 			continue
 		}
 		a.mu.Lock()
 		j, hit := a.cache[n]
 		a.mu.Unlock()
 		if hit {
-			out[i], ok[i] = j, true
+			mu.Lock()
+			out[n] = j
+			mu.Unlock()
 			continue
 		}
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(i int, n string) {
+		go func(n string) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			j, err := a.get(ctx, n)
@@ -193,7 +264,10 @@ func (a *Archive) fetch(ctx context.Context, names []string) ([]Job, error) {
 				return
 			}
 			if err != nil {
-				errs <- err
+				select {
+				case errs <- err:
+				default:
+				}
 				return
 			}
 			a.mu.Lock()
@@ -202,21 +276,18 @@ func (a *Archive) fetch(ctx context.Context, names []string) ([]Job, error) {
 			}
 			a.cache[n] = j
 			a.mu.Unlock()
-			out[i], ok[i] = j, true
-		}(i, n)
+			mu.Lock()
+			out[n] = j
+			mu.Unlock()
+		}(n)
 	}
 	wg.Wait()
-	close(errs)
-	if err := <-errs; err != nil {
+	select {
+	case err := <-errs:
 		return nil, err
+	default:
 	}
-	var jobs []Job
-	for i := range out {
-		if ok[i] {
-			jobs = append(jobs, out[i])
-		}
-	}
-	return jobs, nil
+	return out, nil
 }
 
 func (a *Archive) get(ctx context.Context, name string) (Job, error) {

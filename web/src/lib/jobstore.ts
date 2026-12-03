@@ -269,6 +269,11 @@ export function createSampleStore(): JobsApi {
       sweepStart = now;
       return delay({ started: true }, 500);
     },
+    async watchSearch(b) {
+      need();
+      if (!b.text.trim()) throw new ApiRequestError(400, "invalid", "Type what to watch for first.");
+      return delay({ id: `sub-${hex(8)}` });
+    },
     async watchCompany(id) {
       need();
       watched.add(id);

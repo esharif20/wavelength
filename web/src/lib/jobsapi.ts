@@ -23,8 +23,10 @@ export interface JobsApi {
   search(b: SearchRequest): Promise<SearchResult>;
   /** JR-20: owner-only ingest tick, at most one per 5 minutes. */
   checkNow(): Promise<CheckNow>;
-  /** Not in the contract yet (asked of the Lead): add a company to the ones ingest polls for me. */
+  /** JR-29: add a company to the ones ingest polls for me. */
   watchCompany(companyId: string): Promise<void>;
+  /** "Watch this": the search becomes a Subscription (POST /subscriptions), so matching jobs reach me. */
+  watchSearch(b: { text: string; weights?: Record<string, number>; threshold?: number }): Promise<{ id: string }>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
 }
@@ -48,6 +50,7 @@ export function createJobsApi(call: Call): JobsApi {
     search: (b) => call("POST", "/search", b),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
+    watchSearch: (b) => call("POST", "/subscriptions", b),
     market: (scope) => call("GET", `/market?scope=${enc(scope)}`),
   };
 }

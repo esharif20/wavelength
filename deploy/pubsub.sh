@@ -19,7 +19,7 @@ push() { # name topic service path audience [dlq] [ack-deadline-s]
     return
   fi
   local args=(--push-endpoint "${base}${path}" --push-auth-service-account "$PUSH_SA"
-    --push-auth-token-audience "$aud" --ack-deadline "$ack" --min-retry-delay 1s --max-retry-delay 30s)
+    --push-auth-token-audience "$aud" --ack-deadline "$ack" --min-retry-delay "${MIN_RETRY:-1s}" --max-retry-delay "${MAX_RETRY:-30s}")
   [ -n "$dlq" ] && args+=(--dead-letter-topic "$dlq" --max-delivery-attempts 5)
   log "subscription ${name}: ${topic} -> ${base}${path}"
   if g pubsub subscriptions describe "$name" >/dev/null 2>&1; then
@@ -49,7 +49,10 @@ push api-job-vectors events.embedded api /push/job-vectors "$API_PUSH_AUDIENCE"
 # count / rate_per_s seconds, so it needs the longest ack deadline (600 s).
 push ingest-lab lab.runs ingest /push/lab-run "$(url ingest)" "" 600
 # A tailoring makes several Gemini calls per bullet, so give it 300 s.
-push tailor-push tailor.requests tailor /push/tailor "$(url tailor)" tailor.dlq 300
+# tailor holds a 300 s lease per run and answers 503 to a duplicate, so
+# retries back off from 30 s: quick ones would use up the 5 attempts and
+# send a live run to the DLQ.
+MIN_RETRY=30s MAX_RETRY=600s push tailor-push tailor.requests tailor /push/tailor "$(url tailor)" tailor.dlq 300
 
 for dlq in matches tailor; do
   g pubsub subscriptions describe "${dlq}-dlq-pull" >/dev/null 2>&1 ||

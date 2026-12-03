@@ -1,0 +1,88 @@
+// GET /cover/{event_id}/stream (JR-24, lane profile) as the CoverWriter's source (JR-25, lane ui2).
+// SSE frames: chunk {text, para} · check {para, sentences[{text, supported, unsupported[]}]} · done · error.
+// A dial change aborts the fetch and reopens with from = the text already shown.
+import { ApiRequestError, type OpenStream } from "./api";
+import { sentences, type CoverEvent, type Dials } from "./cover";
+
+export interface CoverFrame { event: string; data: unknown }
+
+/** Splits an SSE byte stream into frames ("event:" and "data:" lines, a blank line ends a frame). */
+export async function* sseFrames(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<CoverFrame> {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  try {
+    for (;;) {
+      if (signal?.aborted) return;
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let cut;
+      while ((cut = buf.search(/\r?\n\r?\n/)) >= 0) {
+        const raw = buf.slice(0, cut);
+        buf = buf.slice(buf.slice(cut).match(/^\r?\n\r?\n/)![0].length + cut);
+        let event = "message";
+        const data: string[] = [];
+        for (const line of raw.split(/\r?\n/)) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+        }
+        if (!data.length) continue;
+        const text = data.join("\n");
+        let parsed: unknown = text;
+        try { parsed = JSON.parse(text); } catch { /* plain text data */ }
+        yield { event, data: parsed };
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** JR-24 frames as CoverWriter events. `shown` is the text kept from before (the `from` sent). */
+export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""): AsyncGenerator<CoverEvent> {
+  let text = shown;
+  let para = shown ? shown.split(/\n{2,}/).length - 1 : 0;
+  for await (const f of frames) {
+    const d = (f.data ?? {}) as Record<string, unknown>;
+    const kind = f.event !== "message" ? f.event : String(d.type ?? "");
+    if (kind === "chunk") {
+      const p = Number(d.para ?? para);
+      let t = String(d.text ?? "");
+      // A new paragraph starts on a blank line, so the note keeps its paragraphs.
+      if (p > para && text.trim()) t = "\n\n" + t.replace(/^\s+/, "");
+      para = Math.max(para, p);
+      text += t;
+      yield { type: "token", text: t };
+    } else if (kind === "check") {
+      // Sentence numbers in the check are within its paragraph; the writer counts across the note.
+      const paras = text.split(/\n{2,}/);
+      const before = paras.slice(0, Number(d.para ?? 0)).reduce((n, x) => n + sentences(x).length, 0);
+      const list = Array.isArray(d.sentences) ? (d.sentences as { supported?: boolean; unsupported?: string[] }[]) : [];
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const miss = s.unsupported ?? [];
+        yield s.supported === false || miss.length
+          ? { type: "claim", sentence: before + i, ok: false, reason: miss.length ? `Not in your CV or the job ad: ${miss.join(", ")}` : undefined }
+          : { type: "claim", sentence: before + i, ok: true };
+      }
+    } else if (kind === "done") {
+      yield { type: "done" };
+      return;
+    } else if (kind === "error") {
+      throw new ApiRequestError(0, (d.code as "invalid") ?? "invalid", String(d.message ?? "The writer stopped."));
+    }
+  }
+}
+
+/**
+ * One writing pass: opens the stream from `fromSentence` (the shown sentences become `from`), and tells
+ * the writer to drop anything after them first. Aborting `signal` closes the fetch.
+ */
+export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncGenerator<CoverEvent> {
+  const kept = sentences(shownText).slice(0, fromSentence).join("");
+  if (fromSentence > 0 || shownText) yield { type: "cancel", from: fromSentence };
+  const q = new URLSearchParams({ warmth: dials.warmth.toFixed(2), technical: dials.technical.toFixed(2), length: dials.length.toFixed(2), ...(kept ? { from: kept } : {}) });
+  const body = await open(`/cover/${encodeURIComponent(eventId)}/stream?${q}`, signal);
+  yield* coverEvents(sseFrames(body, signal), kept);
+}

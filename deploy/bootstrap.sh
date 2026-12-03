@@ -86,10 +86,20 @@ topic_pub tailor.requests "$(sa api)"
 topic_pub events.raw "$(sa api)"
 project_role "$(sa api)" roles/cloudscheduler.jobRunner
 # tailor reads the profile and job, writes tailorings, reads the user's
-# cv.tex and calls Gemini on Vertex AI (no API keys).
+# private CV objects and archived jobs, and calls Gemini on Vertex AI (no
+# API keys). Its bucket read is limited to those prefixes; the earlier
+# whole-bucket grant is removed on re-runs.
 project_role "$(sa tailor)" roles/datastore.user
 project_role "$(sa tailor)" roles/aiplatform.user
-bucket_role "$(sa tailor)" roles/storage.objectViewer
+g storage buckets remove-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$(sa tailor)" \
+  --role roles/storage.objectViewer >/dev/null 2>&1 || true
+objs="projects/_/buckets/${BUCKET}/objects"
+g storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:$(sa tailor)" \
+  --role roles/storage.objectViewer \
+  --condition "title=tailor-reads,expression=resource.name.startsWith('${objs}/private/') || resource.name.startsWith('${objs}/archive/jobs/')" >/dev/null
+# api signs URLs for private objects with its own identity (signBlob).
+g iam service-accounts add-iam-policy-binding "$(sa api)" --member "serviceAccount:$(sa api)" \
+  --role roles/iam.serviceAccountTokenCreator >/dev/null
 # latex compiles untrusted TeX: its identity gets no roles at all, and
 # scheduler only signs the OIDC token for POST /tick (invoker on ingest,
 # granted in deploy/scheduler.sh).
