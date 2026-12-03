@@ -1,0 +1,77 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
+import { useJobs } from "./JobRadar";
+
+type Status = { text: string; on: boolean | null };
+
+/**
+ * JR-62: everything that feeds or reads from Wavelength in one place, each with a live status and one button to set up.
+ * No new auth: every row uses a token or link the app already makes. Statuses come from what the api already returns:
+ * LinkedIn alerts from the inbox's "from LinkedIn" list, the Docs template from the cover kit. The calendar feed has no
+ * status call, so it says so until a link is made here.
+ */
+export function Connections({ calendar }: { calendar: ReactNode }) {
+  const { api } = useJobs();
+  const [open, setOpen] = useState<"linkedin" | "calendar" | "docs" | null>(null);
+  const [received, setReceived] = useState<number | null>(null);
+  const [doc, setDoc] = useState<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    api.inbox().then((i) => { if (!off) setReceived(((i as { from_linkedin?: { items?: unknown[] } }).from_linkedin?.items ?? []).length); }, () => { if (!off) setReceived(0); });
+    api.coverKit().then((k) => { if (!off) setDoc(k.doc_template ?? ""); }, () => { if (!off) setDoc(""); });
+    return () => { off = true; };
+  }, [api]);
+  const rows: { id: "linkedin" | "calendar" | "docs"; name: string; what: string; status: Status; button: string }[] = [
+    { id: "linkedin", name: "LinkedIn alerts", what: "A small Gmail script forwards your LinkedIn job alerts here.",
+      status: received === null ? { text: "checking…", on: null } : received > 0 ? { text: `active: ${received} ${received === 1 ? "job" : "jobs"} received`, on: true } : { text: "nothing received yet", on: false }, button: "Set up the Gmail script" },
+    { id: "calendar", name: "Calendar feed", what: "Closing dates and interviews in your calendar app.",
+      status: { text: "set up from here; the api does not report whether a link is in use", on: null }, button: "Set up the calendar link" },
+    { id: "docs", name: "Docs template", what: "A Google Doc your cover letters are filled into.",
+      status: doc === null ? { text: "checking…", on: null } : doc ? { text: "active", on: true } : { text: "not set", on: false }, button: "Set the template" },
+  ];
+  return (
+    <section aria-label="Connections" className="flex flex-col gap-3">
+      <span className="t-label">Connections</span>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {rows.map((r) => (
+          <li key={r.id} className="flex flex-col gap-1 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="t-body font-semibold">{r.name}</span>
+              <span className={`t-meta ${r.status.on ? "text-match-text" : ""}`} role="status">{r.status.text}</span>
+            </div>
+            <p className="t-meta m-0">{r.what}</p>
+            <button type="button" className="btn ghost t-tab self-start" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.button}</button>
+            {open === r.id && r.id === "linkedin" && <LinkedInAlerts />}
+            {open === r.id && r.id === "calendar" && calendar}
+            {open === r.id && r.id === "docs" && <DocTemplate current={doc ?? ""} onSaved={setDoc} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function DocTemplate({ current, onSaved }: { current: string; onSaved(id: string): void }) {
+  const { api } = useJobs();
+  const [v, setV] = useState(current);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async () => {
+    try {
+      const kit = await api.coverKit();
+      const m = v.match(/\/d\/([\w-]+)/);
+      const id = (m ? m[1] : v).trim();
+      await api.setCoverKit({ ...kit, doc_template: id });
+      onSaved(id); setMsg({ ok: true, text: id ? "Saved." : "Template removed." });
+    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Not saved." }); }
+  };
+  return (
+    <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <label htmlFor="doc-template" className="t-meta">Paste the link to your Google Doc (or its id)</label>
+      <div className="flex gap-2">
+        <input id="doc-template" className="field t-data min-w-0 flex-1" value={v} onChange={(e) => setV(e.target.value)} placeholder="https://docs.google.com/document/d/…" />
+        <button type="submit" className="btn t-tab">Save</button>
+      </div>
+      <p className={`t-meta m-0 ${msg && !msg.ok ? "text-fault" : ""}`} role="status">{msg?.text}</p>
+    </form>
+  );
+}

@@ -594,7 +594,7 @@ describe("Notify me (JR-32b)", () => {
 describe("Calendar feed (JR-27)", () => {
   it("makes a private https and webcal link, rotates it, and turns it off", async () => {
     await at("#/profile");
-    await openMore();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Set up the calendar link" }));
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Make a calendar link" }));
     const input = await screen.findByLabelText("Calendar link");
