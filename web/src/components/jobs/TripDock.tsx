@@ -2,10 +2,12 @@ import { StatusStrip } from "../stream";
 import { useEffect, useRef, useState } from "react";
 import { logOf, tripOf, type LogLine } from "../../lib/joblog";
 import type { Activity, InboxItem, Profile } from "../../lib/jobtypes";
+import { RouteDock } from "./RouteDock";
 import { hopCounts, hopOf, HOPS, indexVersion, sweepText, type Hop } from "./idle";
 import type { Load } from "../../lib/jobs";
 import { useReducedMotionPref } from "../../lib/theme";
 import { Play } from "../shell/Icons";
+import { Segment } from "../bits";
 import { Panel, SampleNote } from "../shell/Panel";
 
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -13,6 +15,7 @@ const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour
 /** Bottom dock: this job's trip through the pipeline, and the Radar's event log beside it. */
 export function TripDock({ it, activity, sample, ready, profile }: { it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready: number; profile?: Profile | null }) {
   const [now, setNow] = useState(Date.now());
+  const [view, setView] = useState<"route" | "boxes">("route");
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   const act = activity.state === "ready" ? activity.data : null;
   const h = it?.hops;
@@ -21,7 +24,10 @@ export function TripDock({ it, activity, sample, ready, profile }: { it: InboxIt
   const idx = indexVersion(it, profile ?? null, act);
   return (
     <Panel area="a-dock" title="Trip and event log" titleId="trip-title" headClass="dock-head"
-      actions={sample ? <SampleNote>Sample timings</SampleNote> : undefined}>
+      actions={<>
+        {sample && <SampleNote>Sample timings</SampleNote>}
+        {it && <Segment label="Trip view" value={view} onChange={(v) => setView(v as "route" | "boxes")} items={[{ value: "route", label: "Route" }, { value: "boxes", label: "Boxes" }]} />}
+      </>}>
       <div className="border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
         <StatusStrip label="Pipeline readings" readings={[
           { name: "index", label: "index", title: "Index version this match used", value: idx ? `v${idx}` : undefined },
@@ -32,7 +38,7 @@ export function TripDock({ it, activity, sample, ready, profile }: { it: InboxIt
         ]} />
       </div>
       <div className="tripdock min-h-0 flex-1">
-        {it ? <Trip key={it.event_id} it={it} /> : <IdleTrip activity={act} />}
+        {it ? (view === "route" ? <RouteDock key={it.event_id} it={it} /> : <Trip key={it.event_id} it={it} />) : <IdleTrip activity={act} />}
         <EventLog lines={activity.state === "ready" ? logOf(activity.data.events) : []} focus={it?.event_id}
           note={activity.state === "error" ? `Activity unavailable: ${activity.message}` : activity.state === "loading" ? "Loading activity." : undefined} />
       </div>

@@ -40,7 +40,7 @@ interface Hop {
   coldStart: boolean;
 }
 
-function hopsOf(d: Delivery, segs: Segment[]): Hop[] {
+export function hopsOf(d: Delivery, segs: Segment[]): Hop[] {
   const by = (id: string) => segs.filter((s) => s.id === id || (id === "call" && s.id.startsWith("call-")));
   const span = (ls: Segment[]) => (ls.length ? { startMs: Math.min(...ls.map((s) => s.startMs)), ms: Math.max(...ls.map((s) => s.startMs + s.durMs)) - Math.min(...ls.map((s) => s.startMs)) } : { startMs: null, ms: null });
   const calls = by("call");
@@ -60,7 +60,7 @@ function hopsOf(d: Delivery, segs: Segment[]): Hop[] {
 }
 
 /** On-screen time for one hop: long hops take longer, but nothing waits more than 1.6 s at 1x. */
-const hopDuration = (ms: number | null) => Math.min(1600, Math.max(300, 120 * Math.log2(1 + (ms ?? 0))));
+export const hopDuration = (ms: number | null) => Math.min(1600, Math.max(300, 120 * Math.log2(1 + (ms ?? 0))));
 
 export function Inspector({ deliveries, pinned, onPin }: { deliveries: Delivery[]; pinned?: string; onPin?(id: string): void }) {
   const [localPin, setLocalPin] = useState<string | null>(null);
@@ -245,7 +245,7 @@ function frameFor(nodes: string[]): [number, number, number, number] {
   return [x0, y0, w, h];
 }
 
-function Network({ d, hops, step, phase, playing, current, reduce, totalMs }: {
+export function Network({ d, hops, step, phase, playing, current, reduce, totalMs }: {
   d: Delivery; hops: Hop[]; step: number; phase: number; playing: boolean; current: number | null; reduce: boolean; totalMs: number;
 }) {
   const called = hops[3].lanes.map((l) => l.to);

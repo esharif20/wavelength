@@ -212,6 +212,9 @@ describe("Job workbench", () => {
     expect(within(logEl).getAllByText(/below bar by 0\.\d\d/).length).toBeGreaterThan(0);
     expect(within(logEl).getAllByText(/delivered:/).length).toBeGreaterThan(0);
     expect(sent("GET", "/activity")).toHaveLength(1);
+    // The dock opens on the animated route (JR-48); the boxes are one click away.
+    expect(screen.getByRole("img", { name: /^Route of / })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Boxes" }));
     expect(screen.getByRole("list", { name: /^Trip of / })).toBeInTheDocument();
   });
 
