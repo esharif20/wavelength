@@ -3,7 +3,7 @@ import { age, daysLeft, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
 import { navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
-import { Segment } from "../bits";
+import { Figure, Segment } from "../bits";
 import { Plus } from "../shell/Icons";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
@@ -13,7 +13,8 @@ import { CoverNote } from "./CoverNote";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
-import { IdleStage } from "./IdleStage";
+import { useFlip } from "../../lib/flip";
+import { FillCounts, IdleStage } from "./IdleStage";
 
 const WITHIN = { "24h": 24, "3d": 72, "7d": 168 } as const;
 type Within = keyof typeof WITHIN;
@@ -65,6 +66,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
   const current = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
   const [hover, setHover] = useState<InboxItem | null>(null);
+  // Rows slide to their new place when a dial or the window reorders the list.
+  const listRef = useRef<HTMLDivElement>(null);
+  useFlip(listRef, top.map((x) => x.event_id).join(","));
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
@@ -72,12 +76,24 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // First run: an empty inbox right after the upload. Show the fill's counts and look again every 6 s, up to 20 times.
   const empty = !!data && all.length === 0 && !anyTop;
   const fill = empty ? p?.fill_stats ?? null : null;
+  // The first fill streams: jobs that arrive after an empty inbox land one by one, each with the arrival cue,
+  // and the "picked" count ticks up with them.
+  const filling = useRef(false);
+  if (empty) filling.current = true;
+  const [landed, setLanded] = useState(0);
+  const wantMore = filling.current && !!p?.fill_stats && top.length < p.fill_stats.picked;
+  useEffect(() => {
+    if (!filling.current || landed >= top.length) return;
+    const t = window.setTimeout(() => { const it = top[landed]; if (it) sounds.jobArrived(it.score, innerWidth / 4); setLanded((n) => n + 1); }, 320);
+    return () => window.clearTimeout(t);
+  }, [landed, top]); // eslint-disable-line react-hooks/exhaustive-deps
+  const topShown = filling.current ? top.slice(0, landed) : top;
   const polls = useRef(0);
   useEffect(() => {
-    if (!empty || polls.current >= 20) return;
+    if (!(empty || wantMore) || polls.current >= 20) return;
     const t = window.setTimeout(() => { polls.current += 1; reload(); reloadProfile(); }, 6000);
     return () => window.clearTimeout(t);
-  }, [empty, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [empty, wantMore, data]); // eslint-disable-line react-hooks/exhaustive-deps
   const select = (id: string) => {
     navigate("jobs", id);
     // On a phone the details (Keep, Skip, Mark applied) sit below the list: bring them up.
@@ -88,7 +104,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   useEffect(() => {
     if (!data) return;
     const ids = new Set(data.top.map((x) => x.event_id));
-    if (known.current) for (const x of data.top) if (!isHiringSoon(x) && !known.current.has(x.event_id)) { sounds.jobArrived(x.score, innerWidth / 4); break; }
+    if (known.current && !filling.current) for (const x of data.top) if (!isHiringSoon(x) && !known.current.has(x.event_id)) { sounds.jobArrived(x.score, innerWidth / 4); break; }
     known.current = ids;
   }, [data]);
 
@@ -144,18 +160,19 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
-          {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong">{top.length}</span> picked, up to {p?.daily_cap ?? 8} a day</p>}
+          {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
+        {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}
         <p role="status" className="t-meta m-0 px-4 empty:hidden">
           {said && <>{said.text} {said.undo && <button type="button" className="linkbtn" onClick={() => { const u = said.undo!; setSaid(null); u(); }}>Undo</button>}</>}
         </p>
         {err && <p role="alert" className="t-meta m-0 px-4 text-fault">{err}</p>}
-        <div className="scroll flex-1">
+        <div className="scroll flex-1" ref={listRef}>
           {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
           {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing new {within === "24h" ? "today" : `in the last ${WITHIN_LABEL[within]}`}. Widen the window, or paste a job you found.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
-            {top.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
+            {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
           </ol>
           {soon.length > 0 && (
             <ul className="m-0 list-none p-0" aria-label="Likely hiring soon">
@@ -251,7 +268,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
   const fresh = freshness(it);
   return (
-    <li className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
+    <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
       <button type="button" aria-pressed={on} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex gap-2"><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="t-meta block">{fresh}</span>}
