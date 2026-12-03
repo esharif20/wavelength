@@ -24,6 +24,11 @@ func Retag(title string, attrs map[string]string) map[string]string {
 	return verdict.Retag(title, attrs)
 }
 
+// RetagJob is verdict.RetagStated for an archived job.
+func RetagJob(j Job) map[string]string {
+	return verdict.RetagStated(j.Title, j.Attrs, j.Stated)
+}
+
 // Removed is verdict.Removed: the hard rules alone, for callers that judge
 // bare attrs (what-if). Whole-job decisions go through verdict.Judge.
 func Removed(r *store.Rules, attrs map[string]string) string { return verdict.Removed(r, attrs) }

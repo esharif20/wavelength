@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/libs/go/posting"
 
 	"context"
@@ -46,8 +47,9 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 		Requirements: c.Requirements, Responsibilities: c.Responsibilities,
 		GuardFlags: c.Flags,
 	}
-	e.RoleType = jobs.RoleType(e.Title, e.Seniority)
 	e.Stated = reqs.Tag(e.Title, c.Lines)
+	// The ad's own years ask beats an entry word in the title or tag.
+	e.RoleType = jobclass.WithStatedYears(jobs.RoleType(e.Title, e.Seniority), reqs.MinYears(e.Stated))
 	if e.Salary == nil {
 		e.Salary = reqs.Pay(c.Lines)
 	}
@@ -300,7 +302,9 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 func cardFixed(prev Stored, e jobs.Event) bool {
 	return prev.PublishedAt == "" && e.PublishedAt != "" || prev.Company.Name != e.Company.Name ||
 		// Stored before the archive kept locations: one refresh carries it.
-		prev.LocVersion < locVersion && e.Location.Raw != ""
+		prev.LocVersion < locVersion && e.Location.Raw != "" ||
+		// Stored before the archive kept stated requirements: likewise.
+		prev.StatedVersion < statedVersion && len(e.Stated) > 0
 }
 
 // MinHeldCloses is the fewest closes the breaker holds: a small board
