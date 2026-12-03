@@ -1,0 +1,53 @@
+/* Live CV editor. The paper is always white (it is the PDF); everything around it follows the theme. */
+.cv-editor { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; container-type: inline-size; }
+.cv-editor-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.cv-editor-actions { display: flex; align-items: center; gap: var(--s2); }
+.cv-name { width: 16rem; max-width: 40vw; }
+.cv-editor-split {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4);
+  height: clamp(480px, calc(100dvh - 260px), 1100px);
+}
+@container (max-width: 760px) {
+  .cv-editor-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 1fr) minmax(420px, 1.2fr); height: auto; }
+}
+.cv-editor-source { min-height: 0; border: 1px solid var(--line-mid); border-radius: var(--r-struct); overflow: hidden; background: var(--panel); }
+.cv-editor-source:focus-within { border-color: var(--active); }
+.tex-editor { height: 100%; }
+
+.cv-paper { min-height: 0; overflow: auto; padding: var(--s4); background: var(--stage); border-radius: var(--r-struct); overscroll-behavior: contain; }
+.cv-paper-stack { position: relative; }
+.cv-layer[data-front] { position: relative; }
+/* The back layer draws off screen-time: laid out (so canvases get their size) but never painted. */
+.cv-layer:not([data-front]) { position: absolute; inset: 0 0 auto 0; visibility: hidden; pointer-events: none; }
+.cv-pages canvas {
+  display: block; width: 100%; max-width: 816px; height: auto; margin: 0 auto var(--s4); background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 12px 32px -12px rgb(0 20 80 / .35);
+}
+:root[data-theme="dark"] .cv-pages canvas { box-shadow: 0 1px 2px rgb(0 0 0 / .5), 0 16px 40px -12px rgb(0 0 0 / .7); }
+
+.cv-status { min-height: var(--lh-meta); }
+.cv-dot { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0 .35em; }
+.cv-dot::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-dot); align-self: center; flex: none; background: var(--ink-faint); }
+.cv-dot.is-ok::before { background: var(--match); }
+.cv-dot.is-busy::before { background: var(--route); animation: cv-pulse 1s ease-in-out infinite alternate; }
+.cv-dot.is-error { color: var(--fault-text); }
+.cv-dot.is-error::before { background: var(--fault); }
+@keyframes cv-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cv-dot.is-busy::before { animation: none; } }
+.cv-line { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cv-line:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.cv-viewing { padding: var(--s2) var(--s3); background: var(--tint); border: 1px solid var(--line-mid); border-radius: var(--r-struct); color: var(--ink-strong); }
+
+.cv-versions { border-top: var(--rule); padding-top: var(--s2); }
+.cv-versions-head { display: flex; align-items: baseline; gap: var(--s3); width: 100%; padding: var(--s1) 0; background: none; border: 0; color: var(--ink); cursor: pointer; text-align: left; }
+.cv-versions-head:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.cv-versions-list { list-style: none; margin: var(--s2) 0 0; padding: 0; max-height: 280px; overflow: auto; }
+.cv-versions-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 4.5rem auto; align-items: center; gap: var(--s3);
+  min-height: var(--row); padding: 0 var(--s2); border-bottom: var(--rule);
+}
+.cv-versions-list li.is-viewing { background: var(--select); }
+.cv-v-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-strong); }
+.cv-v-active { font: 600 var(--fs-label)/var(--lh-label) var(--font-cond); color: var(--match-text); }
+.cv-v-actions { display: flex; gap: var(--s1); }
+.cv-v-actions .btn { height: 30px; }
