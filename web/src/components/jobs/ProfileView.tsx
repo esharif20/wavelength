@@ -24,6 +24,7 @@ export function ProfileView() {
     <div className="bench no-dock jobs">
       <Panel area="a-list" title="Your CV" titleId="cv-title">
         <SampleLine />
+        <p className="t-meta m-0 px-4 pt-3" data-testid="profile-help">Your CV is what every job is scored against. It is read in your browser, and you can replace or delete it any time.</p>
         <div className="scroll flex flex-1 flex-col gap-5 p-4">
           {p && <LoopsPanel />}
           <Steps p={p} />
@@ -48,7 +49,7 @@ export function ProfileView() {
         </div>
       </section>
       <Panel area="a-details" title="Aim" titleId="aim-title">
-        {p ? <div className="scroll min-h-0 flex-1"><Aim p={p} /><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
+        {p ? <div className="scroll min-h-0 flex-1"><p className="t-meta m-0 px-4 pt-3">What you want to work on. It tilts which jobs rise to the top.</p><Aim p={p} /><More label="More: taste"><Taste /></More></div> : <p className="t-meta m-0 p-4">Upload a CV first. Then set the role you are aiming for and how far to stretch toward it.</p>}
       </Panel>
     </div>
   );

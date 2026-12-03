@@ -3,7 +3,7 @@ import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type Rules, type SkipReason } from "../../lib/jobtypes";
 import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
-import { Figure, Segment } from "../bits";
+import { Figure, Segment, Working } from "../bits";
 import { Plus } from "../shell/Icons";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
@@ -20,6 +20,8 @@ import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import { RoleChips } from "./RoleChips";
+import { JobsTour } from "./JobsTour";
+import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
 const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
@@ -144,8 +146,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     known.current = ids;
   }, [data]);
 
-  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new" | "applied", reason?: SkipReason) => {
-    if (!data) return;
+  const act = async (it: InboxItem, state: "shortlist" | "skipped" | "new" | "applied", reason?: SkipReason): Promise<boolean> => {
+    if (!data) return false;
     setBusy(it.event_id); setErr(null);
     try {
       const a = await api.setApplication(it.event_id, { state, ...(reason ? { skip_reason: reason } : {}) });
@@ -165,8 +167,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         setSaid({ text: `Kept ${it.event.title}. Tailored bullets are being written for it.` });
         if (current?.event_id === it.event_id) setTab("tailor");
       }
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : "That didn't save.");
+      return false;
     } finally { setBusy(null); }
   };
   const unwatch = async (it: InboxItem) => {
@@ -180,6 +184,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       setSaid({ text: `Stopped watching ${co.name}.` });
     } catch (e) { setErr(e instanceof Error ? e.message : "That didn't save."); }
     finally { setBusy(null); }
+  };
+  // JR-64: Tailor CV and Cover note are never disabled. On a job that isn't kept yet, the click keeps it and opens the
+  // tab, which shows the loader until the application exists.
+  const [keeping, setKeeping] = useState(false);
+  const openTab = (t: "fit" | "tailor" | "cover" | "dials") => {
+    chose.current = true;
+    setTab(t);
+    if ((t === "tailor" || t === "cover") && current && !canTailor && !keeping) {
+      setKeeping(true);
+      void act(current, "shortlist").then((ok) => { if (ok) setTab(t); }).finally(() => setKeeping(false));
+    }
   };
   const patchProfile = async (b: { weights?: Weights; stretch?: number; rules?: Rules }) => {
     try { const r = await api.patchProfile(b); setProfile(r.profile); reload(); reloadActivity(); }
@@ -203,6 +218,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <Panel area="a-list" title="Today" titleId="today-title"
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
+        <p className="t-meta m-0 px-4 pt-3" data-testid="today-help">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</p>
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
@@ -219,7 +235,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="scroll flex-1" ref={listRef}>
           {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
-          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing posted in the last {WITHIN_LABEL[within]}. Widen the window, or add a job you found.</p>}
+          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing fits your rules from the last {WITHIN_LABEL[within]}. Pick a longer window above, loosen the role types, or <a href={href("capture")}>add a job you found</a>.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
             {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
           </ol>
@@ -259,21 +275,28 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <section aria-label="Job stage" className="panel a-stage relative overflow-hidden">
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
-          <FirstRun canTailor={canTailor} onOpen={(t) => { chose.current = true; if (t === "dials" || canTailor) setTab(t); else if (current) void act(current, "shortlist").then(() => setTab(t)); }} />
+          <FirstRun canTailor={canTailor} onOpen={(t) => openTab(t)} />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => { chose.current = true; setTab(t); }}
-              tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV", disabled: !canTailor }, { id: "cover", label: "Cover note", disabled: !canTailor }]} />
+            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => openTab(t)}
+              tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV" }, { id: "cover", label: "Cover note" }]} />
             {current && (
               <p className="t-meta m-0 min-w-0 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
-                {" "}· {current.event.company?.name}{!canTailor && " · keep it to tailor your CV"}
+                {" "}· {current.event.company?.name}
               </p>
             )}
           </div>
           <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
           <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+            {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
+              <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
+                {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />
+                  : <><p className="t-body m-0 text-fault">{err ?? "This job isn't kept yet."}</p><button type="button" className="btn t-tab" onClick={() => openTab(tab)}>Keep and tailor</button></>}
+              </div>
+            ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
-            {!current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+            {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -285,6 +308,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
         onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} />
+
+      <JobsTour ready={!!data && !!p} />
 
       <TripDock latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
@@ -333,12 +358,15 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   return (
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
       <button type="button" aria-pressed={on} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
-        <span className="t-meta flex gap-2"><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
+        <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
         {fresh && <span className="t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
+          <MatchBadge score={it.score} bar={it.threshold} />
+          <RoleBadge title={it.event.title} seniority={it.event.seniority} />
+          <SourceMark source={it.event.source} compact />
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}
           {it.replayed && <span className="pill below t-label" title="Delivered by the 7-day replay after your first CV upload">Replayed</span>}

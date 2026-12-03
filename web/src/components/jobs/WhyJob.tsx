@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
+import { matchLabel, reasons } from "../../lib/scorewords";
 import { phraseConcepts } from "../../lib/live";
 import { Check, Close, External } from "../shell/Icons";
 import { Panel } from "../shell/Panel";
@@ -23,6 +24,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const [stretch, setStretch] = useState(profile?.stretch ?? 0);
   const [skipping, setSkipping] = useState(false);
   const [fine, setFine] = useState(false);
+  const [maths, setMaths] = useState(false);
   useEffect(() => { if (profile) { setW(profile.weights); setStretch(profile.stretch); } }, [profile]);
   useEffect(() => setSkipping(false), [it?.event_id]);
 
@@ -48,9 +50,13 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
       <div className="scroll flex flex-1 flex-col gap-4 p-4">
         {it ? (
           <div key={it.event_id} className="swap-in flex flex-col gap-3">
-            <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
-              <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
+            <p className="m-0 flex items-baseline gap-2" data-testid="match-label">
+              <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
+              <span className="t-meta">{it.score >= it.threshold ? "match for you" : "for your bar"}</span>
             </p>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
+              {reasons(it.contributions, own).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+            </ul>
             {matched && (
               <div className="flex flex-col gap-1">
                 <p className="t-meta m-0">Matches your interest: <strong>{matched}</strong></p>
@@ -61,18 +67,26 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                 )}
               </div>
             )}
+            <button type="button" className="linkbtn t-meta self-start" aria-expanded={maths} onClick={() => setMaths((v) => !v)}>{maths ? "Hide the maths" : "Show the maths"}</button>
+            {maths && (
+              <div className="flex flex-col gap-3">
+                <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
+                  <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
+                </p>
             <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
-            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
-              {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
-                <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
-                  <span className="t-body">{partName(k)}</span>
-                  <span className="t-data">{v >= 0 ? "+" : "−"}{Math.abs(v).toFixed(3)}</span>
-                  <span className="col-span-2 mt-1 block h-[4px] bg-tint" aria-hidden="true">
-                    <span className="block h-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: BASE.includes(k) ? "var(--primary)" : v >= 0 ? "var(--active)" : "var(--ink-faint)" }} />
-                  </span>
-                </li>
-              ))}
-            </ul>
+                <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
+                  {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
+                    <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
+                      <span className="t-body">{partName(k)}</span>
+                      <span className="t-data">{v >= 0 ? "+" : "−"}{Math.abs(v).toFixed(3)}</span>
+                      <span className="col-span-2 mt-1 block h-[4px] bg-tint" aria-hidden="true">
+                        <span className="block h-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: BASE.includes(k) ? "var(--primary)" : v >= 0 ? "var(--active)" : "var(--ink-faint)" }} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
