@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /calendar/token", s.dropCalendarToken)
 	m.HandleFunc("GET /calendar/{file}", s.calendarFeed)
 	m.HandleFunc("GET /cover/{event_id}/stream", s.coverStream)
+	m.HandleFunc("POST /cover/{event_id}/stream", s.coverStream)
 	m.HandleFunc("POST /cover/{event_id}/check", s.coverCheck)
 	m.HandleFunc("GET /profile/cover", s.getCoverKit)
 	m.HandleFunc("PUT /profile/cover", s.putCoverKit)

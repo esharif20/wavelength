@@ -1,7 +1,7 @@
 // GET /cover/{event_id}/stream (JR-24, lane profile) as the CoverWriter's source (JR-25, lane ui2).
 // SSE frames: chunk {text, para} · draws {para, start, sentences[{text, bullet_id, bullet, score}]} ·
 // check {para, sentences[{text, supported, unsupported[]}]} · done · error.
-// A dial change aborts the fetch and reopens with from = the text already shown.
+// A dial change aborts the fetch and reopens with from = the text already shown, sent in a POST body.
 import { ApiRequestError, type OpenStream } from "./api";
 import { sentences, type CoverEvent, type Dials } from "./cover";
 
@@ -89,7 +89,9 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
 export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncGenerator<CoverEvent> {
   const kept = sentences(shownText).slice(0, fromSentence).join("");
   if (fromSentence > 0 || shownText) yield { type: "cancel", from: fromSentence };
-  const q = new URLSearchParams({ warmth: dials.warmth.toFixed(2), technical: dials.technical.toFixed(2), length: dials.length.toFixed(2), ...(kept ? { from: kept } : {}) });
-  const body = await open(`/cover/${encodeURIComponent(eventId)}/stream?${q}`, signal);
+  // POST: the kept text is the owner's letter, and URLs end up in request logs (e2e-live #9).
+  const round = (v: number) => Math.round(v * 100) / 100;
+  const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
+    { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}) });
   yield* coverEvents(sseFrames(body, signal), kept);
 }
