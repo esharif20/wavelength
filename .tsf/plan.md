@@ -316,7 +316,7 @@ Priority: the api latency item moves up (the fill runs on the same single api in
 JR-53 (lane baselines, after JR-48) Spaceship everywhere something is steered or arrives (owner: "more Space IDE"): every steerable surface follows one pattern: spider + instant in-browser re-rank + rows that move to their new place (FLIP motion, reduced-motion respected) + the existing sounds. Applies to: the inbox (own spokes, JR-49), Search results, the first fill (jobs land one by one with the arrival cue and the counts ticking: open -> passed rules -> above bar -> picked), Tailor (JR-47 requirement spider: only changed words animate), cover letter (JR-52 spider rewrites the instruction block / reopens the stream on release), and the status strip on every page. No model call on drag anywhere.
 
 ## 2026-12-03 one-hour push: lanes split (owner goal: everything polished, working, fast, responsive)
-lane jobs: deploys + api latency (pack-jobs off the api; /market and /activity fast) + JR-49 own spokes (index row change, also carries JR-51's role_types field).
+lane jobs: deploys + api latency (done). JR-49 api moved to lane recency 2026-12-03.
 lane recency: JR-44 then JR-51 (owns services/api/internal/search/**, the inbox/fill filter code in core, libs/go/jobclass, web search + inbox filter chips). JR-51 role_types on the index row: coordinate with lane jobs (JR-49) by message; lane jobs makes the row change.
 lane alerts: JR-37, JR-38a, JR-39 (owns services/api/internal/emailingest/**, delivery's alert path, baseline_sightings writes, ingest discovery under services/ingest/internal/discover/**).
 lane capture: JR-45 (merges JR-36), JR-43, JR-52 (api fields + its UI: web/src/components/cover/** handoff/paste-back/Docs, web capture route, bookmarklet).
