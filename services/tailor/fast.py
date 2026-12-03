@@ -179,6 +179,14 @@ class Gate:
         log.warning("cover fast rate-limited (%s), %d since start", why, self.rate_limited)
         raise Fallback("rate_limited")
 
+    def spare(self) -> int:
+        """Calls left in this minute's window (the scrubber asks only with some to spare)."""
+        t = time.monotonic()
+        with self._lock:
+            while self._window and t - self._window[0] >= 60:
+                self._window.popleft()
+            return self.rpm - len(self._window)
+
     def _take_minute(self):
         t = time.monotonic()
         with self._lock:

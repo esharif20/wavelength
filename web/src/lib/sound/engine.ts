@@ -7,6 +7,7 @@
  * and disconnects them when they end, so sound costs the main thread microseconds per event.
  */
 
+import { pageScroll } from "../spaceship/boxes";
 const MASTER_VOLUME = 0.7
 /** Beyond this many sounding voices new ones are dropped, so a burst of events cannot pile up work. */
 const MAX_VOICES = 48
@@ -112,7 +113,8 @@ export function cue(name: string) {
 
 /** Page x mapped to stereo position. */
 export function panAt(pageX: number) {
-  return innerWidth ? ((pageX - scrollX) / innerWidth) * 2 - 1 : 0
+  // The kept scroll offset: reading window.scrollX here, on every word tick, flushed layout.
+  return innerWidth ? ((pageX - pageScroll().x) / innerWidth) * 2 - 1 : 0
 }
 
 export function play(voices: Voice[]): Sound {

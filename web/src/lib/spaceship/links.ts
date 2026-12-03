@@ -1,13 +1,14 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/links.ts), MIT License,
 // Copyright (c) 2026 Sun. See web/NOTICE. Unchanged but for import paths.
 import type { Point } from "./point"
+import { pageScroll } from "./boxes"
 
 type Circle = { center: Point; radius: number }
 type Segment = [Point, Point]
 
 export function circleOf(element: Element): Circle {
   const { x, y, width, height } = element.getBoundingClientRect()
-  return { center: { x: x + scrollX + width / 2, y: y + scrollY + height / 2 }, radius: width / 2 }
+  return { center: { x: x + pageScroll().x + width / 2, y: y + pageScroll().y + height / 2 }, radius: width / 2 }
 }
 
 /** SVG path data drawing each segment; skips missing ones. */

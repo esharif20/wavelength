@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Sun. See web/NOTICE. Unchanged but for import paths.
 import type { Point } from "./point"
 import { SWING_RADIANS } from "./futurehud"
+import { pageScroll } from "./boxes"
 
 const AXIS_STEP_RADIANS = Math.PI / 12
 const SAMPLE_STEP_RADIANS = Math.PI / 18
@@ -13,7 +14,7 @@ type Viewport = { left: number; top: number; right: number; bottom: number }
 
 /** The page coordinates currently on screen. */
 export function visibleViewport(): Viewport {
-  return { left: scrollX, top: scrollY, right: scrollX + document.documentElement.clientWidth, bottom: scrollY + innerHeight }
+  return { left: pageScroll().x, top: pageScroll().y, right: pageScroll().x + document.documentElement.clientWidth, bottom: pageScroll().y + innerHeight }
 }
 
 /**

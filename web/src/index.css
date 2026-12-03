@@ -873,6 +873,19 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
 .sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
 .sp-boxes > i[hidden] { display: none; }
+/* The variant scrubber: under the knob, a slot strip and the chosen ending diffed against the current one. */
+.sp-scrub { position: absolute; left: 0; top: 0; z-index: 3; width: min(46ch, 70vw); padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: none; will-change: transform; }
+.sp-scrub[hidden] { display: none; }
+.sp-scrub p { margin: 0; }
+.sp-scrub-slots { display: flex; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; }
+.sp-scrub-slots li { min-width: 3ch; padding: 0 4px; border: var(--hair) solid var(--ink-5); text-align: center; font-variant-numeric: tabular-nums; }
+.sp-scrub-slots li[aria-current] { border-color: var(--hot); color: var(--ink-1); }
+.sp-scrub-slots li[data-unbacked] { text-decoration: underline dashed #e5484d; }
+.sp-scrub-diff { color: var(--ink-1); font-size: var(--text-size); line-height: var(--line); }
+.sp-scrub-diff del { color: #e5484d; text-decoration: line-through; }
+.sp-scrub-diff ins { color: #2ea043; text-decoration: underline; }
+.sp-scrub-check { margin-top: 4px !important; }
+.sp-scrub-check.is-unbacked { color: #e5484d; }
 .sp-facts { display: flex; flex-direction: column; gap: 6px; padding: 0 16px; }
 .sp-source { display: inline-block; margin-left: 4px; padding: 0 6px; border: var(--hair, 1px) solid var(--ink-4); border-radius: 999px; font: 11px/18px var(--font-data); color: var(--ink-2); text-decoration: none; vertical-align: baseline; }
 .sp-source:hover, .sp-source:focus-visible { border-color: var(--active); color: var(--active); }

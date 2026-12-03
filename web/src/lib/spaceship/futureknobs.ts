@@ -10,6 +10,7 @@ import { axisFor, visibleViewport } from "./fanaxis"
 import { GRADUATIONS, hudNodesOf, NUMBERED_EVERY, RULER_STEPS, STRENGTH_RANGE_PX, SWING_RADIANS, type ReadoutPart } from "./futurehud"
 import { linkBetween, pathOf } from "./links"
 import { sounds, type DragBed } from "./sounds"
+import { pageScroll } from "./boxes"
 
 const PENDING_VALUE = "…"
 /** Distances beyond touching the main knob: nearer than the dead zone no dimension is a candidate; at the gate the candidate is chosen. */
@@ -86,7 +87,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   return {
     spawn, addTuned, clear, count: () => knobs.length, controls, layout, dispose: () => knobs.forEach(dispose),
     /** Each knob's viewport box, from where it was put (no layout read). */
-    rects: () => knobs.map(({ point, size }) => new DOMRect(point.x - scrollX - size / 2, point.y - scrollY - size / 2, size, size)),
+    rects: () => knobs.map(({ point, size }) => new DOMRect(point.x - pageScroll().x - size / 2, point.y - pageScroll().y - size / 2, size, size)),
   }
 
   /** Adds a knob at `point` and hands it the pressed pointer, so it follows the pointer until release drops it. */
