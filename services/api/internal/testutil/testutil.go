@@ -4,7 +4,7 @@ package testutil
 
 import (
 	"context"
-	"github.com/esharif20/wavelength/services/api/internal/jobtext"
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"hash/fnv"
 	"io"
 	"math"
@@ -321,9 +321,9 @@ func (f *CoverFake) CoverStream(_ context.Context, req tailor.CoverRequest) (io.
 
 // repoSkills loads the repo's radars/skills/tech.json, found from this
 // file's path so every package's tests get it.
-func repoSkills() *jobtext.Taxonomy {
+func repoSkills() *skills.Taxonomy {
 	_, file, _, _ := runtime.Caller(0)
-	t, err := jobtext.Load(filepath.Join(filepath.Dir(file), "../../../../radars/skills/tech.json"))
+	t, err := skills.Load(filepath.Join(filepath.Dir(file), "../../../../radars/skills/tech.json"))
 	if err != nil {
 		panic(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
-	"github.com/esharif20/wavelength/services/api/internal/jobtext"
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/api/internal/notify"
 	"golang.org/x/oauth2/google"
 	"log/slog"
@@ -198,7 +198,7 @@ func main() {
 	idx.Drop = svc.SandboxExpired
 	// Pasted jobs get skills from the same taxonomy as ingest (QA C2). The
 	// image carries it; without it a paste still works, with no skills.
-	if tax, err := jobtext.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {
+	if tax, err := skills.Load(env("SKILLS_FILE", "/radars/skills/tech.json")); err != nil {
 		slog.Warn("skills taxonomy not loaded: pasted jobs get no skills", "err", err)
 	} else {
 		svc.Skills = tax
