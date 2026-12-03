@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useFlip } from "../../lib/flip";
 import { age, postedKnown, useLoad } from "../../lib/jobs";
 import { TECH_DIALS, type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
@@ -168,14 +169,16 @@ export function outcomeText(h: Judged): string {
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
 function Results({ hits, sel, onSelect, by, older }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean }) {
+  const ref = useRef<HTMLTableElement>(null);
+  useFlip(ref, hits.map((h) => h.event_id).join(","));
   if (hits.length === 0) return <p className="t-meta">No postings in that window.</p>;
   return (
-    <table className="dtable bg-panel">
+    <table ref={ref} className="dtable bg-panel">
       <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : "newest first"}</caption>
       <thead><tr><th scope="col" className="r">Score</th><th scope="col">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
-          <tr key={h.event_id} data-selected={h.event_id === sel}>
+          <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel}>
             <td className="r t-data">{h.score.toFixed(2)}</td>
             <td className="t-body whitespace-normal">
               <button type="button" className="linkbtn text-left" aria-pressed={h.event_id === sel} onClick={() => onSelect(h.event_id)}>

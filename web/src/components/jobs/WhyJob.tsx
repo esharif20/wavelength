@@ -9,9 +9,9 @@ import { Dial } from "./Dial";
 const BASE = ["cv", "target", "base"];
 
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
-export function WhyJob({ it, profile, busy, onKeep, onSkip, onWeights, onStretch }: {
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onStretch }: {
   it: InboxItem | null; profile: Profile | null; busy: boolean;
-  onKeep(): void; onSkip(r: SkipReason): void; onWeights(w: Weights): void; onStretch(v: number): void;
+  onKeep(): void; onSkip(r: SkipReason): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
 }) {
   const [w, setW] = useState<Weights>(profile?.weights ?? {});
   // The drag ends after the last onChange render, so the ref holds the weights to save.
@@ -53,6 +53,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onWeights, onStretch
             <div className="flex flex-wrap items-center gap-2">
               {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
+              {kept && onApplied && state !== "applied" && state !== "interview" && <button type="button" className="btn t-tab" onClick={onApplied} disabled={busy}>Mark applied</button>}
               {!skipping ? (
                 <button type="button" className="btn ghost t-tab" onClick={() => setSkipping(true)} disabled={busy}>Skip</button>
               ) : (
