@@ -137,3 +137,27 @@ def test_missing_taxonomy_fails_closed(monkeypatch, tmp_path):
             check("a", "b")
     finally:
         skills.default.cache_clear()
+
+
+@pytest.mark.parametrize("rewrite,name", [
+    ("Monzo payments ledger built in Go", "Monzo"),
+    ("Payments ledger in Go; Monzo scale", "Monzo"),
+    ("Payments ledger in Go: Revolut-grade reliability", "Revolut-grade"),
+    ("Built a payments ledger in Go. Barclays adopted it", "Barclays"),
+])
+def test_new_name_at_sentence_start(rewrite, name):
+    res = check("Built a payments ledger in Go", rewrite)
+    assert f"new_name:{name}" in res.reasons, res.reasons
+
+
+@pytest.mark.parametrize("rewrite", [
+    "Implemented a payments ledger in Go",
+    "Designed and built a payments ledger in Go",
+    "Leveraging Go, built a payments ledger",
+    "The payments ledger was built in Go",
+    "Successfully built a payments ledger in Go",
+    "Payments ledger built in Go",
+    "Led work on a payments ledger in Go",
+])
+def test_sentence_initial_verbs_and_articles_pass(rewrite):
+    assert check("Built a payments ledger in Go", rewrite).ok, check("Built a payments ledger in Go", rewrite).reasons

@@ -2,6 +2,7 @@
 # Create or update the Cloud Scheduler jobs, each POSTing with an OIDC token:
 #   ingest-tick:    ingest /tick every 15 min, as wl-scheduler (the Job Radar poll)
 #   profile-expire: api /admin/expire daily, as the push identity
+#   jobs-pack:      api /admin/pack-jobs every 15 min, as the push identity
 #   PROJECT_ID=... bash deploy/scheduler.sh
 # Run after deploy/services.sh: the targets are the deployed URLs.
 set -euo pipefail
@@ -47,4 +48,11 @@ else
   job profile-expire --schedule "30 3 * * *" --uri "${api}/admin/expire" \
     --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
     --attempt-deadline 300s --max-retry-attempts 3
+  # Packs each day's job vectors into one object 10 min into each tick
+  # slot, so a cold /search reads one object per day, not one per job.
+  # Packing is an idempotent rewrite, so a retry is harmless.
+  log "scheduler jobs-pack -> ${api}/admin/pack-jobs"
+  job jobs-pack --schedule "10,25,40,55 * * * *" --uri "${api}/admin/pack-jobs" \
+    --oidc-service-account-email "$PUSH_SA" --oidc-token-audience "$API_PUSH_AUDIENCE" \
+    --attempt-deadline 300s --max-retry-attempts 1
 fi

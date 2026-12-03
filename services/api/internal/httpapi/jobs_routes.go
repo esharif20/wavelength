@@ -72,6 +72,24 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		writeJSON(w, 202, map[string]bool{"started": true})
 	})
 	m.HandleFunc("POST /push/job-vectors", j.pushJobVector(s))
+	// Cloud Scheduler calls this after each ingest tick slot (as PUSH_SA,
+	// the /admin/expire check); the owner may call it too.
+	m.HandleFunc("POST /admin/pack-jobs", func(w http.ResponseWriter, r *http.Request) {
+		if !(s.Push.Audience != "" && s.Push.Check(r) == nil) {
+			if _, ok := s.owner(w, r); !ok {
+				return
+			}
+		}
+		days, err := j.Archive.Pack(r.Context(), search.MaxDays)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		if days == nil {
+			days = []string{}
+		}
+		writeJSON(w, 200, map[string][]string{"packed": days})
+	})
 }
 
 // pushJobVector archives one events.embedded job Event. The object is
