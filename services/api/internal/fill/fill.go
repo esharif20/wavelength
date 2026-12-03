@@ -135,6 +135,7 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		attrs map[string]string
 		score float64
 		dated bool
+		ev    float64
 	}
 	var above []cand
 	for _, j := range jobs {
@@ -166,7 +167,7 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		res.Stats.PassedRules++
 		sc := vec.Dot(j.Vector, v.Vector)
 		if sc >= bar {
-			above = append(above, cand{j, attrs, sc, rec == search.PostedRecent})
+			above = append(above, cand{j: j, attrs: attrs, score: sc, dated: rec == search.PostedRecent})
 		}
 	}
 	res.Stats.AboveBar = len(above)
@@ -181,6 +182,18 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		}
 		return above[i].j.EventID < above[k].j.EventID
 	})
+	// JR-67: the picks come from the best core.ReorderTop ordered by
+	// evidence (the CV bullets matching each job best), dated ones first.
+	if ids := v.BulletIDs(); ids != nil {
+		for i := range above {
+			above[i].ev, _ = core.Evidence(above[i].j.Vector, v.BulletVecs, ids)
+		}
+		dated := func(c cand) bool { return c.dated }
+		undated := func(c cand) bool { return !c.dated }
+		ev := func(c cand) float64 { return c.ev }
+		core.ReorderByEvidence(above, dated, ev)
+		core.ReorderByEvidence(above, undated, ev)
+	}
 	limit := v.Profile.DailyCap
 	if limit <= 0 {
 		limit = defaultCap
