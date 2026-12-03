@@ -9,6 +9,7 @@ import (
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -74,7 +75,18 @@ const (
 	minBackoff = 5 * time.Second
 	maxBackoff = 5 * time.Minute
 	kidGate    = time.Minute
+	// fetchTimeout bounds one key fetch, whatever the caller's deadline.
+	fetchTimeout = 10 * time.Second
 )
+
+// Fingerprint names a script copy by its aud: the first 8 base32 characters
+// of sha256(aud), as XXXX-XXXX. The script logs the same beside its pair
+// code, so the owner can match a pending request to the script they ran.
+func Fingerprint(aud string) string {
+	sum := sha256.Sum256([]byte(aud))
+	f := base32.StdEncoding.EncodeToString(sum[:])[:8]
+	return f[:4] + "-" + f[4:]
+}
 
 // Verify returns the token's claims, or an error wrapping one of the Err
 // values above.
@@ -200,7 +212,10 @@ func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) 
 		v.inflight = done
 		v.mu.Unlock()
 
-		keys, life, err := v.fetch(ctx)
+		// The fetch is shared: one caller going away must not fail it.
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		keys, life, err := v.fetch(fctx)
+		cancel()
 
 		v.mu.Lock()
 		now = v.now()

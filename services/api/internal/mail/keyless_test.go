@@ -81,6 +81,12 @@ func (v env) approve(id, code string) int {
 	return v.do("POST", "/email-ingest/accounts/"+id+"/pair", b, alice).Code
 }
 
+// repair is the owner pressing Re-pair: a paired account takes asks again
+// for 15 minutes.
+func (v env) repair(id string) int {
+	return v.do("POST", "/email-ingest/accounts/"+id+"/repair", nil, alice).Code
+}
+
 func (v env) dry(hdr map[string]string) int {
 	b, _ := json.Marshal(mail.Mail{MessageID: "m1", From: "HackerRank <support@hackerrank.com>", Subject: "Globex invited you to a test", Text: "Complete the assessment within 7 days.", Date: sent})
 	h := map[string]string{mail.DryRunHeader: "1"}
@@ -159,8 +165,12 @@ func TestPairByApproval(t *testing.T) {
 		t.Errorf("retry: %d", c)
 	}
 
-	// Re-pair from another copy replaces the bound aud once approved.
+	// Re-pair from another copy replaces the bound aud once approved, and
+	// only after the owner opens a Re-pair window.
 	tokB := is.token(withAud(audB))
+	if c := v.repair(id); c != 200 {
+		t.Fatal(c)
+	}
 	if c := v.pair(tokB, "777001"); c != 202 {
 		t.Fatal(c)
 	}
@@ -286,5 +296,152 @@ func TestTokenAccountsStillWorkAndBearerNeedsAVerifier(t *testing.T) {
 	v.e.Core.IDTokens = nil
 	if c := v.dry(bearer("abc.def.ghi")); c != 401 {
 		t.Fatalf("bearer without verifier: %d", c)
+	}
+}
+
+// R2-1: the page shows the pending script's fingerprint, the same one its
+// log shows (base32 of sha256(aud), 8 chars); the script test checks the
+// script computes VLHJ-LDTB for audA too.
+func TestPendingPairingShowsTheScriptFingerprint(t *testing.T) {
+	v := newEnvWith(t, true, nil)
+	is := newIDIssuer(t, v)
+	v.addAddress(t, "Personal", "alice.owner@gmail.com")
+	if c := v.pair(is.token(withAud(audA)), "482193"); c != 202 {
+		t.Fatal(c)
+	}
+	l := v.list(t)
+	if pg := l.Accounts[0].Pairing; pg == nil || pg.Fingerprint != "VLHJ-LDTB" {
+		t.Fatalf("fingerprint: %+v", pg)
+	}
+	if googleid.Fingerprint("123-abc.apps.googleusercontent.com") != "XGG2-MYCJ" {
+		t.Fatal(googleid.Fingerprint("123-abc.apps.googleusercontent.com"))
+	}
+}
+
+// R2-1: a paired account ignores asks (a phish cannot queue a code that
+// would replace a working binding) until the owner presses Re-pair.
+func TestPairedAccountIgnoresAsksUntilRepair(t *testing.T) {
+	v := newEnvWith(t, true, nil)
+	is := newIDIssuer(t, v)
+	a, _ := v.addAddress(t, "Personal", "alice.owner@gmail.com")
+	id := a.Account.ID
+	v.pair(is.token(withAud(audA)), "482193")
+	if c := v.approve(id, "482193"); c != 200 {
+		t.Fatal(c)
+	}
+	tokB := is.token(withAud(audB))
+	if c := v.pair(tokB, "111222"); c != 409 {
+		t.Fatalf("ask on a paired account: %d", c)
+	}
+	if l := v.list(t); l.Accounts[0].Pairing != nil {
+		t.Fatalf("ask was kept: %+v", l.Accounts[0].Pairing)
+	}
+	if c := v.approve(id, "111222"); c != 404 {
+		t.Fatalf("phish code approved: %d", c)
+	}
+	if c := v.repair(id); c != 200 {
+		t.Fatal(c)
+	}
+	if l := v.list(t); l.Accounts[0].RepairUntil == nil {
+		t.Fatal("re-pair window not shown")
+	}
+	v.e.Clock.Add(16 * time.Minute)
+	if c := v.pair(tokB, "111222"); c != 409 {
+		t.Fatalf("ask after the window closed: %d", c)
+	}
+	v.repair(id)
+	tokB = is.token(withAud(audB))
+	if c := v.pair(tokB, "111222"); c != 202 {
+		t.Fatal(c)
+	}
+	if c := v.approve(id, "111222"); c != 200 {
+		t.Fatal(c)
+	}
+	if l := v.list(t); l.Accounts[0].RepairUntil != nil {
+		t.Fatal("window left open after approval")
+	}
+	if c := v.pair(is.token(withAud(audA)), "333444"); c != 409 {
+		t.Fatalf("window reused: %d", c)
+	}
+	if c := v.repair("nope"); c != 404 {
+		t.Fatal(c)
+	}
+}
+
+// R2-3: addresses added before claims existed are claimed at start-up, and
+// add refuses an address another profile lists even with no claim.
+func TestOldAddressesAreClaimedAndStillGuarded(t *testing.T) {
+	v := newEnvWith(t, true, nil)
+	ctx := context.Background()
+	old := store.Profile{UID: "bob", EmailIngestAddresses: []string{"alice.owner@gmail.com"},
+		EmailAccounts: []store.EmailAccount{{ID: "b1", Address: "alice.owner@gmail.com", BoundAud: audA, CreatedAt: v.e.Clock.Now()}}}
+	_ = v.e.Store.PutProfile(ctx, old)
+	if _, c := v.addAddress(t, "Personal", "alice.owner@gmail.com"); c != 409 {
+		t.Fatalf("listed elsewhere, no claim: %d", c)
+	}
+	if n, err := v.e.Core.BackfillEmailClaims(ctx); err != nil || n != 1 {
+		t.Fatalf("backfill: %d %v", n, err)
+	}
+	if owner, _ := v.e.Store.EmailAddressOwner(ctx, "alice.owner@gmail.com"); owner != "bob" {
+		t.Fatalf("not claimed: %q", owner)
+	}
+	if n, _ := v.e.Core.BackfillEmailClaims(ctx); n != 0 {
+		t.Fatalf("backfill not idempotent: %d", n)
+	}
+}
+
+// R2-4: a claim no profile lists (a release that failed) is free after a
+// short grace; releases are retried.
+func TestOrphanClaimIsFreeAndReleaseRetries(t *testing.T) {
+	v := newEnvWith(t, true, nil)
+	ctx := context.Background()
+	_ = v.e.Store.ClaimEmailAddress(ctx, "alice.owner@gmail.com", "ghost", v.e.Clock.Now())
+	if _, c := v.addAddress(t, "Personal", "alice.owner@gmail.com"); c != 409 {
+		t.Fatalf("fresh claim taken over: %d", c)
+	}
+	v.e.Clock.Add(10 * time.Minute)
+	a, c := v.addAddress(t, "Personal", "alice.owner@gmail.com")
+	if c != 201 {
+		t.Fatalf("orphan claim not freed: %d", c)
+	}
+	v.e.Store.ReleaseFails = 2
+	if w := v.do("DELETE", "/email-ingest/accounts/"+a.Account.ID, nil, alice); w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	if _, err := v.e.Store.EmailAddressOwner(ctx, "alice.owner@gmail.com"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("release not retried: %v", err)
+	}
+}
+
+// R2-6: an address added but never paired is free for another profile
+// after 24 h; a paired one never is.
+func TestUnpairedClaimExpiresAfterADay(t *testing.T) {
+	v := newEnvWith(t, true, nil)
+	ctx := context.Background()
+	// bob (a squatter) holds the address, unpaired.
+	_ = v.e.Store.PutProfile(ctx, store.Profile{UID: "bob", EmailIngestAddresses: []string{"alice.owner@gmail.com"}, EmailIngestOn: true,
+		EmailAccounts: []store.EmailAccount{{ID: "b1", Address: "alice.owner@gmail.com", CreatedAt: v.e.Clock.Now()}}})
+	_ = v.e.Store.ClaimEmailAddress(ctx, "alice.owner@gmail.com", "bob", v.e.Clock.Now())
+	if _, c := v.addAddress(t, "Personal", "alice.owner@gmail.com"); c != 409 {
+		t.Fatalf("within a day: %d", c)
+	}
+	v.e.Clock.Add(25 * time.Hour)
+	if _, c := v.addAddress(t, "Personal", "alice.owner@gmail.com"); c != 201 {
+		t.Fatalf("stale unpaired claim kept: %d", c)
+	}
+	p, _ := v.e.Store.GetProfile(ctx, "bob")
+	if len(p.EmailAccounts) != 0 || len(p.EmailIngestAddresses) != 0 {
+		t.Fatalf("squatter still lists it: %+v", p.EmailAccounts)
+	}
+	if owner, _ := v.e.Store.EmailAddressOwner(ctx, "alice.owner@gmail.com"); owner != "alice" {
+		t.Fatalf("claim: %q", owner)
+	}
+	// Paired: never expires.
+	_ = v.e.Store.PutProfile(ctx, store.Profile{UID: "carol", EmailIngestAddresses: []string{"carol@gmail.com"}, EmailIngestOn: true,
+		EmailAccounts: []store.EmailAccount{{ID: "c1", Address: "carol@gmail.com", BoundAud: audA, CreatedAt: v.e.Clock.Now()}}})
+	_ = v.e.Store.ClaimEmailAddress(ctx, "carol@gmail.com", "carol", v.e.Clock.Now())
+	v.e.Clock.Add(100 * time.Hour)
+	if _, c := v.addAddress(t, "Other", "carol@gmail.com"); c != 409 {
+		t.Fatalf("paired claim taken: %d", c)
 	}
 }
