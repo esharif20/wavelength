@@ -328,6 +328,9 @@ func main() {
 		hide := verdict.ParseHideKinds(os.Getenv("VERDICT_HIDE_KINDS"))
 		svc.Hide = hide
 		svc.Mean = cachedMean(archive, 10*time.Minute)
+		// Re-keyed postings (core.Rekey) are matched against this archive,
+		// the one the job-vectors push writes.
+		svc.LiveByURL = archive.LiveByURL
 		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
 		// locally there is no Scheduler, so it posts ingest /tick directly.
 		var trigger activity.Trigger

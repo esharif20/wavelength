@@ -240,3 +240,36 @@ func TestWorkableTrimsPaddedFields(t *testing.T) {
 		t.Fatalf("date %v", p.PublishedAt)
 	}
 }
+
+// 2026-12-03: trimming the ref re-keyed every Workable job (new event_id,
+// old one closed). The canonical key keeps the feed's raw ref and company,
+// so it is the key archived jobs already have; display fields are trimmed.
+func TestWorkableKeyKeepsRawRef(t *testing.T) {
+	feed := `<?xml version="1.0"?><source><job>
+<title><![CDATA[ Graduate Software Engineer ]]></title>
+<referencenumber><![CDATA[
+      85A14A8F39
+    ]]></referencenumber>
+<url><![CDATA[
+      https://apply.workable.com/j/85A14A8F39
+    ]]></url>
+<company><![CDATA[
+      Treatwell
+    ]]></company>
+<city><![CDATA[ London ]]></city>
+<country><![CDATA[ United Kingdom ]]></country>
+<description><![CDATA[<p>Build things.</p>]]></description>
+</job></source>`
+	ps, err := ParseWorkable(strings.NewReader(feed), WorkableFeed())
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("%d %v", len(ps), err)
+	}
+	p := ps[0]
+	// The key live events already carry: workable:treatwell:<padded ref>.
+	if got, want := jobs.CanonicalKey(p), "workable:treatwell:\n      85A14A8F39\n    "; got != want {
+		t.Fatalf("key %q, want %q", got, want)
+	}
+	if p.Company.Name != "Treatwell" || p.URL != "https://apply.workable.com/j/85A14A8F39" {
+		t.Fatalf("display %q %q", p.Company.Name, p.URL)
+	}
+}

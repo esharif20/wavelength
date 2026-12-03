@@ -165,6 +165,9 @@ type Archive struct {
 	recent  map[int]recentResult
 	gen     uint64
 	means   map[int]meanResult
+
+	// urls indexes open jobs by NormURL (LiveByURL); nil until first used.
+	urls map[string]string
 }
 
 type meanResult struct {
@@ -243,6 +246,9 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 		a.todayList = append(a.todayList, name)
 	}
 	a.gen++ // cached answers built on the archive (search results, Mean) move on
+	if a.urls != nil {
+		noteURL(a.urls, j)
+	}
 	day := a.Now().UTC().Format("2006-01-02")
 	for days, r := range a.recent {
 		if !inWindow(j, day, days) {
