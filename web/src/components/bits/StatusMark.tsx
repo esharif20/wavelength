@@ -38,7 +38,8 @@ const TEXT: Record<StatusMarkStatus, string> = {
   cancelled: 'Cancelled'
 };
 const IDLE_DASH = 0.3;
-const STYLE = '@keyframes sm-breathe{50%{opacity:.45}}';
+// The sm-breathe keyframes live in index.css: a <style> here would sit inside buttons and become
+// part of their accessible name.
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -156,7 +157,6 @@ const StatusMark: React.FC<StatusMarkProps> = ({
         } as CSSProperties
       }
     >
-      <style>{STYLE}</style>
       <svg
         className="shrink-0 overflow-visible [color:var(--sm-color)] [transition:color_200ms_ease] group-data-[status=done]:[color:var(--sm-done)] group-data-[status=failed]:[color:var(--sm-error)]"
         viewBox="0 0 24 24"

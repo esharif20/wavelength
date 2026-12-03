@@ -38,6 +38,8 @@ const jobInbox = async () => {
   const i = await store.inbox();
   return { ...i, top: i.top.filter((x) => x.kind !== "hiring_soon"), below: { ...i.below, items: i.below.items.filter((x) => x.kind !== "hiring_soon") } };
 };
+/** The Today filters fold into one row (impeccable #5); open it before using them. */
+const openFilters = async () => fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
 const sent = (m: string, path: string) => log.filter((c) => c.m === m && c.path === path);
 
 describe("Radar switch", () => {
@@ -215,6 +217,7 @@ describe("Job workbench", () => {
 
   it("filters by posting age, and folds older open jobs", async () => {
     await at("#/jobs");
+    await openFilters();
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const inbox = await jobInbox();
     // The default window is 30 days by each posting's own date (JR-44).
@@ -232,6 +235,7 @@ describe("Job workbench", () => {
 
   it("saves role types to the profile's rules from the inbox chips", async () => {
     await at("#/jobs");
+    await openFilters();
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const chips = screen.getByRole("group", { name: "Role types" });
     await userEvent.setup().click(within(chips).getByRole("button", { name: "Graduate" }));
@@ -278,6 +282,7 @@ describe("Job workbench", () => {
 
   it("JR-62: How picky moves the bar in the browser with a live count and saves the threshold on release", async () => {
     await at("#/jobs");
+    await openFilters();
     const u = userEvent.setup();
     const slider = await screen.findByRole("slider", { name: /How picky/ });
     await waitFor(() => expect(slider).not.toBeDisabled());
@@ -839,7 +844,7 @@ describe("JR-47 requirement spider", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Requirement spider" }));
+    await u.click(await within(stage).findByRole("button", { name: "Steer with the spider" }));
     const pane = within(stage).getByRole("region", { name: "Requirement spider" });
     expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
     const before = log.length;

@@ -11,11 +11,15 @@ import { Dial } from "./Dial";
 const BASE = ["cv", "target", "base"];
 
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
-export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch }: {
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, steering, tailoring }: {
   it: InboxItem | null; profile: Profile | null; busy: boolean;
   onKeep(): void; onSkip(r: SkipReason): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
   /** Every change while a spoke is dragged, and the weights the page is showing live (from the other radar too). */
   onLive?(w: Weights): void; live?: Weights | null;
+  /** The stage already shows the big dials (Steer, or no job open): draw no second spider here. */
+  steering?: boolean;
+  /** Tailor CV is open and has its own Mark applied under the PDF: on a laptop show only that one. */
+  tailoring?: boolean;
 }) {
   const [w, setW] = useState<Weights>(profile?.weights ?? {});
   // The drag ends after the last onChange render, so the ref holds the weights to save.
@@ -100,7 +104,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <div className="flex flex-wrap items-center gap-2">
               {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
-              {kept && onApplied && state !== "applied" && state !== "interview" && <button type="button" className="btn t-tab" onClick={onApplied} disabled={busy}>Mark applied</button>}
+              {kept && onApplied && state !== "applied" && state !== "interview" && <button type="button" className={`btn t-tab ${tailoring ? "show-phone" : ""}`} onClick={onApplied} disabled={busy}>Mark applied</button>}
               {!skipping ? (
                 <button type="button" className="btn ghost t-tab" onClick={() => setSkipping(true)} disabled={busy}>Skip</button>
               ) : (
@@ -122,9 +126,11 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
           <div className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
             <div className="flex items-center justify-between">
               <span className="t-label">Dials</span>
-              {(profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
+              {!steering && (profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
             </div>
-            <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
+            {steering
+              ? <p className="t-meta m-0">Drag the spokes on the stage; the list re-ranks as you move.</p>
+              : <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />}
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={setStretch} onCommit={onStretch}
               left="My CV" right={profile.target_role || "Target role"} valueText={pct === 0 ? "My CV only" : `${pct}% toward ${profile.target_role || "the target"}`} />
           </div>
