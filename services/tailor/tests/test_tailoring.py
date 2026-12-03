@@ -154,6 +154,20 @@ def test_model_errors_retry_then_fail_on_the_last_attempt(env):
     assert tailoring.handle(env, UID, EID, 5) == "failed:error"
 
 
+def test_attempts_are_counted_on_the_doc_when_pubsub_sends_none(env):
+    """QA B3: the Pub/Sub emulator sends no deliveryAttempt, so every push says attempt 1.
+    The tailoring doc counts runs itself, so the 5th still marks the tailoring failed."""
+    env.fake.error = deps.LLMError("gemini call failed: Unavailable")
+    for n in range(1, tailoring.MAX_ATTEMPTS):
+        with pytest.raises(deps.LLMError):
+            tailoring.handle(env, UID, EID, 1)
+        assert env.store.get_tailoring(DID)["attempts"] == n
+    assert tailoring.handle(env, UID, EID, 1) == "failed:error"
+    # A new request after the failure starts counting again.
+    env.fake.error = None
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+
+
 def test_missing_job_text_fails(env):
     del env.blob.objs[f"archive/jobs/{EID}.json"]
     assert tailoring.handle(env, UID, EID, 1) == "failed:job_missing"

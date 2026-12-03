@@ -4,10 +4,13 @@ package testutil
 
 import (
 	"context"
+	"github.com/esharif20/wavelength/services/api/internal/jobtext"
 	"hash/fnv"
 	"io"
 	"math"
 	"math/rand/v2"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -198,6 +201,7 @@ func New() *Env {
 	e.Render = &Renderer{}
 	e.Core.Render = e.Render
 	e.Cover = &CoverFake{}
+	e.Core.Skills = repoSkills()
 	e.Core.Cover = e.Cover
 	e.Core.Events, e.Core.TailorReq = e.Events, e.TailorReq
 	idx.Drop = e.Core.SandboxExpired
@@ -313,4 +317,15 @@ func (f *CoverFake) CoverStream(_ context.Context, req tailor.CoverRequest) (io.
 	}
 	f.Last = &CoverReader{Reader: strings.NewReader(b)}
 	return f.Last, nil
+}
+
+// repoSkills loads the repo's radars/skills/tech.json, found from this
+// file's path so every package's tests get it.
+func repoSkills() *jobtext.Taxonomy {
+	_, file, _, _ := runtime.Caller(0)
+	t, err := jobtext.Load(filepath.Join(filepath.Dir(file), "../../../../radars/skills/tech.json"))
+	if err != nil {
+		panic(err)
+	}
+	return t
 }

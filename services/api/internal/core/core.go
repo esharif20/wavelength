@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/services/api/internal/jobtext"
 	"hash/fnv"
 	"math"
 	"strconv"
@@ -49,6 +50,8 @@ type LabSink interface {
 }
 
 type Service struct {
+	// Skills is the tech taxonomy for pasted jobs; nil extracts no skills.
+	Skills   *jobtext.Taxonomy
 	Store    store.Store
 	Blob     blob.Store
 	Index    *index.Writer

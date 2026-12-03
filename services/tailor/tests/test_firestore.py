@@ -69,4 +69,6 @@ def test_claim_tailoring_lease(fs):
     assert s.claim_tailoring(uid, did, data, now, lease) == "ok"
     assert s.claim_tailoring(uid, did, data, now + dt.timedelta(seconds=10), lease) == "leased"
     assert s.claim_tailoring(uid, did, {**data, "job_hash": "j2"}, now, lease) == "ok"  # new job text
+    assert s.get_tailoring(did)["attempts"] == 1  # a different job starts a new count
     assert s.claim_tailoring(uid, did, {**data, "job_hash": "j2"}, now + 2 * lease, lease) == "ok"  # expired
+    assert s.get_tailoring(did)["attempts"] == 2  # the same run, taken over: QA B3

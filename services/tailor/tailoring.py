@@ -451,6 +451,9 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
         if attempt >= MAX_ATTEMPTS:
             return "leased"
         raise Leased(did)
+    # Pub/Sub's deliveryAttempt where it has one; the doc's own count where it does not
+    # (the emulator), so a run that keeps failing still ends as failed.
+    attempt = max(attempt, int((d.store.get_tailoring(did) or {}).get("attempts") or 1))
     d.store.set_application_state(did, {"shortlist"}, "tailoring")
     try:
         got = build(d, uid, event_id, tex, profile, job)
