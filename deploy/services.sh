@@ -12,11 +12,14 @@ cd "$(dirname "$0")/.."
 source deploy/config.sh
 
 g() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
-ORDER="${MATCHERS_LIST} router embedder ingest latex tailor api briefing"
+ORDER="${MATCHERS_LIST} router embedder embedder-live ingest latex tailor api briefing"
 
 has_image() { g artifacts docker images describe "$(image "$1")" >/dev/null 2>&1; }
 
 host() { local u; u="$(url "$1")"; echo "${u#https://}"; }
+
+# Interactive callers use embedder-live when it is deployed.
+live_embedder() { local u; u="$(url embedder-live)"; echo "${u:-$(url embedder)}"; }
 
 # Bucket subdirectories mounted at the paths docker-compose uses, so the
 # services read the same files with no cloud-specific code.
@@ -35,7 +38,7 @@ deploy() {
   local auth=--no-allow-unauthenticated
   case " ${PUBLIC_SERVICES} " in *" ${svc} "*) auth=--allow-unauthenticated ;; esac
   local id="$svc"
-  case "$svc" in matcher-*) id=matcher ;; esac
+  case "$svc" in matcher-*) id=matcher ;; embedder-live) id=embedder ;; esac
   log "deploy ${svc} ($(image "$svc"))"
   g run deploy "$svc" --region "$REGION" --image "$(image "$svc")" \
     --service-account "$(sa "$id")" "$auth" --min-instances 0 --execution-environment gen2 \
@@ -69,15 +72,27 @@ deploy_service() {
       deploy embedder --port 8001 --cpu 1 --memory 2Gi --max-instances 2 --concurrency 4 --cpu-boost \
         $(gcs_mount snapshot assets/snapshot /snapshot)
       ;;
+    embedder-live)
+      # The same image for interactive embeds only (sandbox, profile, paste,
+      # tailor). Pub/Sub's job bursts go to embedder and kept it busy
+      # enough that the api's sandbox embed got 429 for 25 min.
+      ENV_EXTRA="|EMBEDDED_TOPIC=events.embedded|SNAPSHOT_DIR=/snapshot"
+      deploy embedder-live --port 8001 --cpu 1 --memory 2Gi --max-instances 1 --concurrency 4 --cpu-boost \
+        $(gcs_mount snapshot assets/snapshot /snapshot)
+      invoker embedder-live "$(sa api)"
+      invoker embedder-live "$(sa tailor)"
+      ;;
     ingest)
       # /tick polls job boards for up to TICK_BUDGET and the daily Workable
       # feed download can run past it, so the request timeout is 15 min.
       ENV_EXTRA="|EVENTS_TOPIC=events.raw|SIGNALS_TOPIC=signals|SNAPSHOT_EVENTS=/snapshot/events.jsonl|TICK_BUDGET=4m"
+      # Two instances so a Lab replay is not queued behind a tick, which
+      # pins one instance's CPU; a Firestore lease keeps one tick at a time.
       # Companies House filings are read only once its key is a secret.
       ch=()
       g secrets describe COMPANIES_HOUSE_API_KEY >/dev/null 2>&1 &&
         ch=(--set-secrets COMPANIES_HOUSE_API_KEY=COMPANIES_HOUSE_API_KEY:latest)
-      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 1 --concurrency 10 --timeout 900 \
+      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 10 --timeout 900 \
         $(gcs_mount snapshot assets/snapshot /snapshot) ${ch[@]+"${ch[@]}"}
       ;;
     latex)
@@ -94,7 +109,7 @@ deploy_service() {
       # Gemini 3.x is not served in europe-west1 or west4; the "eu"
       # multi-region keeps CV text processed in the EU. Never "global".
       ENV_EXTRA="|VERTEX_LOCATION=eu|GEMINI_MODEL=gemini-3.1-flash-lite|GEMINI_DAILY_CALLS=14|COVER_DAILY_CALLS=16"
-      ENV_EXTRA+="|EMBEDDER_URL=$(url embedder)|LATEX_URL=$(url latex)"
+      ENV_EXTRA+="|EMBEDDER_URL=$(live_embedder)|LATEX_URL=$(url latex)"
       deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300
       invoker tailor "$(sa api)"
       invoker embedder "$(sa tailor)"
@@ -103,12 +118,14 @@ deploy_service() {
       for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done
       # PUSH_SA and PUSH_AUDIENCE let the api verify Pub/Sub push tokens
       # itself: it is public, so Cloud Run IAM cannot protect /push/matches.
-      ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|LATEX_URL=$(url latex)|MATCHERS=${m}"
+      ENV_EXTRA="|AUTH_MODE=firebase|EMBEDDER_URL=$(live_embedder)|ROUTER_URL=$(url router)|TAILOR_URL=$(url tailor)|LATEX_URL=$(url latex)|MATCHERS=${m}"
       ENV_EXTRA+="|EVENTS_TOPIC=events.raw|TAILOR_TOPIC=tailor.requests"
       ENV_EXTRA+="|PUSH_SA=${PUSH_SA}|PUSH_AUDIENCE=${API_PUSH_AUDIENCE}"
       # POST /check-now runs the ingest-tick Scheduler job (deploy/scheduler.sh).
       ENV_EXTRA+="|CHECK_NOW_JOB=projects/${PROJECT_ID}/locations/${REGION}/jobs/ingest-tick"
       ENV_EXTRA+="|ALLOWED_ORIGINS=https://${HOSTING_SITE}.web.app,https://${HOSTING_SITE}.firebaseapp.com"
+      # Push notifications link back to the web app (JR-32a).
+      ENV_EXTRA+="|APP_URL=https://${HOSTING_SITE}.web.app"
       # One instance: the api's in-process lock is the index writer lock
       # (GH-9 review); a second instance could write a conflicting version.
       # The cover note route streams for up to a few minutes (JR-24).
@@ -127,7 +144,7 @@ deploy_service() {
       # trying to write to it or reach huggingface.co.
       ENV_EXTRA="|AUTH_MODE=firebase|HF_HOME=/models|HF_HUB_OFFLINE=1"
       deploy briefing --port 8004 --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy \
-        --cpu 4 --memory 16Gi --no-cpu-throttling --max-instances 1 --concurrency 8 --timeout 3600 \
+        --cpu 4 --memory 16Gi --no-cpu-throttling --cpu-boost --max-instances 1 --concurrency 8 --timeout 3600 \
         $(gcs_mount models models /models)
       ;;
     *) echo "unknown service ${svc}" >&2; return 1 ;;

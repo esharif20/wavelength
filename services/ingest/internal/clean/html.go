@@ -165,6 +165,11 @@ func isHiding(k, v string) bool {
 	return false
 }
 
+// Title is a posting title as one line: entities decoded, runs of
+// whitespace (feeds such as Workable indent titles over several lines)
+// collapsed to one space.
+func Title(s string) string { return normSpace(s) }
+
 func normSpace(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(html.UnescapeString(s), " ", " ")), " ")
 }

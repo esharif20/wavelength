@@ -58,6 +58,10 @@ if $full; then
   check_sub router-push "${r:+${r}/push}"
   check_sub api-matches "${a:+${a}/push/matches}"
   check_sub ingest-lab "${i:+${i}/push/lab-run}"
+  t="$(url tailor)"
+  check_sub api-job-vectors "${a:+${a}/push/job-vectors}"
+  check_sub api-signals "${a:+${a}/push/signals}"
+  check_sub tailor-push "${t:+${t}/push/tailor}"
 
   log "hosting"
   code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://${HOSTING_SITE}.web.app/" || true)"

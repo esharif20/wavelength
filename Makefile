@@ -1,10 +1,13 @@
-GO_MODS := $(wildcard gen/go services/router services/matcher services/api services/ingest)
+GO_MODS := $(wildcard gen/go libs/go services/router services/matcher services/api services/ingest)
 PY_PROJS := $(wildcard services/embedder services/briefing lab)
 
 .PHONY: up down proto test test-go test-py test-web test-rules e2e briefing web deploy smoke live-e2e
 
-up: ## start the local stack (emulators + services)
+up: ## start the local stack (emulators + services) and seed the company list
 	docker compose up -d --build
+	@until curl -sf localhost:8080 >/dev/null; do sleep 1; done
+	cd services/ingest && FIRESTORE_EMULATOR_HOST=localhost:8080 GOOGLE_CLOUD_PROJECT=wavelength-local \
+	  go run ./seed -slugs ../../seed/tech-companies.json
 
 down:
 	docker compose down

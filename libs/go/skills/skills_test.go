@@ -7,7 +7,7 @@ import (
 
 func load(t *testing.T) *Taxonomy {
 	t.Helper()
-	tx, err := Load("../../../../radars/skills/tech.json")
+	tx, err := Load("../../../radars/skills/tech.json")
 	if err != nil {
 		t.Fatal(err)
 	}

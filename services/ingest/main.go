@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"sync"
@@ -16,13 +18,13 @@ import (
 	"cloud.google.com/go/firestore"
 	"cloud.google.com/go/pubsub/v2"
 
+	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
 	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/radar"
 	"github.com/esharif20/wavelength/services/ingest/internal/replay"
 	"github.com/esharif20/wavelength/services/ingest/internal/signals"
-	"github.com/esharif20/wavelength/services/ingest/internal/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/store"
 )
 
@@ -54,6 +56,12 @@ type server struct {
 	// ticking drops a tick that overlaps a running one: two polls of one
 	// board at once would race on its stored validators.
 	ticking sync.Mutex
+	// lease does the same across instances: ingest runs up to two so a
+	// Lab replay never waits behind a tick that pins one instance's CPU.
+	lease interface {
+		Acquire(ctx context.Context, holder string, ttl time.Duration) (bool, error)
+		Release(ctx context.Context, holder string) error
+	}
 }
 
 // tick runs one Job Radar poll. It answers 200 even when single sources
@@ -65,7 +73,30 @@ func (s *server) tick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.ticking.Unlock()
-	res, err := s.ticker.Tick(r.Context())
+	// The tick outlives a caller that hangs up (a restarted api locally);
+	// otherwise half-polled sources are never recorded. tickLimit matches
+	// the Scheduler attempt deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), tickLimit)
+	defer cancel()
+	r = r.WithContext(ctx)
+	if s.lease != nil {
+		holder := fmt.Sprintf("%x", rand.Uint64())
+		ok, err := s.lease.Acquire(ctx, holder, tickLimit)
+		if err != nil {
+			errJSON(w, 503, "unavailable", "tick lease: "+err.Error())
+			return
+		}
+		if !ok {
+			errJSON(w, 409, "invalid", "a tick is already running")
+			return
+		}
+		defer func() {
+			if err := s.lease.Release(context.WithoutCancel(ctx), holder); err != nil {
+				slog.Error("release tick lease", "err", err)
+			}
+		}()
+	}
+	res, err := s.ticker.Tick(ctx)
 	slog.Info("tick", "result", res, "err", err)
 	if err != nil {
 		errJSON(w, 503, "invalid", err.Error())
@@ -87,6 +118,9 @@ func (s *server) tick(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
+
+// tickLimit bounds a whole tick, boards and signals.
+const tickLimit = 14 * time.Minute
 
 // signalBudget bounds the signal sources' share of a tick.
 const signalBudget = 2 * time.Minute
@@ -223,6 +257,7 @@ func main() {
 		return err
 	}
 	s.ticker = &radar.Ticker{Store: companies, Getter: getter, Pipeline: pl, Now: time.Now, Budget: budget}
+	s.lease = store.TickLease{C: fs}
 	s.signals = &signals.Ticker{Store: companies, Getter: getter, Emit: emit, Now: time.Now}
 	if key := os.Getenv("COMPANIES_HOUSE_API_KEY"); key != "" {
 		s.signals.CH = &signals.CHClient{Key: key}

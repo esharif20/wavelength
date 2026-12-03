@@ -88,3 +88,30 @@ func TestWindowsUpdateIsAtomic(t *testing.T) {
 		t.Fatalf("%+v %v", st, err)
 	}
 }
+
+func TestTickLeaseOneHolder(t *testing.T) {
+	ctx := context.Background()
+	l := TickLease{C: emulator(t)}
+	if ok, err := l.Acquire(ctx, "a", time.Minute); err != nil || !ok {
+		t.Fatalf("a: %v %v", ok, err)
+	}
+	if ok, _ := l.Acquire(ctx, "b", time.Minute); ok {
+		t.Fatal("b took a live lease")
+	}
+	if err := l.Release(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := l.Acquire(ctx, "b", time.Minute); ok {
+		t.Fatal("b's release freed a's lease")
+	}
+	if err := l.Release(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := l.Acquire(ctx, "b", time.Millisecond); err != nil || !ok {
+		t.Fatalf("b after release: %v %v", ok, err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if ok, err := l.Acquire(ctx, "c", time.Minute); err != nil || !ok {
+		t.Fatalf("lapsed lease not taken: %v %v", ok, err)
+	}
+}
