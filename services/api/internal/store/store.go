@@ -47,6 +47,10 @@ type Spoke struct {
 	Label     string    `firestore:"label" json:"label"`
 	CreatedAt time.Time `firestore:"created_at" json:"created_at"`
 	Dir       []float64 `firestore:"dir" json:"-"`
+	// Phrase is the label's own unit vector, before the contrast: the
+	// relevance gate (JR-58) asks whether a job is near the phrase itself.
+	// Spokes added before JR-58 have none and do not gate.
+	Phrase []float64 `firestore:"phrase,omitempty" json:"-"`
 }
 
 const KindProfile = "profile"

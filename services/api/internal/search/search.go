@@ -120,12 +120,32 @@ type Result struct {
 	// Posted is recent, old or unknown against the search window, by the
 	// posting's own date.
 	Posted string `json:"posted,omitempty"`
+	// MatchedSpoke is the own spoke adding most to the score (Why:
+	// "matches your interest"), or empty.
+	MatchedSpoke string `json:"matched_spoke,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
 // are checked first, as in the matcher, so a removed job's score is shown
 // but it is never "above".
 func Judge(j Job, q []float64, bar float64, rules *store.Rules) Result {
+	return judge(j, q, bar, rules, nil)
+}
+
+// GateRules is rules as a gated profile applies them: the relevance gate
+// replaces the field rule (JR-58), so an AI role at a consultancy, tagged
+// non_tech or undecided, can still pass on its phrase.
+func GateRules(rules *store.Rules, g *core.Gate) *store.Rules {
+	if g == nil || rules == nil || len(rules.Fields) == 0 {
+		return rules
+	}
+	r := *rules
+	r.Fields = nil
+	return &r
+}
+
+func judge(j Job, q []float64, bar float64, rules *store.Rules, g *core.Gate) Result {
+	rules = GateRules(rules, g)
 	r := Result{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL,
 		PublishedAt: j.PublishedAt, Skills: j.Skills, Bar: bar}
 	if len(j.Vector) == len(q) && len(q) > 0 {
@@ -137,6 +157,8 @@ func Judge(j Job, q []float64, bar float64, rules *store.Rules) Result {
 		r.Outcome = OutcomeClosed
 	case Removed(rules, Retag(j.Title, j.Attrs)) != "":
 		r.Outcome, r.Rule = OutcomeRemoved, Removed(rules, Retag(j.Title, j.Attrs))
+	case !g.Pass(j.Title, j.Vector):
+		r.Outcome, r.Rule = OutcomeRemoved, RuleInterest
 	case r.Score >= bar:
 		r.Outcome = OutcomeAbove
 	default:
@@ -265,7 +287,14 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 			vecs[j.EventID] = j.Vector
 		}
 	}
-	for _, r := range Rank(jobs, qv, v.Sub.Threshold, rules) {
+	mean, err := s.Archive.Mean(ctx, RecentDays)
+	if err != nil {
+		return Response{}, err
+	}
+	// The gate follows the query's weights: a spoke dragged to zero or
+	// below stops letting jobs in.
+	g := core.NewGate(mean, v.Sub.Spokes, q.Weights)
+	for _, r := range RankGated(jobs, qv, v.Sub.Threshold, rules, g) {
 		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 			res.Hidden++
 			continue
@@ -273,6 +302,7 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 		if e := vecs[r.EventID]; len(e) == len(base) {
 			d := set.EventDots(e, base)
 			r.Dots = &d
+			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
 		}
 		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
 			res.Older = append(res.Older, r)
@@ -286,9 +316,14 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 // Rank judges every job and orders them by score, highest first; closed
 // jobs are left out.
 func Rank(jobs []Job, q []float64, bar float64, rules *store.Rules) []Result {
+	return RankGated(jobs, q, bar, rules, nil)
+}
+
+// RankGated is Rank with the relevance gate g (nil: none).
+func RankGated(jobs []Job, q []float64, bar float64, rules *store.Rules, g *core.Gate) []Result {
 	out := make([]Result, 0, len(jobs))
 	for _, j := range jobs {
-		if r := Judge(j, q, bar, rules); r.Outcome != OutcomeClosed {
+		if r := judge(j, q, bar, rules, g); r.Outcome != OutcomeClosed {
 			out = append(out, r)
 		}
 	}

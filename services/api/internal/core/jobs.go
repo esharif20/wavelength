@@ -203,6 +203,8 @@ type InboxItem struct {
 	// Dots let the client re-rank on a drag (JR-49); absent when the job's
 	// vector is no longer archived.
 	Dots *steer.EventDots `json:"dots,omitempty"`
+	// MatchedSpoke is the own spoke adding most to the score, or empty.
+	MatchedSpoke string `json:"matched_spoke,omitempty"`
 }
 
 type Inbox struct {

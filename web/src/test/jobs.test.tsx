@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { server } from "./server";
 import { http, HttpResponse } from "msw";
@@ -156,7 +156,12 @@ describe("Job workbench", () => {
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
-    const sum = await within(await screen.findByRole("region", { name: "Why" })).findByLabelText(/^Score \d/);
+    const whyPanel = await screen.findByRole("region", { name: "Why" });
+    // JR-62: a word and plain sentences first; the numbers are behind "Show the maths".
+    expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
+    expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: "Show the maths" }));
+    const sum = await within(whyPanel).findByLabelText(/^Score \d/);
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
     expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
     expect(sum).toHaveTextContent(top.score.toFixed(3));
@@ -168,13 +173,26 @@ describe("Job workbench", () => {
     const job = await fresh();
     await pick(job.event.title);
     await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
-    expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toBeDisabled();
+    expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toBeEnabled();
     await userEvent.setup().click(within(why()).getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
     await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true"));
     expect(await within(stage()).findByText("Writing tailored bullets for this job")).toBeInTheDocument();
     // The ladder dial is held with a ready ring until the tailoring lands.
     expect(within(stage()).getByRole("slider", { name: "Me ↔ Job" })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("JR-64: Tailor CV on an unkept job keeps it, shows the loader, then tailors; Cover note does the same", async () => {
+    await at("#/jobs");
+    const job = await fresh();
+    await pick(job.event.title);
+    await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
+    fireEvent.click(within(stage()).getByRole("tab", { name: "Cover note" }));
+    expect(within(stage()).getAllByText(/Keeping this job and writing your tailored bullets/).length).toBeGreaterThan(0);
+    await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
+    await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Cover note" })).toHaveAttribute("aria-selected", "true"));
+    expect(await within(stage()).findByRole("button", { name: "Write a cover note" })).toBeInTheDocument();
+    expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toBeEnabled();
   });
 
   it("skips with a one-tap reason, removes the row, and Undo brings it back", async () => {
@@ -422,9 +440,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     const text = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
     await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
     // The sample note is written for this job, from this CV.
@@ -451,9 +468,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs", undefined, true);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 8000 });
     expect(within(stage).getByTestId("cover-text")).toHaveTextContent(/^I am applying for the .+ role at [^.]+\. In my last role/);
   }, 15000);
@@ -462,9 +478,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
     await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
-    await u.click(within(stage).getByRole("button", { name: "Write a cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText("Done")).toBeInTheDocument(), { timeout: 6000 });
     const streams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.includes("/stream"));
     expect(streams()).toHaveLength(1);
