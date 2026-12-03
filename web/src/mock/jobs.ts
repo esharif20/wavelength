@@ -74,6 +74,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       return run("GET", `/market?scope=${scope}`, undefined, () => store().market(scope));
     }),
     http.patch(`${base}/profile`, async ({ request }) => { const b = await json(request); return run("PATCH", "/profile", b, () => store().patchProfile(b)); }),
+    http.post(`${base}/profile/spokes`, async ({ request }) => { const b = await json(request); return run("POST", "/profile/spokes", b, () => store().addSpoke(b.label)); }),
+    http.delete(`${base}/profile/spokes/:id`, ({ params }) => run("DELETE", `/profile/spokes/${params.id}`, undefined, () => store().removeSpoke(String(params.id)))),
     http.delete(`${base}/profile`, () => run("DELETE", "/profile", undefined, () => store().deleteProfile())),
     http.get(`${base}/inbox`, () => run("GET", "/inbox", undefined, () => store().inbox())),
     http.get(`${base}/profile/cover`, () => run("GET", "/profile/cover", undefined, () => store().coverKit())),
