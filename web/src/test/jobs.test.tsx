@@ -366,9 +366,23 @@ describe("Job workbench", () => {
     expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
     await u.click(within(dock).getByRole("radio", { name: "Pipeline" }));
     expect(within(dock).getByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ })).toBeInTheDocument();
-    expect(within(dock).queryByLabelText("Today")).toBeNull();
+    expect(within(dock).getByLabelText("Today")).toBeInTheDocument();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);
+  });
+
+  it("a removed job on the Live radar says why in two words, and Show anyway lists it and labels the rule wrong", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const dock = await screen.findByRole("region", { name: "Live" });
+    const jobs = await within(dock).findByRole("list", { name: "Today's jobs" });
+    const show = (await within(jobs).findAllByRole("button", { name: /^Show anyway: / }))[0];
+    expect(show.closest("li")).toHaveTextContent(/ · [A-Z][a-z]+( [a-z]+)? Show anyway$/);
+    await u.click(show);
+    expect(await within(jobs).findByRole("status")).toHaveTextContent("Shown");
+    await waitFor(() => expect(sent("POST", "/labels")[0]?.body).toMatchObject({ verdict: "show_anyway" }));
+    // e2e-live #12: the job joins today's list at once, marked as shown at the owner's request.
+    expect(await screen.findAllByText("Shown anyway")).not.toHaveLength(0);
   });
 
   it("How picky is a rank: the dial says about N a day and saves pick_k only, never a threshold", async () => {
@@ -600,6 +614,33 @@ describe("Search, sweep and market", () => {
     expect(await screen.findByText(/Watching "Kubernetes"/)).toBeInTheDocument();
   });
 
+  it("follows the typing: one search per pause, the last results kept on screen, and what the api read", async () => {
+    await at("#/search", async (s) => {
+      const search = s.search.bind(s);
+      // As the api: a misspelt word comes back corrected, with the company it filtered to.
+      s.search = async (b) => {
+        const r = await search(b);
+        return /engeineer/.test(b.text) ? { ...r, read: { text: "ai engineer", shown: "ai engineer", company: "Halden Systems" } } : r;
+      };
+    });
+    const u = userEvent.setup();
+    await screen.findByRole("table", { name: /Search results/ });
+    const before = sent("POST", "/search").length;
+    const q = screen.getByLabelText("What are you looking for?");
+    await u.clear(q);
+    await u.type(q, "halden ai engeineer");
+    // The old results stay while typing: no loader in between.
+    expect(screen.getByRole("table", { name: /Search results/ })).toBeInTheDocument();
+    // Generous timeout: under a loaded full run the pause timer and the mock's reply land late.
+    await waitFor(() => expect(sent("POST", "/search").map((c) => c.body)).toContainEqual(expect.objectContaining({ text: "halden ai engeineer" })), { timeout: 5000 });
+    // A request per pause, not per key: 19 keys. A loaded run can stretch a gap between keys past the pause, so the
+    // bound is loose; without the pause it would be one per key.
+    expect(sent("POST", "/search").length - before).toBeLessThanOrEqual(6);
+    const read = await screen.findByTestId("searching-for", {}, { timeout: 5000 });
+    expect(read).toHaveTextContent("Searching for: ai engineer · at Halden Systems");
+    expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
+  });
+
   it("overrides role types for one search", async () => {
     await at("#/search");
     await screen.findByRole("table", { name: /Search results/ });
@@ -829,7 +870,7 @@ describe("Watch and Taste fixes (integration QA)", () => {
     await u.click(await screen.findByRole("button", { name: "Ledger ML Platform Engineer" }));
     await waitFor(() => expect(within(det()).getByText(/Acme Ledger Ltd/)).toBeInTheDocument());
     expect(within(det()).queryByRole("button", { name: /^Watch / })).toBeNull();
-    const table = screen.getByRole("table", { name: "Search results, best score first" });
+    const table = screen.getByRole("table", { name: "Search results, best match first" });
     const other = within(table).getAllByRole("button").find((b) => b.textContent !== "Ledger ML Platform Engineer")!;
     await u.click(other);
     await u.click(await within(det()).findByRole("button", { name: /^Watch / }));

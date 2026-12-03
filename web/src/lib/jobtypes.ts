@@ -302,7 +302,10 @@ export interface SearchRequest { sort?: "" | "pay"; text: string; weights?: Reco
 export interface SearchHit extends Judged { eligibility?: Eligibility; verdict?: Verdict; pay?: Pay; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface Evidence { bullet_id: string; score: number }
-export interface SearchResult { cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number; hidden_by?: Record<string, number> }
+/** How the api read the query (POST /search read): the corrected words, shown as "Searching for", only when one was
+ * corrected; the company and place it named, which filter the results. */
+export interface SearchRead { shown?: string; text: string; company?: string; city?: string; country?: string; remote?: boolean }
+export interface SearchResult { read?: SearchRead; cached?: boolean; took_ms?: number; bar: number; days: number; all?: boolean; results: SearchHit[]; spoke_ids?: string[]; dots?: SubDots; older?: SearchHit[]; hidden?: number; hidden_by?: Record<string, number> }
 export interface CheckNow { started: boolean }
 
 /** JR-60 eligibility: a band and the ad's own sentence, never a percentage. */

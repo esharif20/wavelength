@@ -1,9 +1,10 @@
-import { memo, useEffect, useMemo, useRef } from "react";
-import { blipsOf, BAR_RING, FAMILIES, legMs, msText, NODES, stopOf, type Blip } from "../../lib/liveradar";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { blipsOf, reasonOf, SHOW_ANYWAY, BAR_RING, FAMILIES, legMs, msText, NODES, stopOf, type Blip } from "../../lib/liveradar";
 import type { Activity, InboxItem } from "../../lib/jobtypes";
 import { useReducedMotionPref } from "../../lib/theme";
 import { sounds } from "../../lib/sound/sounds";
 import { num } from "../../lib/jobs";
+import { useJobs } from "./JobRadar";
 
 export type LiveMode = "radar" | "pipeline";
 
@@ -33,6 +34,20 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
   const canvas = useRef<HTMLCanvasElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotionPref();
+  const { api } = useJobs();
+  // A removed blip, clicked: its reason and "Show anyway", pinned beside it until dismissed.
+  const [card, setCard] = useState<{ b: Blip; x: number; y: number } | null>(null);
+  const [shown, setShown] = useState<Record<string, "saving" | "done" | "failed">>({});
+  const showAnyway = (b: Blip) => {
+    if (!api || !b.ev) return;
+    const ev = b.ev;
+    setShown((s) => ({ ...s, [b.id]: "saving" }));
+    // The label teaches the rules; the inbox listens for SHOW_ANYWAY and lists the job at once.
+    api.label(b.id, "show_anyway").then(() => { setShown((s) => ({ ...s, [b.id]: "done" })); window.dispatchEvent(new CustomEvent(SHOW_ANYWAY, { detail: ev })); },
+      () => setShown((s) => ({ ...s, [b.id]: "failed" })));
+  };
+  const openCard = useRef(setCard);
+  openCard.current = setCard;
   // The loop reads these refs; React only writes them.
   const data = useRef({ blips, mode, glows: new Map<string, number>(), dots: [] as Dot[], counts: [0, 0, 0, 0, 0], lastMs: [null, null, null, null] as (number | null)[], hover: null as Blip | null, dirty: true });
   // Arrivals that landed since the inbox was read: kept apart so a re-render (which hands in the inbox's blips again)
@@ -77,7 +92,10 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
     if (!cv || !box || /jsdom/i.test(navigator.userAgent)) return;
     const ctx = cv.getContext("2d");
     if (!ctx) return;
-    let w = 0, h = 0, dpr = 1, raf = 0, colors = readColors(), still: HTMLCanvasElement | null = null, sweep: HTMLCanvasElement | null = null;
+    let w = 0, h = 0, dpr = 1, raf = 0, colors = readColors(), still: HTMLCanvasElement | null = null, sweep: HTMLCanvasElement | null = null, pipe: HTMLCanvasElement | null = null;
+    // Both modes' static layers are painted when the size or theme changes, not on the first frame after a switch:
+    // painting the pipeline's on the switch (and shaping its fonts for the first time) made that frame 33 ms at 6x.
+    const paintStills = () => { if (!w || !h) return; still = radarStill(radarGeo(w, h), colors, dpr); sweep = sweepWedge(radarGeo(w, h).R, colors, dpr); pipe = pipeStill(w, h, colors, dpr); };
     const geo = () => radarGeo(w, h);
     const resize = () => {
       const r = box.getBoundingClientRect();
@@ -85,7 +103,7 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
       w = Math.round(r.width); h = Math.round(r.height);
       cv.width = Math.max(1, w * dpr); cv.height = Math.max(1, h * dpr);
       cv.style.width = `${w}px`; cv.style.height = `${h}px`;
-      still = null; sweep = null;
+      paintStills();
       data.current.dirty = true;
       if (reduce) draw(performance.now());
     };
@@ -94,7 +112,7 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
     const redraw = () => draw(performance.now());
     box.addEventListener("wl:redraw", redraw);
     // A theme switch changes the custom properties the canvas was painted with.
-    const mo = new MutationObserver(() => { colors = readColors(); still = null; sweep = null; data.current.dirty = true; if (reduce) draw(performance.now()); });
+    const mo = new MutationObserver(() => { colors = readColors(); paintStills(); data.current.dirty = true; if (reduce) draw(performance.now()); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
     const t0 = performance.now();
 
@@ -120,6 +138,8 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
         }
         drawBlips(ctx!, g, d.blips, a, t - t0, t, d.glows, d.hover, colors, reduce);
       } else {
+        if (!pipe) pipe = pipeStill(w, h, colors, dpr);
+        ctx!.drawImage(pipe, 0, 0, w, h);
         drawPipeline(ctx!, w, h, d, t, colors);
       }
       d.dirty = false;
@@ -155,7 +175,9 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
     const leave = () => { data.current.hover = null; if (tip.current) tip.current.hidden = true; };
     const click = (e: MouseEvent) => {
       const b = pick(e);
-      if (!b) return;
+      if (!b) { openCard.current(null); return; }
+      if (b.fate === "removed" && b.ev) { const [bx, by] = blipXY(geo(), b); openCard.current({ b, x: bx, y: by }); return; }
+      openCard.current(null);
       if (b.listed) location.hash = `#/jobs/${b.id}`;
       else window.open(b.url, "_blank", "noopener,noreferrer");
     };
@@ -167,6 +189,14 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
       cv.removeEventListener("pointermove", move); cv.removeEventListener("pointerleave", leave); cv.removeEventListener("click", click);
     };
   }, [reduce]);
+
+  useEffect(() => {
+    if (!card) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setCard(null); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [card]);
+  useEffect(() => { if (mode !== "radar") setCard(null); }, [mode]);
 
   // Reduced motion draws only when something changed (no loop): a resize, a mode switch or new data.
   useEffect(() => { if (reduce) wrap.current?.dispatchEvent(new Event("wl:redraw")); }, [reduce, blips, mode]);
@@ -181,20 +211,48 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
       <div ref={wrap} className="live-stage">
         <canvas ref={canvas} role="img" aria-label={label} />
         <div ref={tip} className="live-tip" hidden><b className="t-tab block" /><span className="t-meta block" /></div>
+        {card && <RemovedCard b={card.b} x={card.x} y={card.y} state={shown[card.b.id]} onShow={() => showAnyway(card.b)} onClose={() => setCard(null)} />}
       </div>
-      {mode === "radar" && (
+      {/* In both modes: dropping the column on a switch resized the canvas mid-replay (a 33 ms frame at 6x). */}
+      {(
         <dl className="live-stats m-0" aria-label="Today">
           <div><dt className="t-label">Today</dt><dd className="t-num">{num(blips.length)}</dd></div>
           <div><dt className="t-label">Above bar</dt><dd className="t-num is-hue">{num(above)}</dd></div>
           <div><dt className="t-label">Removed</dt><dd className="t-num">{num(removed)}</dd></div>
         </dl>
       )}
-      <ul className="sr-only" aria-label="Today's jobs">
-        {blips.slice(-40).map((b) => <li key={b.id}>{b.listed ? <a href={`#/jobs/${b.id}`}>{b.title}, {b.company}</a> : <a href={b.url} target="_blank" rel="noreferrer">{b.title}, {b.company}</a>}</li>)}
+      {/* The canvas can't take focus: the same jobs as links, shown when a keyboard user tabs into them. */}
+      <ul className="live-list sr-only focus-within:not-sr-only" aria-label="Today's jobs">
+        {blips.slice(-40).map((b) => (
+          <li key={b.id}>
+            {b.listed ? <a href={`#/jobs/${b.id}`}>{b.title}, {b.company}</a> : <a href={b.url} target="_blank" rel="noreferrer">{b.title}, {b.company}</a>}
+            {b.fate === "removed" && b.ev && <> · {reasonOf(b.ev.rule)} <ShowAnyway state={shown[b.id]} title={b.title} onShow={() => showAnyway(b)} /></>}
+          </li>
+        ))}
       </ul>
     </div>
   );
 });
+
+function ShowAnyway({ state, title, onShow }: { state?: "saving" | "done" | "failed"; title: string; onShow(): void }) {
+  if (state === "done") return <span className="t-meta text-match-text" role="status">Shown</span>;
+  return <button type="button" className="linkbtn t-meta" aria-label={`Show anyway: ${title}`} disabled={state === "saving"} onClick={onShow}>{state === "failed" ? "Retry" : "Show anyway"}</button>;
+}
+
+/** A removed job's card, beside its blip: the reason in two words and the one action. */
+function RemovedCard({ b, x, y, state, onShow, onClose }: { b: Blip; x: number; y: number; state?: "saving" | "done" | "failed"; onShow(): void; onClose(): void }) {
+  return (
+    <div className="live-card" role="dialog" aria-label={`Removed: ${b.title}`} style={{ transform: `translate(${Math.round(x + 12)}px, ${Math.round(y - 8)}px)` }}>
+      <b className="t-tab block">{b.title}</b>
+      <span className="t-meta block">{b.company}</span>
+      <span className="pill fault t-label mt-1 inline-block">{reasonOf(b.ev?.rule)}</span>
+      <div className="mt-1 flex items-center gap-2">
+        <ShowAnyway state={state} title={b.title} onShow={onShow} />
+        <button type="button" className="linkbtn t-meta" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+    </div>
+  );
+}
 
 function dotOf(b: Blip, t0: number): Dot {
   const stop = stopOf(b.fate);
@@ -279,8 +337,9 @@ function drawBlips(x: CanvasRenderingContext2D, g: RadarGeo, blips: Blip[], swee
     const color = b.fate === "removed" ? c.faint : b.fate === "below" ? c.soft : b.fate === "picked" ? c.match : c.active;
     const size = b.fate === "removed" ? 2.5 : b.fate === "below" ? 3 : 4.5;
     x.globalAlpha = fade;
-    x.fillStyle = color;
-    x.beginPath(); x.arc(bx, by, size, 0, TAU); x.fill();
+    // Removed: a faint hollow ring outside the bar, so it reads as cut rather than as a weak fit.
+    if (b.fate === "removed") { x.strokeStyle = color; x.lineWidth = 1.25; x.beginPath(); x.arc(bx, by, 3.5, 0, TAU); x.stroke(); }
+    else { x.fillStyle = color; x.beginPath(); x.arc(bx, by, size, 0, TAU); x.fill(); }
     const born = glows.get(b.id);
     if (born !== undefined) {
       const k = (now - born) / GLOW_MS;
@@ -302,7 +361,7 @@ function drawBlips(x: CanvasRenderingContext2D, g: RadarGeo, blips: Blip[], swee
 
 /** Nodes across the dock; each dot runs its real hops (squeezed by legMs) and ticks the counter of each node it reaches. */
 function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { dots: Dot[]; counts: number[]; lastMs: (number | null)[] }, now: number, c: Colors) {
-  const pad = 56, y = Math.round(h * 0.52), xs = NODES.map((_, i) => pad + ((w - 2 * pad) * i) / (NODES.length - 1));
+  const y = Math.round(h * 0.52), xs = pipeXs(w);
   // Move the dots first, so the counters drawn below already include this frame's arrivals.
   const live: Dot[] = [];
   const pos: [number, number, string][] = [];
@@ -326,9 +385,7 @@ function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { do
     live.push(dot);
   }
   d.dots = live;
-  // The wire and the per-hop times of the newest dot through it.
-  x.strokeStyle = c.line; x.lineWidth = 2;
-  x.beginPath(); x.moveTo(xs[0], y); x.lineTo(xs[xs.length - 1], y); x.stroke();
+  // The per-hop times of the newest dot through it; the wire, rings and names are in pipeStill.
   x.textAlign = "center"; x.textBaseline = "alphabetic";
   x.font = `500 12px ${c.data}`; x.fillStyle = c.soft;
   for (let i = 0; i < d.lastMs.length; i++) {
@@ -340,15 +397,33 @@ function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { do
     x.beginPath(); x.arc(px, py, 4, 0, TAU); x.fill();
   }
   x.globalAlpha = 1;
-  // Nodes: a ring on the wire, the name above, the count below in fixed-width figures.
+  // The count under each node, in fixed-width figures.
+  x.fillStyle = c.ink; x.font = `600 22px ${c.data}`;
+  for (let i = 0; i < xs.length; i++) x.fillText(d.counts[i].toLocaleString("en-US"), xs[i], y + 40);
+}
+
+const pipeXs = (w: number) => { const pad = 56; return NODES.map((_, i) => pad + ((w - 2 * pad) * i) / (NODES.length - 1)); };
+
+/** The pipeline's wire, node rings and names, painted once per size and theme. Also shapes the per-frame fonts
+ *  (hop times, counts) once here, so the first frame after a switch doesn't pay for it. */
+function pipeStill(w: number, h: number, c: Colors, dpr: number): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.ceil(w * dpr)); cv.height = Math.max(1, Math.ceil(h * dpr));
+  const x = cv.getContext("2d")!;
+  x.scale(dpr, dpr);
+  const y = Math.round(h * 0.52), xs = pipeXs(w);
+  x.strokeStyle = c.line; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(xs[0], y); x.lineTo(xs[xs.length - 1], y); x.stroke();
+  x.textAlign = "center"; x.textBaseline = "alphabetic";
   for (let i = 0; i < xs.length; i++) {
     x.fillStyle = c.panel; x.strokeStyle = i === xs.length - 1 ? c.match : c.active; x.lineWidth = 2;
     x.beginPath(); x.arc(xs[i], y, 9, 0, TAU); x.fill(); x.stroke();
     x.fillStyle = c.soft; x.font = `600 11px ${c.text}`;
     x.fillText(NODES[i].toUpperCase(), xs[i], y - 34);
-    x.fillStyle = c.ink; x.font = `600 22px ${c.data}`;
-    x.fillText(d.counts[i].toLocaleString("en-US"), xs[i], y + 40);
   }
+  x.font = `500 12px ${c.data}`; x.measureText("0123456789 ms s.–");
+  x.font = `600 22px ${c.data}`; x.measureText("0123456789,");
+  return cv;
 }
 
 /** "#1f5fe0" at an alpha, for gradient stops (CSS colours here are hex). */
