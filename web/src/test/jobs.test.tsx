@@ -966,3 +966,58 @@ describe("Hide jobs I can't apply to (JR-60)", () => {
     expect(localStorage.getItem("wl.jobs.hideBlocked")).toBe("1");
   });
 });
+
+describe("What you want (JR-59)", () => {
+  afterEach(() => localStorage.removeItem("wl.jobs.sort"));
+  const pf = (hidden = true) => screen.findByRole("group", { name: "Avoid" }, { timeout: 4000 }).then((x) => (hidden ? x : x));
+
+  it("adds and removes an avoid phrase (POST/DELETE /profile/avoid) and skills to learn (PUT /profile/learn)", async () => {
+    await at("#/profile");
+    const u = userEvent.setup();
+    const avoid = await pf();
+    await u.type(within(avoid).getByRole("textbox", { name: "Add avoid phrase" }), "gambling");
+    await u.click(within(avoid).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sent("POST", "/profile/avoid")[0]?.body).toEqual({ label: "gambling" }));
+    await u.click(await within(await pf()).findByRole("button", { name: "Remove avoid phrase gambling" }));
+    await waitFor(() => expect(sent("DELETE", "/profile/avoid/avoid:gambling")).toHaveLength(1));
+    const learn = screen.getByRole("group", { name: "Skills to learn" });
+    await u.type(within(learn).getByRole("textbox", { name: "Add skill" }), "Rust");
+    await u.click(within(learn).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sent("PUT", "/profile/learn")[0]?.body).toEqual({ skills: ["Rust"] }));
+  });
+
+  it("folds avoided jobs away and counts them: 'Hidden by your avoid list (N)'", async () => {
+    await at("#/jobs", (s) => s.addAvoid("Backend Engineer"));
+    expect(await screen.findByTestId("hidden-by", undefined, { timeout: 4000 })).toHaveTextContent(/Hidden by your avoid list \(\d+\)/);
+    expect(screen.queryAllByText("Backend Engineer (Go)").length).toBe(0);
+  });
+
+  it("Search can sort by pay (POST /search sort=pay) and says when pay is not stated", async () => {
+    await at("#/search");
+    const u = userEvent.setup();
+    await screen.findAllByText(/pay not stated|£\d+k/, undefined, { timeout: 4000 });
+    await u.click(await screen.findByRole("radio", { name: "Pay" }));
+    await waitFor(() => expect(sent("POST", "/search").some((c) => (c.body as { sort?: string }).sort === "pay")).toBe(true));
+  });
+
+  it("'Pay too low' skips, labels it, and offers to sort Search by pay", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "Skip" }));
+    await u.click(await screen.findByRole("button", { name: "Pay too low" }));
+    await waitFor(() => expect(sent("POST", "/labels").some((c) => (c.body as { verdict?: string }).verdict === "pay_too_low")).toBe(true));
+    await u.click(await screen.findByRole("button", { name: "Sort Search by pay" }));
+    // Search opens already sorted by pay, and the hint is used up.
+    await waitFor(() => expect(sent("POST", "/search").some((c) => (c.body as { sort?: string }).sort === "pay")).toBe(true), { timeout: 4000 });
+    expect(localStorage.getItem("wl.jobs.sort")).toBeNull();
+  });
+
+  it("'Wrong industry' offers a one-tap avoid of the company", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "Skip" }));
+    await u.click(await screen.findByRole("button", { name: "Wrong industry" }));
+    await u.click(await screen.findByRole("button", { name: /^Avoid “/ }));
+    await waitFor(() => expect(sent("POST", "/profile/avoid")).toHaveLength(1));
+  });
+});

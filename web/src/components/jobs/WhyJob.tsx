@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { EligibilityBlock } from "./Eligibility";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
+
+/** JR-59 one-taps beside the api's skip reasons: each skips the job, labels it, and offers the follow-up (an avoid phrase, or sorting by pay). */
+export type ExtraSkip = "wrong_industry" | "pay_too_low";
+const EXTRA_SKIP: [ExtraSkip, string][] = [["wrong_industry", "Wrong industry"], ["pay_too_low", "Pay too low"]];
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
 import { matchLabel, reasons } from "../../lib/scorewords";
@@ -14,7 +18,7 @@ const BASE = ["cv", "target", "base"];
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
 export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, steering, tailoring }: {
   it: InboxItem | null; profile: Profile | null; busy: boolean;
-  onKeep(): void; onSkip(r: SkipReason): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
+  onKeep(): void; onSkip(r: SkipReason | ExtraSkip): void; onApplied?(): void; onWeights(w: Weights): void; onStretch(v: number): void;
   /** Every change while a spoke is dragged, and the weights the page is showing live (from the other radar too). */
   onLive?(w: Weights): void; live?: Weights | null;
   /** The stage already shows the big dials (Steer, or no job open): draw no second spider here. */
@@ -114,6 +118,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                   {(Object.keys(SKIP_LABEL) as SkipReason[]).map((r) => (
                     <button key={r} type="button" className="chip t-tab" onClick={() => onSkip(r)} disabled={busy}>{SKIP_LABEL[r]}</button>
                   ))}
+                  {EXTRA_SKIP.map(([r, label]) => <button key={r} type="button" className="chip t-tab" onClick={() => onSkip(r)} disabled={busy}>{label}</button>)}
                   <button type="button" className="btn icon" aria-label="Don't skip" onClick={() => setSkipping(false)}><Close /></button>
                 </div>
               )}
