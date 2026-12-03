@@ -3,6 +3,7 @@ package core_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -174,5 +175,25 @@ func TestAlertReplayDiff(t *testing.T) {
 		if it.Score >= it.Threshold || !it.BelowBar {
 			t.Fatalf("above-bar item in from_linkedin: %+v", it)
 		}
+	}
+}
+
+func TestDeleteProfileRemovesBaselineSightings(t *testing.T) {
+	e := testutil.New()
+	profileFor(t, e)
+	now := e.Clock.Now()
+	for _, uid := range []string{"alice", "bob"} {
+		if err := e.Store.CreateSighting(ctx, store.NewSighting(uid, "j1", "linkedin_alert", now, time.Time{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.Store.Sightings("alice")); n != 0 {
+		t.Fatalf("%d sightings left after DELETE /profile", n)
+	}
+	if n := len(e.Store.Sightings("bob")); n != 1 {
+		t.Fatalf("bob's sightings touched: %d", n)
 	}
 }
