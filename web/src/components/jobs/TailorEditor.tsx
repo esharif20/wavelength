@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Bullet, RenderResult, TailoredBullet, Tailoring } from "../../lib/jobtypes";
+import { bulletsAsTex, substitute } from "../../lib/tex";
+import { Mark, Working } from "../bits";
+import { Download } from "../shell/Icons";
+import { SampleNote, Tabs, tabPanelProps } from "../shell/Panel";
+import { Dial } from "./Dial";
+import { useJobs } from "./JobRadar";
+
+/** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
+type Choice = number | null | undefined;
+const STEP_NAMES = ["Closest to you", "Mostly you", "Halfway", "Mostly the job", "Closest to the job"];
+const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%.+#-]+/gu) ?? [];
+const linesOf = (s: string) => Math.ceil(s.length / 95);
+
+/** The tailor editor: a Me ↔ Job dial per bullet (instant, no network), the .tex with changes marked, and a preview. */
+export function TailorEditor({ eventId, title, bullets, requirements = [] }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[] }) {
+  const { api, sample } = useJobs();
+  const [t, setT] = useState<Tailoring | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [tex, setTex] = useState<string | null>(null);
+  // True when GET /profile/cv failed and the source view is rebuilt from the parsed bullets.
+  const [partial, setPartial] = useState(false);
+  const [sel, setSel] = useState(0);
+  const [pos, setPos] = useState<Record<string, number>>({});
+  const [choice, setChoice] = useState<Record<string, Choice>>({});
+  const [view, setView] = useState<"page" | "pdf">("page");
+  const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
+
+  // The ladder is written in the background after Shortlist; poll until it is ready.
+  useEffect(() => {
+    let off = false, timer = 0;
+    const load = () => api.tailoring(eventId).then((x) => {
+      if (off) return;
+      setT(x); setErr(null);
+      if (x.status === "pending") timer = window.setTimeout(load, 3000);
+    }, (e: { code?: string; message?: string }) => {
+      if (off) return;
+      if (e.code === "not_found") { timer = window.setTimeout(load, 3000); setT(null); }
+      else setErr(e.message ?? "Couldn't load the tailoring.");
+    });
+    load();
+    return () => { off = true; window.clearTimeout(timer); };
+  }, [api, eventId]);
+  useEffect(() => {
+    let off = false;
+    api.cvSource().then((s) => { if (!off) { setTex(s); setPartial(false); } }, () => { if (!off) { setTex(bulletsAsTex(bullets)); setPartial(true); } });
+    return () => { off = true; };
+  }, [api, bullets]);
+
+  const tb = t?.bullets ?? [];
+  const cur: TailoredBullet | undefined = tb[sel];
+  const p = cur ? pos[cur.bullet_id] ?? 0 : 0;
+
+  // What the page shows: accepted steps for every bullet, and the dial's step for the one being edited.
+  const shown = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const b of tb) {
+      const c = choice[b.bullet_id];
+      if (b === cur && c === undefined) out[b.bullet_id] = b.ladder[p].text;
+      else if (typeof c === "number") out[b.bullet_id] = b.ladder[c].text;
+    }
+    return out;
+  }, [tb, choice, cur, p]);
+  const source = useMemo(() => (tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shown) : []), [tex, tb, shown]);
+
+  if (err) return <p role="alert" className="t-body m-0 p-4 text-fault">{err}</p>;
+  if (!t || t.status === "pending") {
+    // The dial is drawn but held, with a ready ring, until the ladder lands; then every step is local.
+    return (
+      <div className="tailor-bar">
+        <Working status="working" label="Writing tailored bullets for this job" />
+        <p className="t-meta">Each bullet gets five versions, from your wording to the job's. This takes under a minute.</p>
+        <div className="max-w-[240px]">
+          <Dial id="ladder" label="Me ↔ Job" value={0} min={0} max={4} steps={5} onChange={() => {}} disabled pending
+            left="Me" right="Job" valueText="Writing the five versions" />
+        </div>
+      </div>
+    );
+  }
+  if (t.status === "failed" || tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time. Your CV stays as it is.</p>;
+
+  const step = cur!.ladder[p];
+  const orig = new Set(words(cur!.original));
+  const blocked = !step.guard.ok || !step.guard.claim_ok;
+  const accept = () => setChoice({ ...choice, [cur!.bullet_id]: p });
+  const keep = () => setChoice({ ...choice, [cur!.bullet_id]: null });
+  const chosen = Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number"));
+  const doRender = async () => {
+    setRender({ busy: true });
+    try { setRender({ busy: false, out: await api.render(eventId, chosen) }); if (!sample) setView("pdf"); }
+    catch (e) { setRender({ busy: false, err: e instanceof Error ? e.message : "Render failed." }); }
+  };
+  const texOut = source.map((l) => l.text).join("\n");
+
+  return (
+    <div className="tailor">
+      <div className="tailor-bar">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Bullets">
+          {tb.map((b, i) => {
+            const c = choice[b.bullet_id];
+            return (
+              <button key={b.bullet_id} type="button" aria-pressed={i === sel} onClick={() => setSel(i)} className={`chip t-tab ${i === sel ? "is-on" : ""}`}>
+                <Mark status={c === undefined ? "pending" : "done"} size={14} label={<span className="sr-only">{c === undefined ? "not decided" : c === null ? "original kept" : `step ${c + 1} accepted`}</span>} />
+                Bullet {i + 1}
+              </button>
+            );
+          })}
+          <span className="t-meta ml-auto">{Object.values(choice).filter((c) => c !== undefined).length} of {tb.length} decided</span>
+        </div>
+        <p className="t-meta m-0 mt-3">Your bullet: {cur!.original}</p>
+        <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+          <Dial id="ladder" label="Me ↔ Job" value={p} min={0} max={4} steps={5}
+            onChange={(v) => setPos({ ...pos, [cur!.bullet_id]: Math.round(v) })}
+            left="Me" right="Job" valueText={`Step ${p + 1} of 5, ${STEP_NAMES[p].toLowerCase()}`}
+            marks={cur!.ladder.map((s) => (!s.guard.ok || !s.guard.claim_ok ? "fault" : s.adds_facts ? "warn" : null))} />
+          <div>
+            <p className="t-body m-0 text-ink-strong" aria-live="polite">
+              {step.text.split(/(\s+)/).map((w, i) => (w.trim() && !orig.has(w.toLowerCase().replace(/[^\p{L}\p{N}%.+#-]/gu, "")) ? <ins key={i} className="added">{w}</ins> : <span key={i}>{w}</span>))}
+            </p>
+            <p className="t-meta m-0 mt-1">{step.why}</p>
+            {requirements.length > 0 && step.addresses && (
+              <div className="mt-2 flex flex-wrap items-center gap-1">
+                <span className="t-meta">Addresses {step.addresses.length} of {requirements.length}:</span>
+                {step.addresses.length === 0 ? <span className="t-meta">none of the job's requirements</span> : (
+                  <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Requirements this version addresses">
+                    {step.addresses.filter((i) => requirements[i]).map((i) => <li key={i} className="pill match t-data max-w-[260px] truncate" title={requirements[i]}>{requirements[i]}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="t-data">fit {cur!.ladder[0].fit.toFixed(2)} → {step.fit.toFixed(2)} ({step.fit >= cur!.ladder[0].fit ? "+" : "−"}{Math.abs(step.fit - cur!.ladder[0].fit).toFixed(2)})</span>
+              {!step.guard.ok && <span className="pill fault t-label">Adds {step.guard.new_tokens.join(", ")}: not in your CV</span>}
+              {!step.guard.claim_ok && <span className="pill fault t-label">Claims more than your bullet</span>}
+              {step.guard.ok && step.adds_facts && <span className="pill warn t-label">Adds detail</span>}
+              {linesOf(step.text) > cur!.lines_budget && <span className="pill warn t-label">{linesOf(step.text)} lines, budget {cur!.lines_budget}</span>}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className="btn primary t-tab" onClick={accept} disabled={blocked} aria-describedby={blocked ? "blocked-why" : undefined}>Accept step {p + 1}</button>
+              <button type="button" className="btn ghost t-tab" onClick={keep}>Keep my original</button>
+              {blocked && <span id="blocked-why" className="t-meta self-center">Can't accept: it says something your CV doesn't.</span>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="tailor-split">
+        <section aria-label="CV source" className="tailor-pane">
+          <h3 className="t-label m-0 px-3 py-2">{partial ? "Your bullet lines (.tex)" : "cv.tex"} <span className="t-meta normal-case">· read only</span></h3>
+          <pre className="texsrc scroll t-data m-0" tabIndex={0} aria-label="CV source with changes">
+            {source.map((l) => (
+              <span key={l.n} className={`texline ${l.changed ? "is-changed" : ""} ${l.bullet && l.bullet === cur!.bullet_id ? "is-cur" : ""}`}
+                onClick={() => { const i = tb.findIndex((b) => b.bullet_id === l.bullet); if (i >= 0) setSel(i); }}>
+                <span className="ln" aria-hidden="true">{l.n}</span>{l.text}{"\n"}
+              </span>
+            ))}
+          </pre>
+        </section>
+        <section aria-label="Preview" className="tailor-pane">
+          <div className="flex items-center gap-2 px-3 py-2">
+            <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
+              tabs={[{ id: "page", label: "Page" }, { id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }]} />
+            <span className="ml-auto" />
+            <button type="button" className="btn primary t-tab" onClick={() => void doRender()} disabled={render.busy}>{render.busy ? "Rendering…" : "Render PDF"}</button>
+          </div>
+          <div {...tabPanelProps("pv", view)} className="scroll min-h-0 flex-1 px-3 pb-3">
+            {view === "pdf" && render.out?.pdf_url ? (
+              <iframe title={`Tailored CV for ${title}`} src={render.out.pdf_url} className="h-full min-h-[360px] w-full border" style={{ borderColor: "var(--line)" }} />
+            ) : (
+              <div className="paper">
+                {[...new Set(bullets.map((b) => b.section))].map((s) => (
+                  <section key={s} className="mb-3">
+                    <h4 className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h4>
+                    <ul className="m-0 mt-1 pl-5">
+                      {bullets.filter((b) => b.section === s).map((b) => (
+                        <li key={b.id} className={`t-meta text-ink ${shown[b.id] ? "is-changed" : ""}`}>{shown[b.id] ?? b.text}</li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t px-3 py-2" style={{ borderColor: "var(--line-soft)" }}>
+            {render.out && (
+              <span className="t-meta" role="status" aria-label="Render result">
+                {render.out.pages} page{render.out.pages === 1 ? "" : "s"}{render.out.overflow_lines > 0 ? `, ${render.out.overflow_lines} line${render.out.overflow_lines === 1 ? "" : "s"} over` : ", fits"}
+              </span>
+            )}
+            {render.err && <span role="alert" className="t-meta text-fault">{render.err}</span>}
+            {sample && render.out && <SampleNote>No PDF in the sample</SampleNote>}
+            <span className="ml-auto" />
+            <a className="btn ghost t-tab no-underline" download="cv-tailored.tex" href={`data:text/x-tex;charset=utf-8,${encodeURIComponent(texOut)}`}><Download />.tex</a>
+            {render.out?.pdf_url && <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />PDF</a>}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
