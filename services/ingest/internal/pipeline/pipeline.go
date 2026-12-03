@@ -4,6 +4,8 @@
 package pipeline
 
 import (
+	"github.com/esharif20/wavelength/libs/go/posting"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -173,6 +175,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 	}
 
+	resolveTwins(inScope, stored, batch)
 	if err := breaker(res, inScope, batch); err != nil {
 		return 0, err
 	}
@@ -345,4 +348,45 @@ func breaker(res sources.Result, inScope []Stored, batch []built) error {
 		return &HeldError{Closes: closes, Open: nOpen, Limit: res.CloseLimit}
 	}
 	return nil
+}
+
+// resolveTwins gives a posting the id of the open stored job it already
+// is: same canonical key once whitespace is removed, or same apply URL at
+// the same company (posting.Key, posting.URL). On 2026-12-03 trimming the
+// Workable ref moved every key: the same ~7.9k postings came as new ids
+// and their old ids closed. Resolved here, where both docs are in view,
+// they are the old ids' edits, refreshes or nothing; never opens and
+// closes. Runs before the breaker, so a re-key never counts as closes.
+func resolveTwins(inScope []Stored, stored map[string]Stored, batch []built) {
+	byKey, byURL := map[string]Stored{}, map[string]Stored{}
+	for _, s := range inScope {
+		if !open(s) {
+			continue
+		}
+		byKey[posting.Key(s.CanonicalKey)] = s
+		if u := posting.URL(s.URL); u != "" {
+			byURL[u] = s
+		}
+	}
+	claimed := map[string]bool{}
+	for i := range batch {
+		claimed[batch[i].e.EventID] = true
+	}
+	for i := range batch {
+		e := &batch[i].e
+		if _, ok := stored[e.EventID]; ok {
+			continue
+		}
+		tw, ok := byKey[posting.Key(e.CanonicalKey)]
+		if !ok {
+			if t, found := byURL[posting.URL(e.URL)]; found && posting.URL(e.URL) != "" && t.Company.ID == e.Company.ID {
+				tw, ok = t, true
+			}
+		}
+		if !ok || claimed[tw.EventID] {
+			continue
+		}
+		claimed[tw.EventID] = true
+		e.EventID = tw.EventID
+	}
 }
