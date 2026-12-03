@@ -79,6 +79,11 @@ func (f Firestore) ListSubscriptions(ctx context.Context, owner string) ([]Subsc
 	return all(it, func(s *Subscription, id string) { s.ID = id })
 }
 
+func (f Firestore) ListSubscriptionsByKind(ctx context.Context, kind string) ([]Subscription, error) {
+	it := f.C.Collection("subscriptions").Where("kind", "==", kind).Documents(ctx)
+	return all(it, func(s *Subscription, id string) { s.ID = id })
+}
+
 func (f Firestore) UpdateSubscription(ctx context.Context, s Subscription) error {
 	// Update, not Set: it fails on a missing document, so a PATCH racing a
 	// DELETE cannot resurrect the subscription.

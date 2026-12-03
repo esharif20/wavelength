@@ -332,6 +332,12 @@ func main() {
 		// Re-keyed postings (core.Rekey) are matched against this archive,
 		// the one the job-vectors push writes.
 		svc.LiveByURL = archive.LiveByURL
+		// Own spokes made before steer.OwnDir pulled every job down
+		// (e2e-live P0 #4): rewrite them once, in the background.
+		go func() {
+			n, err := svc.MigrateSpokes(context.WithoutCancel(ctx))
+			slog.Info("spokes migrated", "subs", n, "err", err)
+		}()
 		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
 		// locally there is no Scheduler, so it posts ingest /tick directly.
 		var trigger activity.Trigger
