@@ -133,11 +133,11 @@ func TestSearchRanksAndExplains(t *testing.T) {
 		}
 	}
 	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
-	res, err := s.Search(ctx, "alice", Query{Text: "rust compilers"})
+	res, err := s.Search(ctx, "alice", Query{Text: "rust compilers", All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Days != 7 || len(res.Results) != 3 {
+	if res.Days != RecentDays || len(res.Results) != 3 || res.Hidden != 0 {
 		t.Fatalf("%+v", res)
 	}
 	out := map[string]Result{}
@@ -152,7 +152,7 @@ func TestSearchRanksAndExplains(t *testing.T) {
 	}
 
 	// Errors: no text, bad days, unknown concept, no profile.
-	for _, q := range []Query{{}, {Text: "x", Days: 99}, {Text: "x", Weights: map[string]float64{"nope": 0.1}}} {
+	for _, q := range []Query{{}, {Text: "x", Days: 31}, {Text: "x", Weights: map[string]float64{"nope": 0.1}}} {
 		var ce *core.Error
 		if _, err := s.Search(ctx, "alice", q); !errors.As(err, &ce) || ce.Code != "invalid" {
 			t.Errorf("%+v: %v", q, err)
@@ -207,5 +207,55 @@ func TestJobFromEvent(t *testing.T) {
 	j, _, _ = JobFromEvent([]byte(`{"event_id":"j1","kind":"job","lifecycle":"closed","vector":[1,0]}`))
 	if j.Vector != nil {
 		t.Fatal("closed event kept its title-only vector")
+	}
+}
+
+// JR-44: the window is the posting's own date; open jobs posted before it
+// fold into Older; hard rules and junk titles apply unless All.
+func TestSearchPostedWindowAndRules(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	q := testutil.RandUnit(42)
+	e.Embed.Vectors["rust"] = q
+	a := newArchive(e)
+	now := e.Clock.Now()
+	ago := func(d int) string { return now.Add(-time.Duration(d) * 24 * time.Hour).Format(time.RFC3339) }
+	for _, j := range []Job{
+		{EventID: "new", Title: "Compiler Engineer", PublishedAt: ago(1), Vector: testutil.Toward(q, 0.9, 5)},
+		{EventID: "tenday", Title: "Rust Engineer", PublishedAt: ago(10), Vector: testutil.Toward(q, 0.8, 6)},
+		{EventID: "nodate", Title: "Go Engineer", PublishedAt: "0001-01-01T00:00:00Z", Vector: testutil.Toward(q, 0.7, 7)},
+		{EventID: "senior", Title: "Staff Engineer", PublishedAt: ago(1), Vector: testutil.Toward(q, 0.95, 8), Attrs: map[string]string{"seniority": "senior"}},
+		{EventID: "junk", Title: "Full-time", PublishedAt: ago(1), Vector: testutil.Toward(q, 0.85, 9)},
+	} {
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	res, err := s.Search(ctx, "alice", Query{Text: "rust", Days: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := func(rs []Result) (out []string) {
+		for _, r := range rs {
+			out = append(out, r.EventID+":"+r.Posted)
+		}
+		return out
+	}
+	if g := got(res.Results); len(g) != 2 || g[0] != "new:recent" || g[1] != "nodate:unknown" {
+		t.Fatalf("results %v", g)
+	}
+	if g := got(res.Older); len(g) != 1 || g[0] != "tenday:old" || res.Hidden != 2 {
+		t.Fatalf("older %v hidden %d", g, res.Hidden)
+	}
+	all, err := s.Search(ctx, "alice", Query{Text: "rust", Days: 7, All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Results) != 4 || all.Hidden != 0 || all.Results[0].EventID != "senior" {
+		t.Fatalf("all %v", got(all.Results))
 	}
 }

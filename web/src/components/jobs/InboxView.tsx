@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { age, daysLeft, useLoad } from "../../lib/jobs";
+import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
 import { isHiringSoon, partName, SIGNAL_LABEL, SKIP_LABEL, STATE_LABEL, type Activity, type Inbox, type Market, type InboxItem, type SkipReason } from "../../lib/jobtypes";
 import { navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
@@ -17,9 +17,10 @@ import { useFlip } from "../../lib/flip";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 
-const WITHIN = { "24h": 24, "3d": 72, "7d": 168 } as const;
+// Windows on each posting's own date, not the day it reached us (JR-44).
+const WITHIN = { "3d": 72, "7d": 168, "14d": 336, "30d": 720 } as const;
 type Within = keyof typeof WITHIN;
-const WITHIN_LABEL: Record<Within, string> = { "24h": "24 h", "3d": "3 days", "7d": "7 days" };
+const WITHIN_LABEL: Record<Within, string> = { "3d": "3 days", "7d": "7 days", "14d": "14 days", "30d": "30 days" };
 const TAILORABLE = new Set(["shortlist", "tailoring", "ready", "applied", "interview"]);
 
 /** One plain line: how far over the bar, and what carried it. */
@@ -43,7 +44,7 @@ export const metCount = (it: InboxItem) => (it.requirement_fit ?? []).filter((f)
  */
 export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: "fit" | "tailor" }) {
   const { api, profile, sample, setProfile, reloadProfile } = useJobs();
-  const [within, setWithin] = useState<Within>("7d");
+  const [within, setWithin] = useState<Within>("30d");
   const [inbox, reload, setInbox] = useLoad<Inbox>((a) => a.inbox(within), api, within);
   const [activity, reloadActivity] = useLoad<Activity>((a) => a.activity(), api);
   const [market] = useLoad<Market>((a) => a.market("seen"), api);
@@ -51,17 +52,20 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [paste, setPaste] = useState(false);
   const pasteOpener = useRef<HTMLElement | null>(null);
   const [fold, setFold] = useState(false);
+  const [oldFold, setOldFold] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const cut = Date.now() - WITHIN[within] * 3600e3;
-  const inWindow = (it: InboxItem) => Date.parse(it.event.published_at) >= cut;
+  // A posting with no usable date stays in the window: the api ranks it after dated ones.
+  const inWindow = (it: InboxItem) => !postedKnown(it.event.published_at) || Date.parse(it.event.published_at) >= cut;
   const data = inbox.state === "ready" ? inbox.data : null;
   // Hiring-soon cards (JR-22) come through the same inbox but are not jobs: own rows, no score, not counted.
   const soon = useMemo(() => [...(data?.top ?? []), ...(data?.below.items ?? [])].filter(isHiringSoon), [data]);
   const top = useMemo(() => data?.top.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
   const below = useMemo(() => data?.below.items.filter((x) => !isHiringSoon(x) && inWindow(x)) ?? [], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = [...top, ...below, ...fromLinkedIn(data)];
+  const older = useMemo(() => [...(data?.older?.items ?? []), ...[...(data?.top ?? []), ...(data?.below.items ?? [])].filter((x) => !isHiringSoon(x) && !inWindow(x))], [data, within]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = [...top, ...below, ...older, ...fromLinkedIn(data)];
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
@@ -171,7 +175,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <div className="scroll flex-1" ref={listRef}>
           {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
-          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing new {within === "24h" ? "today" : `in the last ${WITHIN_LABEL[within]}`}. Widen the window, or paste a job you found.</p>}
+          {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing posted in the last {WITHIN_LABEL[within]}. Widen the window, or paste a job you found.</p>}
           <ol className="m-0 list-none p-0" aria-label="Picked for you">
             {topShown.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} />)}
           </ol>
@@ -188,6 +192,18 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               {fold && (
                 <ol id="below-line" className="m-0 list-none p-0" aria-label="Below the line">
                   {below.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
+                </ol>
+              )}
+            </>
+          )}
+          {older.length > 0 && (
+            <>
+              <button type="button" className="group-row-btn t-tab" aria-expanded={oldFold} aria-controls="older-open" onClick={() => setOldFold(!oldFold)}>
+                <span aria-hidden="true" className={`inline-block transition-transform ${oldFold ? "rotate-90" : ""}`}>›</span> Older, still open ({older.length})
+              </button>
+              {oldFold && (
+                <ol id="older-open" className="m-0 list-none p-0" aria-label="Older, still open">
+                  {older.map((it) => <JobRow key={it.event_id} it={it} on={current?.event_id === it.event_id} onSelect={() => select(it.event_id)} onHover={setHover} below />)}
                 </ol>
               )}
             </>
