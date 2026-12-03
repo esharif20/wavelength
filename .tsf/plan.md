@@ -144,7 +144,7 @@ GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose 
 # M5 Job Radar (approved 2026-12-02: schema + CV rule + frozen slice; Gemini only). Product brief: .tsf/job-radar-plan.md
 Research to read only when an issue points at it: .tsf/research/job-sources.md, repos-to-steal.md, steering-spike.md, ui-redesign.md.
 
-lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29b
+lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-29b JR-33
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24 JR-26 JR-27 JR-29a JR-31 JR-32a
 lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23 JR-22ui JR-32b
 lane ui2: JR-28 JR-25 JR-30 (done, lane closed)
@@ -230,3 +230,18 @@ JR-30 (ui2; owns README.md, docs/results.md, docs/architecture/** for this issue
 JR-32 Push to the owner's phone/laptop (owner asked for distribution that helps one user; Lead decision 2026-12-03). The pipeline delivers in ~3.7 s but only to an open tab.
 - JR-32a (profile, api): POST/DELETE /push/devices {fcm_token} (owner; stored under profiles/{uid}/devices/{hash}, removed with DELETE /profile); send an FCM web push ONLY when the delivery writer's create-if-absent actually created the doc (a redelivered match never buzzes twice), for: an above-bar job inside the daily cap, hiring_soon, ladder ready (tailor status -> ready), and a shortlisted/applied job closing within 24 h (from the tick, once per job via a sent marker). Payload: title, company, deep link only (no CV text, no scores beyond the number). Drop tokens FCM reports unregistered. Verify: go test with a fake FCM sender.
 - JR-32b (ui, web): installable PWA (manifest, icons from the existing mark, service worker that only handles push + notificationclick to the deep link, no offline caching of api data), a 'Notify me' control on Profile that asks permission on click (never on load), registers the FCM token, test button. iPhone needs iOS 16.4+ and the app added to the Home Screen: say so in the control. Verify: vitest + build + axe 0.
+
+## 2026-12-03 owner decisions
+- Signed-in checks: (b) the owner signs in; we watch api/tailor/latex/embedder-live logs during their first session. No test account.
+- Cover cap: (B) COVER_DAILY_CALLS=40, plus a hard monthly Gemini ceiling of GBP 4 across ALL Gemini use (tailor ladder, claim checks, CV parse, cover). Money rule: approved by the owner.
+- LinkedIn alert emails: YES to a Google Apps Script in the owner's own Gmail.
+
+JR-33 (jobs; owns services/tailor/** for it) Monthly Gemini ceiling. Every Gemini call (tailor + cover + parse) adds its ACTUAL cost from the response usage metadata (input/output tokens x the pinned model's price table, in micro-USD) to usage/gemini_month_{YYYY-MM}.micro_usd in the same Firestore transaction that counts the daily call; a call is refused (fail closed, reason 'budget', cover 429 budget_exhausted) when the month total + that call's worst case would pass GEMINI_MONTHLY_MICRO_USD (default 5,000,000 = USD 5 ≈ GBP 4). Price table lives in one place next to GEMINI_MODEL; unknown model -> refuse. Set COVER_DAILY_CALLS=40 in deploy. Verify: pytest (ceiling reached mid-month refuses; month rollover resets; retries counted once) + deploy.
+JR-34 (lane gmail) LinkedIn alert emails into Job Radar.
+- Apps Script (tools/gmail-linkedin/Code.gs + README): runs every 15 min in the owner's Gmail on a time trigger; searches ONLY from:(jobalerts-noreply@linkedin.com OR jobs-noreply@linkedin.com) newer_than:2d -label:wavelength/sent; POSTs each message's HTML body to the api with the owner's email-ingest token in a header; labels the thread wavelength/sent on 2xx. No other mail is read; scopes: gmail.modify (labels) + script.external_request only; token kept in Script Properties.
+- api: POST /jobs/email (header X-Wavelength-Token; token minted/rotated/turned off like the calendar token: POST/DELETE /email-ingest/token, only sha256 stored, owner-only). Parses LinkedIn alert HTML server-side (untrusted input: size cap 1 MB, no external fetches, never follows links, never stores the raw email), extracts per job {title, company, location, linkedin job id, url https://www.linkedin.com/jobs/view/<id>}, and publishes kind job, source linkedin_alert, canonical_key from company+title so the same job from an ATS board collapses into one Event (the ATS one carries the full text). Rejected sender/format -> 422 with a code, logged without the body.
+- web: Profile control 'LinkedIn alerts': make token, copy it, show the 6 setup steps (open script.new, paste Code.gs, set the token, run once to authorise, add the trigger), rotate, turn off; hidden in sandbox.
+- Verify: go test with 3 real-format fixture emails (synthetic content, no real names) + vitest + a dry-run mode in Code.gs that logs what it would send.
+Lane gmail owns: services/api/internal/emailingest/**, its route lines in services/api/main.go, tools/gmail-linkedin/**, web/src/components/linkedin/** and one mount line in the Profile view.
+lane gmail: JR-34
+skills gmail: none

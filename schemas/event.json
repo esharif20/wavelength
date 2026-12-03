@@ -32,7 +32,8 @@
         "paste",
         "yc",
         "companies_house",
-        "radar"
+        "radar",
+        "linkedin_alert"
       ]
     },
     "source_id": {
