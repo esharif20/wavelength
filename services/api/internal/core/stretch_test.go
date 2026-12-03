@@ -17,15 +17,16 @@ func axis(i int, x float64) []float64 {
 	return v
 }
 
-// Golden values worked out by hand (see the JR-7 commit), not by this code:
-// cv = e1, target = e2, Concept direction e3, stretch 0.5, weight 0.3,
-// event (0.6, 0.48, 0.64). mix = 0.5·e1 + 0.5·e2, N = √0.5,
-// Z = √(1 + 0.3²), so score = (1.08/√2 + 0.3·0.64)/Z.
+// Golden values worked out by hand, not by this code: cv = e1 (the base),
+// one own spoke with phrase e2 (its direction is e2, orthogonal to the
+// base) at weight 0.25, Concept direction e3 at weight 0.3, stretch 0.5,
+// event (0.6, 0.48, 0.64). Z = √(1 + 0.3²); the own spoke is additive and
+// counts 0.25·(1+0.5), so score = (0.6 + 0.3·0.64)/Z + 0.375·0.48.
 const (
-	goldenScore     = 0.91537095
-	goldenCV        = 0.40637128
-	goldenTarget    = 0.32509702
+	goldenScore     = 0.93859842
+	goldenCV        = 0.57469577
 	goldenPractical = 0.18390265
+	goldenOwn       = 0.18
 )
 
 func goldenEnv(t *testing.T) (*testutil.Env, store.Profile) {
@@ -35,7 +36,6 @@ func goldenEnv(t *testing.T) (*testutil.Env, store.Profile) {
 	for _, b := range testutil.CVBullets {
 		e.Embed.Vectors[b.Text] = axis(0, 1)
 	}
-	e.Embed.Vectors["Platform engineer"] = axis(1, 1)
 	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
 	if err != nil {
 		t.Fatal(err)
@@ -70,15 +70,19 @@ func sum(m map[string]float64) float64 {
 
 func TestStretchContributionsGolden(t *testing.T) {
 	e, p := goldenEnv(t)
-	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("Platform engineer"), Stretch: ptr(0.5),
-		Weights: map[string]float64{"practical": 0.3}}); err != nil {
+	sp, _, err := e.Core.AddSpoke(ctx, "alice", "Platform engineering", axis(1, 1), axis(1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.5),
+		Weights: map[string]float64{"practical": 0.3, sp.ID: 0.25}}); err != nil {
 		t.Fatal(err)
 	}
 	d := deliverGolden(t, e, p.SubID, "g1")
 	c := d.Contributions
-	want := map[string]float64{"cv": goldenCV, "target": goldenTarget, "practical": goldenPractical}
+	want := map[string]float64{"cv": goldenCV, "target": 0, "practical": goldenPractical, sp.ID: goldenOwn}
 	if len(c) != len(want) {
-		t.Fatalf("contributions %v, want keys cv, target, practical", c)
+		t.Fatalf("contributions %v, want keys cv, target, practical, %s", c, sp.ID)
 	}
 	for k, v := range want {
 		if math.Abs(c[k]-v) > 1e-5 {
@@ -97,9 +101,9 @@ func TestStretchContributionsGolden(t *testing.T) {
 	}
 }
 
-func TestStretchWithoutTargetIsAllCV(t *testing.T) {
+func TestStretchWithoutAimIsAllCV(t *testing.T) {
 	e, p := goldenEnv(t)
-	// Stretch without a target role has nothing to mix in.
+	// Stretch without a positively weighted phrase has nothing to mix in.
 	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.7)}); err != nil {
 		t.Fatal(err)
 	}

@@ -131,43 +131,6 @@ func TestUploadCVRejectsEmptyAndBulletless(t *testing.T) {
 	}
 }
 
-func TestStretchMixesCVAndTargetRole(t *testing.T) {
-	e := testutil.New()
-	c := cvVector(e)
-	// A target role orthogonal to the CV: at stretch 0.5 the base sits at
-	// 45 degrees to both, so base·cv = base·target = 1/√2.
-	tg := testutil.Toward(c, 0, 12)
-	e.Embed.Vectors["ML infrastructure engineer"] = tg
-	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, v, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("ML infrastructure engineer"), Stretch: ptr(0.5)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, _ := indexRow(t, e, p.SubID)
-	if v <= 2 || math.Abs(vec.Dot(row.Vec, c)-math.Sqrt2/2) > 1e-6 || math.Abs(vec.Dot(row.Vec, tg)-math.Sqrt2/2) > 1e-6 {
-		t.Fatalf("v=%d cv=%v target=%v", v, vec.Dot(row.Vec, c), vec.Dot(row.Vec, tg))
-	}
-	// Stretch 1 is the target role alone.
-	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(1.0)}); err != nil {
-		t.Fatal(err)
-	}
-	row, _ = indexRow(t, e, p.SubID)
-	if math.Abs(vec.Dot(row.Vec, tg)-1) > 1e-6 {
-		t.Fatalf("stretch 1: row·target = %v", vec.Dot(row.Vec, tg))
-	}
-	// Clearing the target role falls back to the CV whatever the stretch.
-	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: ptr("")}); err != nil {
-		t.Fatal(err)
-	}
-	row, _ = indexRow(t, e, p.SubID)
-	if math.Abs(vec.Dot(row.Vec, c)-1) > 1e-6 {
-		t.Fatalf("no target: row·cv = %v", vec.Dot(row.Vec, c))
-	}
-}
-
 func TestPatchProfileValidatesAndKeepsDialsOnReupload(t *testing.T) {
 	e := testutil.New()
 	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{Stretch: ptr(0.2)}); codeOf(err) != "not_found" {
@@ -369,25 +332,6 @@ func TestEmptyTargetRoleContributesNothing(t *testing.T) {
 	after, _, _ := e.Blob.Get(ctx, "subs/"+p.SubID+"/base.f32")
 	if len(before) == 0 || string(before) != string(after) {
 		t.Fatal("a stale target vector moved the profile")
-	}
-}
-
-// JR-43: an upload fills an empty target_role from the CV, and never
-// replaces one the owner set.
-func TestUploadCVFillsEmptyTargetRole(t *testing.T) {
-	e := testutil.New()
-	role := "Graduate Software Engineer"
-	e.Parser.Default.TargetRole = &role
-	p, err := e.Core.UploadCV(ctx, "alice", cvTex)
-	if err != nil || p.TargetRole != role || p.TargetVectorURI == "" {
-		t.Fatalf("%q %q %v", p.TargetRole, p.TargetVectorURI, err)
-	}
-	own := "Platform Engineer"
-	if _, _, err := e.Core.PatchProfile(ctx, "alice", core.ProfileInput{TargetRole: &own}); err != nil {
-		t.Fatal(err)
-	}
-	if p, err = e.Core.UploadCV(ctx, "alice", cvTex); err != nil || p.TargetRole != own {
-		t.Fatalf("re-upload replaced the owner's target: %q %v", p.TargetRole, err)
 	}
 }
 

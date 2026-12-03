@@ -13,7 +13,6 @@ package whatif
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -67,11 +66,9 @@ type Service struct {
 
 // profile is what both answers need: the parts of the vector before steering.
 type profile struct {
-	view    search.View
-	sum     []float64 // sum of the bullet vectors (not normalised)
-	n       int
-	target  []float64
-	stretch float64
+	view search.View
+	sum  []float64 // sum of the bullet vectors (not normalised)
+	n    int
 }
 
 func (s *Service) load(ctx context.Context, uid string) (profile, error) {
@@ -82,24 +79,11 @@ func (s *Service) load(ctx context.Context, uid string) (profile, error) {
 	if len(v.BulletVecs) == 0 {
 		return profile{}, &core.Error{Code: "not_found", Message: "no bullet vectors: upload the CV again"}
 	}
-	p := profile{view: v, sum: make([]float64, vec.Dim), n: len(v.BulletVecs), stretch: v.Sub.Stretch}
+	p := profile{view: v, sum: make([]float64, vec.Dim), n: len(v.BulletVecs)}
 	for _, b := range v.BulletVecs {
 		for i := range p.sum {
 			p.sum[i] += b[i]
 		}
-	}
-	b, _, err := s.Blob.Get(ctx, "private/"+uid+"/target.f32")
-	switch {
-	case err == nil:
-		rows, err := vec.DecodeF32(b, vec.Dim)
-		if err != nil {
-			return profile{}, err
-		}
-		if len(rows) == 1 {
-			p.target = rows[0]
-		}
-	case !errors.Is(err, blob.ErrNotFound):
-		return profile{}, err
 	}
 	return p, nil
 }
@@ -113,12 +97,13 @@ func (s *Service) vector(p profile, w map[string]float64, extra ...[]float64) []
 			sum[i] += e[i]
 		}
 	}
-	cv, _ := vec.Normalize(sum)
-	base := core.MixBase(cv, p.target, p.stretch)
+	// The base is the CV; Stretch scales the own spokes (core.OwnScale),
+	// which the set carries.
+	base, _ := vec.Normalize(sum)
 	if s.Concepts == nil {
 		return base
 	}
-	q, _ := s.Concepts.Steer(base, w)
+	q, _ := core.ConceptSet(s.Concepts, p.view.Sub).Steer(base, w)
 	return q
 }
 
