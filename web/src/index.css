@@ -562,3 +562,9 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @keyframes search-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes skel-pulse { 50% { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .search-bar { animation: none; transform: none; width: 100%; opacity: .4; } .skel { animation: none; } }
+
+/* Jobs tour (JR-63): a spotlight whose shadow dims the rest of the page, and a short card. */
+.tour-root { position: fixed; inset: 0; z-index: 80; }
+.tour-hole { position: fixed; border-radius: var(--r-struct); box-shadow: 0 0 0 2px var(--active), 0 0 0 100vmax color-mix(in oklab, var(--ink-strong) 40%, transparent); transition: left var(--d-swap) var(--ease-out), top var(--d-swap) var(--ease-out), width var(--d-swap) var(--ease-out), height var(--d-swap) var(--ease-out); }
+.tour-card { position: fixed; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); animation: enter var(--d-swap) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } .tour-card { animation: fade-in 120ms linear both; } }

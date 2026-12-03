@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { server } from "./server";
 import { http, HttpResponse } from "msw";
@@ -17,6 +17,7 @@ import { SAMPLE_TAILORINGS, SAMPLE_TEX } from "../lib/jobsample";
 import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 import { clearCached } from "../lib/searchcache";
+import { replayTour } from "../components/jobs/JobsTour";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let store: JobsApi;
@@ -737,5 +738,33 @@ describe("JR-49 own spokes", () => {
     await u.click(within(mine).getByRole("button", { name: "Remove the Robotics spoke" }));
     await waitFor(() => expect(sent("DELETE", "/profile/spokes/own:robotics")).toHaveLength(1));
     expect(sent("PATCH", "/profile")).toHaveLength(1);
+  });
+});
+
+describe("Jobs tour (JR-63)", () => {
+  it("walks five steps with Next and Back, closes on Escape, and is remembered", async () => {
+    localStorage.removeItem("wl.jobs.tour");
+    await at("#/jobs");
+    await screen.findByRole("list", { name: "Picked for you" });
+    expect(screen.queryByRole("dialog")).toBeNull(); // nothing starts by itself under test
+    // jsdom has no layout: give every region a size so the tour treats it as on screen.
+    const rect = () => ({ x: 10, y: 10, left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100, toJSON() {} }) as DOMRect;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(rect);
+    try {
+      act(() => replayTour());
+      const u = userEvent.setup();
+      const dlg = await screen.findByRole("dialog");
+      expect(dlg).toHaveTextContent("Step 1 of 5");
+      await u.click(within(dlg).getByRole("button", { name: "Next" }));
+      expect(dlg).toHaveTextContent("Step 2 of 5");
+      await u.click(within(dlg).getByRole("button", { name: "Back" }));
+      expect(dlg).toHaveTextContent("Step 1 of 5");
+      for (let i = 0; i < 4; i++) await u.click(within(dlg).getByRole("button", { name: "Next" }));
+      expect(dlg).toHaveTextContent("Step 5 of 5");
+      expect(within(dlg).getByRole("button", { name: "Done" })).toBeInTheDocument();
+      await u.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(localStorage.getItem("wl.jobs.tour")).toBe("done");
+    } finally { spy.mockRestore(); }
   });
 });

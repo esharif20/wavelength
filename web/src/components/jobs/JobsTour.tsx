@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+const KEY = "wl.jobs.tour";
+export const TOUR_EVENT = "wl-jobs-tour";
+export const REPLAY_FLAG = "wl.jobs.tour.replay";
+
+interface Step { target: string; title: string; text: string }
+/** Five steps, in the order a first visit reads the page: matches, what you want, steer, one job, the trip. */
+export const STEPS: Step[] = [
+  { target: '[aria-labelledby="today-title"]', title: "Your matches, best first", text: "Every job here fits your CV and your rules. The best match is on top; pick one to see why." },
+  { target: '[role="group"][aria-label="Role types"]', title: "Say what you want", text: "Choose the kinds of role you want and add phrases like “robotics software”. The list follows." },
+  { target: '[aria-labelledby="why-job-title"]', title: "Drag to re-rank live", text: "Each spoke on the radar is something you care about. Drag one and the list re-ranks as you move; nothing is saved until you let go." },
+  { target: '[role="tablist"][aria-label="Stage view"]', title: "Keep a job to tailor your CV", text: "Why it fits shows which of your bullets answer each requirement. Keep a job and Tailor CV opens, with a PDF." },
+  { target: '[aria-labelledby="trip-title"]', title: "Watch each job arrive", text: "This is the pipeline a job travels, timed at every stop, from the company's board to your list." },
+];
+
+const seen = () => { try { return localStorage.getItem(KEY) === "done"; } catch { return true; } };
+const remember = () => { try { localStorage.setItem(KEY, "done"); } catch { /* private mode: it asks again next visit */ } };
+/** Ask the mounted tour to start (the "Take the tour" button); if Jobs is not open yet it starts when it mounts. */
+export function replayTour() {
+  try { sessionStorage.setItem(REPLAY_FLAG, "1"); } catch { /* the event below still reaches a mounted tour */ }
+  window.dispatchEvent(new Event(TOUR_EVENT));
+}
+
+const visible = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).getBoundingClientRect().width > 0;
+
+/**
+ * First-visit tour of the Jobs page (JR-63): a spotlight on one region and a short card. Next, Back and Skip,
+ * arrow keys and Escape, focus kept inside the card, no motion under reduced-motion, remembered per device.
+ * A step whose region is not on screen (a phone hides some) is skipped.
+ */
+export function JobsTour({ ready }: { ready: boolean }) {
+  const [at, setAt] = useState<number | null>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const start = useCallback(() => { opener.current = document.activeElement as HTMLElement | null; try { sessionStorage.removeItem(REPLAY_FLAG); } catch { /* ignore */ } setAt(0); }, []);
+  const end = useCallback(() => { remember(); setAt(null); opener.current?.focus?.(); }, []);
+
+  useEffect(() => {
+    const f = () => start();
+    window.addEventListener(TOUR_EVENT, f);
+    return () => window.removeEventListener(TOUR_EVENT, f);
+  }, [start]);
+  // First visit starts by itself once the page has its data; tests never start it unasked.
+  useEffect(() => {
+    if (!ready || at !== null) return;
+    let wanted = false;
+    try { wanted = sessionStorage.getItem(REPLAY_FLAG) === "1"; } catch { /* ignore */ }
+    if (!wanted && (import.meta.env.MODE === "test" || seen())) return;
+    const t = window.setTimeout(start, 700);
+    return () => window.clearTimeout(t);
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const move = useCallback((from: number, d: 1 | -1) => {
+    for (let i = from + d; i >= 0 && i < STEPS.length; i += d) if (visible(document.querySelector(STEPS[i].target))) return i;
+    return null;
+  }, []);
+  // The first step must be on screen: skip forward to one that is, or end.
+  useEffect(() => {
+    if (at === null || visible(document.querySelector(STEPS[at].target))) return;
+    const n = move(at, 1);
+    if (n === null) end(); else setAt(n);
+  }, [at, move, end]);
+
+  useLayoutEffect(() => {
+    if (at === null) return;
+    const el = document.querySelector(STEPS[at].target);
+    if (!visible(el)) return;
+    el.scrollIntoView?.({ block: "nearest", behavior: "auto" });
+    const measure = () => setRect(el.getBoundingClientRect());
+    measure();
+    window.addEventListener("resize", measure); window.addEventListener("scroll", measure, true);
+    return () => { window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure, true); };
+  }, [at]);
+  useEffect(() => { if (at !== null) card.current?.querySelector<HTMLElement>("[data-primary]")?.focus(); }, [at]);
+
+  if (at === null) return null;
+  const step = STEPS[at];
+  const next = move(at, 1), prev = move(at, -1);
+  const go = (n: number | null) => (n === null ? end() : setAt(n));
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); end(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); go(next); }
+    else if (e.key === "ArrowLeft" && prev !== null) { e.preventDefault(); go(prev); }
+    else if (e.key === "Tab") {
+      const f = [...card.current!.querySelectorAll<HTMLElement>("button")];
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }
+  };
+  // Card sits below the spotlight when there is room, else above; on a narrow screen it is pinned above the bottom nav.
+  const narrow = innerWidth < 900;
+  const pad = 6;
+  const tall = !!rect && rect.height > innerHeight * 0.55;
+  const below = rect ? rect.bottom + 12 + 190 < innerHeight : true;
+  const x = rect ? Math.max(12, Math.min(innerWidth - 332, tall ? rect.left + 16 : rect.left)) : 12;
+  // A tall region (a whole panel) has no room beside it: the card sits inside it, at the bottom.
+  const cardStyle: React.CSSProperties = narrow || !rect
+    ? { left: 12, right: 12, bottom: 76 }
+    : { left: x, width: 320, ...(tall ? { bottom: 24 } : below ? { top: rect.bottom + 12 } : { bottom: innerHeight - rect.top + 12 }) };
+  // A region taller than the screen is outlined by the part that is on screen.
+  const hole = rect && { left: rect.left - pad, top: Math.max(0, rect.top - pad), width: rect.width + pad * 2, height: Math.min(rect.height + pad * 2, innerHeight) };
+
+  return (
+    <div className="tour-root" onKeyDown={onKey}>
+      <div className="tour-hole" style={hole ?? { left: 0, top: 0, width: 0, height: 0 }} aria-hidden="true" />
+      <div ref={card} className="tour-card" role="dialog" aria-modal="true" aria-labelledby="jtour-h" aria-describedby="jtour-t" style={cardStyle}>
+        <p className="t-label m-0" aria-live="polite">Step {at + 1} of {STEPS.length}</p>
+        <h2 id="jtour-h" className="t-body m-0 mt-1 font-semibold text-ink-strong">{step.title}</h2>
+        <p id="jtour-t" className="t-body m-0 mt-1">{step.text}</p>
+        <div className="mt-3 flex items-center gap-2">
+          <button type="button" className="btn ghost t-tab" onClick={end}>Skip</button>
+          <span className="ml-auto" />
+          <button type="button" className="btn t-tab" onClick={() => go(prev)} disabled={prev === null}>Back</button>
+          <button type="button" className="btn primary t-tab" data-primary onClick={() => go(next)}>{next === null ? "Done" : "Next"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
