@@ -302,3 +302,18 @@ func (m *Mem) UnwatchAll(_ context.Context, uid string) error {
 	}
 	return nil
 }
+
+func (m *Mem) WatchedCompanies(_ context.Context, uid string) ([]string, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := []string{}
+	for id, w := range m.companies {
+		if w[uid] {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}

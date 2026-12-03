@@ -401,6 +401,11 @@ func (s *Service) WatchCompany(ctx context.Context, uid, companyID string, on bo
 	return nil
 }
 
+// WatchedCompanies lists the company ids the owner watches.
+func (s *Service) WatchedCompanies(ctx context.Context, uid string) ([]string, error) {
+	return s.Store.WatchedCompanies(ctx, uid)
+}
+
 func (s *Service) ListApplications(ctx context.Context, uid string) ([]store.Application, error) {
 	return s.Store.ListApplications(ctx, uid)
 }

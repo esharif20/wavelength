@@ -237,6 +237,8 @@ type Store interface {
 	// WatchCompany adds (on) or removes uid in companies/{id}.watched_by;
 	// ErrNotFound if the company is unknown.
 	WatchCompany(ctx context.Context, companyID, uid string, on bool) error
+	// WatchedCompanies lists the ids of companies whose watched_by has uid.
+	WatchedCompanies(ctx context.Context, uid string) ([]string, error)
 	// UnwatchAll removes uid from every company it watches.
 	UnwatchAll(ctx context.Context, uid string) error
 	PutProfile(ctx context.Context, p Profile) error
