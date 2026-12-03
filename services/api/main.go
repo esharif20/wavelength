@@ -42,6 +42,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/cvedit"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
+	"github.com/esharif20/wavelength/services/api/internal/families"
 	"github.com/esharif20/wavelength/services/api/internal/gconnect"
 	"github.com/esharif20/wavelength/services/api/internal/googleid"
 	"github.com/esharif20/wavelength/services/api/internal/hiring"
@@ -405,6 +406,22 @@ func main() {
 		// find its board. Needs ingest's URL (and the api as its invoker).
 		if u := os.Getenv("INGEST_URL"); u != "" {
 			jobs.Discover = &coverage.Client{HTTP: client(ctx, u, 90*time.Second), URL: u}
+		}
+		// Role families: built nightly from the archive (ad text only), one
+		// Gemini call per family on Vertex EU, at most families.MaxCalls a
+		// day and inside the monthly ceiling shared with mail and tailor.
+		{
+			fb := &families.Builder{Recent: archive.Recent, Blob: st, Budget: mail.FirestoreBudget{C: fs}, Cost: mail.Cost,
+				Ceiling: int64(envInt("GEMINI_MONTHLY_MICRO_USD", 5000000)), MaxOutput: envInt("FAMILIES_MAX_OUTPUT_TOKENS", 1024), Now: time.Now}
+			if authMode == "firebase" && os.Getenv("FAMILIES_MODEL_DISABLED") != "1" {
+				hc, err := google.DefaultClient(ctx, "https://www.googleapis.com/auth/cloud-platform")
+				if err != nil {
+					fatal("vertex credentials", err)
+				}
+				hc.Timeout = 60 * time.Second
+				fb.Model = &families.Vertex{HTTP: hc, Project: project, Model: env("GEMINI_MODEL", "gemini-3.1-flash-lite"), MaxOutput: fb.MaxOutput}
+			}
+			jobs.Families = fb
 		}
 		// The fill runs as its own push request (POST /push/fill), so the
 		// upload replies at once; the inbox polls until the picks land.
