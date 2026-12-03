@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the web app against the deployed api/briefing and deploy Firebase
 # Hosting plus Firestore rules and indexes.
-#   PROJECT_ID=... [VITE_FIREBASE_VAPID_KEY=...] bash deploy/web.sh [channel]
+#   PROJECT_ID=... [VITE_FIREBASE_VAPID_KEY=...] [VITE_GMAIL_SCRIPT_URL=...] bash deploy/web.sh [channel]
+#   VITE_GMAIL_SCRIPT_URL: the shared Gmail script's copy link (tools/gmail-linkedin/SETUP.md).
 # With a channel name (e.g. pr-12), deploys a 7-day preview channel
 # instead of the live site and leaves rules alone.
 set -euo pipefail
@@ -33,6 +34,7 @@ log "build web (api ${api:-not deployed}, briefing ${briefing:-not deployed})"
   VITE_API_URL="$api" \
   VITE_BRIEFING_WS="${briefing:+wss://${briefing#https://}/ws}" \
   VITE_AUTH_MODE=firebase \
+  VITE_GMAIL_SCRIPT_URL="${VITE_GMAIL_SCRIPT_URL:-}" \
   VITE_GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
   VITE_FIREBASE_API_KEY="$VITE_FIREBASE_API_KEY" \
   VITE_FIREBASE_AUTH_DOMAIN="${PROJECT_ID}.firebaseapp.com" \
