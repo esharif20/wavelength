@@ -37,6 +37,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/capture"
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/cvedit"
 	"github.com/esharif20/wavelength/services/api/internal/emailingest"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
 	"github.com/esharif20/wavelength/services/api/internal/googleid"
@@ -453,6 +454,15 @@ func main() {
 	// JR-55 the three process-power loops (lane alerts).
 	srv.Extra = append(srv.Extra, (&loops.Routes{Svc: &loops.Service{Store: svc.Store, Sightings: loops.FirestoreSightings{C: fs}, Now: time.Now}}).Register)
 	srv.Extra = append(srv.Extra, (&baselines.Routes{Svc: &baselines.Service{Source: baselines.FirestoreSource{C: fs}, Now: time.Now}}).Register)
+	// Live CV editor: preview compiles go straight to latex (bytes back, no
+	// GCS), versions live under private/{uid}/ beside cv.tex.
+	{
+		latexURL := env("LATEX_URL", "http://latex:8006")
+		srv.Extra = append(srv.Extra, (&cvedit.Routes{
+			Latex: &cvedit.Latex{URL: latexURL, HTTP: client(ctx, latexURL, 30*time.Second)},
+			CV:    svc, Versions: &cvedit.Versions{Blob: st, Now: time.Now},
+		}).Register)
+	}
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()), "job_concepts", len(jobConcepts.List()))
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
