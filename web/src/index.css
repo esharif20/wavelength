@@ -619,3 +619,47 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 
 /* e2e-live #21: on a phone the stage tabs wrap rather than cut a label off ("COVER NOTE · laptop"). */
 @media (max-width: 899px) { .segtabs { flex-wrap: wrap; max-width: 100%; } .segtabs [role="tab"] { padding: 0 8px; } }
+
+/* Stage room (owner ask, 1512x982; e2e-live #13 and #14). The stage is where the work happens, so on laptop
+   screens the list narrows with compact rows, the dock folds to its header (InboxView remembers the choice),
+   and the stage's own width, not the window's, decides how Tailor lays out. */
+@property --dock-h { syntax: "<length>"; inherits: true; initial-value: 232px; }
+.bench.jobs { transition: --dock-h var(--d-panel) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .bench.jobs { transition: none; } }
+@media (min-width: 900px) {
+  .bench.jobs.dock-folded:not(.no-dock):has(> .a-dock) { --dock-h: 46px; }
+  .bench.jobs.dock-folded > .a-dock > :not(.panel-head) { display: none; }
+  .bench.jobs.dock-folded > .a-dock > .panel-head { border-bottom: 0; }
+  .bench.jobs.dock-folded > .a-dock > .panel-head > div > :not(.dock-fold) { display: none; }
+  /* Folded, the Why panel always runs the full height beside the stage. */
+  .bench.jobs.dock-folded:not(.no-dock) > .a-details { grid-row: 1 / -1; }
+  .bench.jobs.dock-folded:not(.no-dock) > .a-dock { grid-column: 2; }
+}
+@media (min-width: 1100px) and (max-width: 1599px) {
+  .bench.jobs:not(.no-dock) { --list-w: 272px; --details-w: 336px; }
+  .bench.jobs .delivery-row { padding-block: 8px; }
+  .bench.jobs .delivery-row .row-fresh { display: none; }
+}
+@media (min-width: 1100px) and (max-width: 1439px) { .bench.jobs:not(.no-dock) { --list-w: 248px; --details-w: 316px; } }
+/* A tab switch fades its content in from already visible, so the stage never flashes empty. */
+.stage-body > * { animation: stage-in var(--d-quick) var(--ease-out) both; }
+@keyframes stage-in { from { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .stage-body > * { animation: none; } }
+.pill.pill-wrap { height: auto; min-height: 22px; padding-block: 2px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+/* Tailor follows the stage's width. Wide: bullets | spider over preview, each with a floor, the column scrolls. */
+.stage-body { container: stage / inline-size; }
+@container stage (min-width: 720px) {
+  .tailor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; height: 100%; }
+  .tailor > .tailor-bar { overflow: auto; }
+  .tailor > .tailor-split, .tailor > .tailor-split.one { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; min-height: 0; overflow: auto; }
+  .tailor > .tailor-split.one { grid-auto-rows: minmax(460px, 1fr); }
+  .tailor-split > .pane-spider { min-height: 400px; }
+  .tailor-split > .pane-preview { min-height: 460px; }
+}
+@container stage (min-width: 1400px) { .tailor { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } .tailor > .tailor-split:not(.one) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Narrow stage: one column, the panes stack at a readable size and the stage scrolls. */
+@container stage (max-width: 719px) {
+  .tailor-split { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .tailor-split > .pane-spider { min-height: 400px; }
+  .tailor-split > .pane-preview { min-height: 420px; }
+}

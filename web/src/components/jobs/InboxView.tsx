@@ -143,6 +143,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
+  // The dock folds to its header on laptop screens so the stage keeps the height; the owner's choice is remembered.
+  const [dockOpen, setDockOpen] = useState(dockStartsOpen);
+  const foldDock = () => setDockOpen((o) => { try { localStorage.setItem(DOCK_KEY, o ? "folded" : "open"); } catch { /* private mode: it resets next visit */ } return !o; });
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
   useScrollCue(stageRef, `${tab}:${current?.event_id}`);
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
@@ -277,7 +280,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   if (profile.state === "error") return <ProfileError load={profile} />;
 
   return (
-    <div className="bench jobs">
+    <div className={`bench jobs ${dockOpen ? "" : "dock-folded"}`}>
       <Panel area="a-list" title="Today" titleId="today-title"
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
@@ -367,7 +370,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             )}
           </div>
           <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
-          <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
+          <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
               <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
                 {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />
@@ -376,7 +379,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[520px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -391,10 +394,17 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <JobsTour ready={!!data && !!p} />
 
-      <TripDock latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <TripDock open={dockOpen} onFold={foldDock} latestLive={newestLive(all)} it={current} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
+}
+
+const DOCK_KEY = "wl.jobs.dock";
+/** Open by default only where the stage has room to spare (a large external screen); a saved choice wins. */
+function dockStartsOpen(): boolean {
+  try { const saved = localStorage.getItem(DOCK_KEY); if (saved) return saved === "open"; } catch { /* fall through */ }
+  return typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1800px) and (min-height: 1100px)").matches;
 }
 
 /** "first seen N min ago, reached you in M" from hop times: ingest's first sight and the delivery. */
@@ -450,7 +460,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
     <li data-flip={it.event_id} className="border-b" style={{ borderColor: "var(--line-soft)" }} onMouseEnter={() => onHover?.(it)} onMouseLeave={() => onHover?.(null)}>
       <button type="button" aria-pressed={on} aria-label={name} onFocus={() => onHover?.(it)} onBlur={() => onHover?.(null)} onClick={onSelect} className={`delivery-row block w-full border-0 px-4 py-3 text-left ${on ? "is-on" : ""}`}>
         <span className="t-meta flex items-center gap-2"><CompanyMark name={it.event.company?.name ?? "?"} logo={it.event.company?.logo} size={20} /><span className="font-semibold text-ink">{it.event.company?.name}</span><span>{age(it.event.published_at)}</span></span>
-        {fresh && <span className="t-meta block">{fresh}</span>}
+        {fresh && <span className="row-fresh t-meta block">{fresh}</span>}
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>

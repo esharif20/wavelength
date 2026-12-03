@@ -39,6 +39,9 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const aspect = RADAR_W / RADAR_H;
   // The bottom belongs to the add-a-spoke box and the hint: measured, so the radar's lowest labels never sit under it.
   const [addH, setAddH] = useState(0);
+  // The add-a-spoke box folds to one button on a short stage, so the radar keeps its size; unmeasured (tests,
+  // first paint) it starts open. The owner's own open or close wins.
+  const [addOpen, setAddOpen] = useState<boolean | null>(null);
   // 48 px under the box (its bottom offset and the hint) plus 36 px for the lowest spoke labels, which sit outside the radar box.
   const room = onAddSpoke ? Math.max(130, addH + 48 + 36) : 24;
   // JR-F4: on a phone the fill counts are one line above the radar, never a card on top of it.
@@ -47,9 +50,12 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const cards = cardsFor(hovered, weights);
   // Callouts never sit on the radar's spoke labels (impeccable #8): beside it in their own columns when the
   // stage is wide enough, else in one row above it, with the radar sized to what is left.
-  const side = cards.length > 0 && box.cw >= 2 * (CW + 24) + 320;
+  // Beside it only when the radar still gets 480 px between the two callout columns.
+  const side = cards.length > 0 && box.cw >= 2 * (CW + 24) + 480;
   const perRow = Math.max(1, Math.floor((box.cw - 16) / (CW + 8)));
-  const shown = side ? cards : cards.slice(0, perRow);
+  // e2e-live #13: a row of three callouts over a short stage left the radar ~110 px with its labels on top of
+  // each other. Above the radar, only the strongest spoke's callout shows unless the stage is tall.
+  const shown = side ? cards : cards.slice(0, box.ch >= 760 ? perRow : 1);
   const top = !side && shown.length ? CH + 20 : 0;
   const wideMax = side ? box.cw - 2 * (CW + 24) : box.cw - 24;
   const w = Math.max(0, Math.min(wideMax, (box.ch - room - strip - top) * aspect));
@@ -96,7 +102,8 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
         ? <div className="absolute left-2 right-2 top-2 z-[4]"><FillCounts fill={fill} compact /></div>
         : <div className="absolute left-3 top-14 z-[4] max-w-[260px]"><FillCounts fill={fill} /></div>)}
       {own.length >= 3 && <button type="button" className="btn ghost t-tab absolute left-3 top-3 z-[4]" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
-      {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke} onHeight={setAddH} />}
+      {onAddSpoke && <AddSpoke own={own} onAdd={onAddSpoke} onRemove={onRemoveSpoke} onHeight={setAddH}
+        open={addOpen ?? (box.ch === 0 || box.ch >= 760)} onToggle={(o) => setAddOpen(o)} />}
     </div>
   );
 }
@@ -126,7 +133,7 @@ export function FillCounts({ fill, compact }: { fill: FillStats; compact?: boole
 }
 
 /** "Add a spoke": type a phrase, the api embeds it as a new direction on the radar. Up to 8; each can be removed. */
-function AddSpoke({ own, onAdd, onRemove, onHeight }: { own: OwnSpoke[]; onAdd(label: string): Promise<void>; onRemove?(id: string): Promise<void>; onHeight?(h: number): void }) {
+function AddSpoke({ own, onAdd, onRemove, onHeight, open = true, onToggle }: { own: OwnSpoke[]; onAdd(label: string): Promise<void>; onRemove?(id: string): Promise<void>; onHeight?(h: number): void; open?: boolean; onToggle?(open: boolean): void }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
@@ -136,7 +143,7 @@ function AddSpoke({ own, onAdd, onRemove, onHeight }: { own: OwnSpoke[]; onAdd(l
     const ro = new ResizeObserver(f);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [onHeight]);
+  }, [onHeight, open]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -147,8 +154,18 @@ function AddSpoke({ own, onAdd, onRemove, onHeight }: { own: OwnSpoke[]; onAdd(l
     setBusy(true); setErr(null);
     try { await onAdd(label); setText(""); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't add it."); } finally { setBusy(false); }
   };
+  if (!open) {
+    return (
+      <div ref={box} className="absolute bottom-12 left-1/2 z-[4] -translate-x-1/2">
+        <button type="button" className="btn t-tab bg-panel" aria-expanded={false} onClick={() => onToggle?.(true)}>
+          <span aria-hidden="true">+</span> Add a spoke{own.length > 0 && <span className="t-meta normal-case tracking-normal">· {own.length} of yours</span>}
+        </button>
+      </div>
+    );
+  }
   return (
     <div ref={box} className="absolute bottom-12 left-1/2 z-[4] flex w-[min(420px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2 border bg-panel p-3" style={{ borderColor: "var(--line-soft)" }}>
+      {onToggle && <button type="button" className="linkbtn t-meta absolute right-3 top-3" aria-expanded={true} onClick={() => onToggle(false)}>Fold</button>}
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a spoke">
         <label htmlFor="spoke-phrase" className="t-label">Add a spoke</label>
         <div className="flex gap-2">
