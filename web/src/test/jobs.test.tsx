@@ -1144,6 +1144,25 @@ describe("Gmail accounts (JR-70)", () => {
     await waitFor(() => expect(within(box).queryByLabelText(/wants to connect/)).toBeNull());
   });
 
+  it("shows the waiting script's fingerprint beside the code box, so a code from anywhere else is not approved", async () => {
+    const { box } = await open();
+    const label = await within(box).findByLabelText(/wants to connect/);
+    expect(within(box).getByText(/Only approve if you just pressed Run: your script's log shows fingerprint/)).toHaveTextContent("VLHJ-LDTB");
+    expect(label).toHaveAccessibleDescription(/VLHJ-LDTB/);
+  });
+
+  it("a connected account takes a new script only after Re-pair, which opens a 15 minute window", async () => {
+    const { u, box } = await open();
+    await within(box).findByText("University");
+    // Only connected keyless accounts offer it.
+    expect(within(box).queryByRole("button", { name: "Re-pair University" })).toBeNull();
+    await u.click(within(box).getByRole("button", { name: "Re-pair Personal Gmail" }));
+    await waitFor(() => expect(sent("POST", "/email-ingest/accounts/acc-main/repair")).toHaveLength(1));
+    expect(await within(box).findByText(/Waiting for a new script/)).toBeInTheDocument();
+    expect(within(box).getByText(/The connected copy keeps working until you do/)).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "Re-pair Personal Gmail" })).toBeNull();
+  });
+
   it("only one account writes the calendar; removing one calls DELETE", async () => {
     const { u, box } = await open();
     await within(box).findByText("University");

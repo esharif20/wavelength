@@ -57,6 +57,7 @@ export function GmailAccounts() {
               <span className="t-meta" role="status">last mail: {ago(a.last_received_at)}{a.calendar ? (a.last_written_at ? `; calendar last written ${ago(a.last_written_at)}` : "; no calendar events written yet") : ""}</span>
             </div>
             {a.address && a.pairing && <PairBox account={a} busy={busy} error={msg && !msg.ok && pairing === a.id ? msg.text : null} onPair={(code) => void run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); }, a.id)} />}
+            {a.address && a.paired_at && !a.pairing && a.repair_until && new Date(a.repair_until) > new Date() && <p className="t-meta m-0" role="status">Waiting for a new script until {new Date(a.repair_until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: open the new copy, Run <code>setup</code>, then enter the code it logs here. The connected copy keeps working until you do.</p>}
             {a.address && !a.pairing && !a.paired_at && <p className="t-meta m-0">Not connected yet: make a copy of the script, open it, press Run on <code>setup</code>, and Allow. A box for the code appears here.</p>}
             {a.dry_run && a.dry_run.received > 0 ? (
               <p className="t-meta m-0" data-testid={`dry-${a.id}`}>Dry run: {a.dry_run.received} found, {a.dry_run.by_rules} read by rules, {a.dry_run.needs_model} need the model{Object.keys(a.dry_run.by_label).length ? ` (${Object.entries(a.dry_run.by_label).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}. Nothing is kept from a dry run.</p>
@@ -64,6 +65,7 @@ export function GmailAccounts() {
             <div className="flex flex-wrap items-center gap-2">
               <label className="t-meta flex items-center gap-2"><input type="checkbox" checked={a.calendar} disabled={busy} onChange={(e) => void run(async () => { await api.editEmailAccount(a.id, { calendar: e.target.checked }); })} />Writes the calendar</label>
               {!a.address && <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(async () => { const r = await api.rotateEmailAccountToken(a.id); setToken({ id: a.id, label: a.label, token: r.token }); })}>New token</button>}
+              {a.address && a.paired_at && !a.pairing && !(a.repair_until && new Date(a.repair_until) > new Date()) && <button type="button" className="btn ghost t-tab" disabled={busy} aria-label={`Re-pair ${a.label}`} title="Move this account to another copy of the script" onClick={() => void run(async () => { await api.repairEmailAccount(a.id); })}>Re-pair</button>}
               {a.dry_run && <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(() => api.resetDryRun(a.id))}>Reset count</button>}
               <button type="button" className="btn ghost t-tab" disabled={busy} aria-label={`Remove ${a.label}`} onClick={() => void run(async () => { await api.deleteEmailAccount(a.id); setToken((t) => (t?.id === a.id ? null : t)); })}>Remove</button>
             </div>
@@ -110,8 +112,9 @@ function PairBox({ account, busy, error, onPair }: { account: EmailAccount; busy
   return (
     <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (ok) onPair(code); }}>
       <label htmlFor={`pair-${account.id}`} className="t-meta">A script for {account.address} wants to connect. Check the code in its log:</label>
+      {account.pairing?.fingerprint && <p id={`pair-fp-${account.id}`} className="t-meta m-0">Only approve if you just pressed Run: your script's log shows fingerprint <strong className="t-data">{account.pairing.fingerprint}</strong>. Never enter a code a website or message gave you.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <input id={`pair-${account.id}`} className="field t-data" style={{ width: 120 }} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+        <input id={`pair-${account.id}`} aria-describedby={account.pairing?.fingerprint ? `pair-fp-${account.id}` : undefined} className="field t-data" style={{ width: 120 }} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 digits" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
         <button type="submit" className="btn t-tab" disabled={!ok || busy}>Connect</button>
         <span className="t-meta">{account.paired_at ? "It would replace the connected copy. " : ""}Waits until {new Date(account.pairing!.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.</span>
       </div>

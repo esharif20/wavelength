@@ -28,6 +28,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.get(`${base}/email-ingest/accounts`, () => run("GET", "/email-ingest/accounts", undefined, () => store().emailAccounts())),
     http.post(`${base}/email-ingest/accounts`, async ({ request }) => { const b = await json(request); return run("POST", "/email-ingest/accounts", b, () => store().addEmailAccount(b.label, b.address)); }),
     http.post(`${base}/email-ingest/accounts/:id/pair`, async ({ request, params }) => { const b = await json(request); return run("POST", `/email-ingest/accounts/${params.id}/pair`, b, () => store().pairEmailAccount(String(params.id), b.code)); }),
+    http.post(`${base}/email-ingest/accounts/:id/repair`, ({ params }) => run("POST", `/email-ingest/accounts/${params.id}/repair`, undefined, () => store().repairEmailAccount(String(params.id)))),
     http.patch(`${base}/email-ingest/accounts/:id`, async ({ request, params }) => { const b = await json(request); return run("PATCH", `/email-ingest/accounts/${params.id}`, b, () => store().editEmailAccount(String(params.id), b)); }),
     http.delete(`${base}/email-ingest/accounts/:id/dry-run`, ({ params }) => run("DELETE", `/email-ingest/accounts/${params.id}/dry-run`, undefined, () => store().resetDryRun(String(params.id)))),
     http.post(`${base}/email-ingest/accounts/:id/token`, ({ params }) => run("POST", `/email-ingest/accounts/${params.id}/token`, undefined, () => store().rotateEmailAccountToken(String(params.id)))),
