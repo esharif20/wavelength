@@ -62,6 +62,8 @@ export function Mark({ status, label, progress, size = 18 }: { status: MarkStatu
     <StatusMark
       status={status} label={label ?? <span className="sr-only">{SPOKEN[status]}</span>} progress={progress} size={size} strokeWidth={1.75}
       color="var(--active)" doneColor="var(--match)" errorColor="var(--fault)" fontSize={13}
+      // "Pending" means not decided yet: a plain empty ring, not the dashed one that reads as loading (impeccable #22).
+      idleDash={1}
     />
   );
 }

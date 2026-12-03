@@ -38,6 +38,8 @@ const jobInbox = async () => {
   const i = await store.inbox();
   return { ...i, top: i.top.filter((x) => x.kind !== "hiring_soon"), below: { ...i.below, items: i.below.items.filter((x) => x.kind !== "hiring_soon") } };
 };
+/** The Today filters fold into one row (impeccable #5); open it before using them. */
+const openFilters = async () => fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
 const sent = (m: string, path: string) => log.filter((c) => c.m === m && c.path === path);
 
 describe("Radar switch", () => {
@@ -215,6 +217,7 @@ describe("Job workbench", () => {
 
   it("filters by posting age, and folds older open jobs", async () => {
     await at("#/jobs");
+    await openFilters();
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const inbox = await jobInbox();
     // The default window is 30 days by each posting's own date (JR-44).
@@ -232,6 +235,7 @@ describe("Job workbench", () => {
 
   it("saves role types to the profile's rules from the inbox chips", async () => {
     await at("#/jobs");
+    await openFilters();
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const chips = screen.getByRole("group", { name: "Role types" });
     await userEvent.setup().click(within(chips).getByRole("button", { name: "Graduate" }));
@@ -278,6 +282,7 @@ describe("Job workbench", () => {
 
   it("JR-62: How picky moves the bar in the browser with a live count and saves the threshold on release", async () => {
     await at("#/jobs");
+    await openFilters();
     const u = userEvent.setup();
     const slider = await screen.findByRole("slider", { name: /How picky/ });
     await waitFor(() => expect(slider).not.toBeDisabled());
@@ -839,7 +844,7 @@ describe("JR-47 requirement spider", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Requirement spider" }));
+    await u.click(await within(stage).findByRole("button", { name: "Steer with the spider" }));
     const pane = within(stage).getByRole("region", { name: "Requirement spider" });
     expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
     const before = log.length;
@@ -894,5 +899,39 @@ describe("Jobs tour (JR-63)", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(localStorage.getItem("wl.jobs.tour")).toBe("done");
     } finally { spy.mockRestore(); }
+  });
+});
+
+describe("Eligibility (JR-60)", () => {
+  it("saves the About you answers privately with PUT /profile/facts, lists lower-cased", async () => {
+    await at("#/profile");
+    const u = userEvent.setup();
+    await u.selectOptions(await screen.findByLabelText("Degree"), "bachelor");
+    await u.selectOptions(screen.getByLabelText("Class"), "2:1");
+    await u.type(screen.getByLabelText("Graduation year"), "2026");
+    await u.type(screen.getByLabelText("Right to work without sponsorship"), "GB, ie");
+    await u.type(screen.getByLabelText("Languages you speak"), "English");
+    await u.click(screen.getByRole("button", { name: "Save answers" }));
+    await waitFor(() => expect(sent("PUT", "/profile/facts")).toHaveLength(1));
+    expect(sent("PUT", "/profile/facts")[0].body).toMatchObject({ degree_level: "bachelor", degree_class: "2:1", grad_year: 2026, right_to_work: ["gb", "ie"], languages: ["english"], nationalities: null, years_experience: null });
+    expect(await screen.findByText(/Saved\. Jobs are checked/)).toBeInTheDocument();
+  });
+
+  it("shows a band on the job card and the quoted sentence in Why; a blocker quotes the ad", async () => {
+    await at("#/jobs");
+    const stage = await screen.findByRole("region", { name: "Today" }).catch(() => document.body);
+    // Facts unanswered: the Backend job's years check is "not checked" and says so with the ad's words.
+    const card = (await screen.findAllByText("Backend Engineer (Go)"))[0];
+    await userEvent.setup().click(card);
+    const block = await screen.findByTestId("eligibility");
+    expect(block).toHaveTextContent("Not checked");
+    expect(block).toHaveTextContent("At least 3 years of experience building backend services.");
+    expect(stage).toBeTruthy();
+    // 0 years answered: now an essential must-have is contradicted, so the job is blocked and quotes the sentence.
+    await store.putFacts({ degree_level: "", degree_subject: "", degree_class: "", grad_year: 0, right_to_work: ["gb"], needs_sponsorship: null, nationalities: null, clearances: null, languages: null, years_experience: 0 });
+    const inbox = await store.inbox();
+    const el = inbox.top.find((x) => x.event.title === "Backend Engineer (Go)")!.eligibility!;
+    expect(el.band).toBe("blocked");
+    expect(el.blocker?.quote).toBe("At least 3 years of experience building backend services.");
   });
 });

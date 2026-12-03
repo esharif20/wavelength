@@ -81,6 +81,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.get(`${base}/profile/spokes/preview`, ({ request }) => run("GET", "/profile/spokes/preview", undefined, () => store().previewSpoke(new URL(request.url).searchParams.get("label") ?? ""))),
     http.delete(`${base}/profile/spokes/:id`, ({ params }) => run("DELETE", `/profile/spokes/${params.id}`, undefined, () => store().removeSpoke(String(params.id)))),
     http.delete(`${base}/profile`, () => run("DELETE", "/profile", undefined, () => store().deleteProfile())),
+    http.get(`${base}/profile/facts`, () => run("GET", "/profile/facts", undefined, () => store().getFacts())),
+    http.put(`${base}/profile/facts`, async ({ request }) => { const b = await json(request); return run("PUT", "/profile/facts", b, () => store().putFacts(b)); }),
     http.get(`${base}/inbox`, () => run("GET", "/inbox", undefined, () => store().inbox())),
     http.get(`${base}/profile/cover`, () => run("GET", "/profile/cover", undefined, () => store().coverKit())),
     http.put(`${base}/profile/cover`, async ({ request }) => { const b = await json(request); return run("PUT", "/profile/cover", b, () => store().setCoverKit(b)); }),

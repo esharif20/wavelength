@@ -17,10 +17,13 @@ import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
 import { useFlip } from "../../lib/flip";
+import { useScrollCue } from "../../lib/scrollcue";
 import { basisOf, rerankInbox } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
+import { BandBadge } from "./Eligibility";
 import { RoleChips } from "./RoleChips";
+import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
 import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
@@ -60,6 +63,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [market] = useLoad<Market>((a) => a.market("seen"), api);
   const [said, setSaid] = useState<{ text: string; undo?: () => void } | null>(null);
   const [fold, setFold] = useState(false);
+  // The filters fold into one summary row at every width, so the first jobs are on the first screen (impeccable #5;
+  // this one fold replaces the phone-only one).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [oldFold, setOldFold] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -93,8 +99,19 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [hover, setHover] = useState<InboxItem | null>(null);
   // Rows slide to their new place when a dial or the window reorders the list.
   const listRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const orderKey = top.map((x) => x.event_id).join(",");
   useFlip(listRef, orderKey);
+  useScrollCue(listRef);
+  // The selected job stays in view inside the list's own scroller (it sat half cut off at the bottom edge).
+  // Only the list scrolls: on a phone the page itself must not jump.
+  useEffect(() => {
+    const box = listRef.current, row = box?.querySelector<HTMLElement>(".delivery-row.is-on");
+    if (!box || !row || box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < b.top) box.scrollTop -= b.top - r.top + 8;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 8;
+  }, [current?.event_id]);
   // A tick when the drag changes the order (at most every 120 ms), through the existing step sound.
   const ticked = useRef(0);
   useEffect(() => {
@@ -105,6 +122,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
   const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
+  useScrollCue(stageRef, `${tab}:${current?.event_id}`);
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
   // moment: that is not a new job, so the tab the owner chose stays.
   const tabNow = useRef(tab);
@@ -232,6 +250,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
         <SampleLine />
         <p className="t-meta m-0 px-4 pt-3" data-testid="today-help">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</p>
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
+          <button type="button" id="today-filters-toggle" className="group-row-btn t-tab -mx-4 -my-1 text-left" style={{ width: "calc(100% + 2rem)" }} aria-expanded={filtersOpen} aria-controls="today-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+            <span aria-hidden="true" className={`inline-block transition-transform ${filtersOpen ? "rotate-90" : ""}`}>›</span> Filters
+            <span className="t-meta ml-1 min-w-0 truncate normal-case tracking-normal">{filterSummary(WITHIN_LABEL[within], p?.rules?.role_types ?? [], (p?.own_spokes ?? []).length)}</span>
+          </button>
+          <div id="today-filters" hidden={!filtersOpen} className="flex flex-col gap-2">
           <Segment label="Posted within" value={within} onChange={(v) => setWithin(v as Within)}
             items={(Object.keys(WITHIN) as Within[]).map((w) => ({ value: w, label: WITHIN_LABEL[w] }))} />
           <RoleChips label="Role types" value={p?.rules?.role_types ?? []} disabled={!p}
@@ -245,6 +268,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               <p className="t-meta m-0" aria-live="polite">{picky !== null && Math.abs(picky - p.threshold) >= 0.005 ? "Let go to save." : "Drag to see how many jobs would show. Nothing is sent until you let go."}</p>
             </div>
           )}
+          </div>
           {data && <p className="t-meta m-0" aria-live="polite"><span className="t-num text-ink-strong"><Figure value={topShown.length} decimals={0} /></span> picked, up to {p?.daily_cap ?? 8} a day</p>}
         </div>
         {wantMore && p?.fill_stats && <div className="px-4 pt-3"><FillCounts fill={p.fill_stats} /></div>}
@@ -252,7 +276,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
           {said && <>{said.text} {said.undo && <button type="button" className="linkbtn" onClick={() => { const u = said.undo!; setSaid(null); u(); }}>Undo</button>}</>}
         </p>
         {err && <p role="alert" className="t-meta m-0 px-4 text-fault">{err}</p>}
-        <div className="scroll flex-1" ref={listRef}>
+        <div className="scroll scroll-cue flex-1" ref={listRef}>
           {inbox.state === "loading" && <p className="t-meta m-0 p-4">Loading your inbox.</p>}
           {inbox.state === "error" && <p role="alert" className="t-body m-0 p-4 text-fault">Couldn't load the inbox: {inbox.message}</p>}
           {data && top.length === 0 && <p className="t-body m-0 p-4">Nothing fits your rules from the last {WITHIN_LABEL[within]}. Pick a longer window above, loosen the role types, or <a href={href("capture")}>add a job you found</a>.</p>}
@@ -307,7 +331,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             )}
           </div>
           <p className="t-meta relative z-[1] m-0 px-4 pb-2" data-testid="stage-hint">{STAGE_HINT[tab]}</p>
-          <div {...tabPanelProps("jobstage", tab)} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+          <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
               <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
                 {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />
@@ -327,7 +351,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void act(current, "skipped", r)}
-        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} />
+        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor} />
 
       <JobsTour ready={!!data && !!p} />
 
@@ -385,6 +409,7 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
           <MatchBadge score={it.score} bar={it.threshold} />
+          <BandBadge e={it.eligibility} />
           <RoleBadge title={it.event.title} seniority={it.event.seniority} />
           <SourceMark source={it.event.source} compact />
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
@@ -397,11 +422,18 @@ function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boole
   );
 }
 
+/** The folded filters' one-line summary: "30 days · all types · 2 interests" (the count is on the line below). */
+export function filterSummary(within: string, roles: string[], interests: number): string {
+  const parts = [within, roles.length ? roles.map((r) => ROLE_LABEL[r as RoleType] ?? r).join(", ") : "all types"];
+  if (interests) parts.push(`${interests} interest${interests === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
 /** One line under the stage tabs saying what each one is for. */
 const STAGE_HINT: Record<"fit" | "tailor" | "cover" | "dials", string> = {
   fit: "Which of your bullets and skills match each requirement of this job.",
   dials: "Drag a spoke: the list re-ranks live, nothing is sent until you let go.",
-  tailor: "Rewrite your CV for this job: drag a requirement, see the spider move, get a PDF.",
+  tailor: "Rewrite your CV for this job: move the Me ↔ Job dial on each bullet, or steer them all with the spider, then get a PDF.",
   cover: "Write a cover note for this job, or copy a prompt to have Claude write it.",
 };
 
