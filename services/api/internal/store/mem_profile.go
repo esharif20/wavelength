@@ -366,6 +366,9 @@ func (m *Mem) CreatePushMarker(_ context.Context, uid, key string, _ time.Time) 
 	if m.Fail != nil {
 		return m.Fail
 	}
+	if p, ok := m.profs[uid]; !ok || p.Status == ProfileDeleting {
+		return ErrNotFound
+	}
 	if m.markers[uid+"__"+key] {
 		return ErrExists
 	}
@@ -384,23 +387,6 @@ func (m *Mem) DeletePushMarkers(_ context.Context, uid string) error {
 		}
 	}
 	return nil
-}
-
-func (m *Mem) ListApplicationsClosing(_ context.Context, from, to time.Time) ([]Application, error) {
-	defer m.lock()()
-	if m.Fail != nil {
-		return nil, m.Fail
-	}
-	out := []Application{}
-	for id, a := range m.apps {
-		if a.ClosesAt != nil && !a.ClosesAt.Before(from) && a.ClosesAt.Before(to) {
-			a = cp(a)
-			a.ID = id
-			out = append(out, a)
-		}
-	}
-	sort.Slice(out, func(i, k int) bool { return out[i].ID < out[k].ID })
-	return out, nil
 }
 
 // Counts of devices and markers, for cascade tests.

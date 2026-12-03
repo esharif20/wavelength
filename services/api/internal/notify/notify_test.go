@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/esharif20/wavelength/services/api/internal/notify"
 )
@@ -42,7 +44,10 @@ func TestFCMReportsDeadTokens(t *testing.T) {
 		dead bool
 	}{
 		{404, `{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`, true},
-		{400, `{"error":{"status":"INVALID_ARGUMENT"}}`, true},
+		{400, `{"error":{"status":"INVALID_ARGUMENT","message":"The registration token is not a valid FCM registration token","details":[{"errorCode":"INVALID_ARGUMENT"}]}}`, true},
+		// Review JR-32a (a): a payload error is ours, not the token's.
+		{400, `{"error":{"status":"INVALID_ARGUMENT","message":"Invalid value at 'message.webpush.notification'","details":[{"errorCode":"INVALID_ARGUMENT"}]}}`, false},
+		{400, `{"error":{"status":"INVALID_ARGUMENT"}}`, false},
 		{503, `{"error":{"status":"UNAVAILABLE"}}`, false},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -54,5 +59,24 @@ func TestFCMReportsDeadTokens(t *testing.T) {
 		if err == nil || errors.Is(err, notify.ErrUnregistered) != c.dead {
 			t.Errorf("%d: %v", c.code, err)
 		}
+	}
+}
+
+func TestFCMTruncatesLongText(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &got)
+	}))
+	defer srv.Close()
+	long := strings.Repeat("é", 500)
+	if err := (notify.FCM{HTTP: srv.Client(), Project: "p", Endpoint: srv.URL}).Send(context.Background(), "t",
+		notify.Message{Title: long, Body: long}); err != nil {
+		t.Fatal(err)
+	}
+	n := got["message"].(map[string]any)["webpush"].(map[string]any)["notification"].(map[string]any)
+	title, body := n["title"].(string), n["body"].(string)
+	if utf8.RuneCountInString(title) > notify.MaxTitle || utf8.RuneCountInString(body) > notify.MaxBody || !utf8.ValidString(title) {
+		t.Fatalf("title %d body %d runes", utf8.RuneCountInString(title), utf8.RuneCountInString(body))
 	}
 }

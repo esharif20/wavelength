@@ -1,7 +1,10 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -78,5 +81,29 @@ func TestCalendarFeedTokens(t *testing.T) {
 	}
 	if w := h.do("GET", tok3.Path, nil, creds{}); w.Code != 404 {
 		t.Fatalf("after DELETE /profile: %d", w.Code)
+	}
+}
+
+// Review JR-27 #2: the feed token is a credential; a failed request must
+// not write it to the logs.
+func TestCalendarTokenNotLogged(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.setup(creds{user: "alice"})
+	alice := creds{user: "alice"}
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, alice), 200, nil)
+	var tok struct{ Token, Path string }
+	h.mustJSON(h.do("POST", "/calendar/token", nil, alice), 200, &tok)
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+	h.e.Store.Fail = errors.New("firestore unavailable")
+	w := h.do("GET", tok.Path, nil, creds{})
+	h.e.Store.Fail = nil
+	if w.Code != 500 || !strings.Contains(buf.String(), "request failed") {
+		t.Fatalf("setup: %d %q", w.Code, buf.String())
+	}
+	if strings.Contains(buf.String(), tok.Token) {
+		t.Fatalf("token in log: %s", buf.String())
 	}
 }

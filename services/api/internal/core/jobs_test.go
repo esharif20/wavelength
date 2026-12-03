@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -262,6 +263,19 @@ func TestPasteJobPublishesEventAndFilesApplication(t *testing.T) {
 	}
 	if _, err := e.Core.SetApplication(ctx, "alice", id, "shortlist", nil); err != nil {
 		t.Fatalf("shortlisting a pasted job: %v", err)
+	}
+	// Review JR-27 #1: CR/LF inside a pasted URL is removed on the way in.
+	id3, err := e.Core.PasteJob(ctx, "alice", core.PasteInput{Title: "SRE", Company: "Acme", Text: "On call.",
+		URL: ptr("https://acme.example/j/2\r\nATTACH:https://evil.example")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a3, _ := e.Store.GetApplication(ctx, store.UserDocID("alice", id3))
+	if strings.ContainsAny(a3.Event.ApplyURL+a3.Event.URL, "\r\n") || !strings.HasPrefix(a3.Event.ApplyURL, "https://acme.example/j/2") {
+		t.Fatalf("pasted url %q", a3.Event.ApplyURL)
+	}
+	if strings.ContainsAny(string(e.Events.Msgs[len(e.Events.Msgs)-1]), "\r") {
+		t.Fatal("CR in the published event")
 	}
 	for _, bad := range []core.PasteInput{{Title: "", Company: "a", Text: "b"}, {Title: "a", Company: "b", Text: "c", URL: ptr("javascript:alert(1)")}} {
 		if _, err := e.Core.PasteJob(ctx, "alice", bad); codeOf(err) != "invalid" {

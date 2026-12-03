@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -436,7 +437,14 @@ func (s *Service) PasteJob(ctx context.Context, uid string, in PasteInput) (stri
 	}
 	url := ""
 	if in.URL != nil {
-		url = strings.TrimSpace(*in.URL)
+		// The URL ends up in the ICS feed and in links; CR/LF and other
+		// control characters have no place in it.
+		url = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, *in.URL))
 		if url != "" && !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 			return "", errf("invalid", "url must be http(s)")
 		}

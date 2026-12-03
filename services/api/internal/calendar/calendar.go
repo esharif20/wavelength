@@ -4,9 +4,11 @@
 package calendar
 
 import (
+	"net/url"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -32,7 +34,21 @@ type entry struct {
 	day               time.Time
 }
 
-func closesAt(a store.Application) (time.Time, bool) {
+// webURL accepts an absolute http(s) URL with no control characters. The
+// URL comes from a third-party job ad and is written unescaped (a URI
+// value has no escaping), so a CR or LF in it would start a property or
+// event of the advertiser's choosing.
+func webURL(s string) bool {
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+// ClosesAt is a kept job's closing time: the application's own, else the
+// job card's (RFC 3339 or a date).
+func ClosesAt(a store.Application) (time.Time, bool) {
 	if a.ClosesAt != nil {
 		return a.ClosesAt.UTC(), true
 	}
@@ -68,7 +84,7 @@ func ICS(apps []store.Application, now time.Time) []byte {
 		if url == "" {
 			url = a.Event.URL
 		}
-		if t, ok := closesAt(a); ok && !t.Before(since) {
+		if t, ok := ClosesAt(a); ok && !t.Before(since) {
 			es = append(es, entry{uid: a.EventID + "-closes@wavelength", summary: "Closes: " + label(a), url: url, day: t})
 		}
 		if waiting[a.State] && a.ShortlistedAt != nil {
@@ -102,7 +118,7 @@ func ICS(apps []store.Application, now time.Time) []byte {
 		line("DTSTART;VALUE=DATE:" + e.day.Format("20060102"))
 		line("DTEND;VALUE=DATE:" + e.day.AddDate(0, 0, 1).Format("20060102"))
 		line("SUMMARY:" + text(e.summary))
-		if strings.HasPrefix(e.url, "https://") || strings.HasPrefix(e.url, "http://") {
+		if webURL(e.url) {
 			line("URL:" + e.url)
 		}
 		line("TRANSP:TRANSPARENT")
