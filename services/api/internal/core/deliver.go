@@ -109,9 +109,10 @@ func (s *Service) HandleMatches(ctx context.Context, m Matches) error {
 }
 
 // sameRadar reports whether an Event of kind belongs on sub's radar: job
-// Events on profile subscriptions, everything else on research ones.
+// Events on profile and watched-search subscriptions, everything else on
+// research ones.
 func sameRadar(kind string, sub store.Subscription) bool {
-	return (kind == "job") == (sub.Kind == store.KindProfile)
+	return (kind == "job") == sub.JobRadar()
 }
 
 // deliver writes one Delivery under the subscription's lock, so it runs

@@ -342,3 +342,31 @@ func TestDeleteProfileRemovesWatchedSearches(t *testing.T) {
 		t.Fatalf("bob's search went too: %v", err)
 	}
 }
+
+// JR-41: with no target role, a stretch moves nothing, even when a vector
+// from an earlier role is still stored.
+func TestEmptyTargetRoleContributesNothing(t *testing.T) {
+	e := testutil.New()
+	p, err := e.Core.UploadCV(ctx, "u1", "\\begin{document}x\\end{document}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := 0.4
+	if _, _, err := e.Core.PatchProfile(ctx, "u1", core.ProfileInput{Stretch: &st}); err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := e.Blob.Get(ctx, "subs/"+p.SubID+"/base.f32")
+	if err := e.Blob.Put(ctx, "private/u1/target.f32", vec.EncodeF32(testutil.RandUnit(99))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Core.UploadCV(ctx, "u1", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Core.PatchProfile(ctx, "u1", core.ProfileInput{Stretch: &st}); err != nil {
+		t.Fatal(err)
+	}
+	after, _, _ := e.Blob.Get(ctx, "subs/"+p.SubID+"/base.f32")
+	if len(before) == 0 || string(before) != string(after) {
+		t.Fatal("a stale target vector moved the profile")
+	}
+}

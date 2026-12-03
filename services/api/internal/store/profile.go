@@ -45,6 +45,25 @@ type Profile struct {
 	EmailIngestTokenHash string `firestore:"email_ingest_token_hash,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
+	// FillStats is what the last inbox fill (JR-41) found: the UI shows the
+	// funnel on a first run.
+	FillStats *FillStats `firestore:"fill_stats,omitempty" json:"fill_stats,omitempty"`
+}
+
+// FillStats counts one inbox fill: open archived jobs posted within 30 days
+// (or undated) with a real title, those passing the hard rules, those at or
+// above the bar, and those delivered. TooOld and JunkTitle count what was
+// left out before Open; StretchIgnored says a stretch was set with no
+// target role, so it had no effect.
+type FillStats struct {
+	TooOld         int       `firestore:"too_old" json:"too_old"`
+	JunkTitle      int       `firestore:"junk_title" json:"junk_title"`
+	StretchIgnored bool      `firestore:"stretch_ignored" json:"stretch_ignored"`
+	Open           int       `firestore:"open" json:"open"`
+	PassedRules    int       `firestore:"passed_rules" json:"passed_rules"`
+	AboveBar       int       `firestore:"above_bar" json:"above_bar"`
+	Picked         int       `firestore:"picked" json:"picked"`
+	At             time.Time `firestore:"at" json:"at"`
 }
 
 const ProfileDeleting = "deleting"

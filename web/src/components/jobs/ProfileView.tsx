@@ -313,7 +313,11 @@ function Aim({ p }: { p: Profile }) {
   const [stretch, setStretch] = useState(p.stretch);
   const [cap, setCap] = useState(p.daily_cap);
   const [saved, setSaved] = useState<string>("");
-  useEffect(() => { setRole(p.target_role); setStretch(p.stretch); setCap(p.daily_cap); }, [p]);
+  // Each field follows only its own saved value: a reply to one save (say
+  // the stretch) must not wipe a target role the owner is still typing.
+  useEffect(() => { setRole(p.target_role); }, [p.target_role]);
+  useEffect(() => { setStretch(p.stretch); }, [p.stretch]);
+  useEffect(() => { setCap(p.daily_cap); }, [p.daily_cap]);
   const patch = async (b: Parameters<typeof api.patchProfile>[0], what: string) => {
     setSaved("Saving…");
     try { const r = await api.patchProfile(b); setProfile(r.profile); setSaved(`${what} saved`); }
