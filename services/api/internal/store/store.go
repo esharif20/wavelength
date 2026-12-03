@@ -248,6 +248,9 @@ type Store interface {
 	DeleteSightings(ctx context.Context, uid string) error
 	ListDeliveries(ctx context.Context, subID string, limit int) ([]Delivery, error)
 	SetFeedback(ctx context.Context, id string, value int) error
+	// SetRequirementFit stores a delivery's requirement fit, computed when
+	// the inbox first shows it (fill deliveries skip it, JR-41).
+	SetRequirementFit(ctx context.Context, id string, fit []RequirementFit) error
 	// DeleteDeliveries removes a subscription's deliveries; a non-empty owner
 	// limits it to deliveries with that owner_uid.
 	DeleteDeliveries(ctx context.Context, subID, owner string) (int, error)
