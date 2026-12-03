@@ -4,6 +4,7 @@ import (
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,6 +28,20 @@ var junkTitle = regexp.MustCompile(`^(full|part)?[ -]?(time|timer)?$|^(full[ -]?
 // JunkTitle reports a title that names no role: a bare employment type or
 // placeholder some boards put in the title field ("Full-time").
 func JunkTitle(title string) bool {
+	// Memoised: every search judges every archived title, and the regexes
+	// were a fifth of a search's time (profile 2026-12-03). Titles repeat
+	// and the archive's set is bounded by its window.
+	if v, ok := junkMemo.Load(title); ok {
+		return v.(bool)
+	}
+	v := junkTitleUncached(title)
+	junkMemo.Store(title, v)
+	return v
+}
+
+var junkMemo sync.Map
+
+func junkTitleUncached(title string) bool {
 	t := strings.ToLower(strings.Join(strings.Fields(title), " "))
 	t = strings.Trim(t, " .,:;-–—()[]")
 	if len(t) < 3 || junkTitle.MatchString(t) {

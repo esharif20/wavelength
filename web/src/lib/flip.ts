@@ -11,7 +11,7 @@ import { useReducedMotionPref } from "./theme";
  * translate), so a continuous drag reads as one motion, not a row snapping back. Rows that join fade in.
  * Reduced motion: rows jump. Layout is read only when the order key changed.
  */
-export function useFlip(container: RefObject<HTMLElement | null>, order: string, ms = 260) {
+export function useFlip(container: RefObject<HTMLElement | null>, order: string, ms = 260, still = false) {
   const reduce = useReducedMotionPref();
   const before = useRef<Map<string, number> | null>(null);
   const last = useRef(order);
@@ -19,6 +19,9 @@ export function useFlip(container: RefObject<HTMLElement | null>, order: string,
     const root = container.current;
     if (!root) return;
     if (before.current && last.current === order) return;
+    // still: rows jump, and no layout is read. A list replaced while the owner types has nothing to slide from, and
+    // reading every row's slot and transform was most of the frame the new list landed in (6x trace, 2026-12-03).
+    if (still) { before.current = null; last.current = order; return; }
     const rows = [...root.querySelectorAll<HTMLElement>("[data-flip]")];
     // Reads first (slot, then the running slide's offset), then writes, so the browser lays out once.
     const slot = rows.map((el) => el.offsetTop);
@@ -41,7 +44,7 @@ export function useFlip(container: RefObject<HTMLElement | null>, order: string,
     }
     last.current = order;
     before.current = new Map(rows.map((el, i) => [el.dataset.flip!, slot[i]]));
-  }, [order, reduce, ms, container]);
+  }, [order, reduce, ms, container, still]);
 }
 
 /** The y of a computed transform ("none", matrix(...) or matrix3d(...)). */

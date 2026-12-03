@@ -1,0 +1,186 @@
+import { useEffect, useRef, useState } from "react";
+import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials } from "../../lib/cover";
+import type { Control, Dimension } from "../../lib/spaceship/dimension";
+import { createWriter } from "../../lib/spaceship/writer";
+import { checkedLine } from "./CoverWriter";
+import type { Span } from "../../lib/spaceship/segments";
+import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
+
+/** The writer's future knobs: the tone the cover prompt takes, as Spaceship's two-pole scales. */
+export const DIMENSIONS: Dimension[] = [
+  { name: "warmth", kind: "scale", low: "formal", high: "warm" },
+  { name: "technical", kind: "scale", low: "plain", high: "detailed" },
+  { name: "length", kind: "scale", low: "short", high: "long" },
+];
+
+/** The dials a pass is written with: each knob pulls its dial from the base toward its position, as far as its strength. */
+export function dialsOf(base: Dials, controls: Control[]): Dials {
+  const out = { ...base };
+  for (const { dimension, position, strength } of controls) {
+    const k = dimension.name as keyof Dials;
+    if (k in out) out[k] = Math.min(1, Math.max(0, base[k] + (position - base[k]) * strength));
+  }
+  return out;
+}
+
+/** Character spans of each sentence in `text`, by the writer's own split (the one the claim check numbers). */
+export function sentenceSpans(text: string): Span[] {
+  let start = 0;
+  return sentences(text).map((s) => { const span = { start, end: start + s.trimEnd().length }; start += s.length; return span; });
+}
+
+type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterable<CoverEvent>;
+
+/**
+ * Cover v2 (owner ask): Spaceship's writer, ported (lib/spaceship). A knob you drag through the letter shows it word
+ * by word; press past the knob to pull it; drag back and rest to have everything past it written again; double click
+ * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
+ * the frame once; the port draws everything that moves.
+ */
+export function SpaceshipWriter({ write, base, initial, initialChecks, filename = "cover-note" }: {
+  write: Write; base: Dials;
+  /** The saved letter's claim check, sentence by sentence. */
+  initialChecks?: { supported: boolean; unsupported: string[] }[];
+  /** A saved letter: shown in full, nothing written until the owner steers or drags back. */
+  initial?: string; filename?: string;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLElement>(null);
+  const writer = useRef<ReturnType<typeof createWriter> | null>(null);
+  const baseRef = useRef(base);
+  baseRef.current = base;
+  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
+  const cap = useRef<Cap | null>(null);
+  const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [sound, setSound] = useState(isSoundOn());
+  const [empty, setEmpty] = useState(!initial);
+  const [unread, setUnread] = useState(!initial);
+  const emptyNow = useRef(!initial), unreadNow = useRef(!initial);
+  /** Set when a pass ends: how its claim check came out. */
+  const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
+  useEffect(() => onSoundChange(setSound), []);
+
+  useEffect(() => {
+    const r = root.current, f = frame.current;
+    if (!r || !f) return;
+    startSound();
+    const q = <T extends Element>(s: string) => f.querySelector<T>(s)!;
+    const flag = () => setFlagged([...claims.current.entries()].sort((a, b) => a[0] - b[0]));
+    const w = createWriter({
+      root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
+      tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
+      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"),
+    }, {
+      dimensions: DIMENSIONS,
+      initial,
+      calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
+      unsupported: () => {
+        const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
+        return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
+      },
+      // Called on every word the knob crosses: React hears only when one of these flips.
+      onText: (full, shown) => {
+        if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
+        if ((shown === 0) !== unreadNow.current) { unreadNow.current = shown === 0; setUnread(shown === 0); }
+      },
+      source: {
+        async *complete(prefix, steering, signal) {
+          setError(null);
+          setChecked(null);
+          let first = true;
+          try {
+            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal)) {
+              if (signal.aborted) return;
+              if (e.type === "token") {
+                // A pass that continues mid-sentence starts on a space, whatever the model sent.
+                let t = e.text;
+                if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
+                first = false;
+                yield t;
+              } else if (e.type === "cancel") {
+                for (const k of [...claims.current.keys()]) if (k >= e.from) claims.current.delete(k);
+                flag();
+              } else if (e.type === "claim") {
+                if (e.ok) claims.current.delete(e.sentence); else claims.current.set(e.sentence, e.reason ?? "Not supported by your CV or the job ad");
+                flag();
+                w.mark();
+              } else if (e.type === "done") {
+                if (e.cap) cap.current = e.cap;
+                setChecked(claims.current.size);
+              }
+            }
+          } catch (err) {
+            if (!signal.aborted) setError(err instanceof Error ? err.message : "The writer stopped");
+            throw err;
+          }
+        },
+      },
+    });
+    writer.current = w;
+    // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
+    const kick = initial ? 0 : window.setTimeout(() => w.start());
+    return () => { window.clearTimeout(kick); w.dispose(); writer.current = null; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The tone spokes (CoverHandoff) moved the base dials: everything past the knob is written again, as a knob would.
+  // Compared with the dials last seen, not a first-run flag: StrictMode runs this effect twice on mount.
+  const lastBase = useRef(`${base.warmth},${base.technical},${base.length}`);
+  useEffect(() => {
+    const key = `${base.warmth},${base.technical},${base.length}`;
+    if (key === lastBase.current) return;
+    lastBase.current = key;
+    writer.current?.invalidate();
+  }, [base.warmth, base.technical, base.length]);
+
+  const text = () => writer.current?.text() ?? initial ?? "";
+  const download = (name: string, body: string, type: string) => {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([body], { type })), download: name });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <section ref={frame} className="sp" aria-label="Cover note">
+      <div className="sp-head">
+        <h2 className="t-panel m-0">Cover note</h2>
+        <div className="flex gap-1">
+          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text())); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
+          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.txt`, toTxt(text()), "text/plain")}>Download .txt</button>
+          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text()), "text/x-tex")}>Download .tex</button>
+        </div>
+      </div>
+      <div ref={root} className="sp-page">
+        <div className="sp-text" data-testid="cover-text" />
+        <div className="sp-layer" aria-hidden="false">
+          <svg className="sp-links" aria-hidden="true">
+            <g className="sp-hud" />
+            <path className="sp-future-links" />
+            <path className="sp-tuned-link" />
+          </svg>
+          <button type="button" className="knob sp-main"
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs." />
+        </div>
+        <template>
+          <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
+        </template>
+        <div className="sp-cursor" aria-hidden="true" />
+        {unread && <p className="sp-hint" aria-live="polite">{empty ? "writing…" : "press below the knob and hold, or drag it, to read"}</p>}
+      </div>
+      <footer className="sp-tray">
+        <output className="sp-status" aria-live="off" />
+        <span className="zone">
+          {DIMENSIONS.map((d) => <button key={d.name} type="button" data-sp-tray="" onClick={() => writer.current?.addKnob(d)} aria-label={`Add a ${d.name} knob`}>+{d.name}</button>)}
+        </span>
+        <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
+      </footer>
+      {error && <p className="t-meta m-0 text-fault" role="alert">{error}</p>}
+      {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
+      {flagged.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">
+          {flagged.map(([i, why]) => <li key={i} className="t-meta"><span className="text-fault">Sentence {i + 1}:</span> {why}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+}

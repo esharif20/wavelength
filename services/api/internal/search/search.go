@@ -1,6 +1,7 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -551,11 +552,11 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	// never reorders (JR-67's reorder made unrelated queries share 17 of
 	// their top 20).
 	byPlace := func(rs []Result) {
-		sort.SliceStable(rs, func(i, k int) bool {
-			if a, b := place[rs[i].EventID], place[rs[k].EventID]; a != b {
-				return a < b
+		sortResults(rs, func(x, y *Result) int {
+			if c := cmp.Compare(place[x.EventID], place[y.EventID]); c != 0 {
+				return c
 			}
-			return rs[i].Score > rs[k].Score
+			return cmp.Compare(y.Score, x.Score)
 		})
 	}
 	byPlace(res.Results)
@@ -611,7 +612,7 @@ func RankJudged(jobs []Job, q []float64, bar float64, vj *verdict.Judge) []Resul
 			out = append(out, r)
 		}
 	}
-	sort.SliceStable(out, func(i, k int) bool { return out[i].Score > out[k].Score })
+	sortResults(out, func(x, y *Result) int { return cmp.Compare(y.Score, x.Score) })
 	return out
 }
 
@@ -624,4 +625,20 @@ func (s *Service) lexicon(jobs []Job, version uint64) *Lexicon {
 		s.lex, s.lexVersion = NewLexicon(jobs), version
 	}
 	return s.lex
+}
+
+// sortResults is a stable sort of rs by c that moves each Result once:
+// sorting the structs themselves (a few hundred bytes each, 22k per
+// keystroke) was most of a search's time (profile 2026-12-03).
+func sortResults(rs []Result, c func(x, y *Result) int) {
+	idx := make([]int, len(rs))
+	for i := range idx {
+		idx[i] = i
+	}
+	slices.SortStableFunc(idx, func(a, b int) int { return c(&rs[a], &rs[b]) })
+	out := make([]Result, len(rs))
+	for i, k := range idx {
+		out[i] = rs[k]
+	}
+	copy(rs, out)
 }

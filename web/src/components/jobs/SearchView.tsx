@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CoverageLine } from "./CoverageLine";
 import { aimOf } from "../../lib/aim";
 import { HiddenBy } from "./HiddenBy";
@@ -7,7 +7,7 @@ import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
 import { age, num, postedKnown, useLoad } from "../../lib/jobs";
-import { type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
+import { type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchRead, type SearchResult } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
 import { FitRadar } from "../FitRadar";
@@ -38,10 +38,43 @@ type StageTab = "results" | "dials" | "more";
  * Search: the Steer workbench pointed at jobs. A query and the dials score every recent posting exactly,
  * including the ones that never reached you, with the bar gap or the rule that removed them.
  */
+/** How long typing pauses before the results follow it: under a keystroke gap is wasted requests, over feels laggy. */
+export const TYPE_PAUSE_MS = 150;
+
+/** What the api read the query as: the corrected words, and the company and place it filtered to. */
+function ReadLine({ read }: { read: SearchRead }) {
+  const place = [read.city && read.city.replace(/\b\w/g, (c) => c.toUpperCase()), read.country, read.remote && "remote"].filter(Boolean).join(", ");
+  if (!read.shown && !read.company && !place) return null;
+  return (
+    <p className="t-meta m-0" data-testid="searching-for">
+      {read.shown && <>Searching for: <strong className="text-ink-strong">{read.shown}</strong></>}
+      {read.company && <>{read.shown ? " · " : ""}at <strong className="text-ink-strong">{read.company}</strong></>}
+      {place && <>{read.shown || read.company ? " · " : ""}in <strong className="text-ink-strong">{place}</strong></>}
+    </p>
+  );
+}
+
+/** The query box keeps the typed text itself: a keystroke renders this box only, not the page and its results table
+ * (10-14 ms a key at 6x CPU, three keys in one frame made a 228 ms frame). The page hears the text once typing
+ * pauses (onSettle, TYPE_PAUSE_MS) or on Enter; `value` from the page (start-up query) replaces the box's text. */
+const QueryBox = memo(function QueryBox({ value, onType, onSettle, onEnter }: { value: string; onType: (v: string) => void; onSettle: (v: string) => void; onEnter: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const told = useRef(value); // the text the page last heard
+  useEffect(() => { if (value !== told.current) { told.current = value; setV(value); } }, [value]);
+  useEffect(() => {
+    const t = window.setTimeout(() => { if (v !== told.current) { told.current = v; onSettle(v); } }, TYPE_PAUSE_MS);
+    return () => window.clearTimeout(t);
+  }, [v, onSettle]);
+  return <textarea id="job-q" rows={3} value={v} onChange={(e) => { setV(e.target.value); onType(e.target.value); }} className="field t-body resize-none"
+    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); told.current = v; onEnter(v); } }} />;
+});
+
 export function SearchView() {
   const { api, profile, sample } = useJobs();
   const p = profile.state === "ready" ? profile.data : null;
+  // text: what the page last heard from the box (a pause or Enter); textRef: the box's latest keystroke, for Search.
   const [text, setText] = useState("");
+  const textRef = useRef("");
   const [days, setDays] = useState<(typeof DAYS)[number]>("30");
   const [showAll, setShowAll] = useState(false);
   // "Pay too low" on a skipped job leaves a one-time hint here: start sorted by pay.
@@ -58,7 +91,8 @@ export function SearchView() {
   const [w, setW] = useState<Weights>({});
   const wRef = useRef(w);
   wRef.current = w;
-  const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string; refreshing?: boolean }>({ state: "idle" });
+  // typed: the answer came from a search fired by typing (its list replaces the last one without sliding rows).
+  const [res, setRes] = useState<{ state: "idle" | "loading" | "ready" | "error"; data?: SearchResult; message?: string; asked?: string; refreshing?: boolean; typed?: boolean }>({ state: "idle" });
   // Jobs the background refresh found since the last answer: ids to mark, and when that answer was made.
   const [fresh, setFresh] = useState<{ ids: Set<string>; since: number } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -74,18 +108,22 @@ export function SearchView() {
   const watchSearch = async () => {
     setWatching({ state: "busy" });
     // No threshold: sending one would make the watch's bar manual; the api calibrates it (its top 20 a month).
-    try { await api.watchSearch({ text: text.trim(), weights: wRef.current }); setWatching({ state: "done", text: text.trim() }); }
+    const q = textRef.current.trim();
+    try { await api.watchSearch({ text: q, weights: wRef.current }); setWatching({ state: "done", text: q }); }
     catch (e) { setWatching({ state: "error", msg: e instanceof Error ? e.message : "Not saved." }); }
   };
 
-  const run = async (q = text, d = days, weights = wRef.current, everything = showAll) => {
+  // quiet: a search fired by typing. The last results stay on screen until the new ones land (no loader, no sound), so
+  // the list re-ranks under the owner's typing instead of blinking.
+  const run = async (q = textRef.current, d = days, weights = wRef.current, everything = showAll, quiet = false) => {
     const n = ++seq.current;
     const body = { text: q, weights, days: Number(d), all: everything, ...(sortRef.current === "pay" ? { sort: "pay" as const } : {}), ...(rolesRef.current ? { role_types: rolesRef.current } : {}) };
     const key = searchKey(body);
     // Stale-while-revalidate: the last answer to this question shows at once; only a cold search shows the loader.
     const hit = getCached(key);
     setFresh(null);
-    if (hit) { setLiveW(null); setRes({ state: "ready", data: hit.data, asked: q, refreshing: true }); setSel((s) => (hit.data.results.some((h) => h.event_id === s) ? s : hit.data.results[0]?.event_id ?? null)); }
+    if (hit) { setLiveW(null); setRes({ state: "ready", data: hit.data, asked: q, refreshing: true, typed: quiet }); setSel((s) => (hit.data.results.some((h) => h.event_id === s) ? s : hit.data.results[0]?.event_id ?? null)); }
+    else if (quiet) setRes((r) => (r.data ? { ...r, refreshing: true } : { ...r, state: "loading", refreshing: false }));
     else setRes((r) => ({ ...r, state: "loading", refreshing: false }));
     try {
       const data = await api.search(body);
@@ -94,9 +132,14 @@ export function SearchView() {
         putCached(key, data);
         const added = hit ? newSince(hit.data, data) : [];
         if (added.length) { sounds.jobArrived(added[0].score, innerWidth / 2); setFresh({ ids: new Set(added.map((h) => h.event_id)), since: hit!.at }); }
-        else if (!hit) sounds.ladderReady(innerWidth / 2);
-        setLiveW(null); setRes({ state: "ready", data, asked: q });
-        setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null));
+        else if (!hit && !quiet) sounds.ladderReady(innerWidth / 2);
+        const land = () => {
+          setLiveW(null); setRes({ state: "ready", data, asked: q, typed: quiet });
+          setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null));
+        };
+        // A typed answer renders as a transition: React renders it in slices between keystrokes and frames, where one
+        // render plus its layout was a 33 ms frame at 6x CPU (lag trace, 2026-12-03).
+        if (quiet) startTransition(land); else land();
       }
     } catch (e) {
       if (n === seq.current) setRes(hit ? { state: "ready", data: hit.data, asked: q } : { state: "error", message: e instanceof Error ? e.message : "Search failed." });
@@ -108,9 +151,17 @@ export function SearchView() {
   useEffect(() => {
     if (!p || res.state !== "idle") return;
     const first = aimOf(p)[0]?.label ?? p.target_role.trim();
-    setText(first); setW(p.weights); wRef.current = p.weights;
+    setText(first); textRef.current = first; setW(p.weights); wRef.current = p.weights;
     if (first) void run(first, days, p.weights);
   }, [p]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live search: the results follow the typing, one request per pause, newest answer wins (seq). The box's callbacks
+  // are stable (it is memoised) and reach the current run through a ref.
+  const latest = useRef({ run, setText });
+  latest.current = { run, setText };
+  const onType = useCallback((v: string) => { textRef.current = v; }, []);
+  const onSettle = useCallback((v: string) => { latest.current.setText(v); if (v.trim().length >= 2) void latest.current.run(v, undefined, undefined, undefined, true); }, []);
+  const onEnter = useCallback((v: string) => { textRef.current = v; latest.current.setText(v); void latest.current.run(v); }, []);
 
   if (profile.state === "error") return <ProfileError load={profile} />;
   const [asking, setAsking] = useState<MarketSkill | null>(null);
@@ -138,14 +189,13 @@ export function SearchView() {
         <div className="scroll flex flex-1 flex-col">
           <form className="flex flex-col gap-3 p-4" role="search" aria-label="Search jobs" onSubmit={(e) => { e.preventDefault(); void run(); if (innerWidth < 900) requestAnimationFrame(() => stageRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })); }}>
             <label htmlFor="job-q" className="t-label">What are you looking for?</label>
-            <textarea id="job-q" rows={3} value={text} onChange={(e) => setText(e.target.value)} className="field t-body resize-none"
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
-            <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(text, v as typeof days); }}
+            <QueryBox value={text} onType={onType} onSettle={onSettle} onEnter={onEnter} />
+            <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(textRef.current, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
             <RoleChips label="Role types" value={roles ?? p?.rules?.role_types ?? []}
               onChange={(v) => { setRoles(v); rolesRef.current = v; void run(); }} />
             {roles && <p className="t-meta m-0">This search only. <button type="button" className="linkbtn" onClick={() => { setRoles(null); rolesRef.current = null; void run(); }}>Use my profile's role types</button></p>}
-            <Segment label="Which postings" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(text, days, wRef.current, v === "all"); }}
+            <Segment label="Which postings" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(textRef.current, days, wRef.current, v === "all"); }}
               items={[{ value: "rules", label: "Your rules" }, { value: "all", label: "Everything" }]} />
             <HideBlockedToggle on={hb.hide} onChange={hb.set} />
             <div className="flex flex-wrap items-center gap-2">
@@ -170,16 +220,18 @@ export function SearchView() {
               {/* Numbers, not sentences (owner, distill pass). */}
               {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} · {res.data.days} d{res.data.all ? " · no rules" : ""}{asking ? ` · ${asking.skill}` : ""} · <span className="t-num text-ink-strong">{hits.length - missed}</span> ≥ {res.data.bar.toFixed(2)}{res.data.hidden ? ` · ${num(res.data.hidden)} filtered` : ""}{res.data.cached ? <span className="t-meta text-soft"> · cached</span> : res.data.took_ms ? <span className="t-meta text-soft"> · {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type, then Search."}
             </p>}
+            {tab === "results" && res.data?.read && <ReadLine read={res.data.read} />}
             {tab === "results" && res.asked && (
-              <CoverageLine q={res.asked} everything={showAll}
+              <CoverageLine q={res.asked} typed={!!res.typed} everything={showAll}
                 onEverything={() => { setShowAll(true); void run(res.asked, days, wRef.current, true); }}
                 onLanded={() => void run(res.asked, days, wRef.current, showAll)} />
             )}
-            {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
+            {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Best match" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}
-          <div {...tabPanelProps("search", "results")} hidden={tab !== "results"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
+          {/* contain: a new list lays out and paints inside this panel only, not the page around it. */}
+          <div {...tabPanelProps("search", "results")} hidden={tab !== "results"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4" style={{ contain: "layout paint" }}>
             {res.state === "error" ? <SearchError message={res.message} onRetry={() => void run()} />
               : <>
                 {fresh && <p role="status" className="swap-in t-body m-0 mb-2 border bg-panel px-3 py-2" style={{ borderColor: "var(--match)" }} data-testid="new-since">
@@ -188,7 +240,7 @@ export function SearchView() {
                 {res.state === "loading" && !res.refreshing && <SearchProgress days={Number(days)} asked={text.trim()} />}
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
-                <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
+                <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} still={res.typed && !liveW} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
                 <HiddenBy by={res.data?.hidden_by} />
                 <CantApply items={cant} onShow={hb.show} />
                 {older.length > 0 && (
@@ -203,7 +255,7 @@ export function SearchView() {
           </div>
           <div {...tabPanelProps("search", "dials")} hidden={tab !== "dials"} tabIndex={0} className="scroll relative z-[1] min-h-0 flex-1 px-4 pb-4">
             <div className="mx-auto max-w-[560px]">
-              <FitRadar concepts={dialConcepts(p?.own_spokes)} weights={w} onChange={(x) => { setW(x); setLiveW(x); }} onDragEnd={() => void run(text, days, wRef.current)} />
+              <FitRadar concepts={dialConcepts(p?.own_spokes)} weights={w} onChange={(x) => { setW(x); setLiveW(x); }} onDragEnd={() => void run(textRef.current, days, wRef.current)} />
               <p className="t-meta text-center">Dials here only change this search. Your inbox keeps its own.</p>
             </div>
           </div>
@@ -236,13 +288,13 @@ export function outcomeText(h: Judged): string {
 }
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
-function Results({ hits, sel, onSelect, by, older, fresh, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Which postings to Everything to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string; fresh?: Set<string> }) {
+function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Which postings to Everything to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string; fresh?: Set<string>; still?: boolean }) {
   const ref = useRef<HTMLTableElement>(null);
-  useFlip(ref, hits.map((h) => h.event_id).join(","));
+  useFlip(ref, hits.map((h) => h.event_id).join(","), 260, still);
   if (hits.length === 0) return <p className="t-body m-0 max-w-[52ch]">{empty}</p>;
   return (
     <table ref={ref} className="dtable results-table bg-panel">
-      <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best score first" : by === "pay" ? "highest pay first" : "newest first"}</caption>
+      <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best match first" : by === "pay" ? "highest pay first" : "newest first"}</caption>
       <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (

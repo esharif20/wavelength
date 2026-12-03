@@ -290,7 +290,8 @@ export interface SearchRequest { sort?: "" | "pay"; text: string; weights?: Reco
 export interface SearchHit extends Judged { eligibility?: Eligibility; verdict?: Verdict; pay?: Pay; evidence?: Evidence[]; evidence_score?: number; published_at: string; /** Board the posting came from, when the api sends it. */ source?: string; skills?: string[]; posted?: "recent" | "old" | "unknown"; dots?: EventDots }
 /** `older`: open postings dated before the window. `hidden`: how many the rules removed (0 with `all`). */
 export interface Evidence { bullet_id: string; score: number }
-/** How the api read the query (hybrid search): the company and place it named, and corrected words. */
+/** How the api read the query (POST /search read): the corrected words, shown as "Searching for", only when one was
+ * corrected; the company and place it named, which filter the results. */
 export interface SearchRead { shown?: string; text: string; company?: string; city?: string; country?: string; remote?: boolean }
 /** Coverage: one name looked for on the public boards. added = followed and polled now; known = already polled. */
 export interface DiscoverSeek { name: string; status: "known" | "missed" | "capped" | "added" | "not_found"; company_id?: string; company?: string;

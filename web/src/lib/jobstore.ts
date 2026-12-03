@@ -505,7 +505,7 @@ export function createSampleStore(): JobsApi {
         const posted = !postedKnown(h.published_at) ? "unknown" : Date.parse(h.published_at) < cut ? "old" : "recent";
         (posted === "old" ? older : results).push({ ...h, posted });
       }
-      return delay<SearchResult>({ bar: p.threshold, days, all, results, older, hidden, ...(avoided ? { hidden_by: { avoid: avoided } } : {}), spoke_ids: ids(), dots: subDots() }, 200);
+      return delay<SearchResult>({ read: { text: words.join(" ") }, bar: p.threshold, days, all, results, older, hidden, ...(avoided ? { hidden_by: { avoid: avoided } } : {}), spoke_ids: ids(), dots: subDots() }, 200);
     },
     // Coverage in the sample: one fictional company no sample source covers. Found, its board's roles join the
     // archive at once, all of them removed by a rule, so the line reads "N roles · 0 match your rules".
