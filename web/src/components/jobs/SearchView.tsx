@@ -4,7 +4,7 @@ import { BandBadge, CantApply, HideBlockedToggle, useHideBlocked, VerdictNotes }
 import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
-import { age, postedKnown, useLoad } from "../../lib/jobs";
+import { age, num, postedKnown, useLoad } from "../../lib/jobs";
 import { type Activity, type Judged, type Market, type MarketScope, type MarketSkill, type SearchHit, type SearchResult } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
@@ -46,6 +46,7 @@ export function SearchView() {
   const startSort = (() => { try { const v = localStorage.getItem("wl.jobs.sort"); if (v) localStorage.removeItem("wl.jobs.sort"); return v === "pay" ? "pay" as const : "score" as const; } catch { return "score" as const; } })();
   const [sortBy, setSortBy] = useState<SortBy>(startSort);
   const sortRef = useRef<SortBy>(startSort);
+  const stageRef = useRef<HTMLElement>(null); // on a phone, Search brings the results into view (e2e-live #15)
   const [oldFold, setOldFold] = useState(false);
   const hb = useHideBlocked();
   // Role types for this search only; null follows the profile's list (JR-51).
@@ -130,7 +131,7 @@ export function SearchView() {
       <Panel area="a-list" title="Search jobs" titleId="search-title">
         <SampleLine />
         <div className="scroll flex flex-1 flex-col">
-          <form className="flex flex-col gap-3 p-4" role="search" aria-label="Search jobs" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+          <form className="flex flex-col gap-3 p-4" role="search" aria-label="Search jobs" onSubmit={(e) => { e.preventDefault(); void run(); if (innerWidth < 900) requestAnimationFrame(() => stageRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })); }}>
             <label htmlFor="job-q" className="t-label">What are you looking for?</label>
             <textarea id="job-q" rows={3} value={text} onChange={(e) => setText(e.target.value)} className="field t-body resize-none"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
@@ -154,14 +155,14 @@ export function SearchView() {
         </div>
       </Panel>
 
-      <section aria-label="Search stage" className="panel a-stage relative overflow-hidden">
+      <section ref={stageRef} aria-label="Search stage" className="panel a-stage relative overflow-hidden">
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : sortBy === "pay" ? "highest stated pay first, pay not stated last" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)} for this search{res.data.hidden ? `; ${res.data.hidden} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} posted in the last {res.data.days} days {res.data.all ? "(your rules not applied)" : "that fit your rules"}{asking ? `, asking for ${asking.skill}` : ""}, {sortBy === "score" ? "best match first" : sortBy === "pay" ? "highest stated pay first, pay not stated last" : "newest first"}. {hits.length - missed} above your bar of {res.data.bar.toFixed(2)} for this search{res.data.hidden ? `; ${num(res.data.hidden)} more removed by your rules` : ""}.{res.data.cached ? <span className="t-meta text-soft"> instant (cached)</span> : res.data.took_ms ? <span className="t-meta text-soft"> took {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type what you want and press Search: every recent posting is scored against your CV and your rules."}
             </p>}
             {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Score" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
@@ -352,7 +353,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
     <section aria-labelledby="sweep-title" className="border-t" style={{ borderColor: "var(--line-soft)" }}>
       <div className="flex items-center gap-2 px-4 pb-1 pt-3">
         <h3 id="sweep-title" className="t-label m-0 text-ink-strong">Sweep</h3>
-        {Number.isFinite(next) && <span className="t-meta" aria-label="Next check">next in <span className="t-num">{countdown(next - now)}</span></span>}
+        {Number.isFinite(next) && <span className="t-meta" aria-label="Next check">{next - now <= 0 ? "next check due" : <>next in <span className="t-num">{countdown(next - now)}</span></>}</span>}
         {!sample && (
           <button type="button" className="btn ghost t-tab ml-auto" onClick={() => void doCheck()} disabled={check.state === "busy" || cooling}>
             {check.state === "busy" ? "Checking…" : "Check now"}
@@ -366,7 +367,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
         <dl className="m-0 grid grid-cols-3 gap-2 px-4 pb-3 pt-1" aria-label="Last sweep">
           {[
             ["Sources", String(sources.length)],
-            ["New found", String(sources.reduce((n, s) => n + (s.outcome === "published" ? s.published : 0), 0))],
+            ["New found", num(sources.reduce((n, s) => n + (s.outcome === "published" ? s.published : 0), 0))],
             ["Last check", sources.some((s) => s.last_check) ? age(sources.map((s) => s.last_check).filter(Boolean).sort().at(-1)!, now) : "never"],
           ].map(([k, v]) => (
             <div key={k} className="flex flex-col"><dt className="t-label">{k}</dt><dd className="t-num m-0 text-ink-strong">{v}</dd></div>
@@ -382,7 +383,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
             <tr key={s.id}>
               <td className="t-meta max-w-[140px] truncate text-ink" title={s.id}>{sourceName(s.id)}</td>
               <td className="t-meta">{s.last_check ? age(s.last_check, now) : "never"}</td>
-              <td className="r t-data">{s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "published" ? <span className="text-match-text">{s.published} new</span> : <span className="text-soft">same</span>}</td>
+              <td className="r t-data">{s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "published" ? <span className="text-match-text">{num(s.published)} new</span> : <span className="text-soft">same</span>}</td>
             </tr>
           ))}
         </tbody>

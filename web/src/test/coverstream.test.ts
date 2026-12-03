@@ -41,12 +41,12 @@ describe("cover stream (JR-24 SSE to the CoverWriter)", () => {
   });
 
   it("reopens from the shown sentences: cancel first, and from = their text", async () => {
-    let asked = "";
-    const open = async (path: string) => { asked = path; return body('event: done\ndata: {}\n\n'); };
+    let asked = ""; let sent: unknown = null;
+    const open = async (path: string, _s: AbortSignal, json?: unknown) => { asked = path; sent = json; return body('event: done\ndata: {}\n\n'); };
     const ev: CoverEvent[] = await all(coverSource(open, "e1", DEFAULT_DIALS, "One. Two. Thr", 2, new AbortController().signal));
     expect(ev[0]).toEqual({ type: "cancel", from: 2 });
-    const q = new URL(asked, "http://x").searchParams;
-    expect(q.get("from")).toBe("One. Two. ");
-    expect(q.get("warmth")).toBe("0.50");
+    // e2e-live #9: the letter text goes in the POST body, never the URL (request logs keep URLs).
+    expect(asked).toBe("/cover/e1/stream");
+    expect(sent).toEqual({ warmth: 0.5, technical: 0.5, length: 0.5, from: "One. Two. " });
   });
 });

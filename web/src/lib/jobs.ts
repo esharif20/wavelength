@@ -67,6 +67,9 @@ export function age(iso: string, now = Date.now()): string {
  * A usable posted date: parseable, from 2000 on, and not more than a day ahead. Boards send zero dates
  * ("0001-01-01"), which once read as "739952 days ago"; the api treats them as unknown too (jobclass.Posted).
  */
+/** Thousands separators for any count shown to the owner ("9,323"). */
+export const num = (n: number): string => n.toLocaleString("en-GB");
+
 export function postedKnown(iso: string | null | undefined, now = Date.now()): boolean {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) && new Date(t).getUTCFullYear() >= 2000 && t <= now + 86400e3;

@@ -413,7 +413,7 @@ function Aim({ p }: { p: Profile }) {
       <dl className="facts" aria-label="Where you stand">
         <dt>Your bar</dt><dd>{p.threshold.toFixed(2)}</dd>
         {p.fill_stats && <><dt>Open jobs</dt><dd>{p.fill_stats.open}, {p.fill_stats.passed_rules} pass your rules</dd>
-        <dt>Above bar</dt><dd>{p.fill_stats.above_bar}, {p.fill_stats.picked} picked today</dd></>}
+        <dt>Above your bar</dt><dd>{p.fill_stats.above_bar === 0 ? "none yet" : `${p.fill_stats.above_bar} open ${p.fill_stats.above_bar === 1 ? "job" : "jobs"}`}; {p.fill_stats.picked === 0 ? "none picked for today" : `${p.fill_stats.picked} picked for today`}</dd></>}
         {p.index_version !== undefined && <><dt>Index</dt><dd>v{p.index_version}</dd></>}
       </dl>
     </div>

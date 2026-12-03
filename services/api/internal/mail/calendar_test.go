@@ -12,7 +12,8 @@ import (
 
 func TestOnlyTheWriterAccountGetsCalendarEventsAndSwitchingDoesNotRecreate(t *testing.T) {
 	r := newRig(t)
-	first, second := r.add(t, "uni"), r.add(t, "home")
+	first, second := added{Token: r.tok}, r.add(t, "home")
+	first.Account.ID = r.acct
 	id := r.putApp("Globex", "Graduate Engineer", "applied")
 	r.handle(t, msg("m1", "HackerRank <support-noreply@hackerrank.com>", "Globex invited you to a test",
 		"Globex has invited you to complete the assessment. Please complete it within 7 days. https://www.hackerrank.com/tests/abc"))

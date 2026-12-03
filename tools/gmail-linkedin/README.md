@@ -14,6 +14,22 @@ characters. The api keeps only the fields it extracts (label, company, role,
 deadline), the message id and one quoted sentence; never the text, and it
 never fetches links.
 
+What changes an application without you: only a rules reading of mail
+from a known applicant tracking system or assessment platform (Greenhouse,
+Lever, Ashby, Workday, HackerRank, Codility and the like) that moves an
+existing "applied" application to assessment or interview. Everything else
+waits in the Queue as a proposal for you to confirm or dismiss: anything
+the model read, mail from a company's own address, mail with no matching
+application (confirming creates one), every offer and rejection, and mail
+that matches more than one application (you pick which).
+
+The pre-filter matches whole words in the subject and the sender's
+address only, never the display name.
+
+If the api could not read a mail yet (its daily model budget was spent, or
+the call failed), live mode sends it again on later runs: the api asks for
+those message ids at `GET /mail/retry` and keeps nothing of the mail itself.
+
 Script Property `MAIL_MODE`:
 - `dry` (the default): the api runs its rules and counts per account
   (received, settled by rules, needs the model, per label) and keeps nothing

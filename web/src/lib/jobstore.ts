@@ -507,6 +507,13 @@ export function createSampleStore(): JobsApi {
       const j = jobs.find((x) => x.event_id === id);
       const all = sampleNote(j, p);
       const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
+      // Like the api, the finished note is saved on the tailoring (e2e-live #10).
+      const save = () => {
+        if (!tailorings[id]) return;
+        const kept = all.slice(0, Math.min(n, all.length));
+        tailorings[id].cover = { text: kept.map((s) => s.text).join(""), dials: { ...dials },
+          checks: kept.map((s) => ({ text: s.text, supported: !s.unsupported, unsupported: s.unsupported ? [s.unsupported] : [] })), created_at: new Date().toISOString() };
+      };
       // The sample writes at roughly the real model's pace, so the word landing can be seen.
       for (let i = from; i < Math.min(n, all.length); i++) {
         for (const w of all[i].text.split(/(?<= )/)) { await new Promise((r) => setTimeout(r, 45)); yield { type: "token" as const, text: w }; }
@@ -515,6 +522,7 @@ export function createSampleStore(): JobsApi {
         const src = i === 1 ? p.bullets[0] : i === 2 ? p.bullets[1] : undefined;
         yield { type: "draws" as const, sentence: i, bullet: src?.text ?? null, score: src ? 0.72 : 0 };
       }
+      save();
       yield { type: "done" as const };
     },
     async watchSearch(b) {

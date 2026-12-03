@@ -36,19 +36,21 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/whatif`, async ({ request }) => { const b = await json(request); return run("POST", "/whatif", b, () => store().whatIf(b.skills ?? [])); }),
     http.get(`${base}/taste`, () => run("GET", "/taste", undefined, () => store().taste())),
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
-    http.get(`${base}/cover/:id/stream`, ({ request, params }) => {
-      const q = new URL(request.url).searchParams;
-      log?.("GET", `/cover/${params.id}/stream?${q}`);
-      const dials = { warmth: Number(q.get("warmth") ?? 0.5), technical: Number(q.get("technical") ?? 0.5), length: Number(q.get("length") ?? 0.5) };
-      const from = sentences(q.get("from") ?? "").length;
+    // POST with the dials and from in the body, as the api takes it (e2e-live #9).
+    http.post(`${base}/cover/:id/stream`, async ({ request, params }) => {
+      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string };
+      log?.("POST", `/cover/${params.id}/stream`, b);
+      const dials = { warmth: b.warmth ?? 0.5, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
+      const kept = b.from ?? "";
+      const from = sentences(kept).length;
       const enc = new TextEncoder();
       const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       const body = new ReadableStream<Uint8Array>({
         async start(c) {
-          let current = q.get("from") ?? "";
+          let current = kept;
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
-          for await (const e of store().cover(String(params.id), dials, q.get("from") ?? "", from, request.signal)) {
+          for await (const e of store().cover(String(params.id), dials, kept, from, request.signal)) {
             if (request.signal.aborted) break;
             if (e.type === "token") { current += e.text; c.enqueue(frame("chunk", { text: e.text, para: 0 })); }
             else if (e.type === "claim") {
