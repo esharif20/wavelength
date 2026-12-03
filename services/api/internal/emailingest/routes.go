@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/auth"
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -33,6 +34,21 @@ const TokenHeader = "X-Wavelength-Token"
 
 // FromHeader is the alert's From line, as the script read it from Gmail.
 const FromHeader = "X-Wavelength-From"
+
+// DateHeader is when Gmail received the alert (RFC 3339, or the email's
+// Date header form); it is the sighting's baseline_at.
+const DateHeader = "X-Wavelength-Date"
+
+// ReadDate parses DateHeader; zero when absent or unreadable (the service
+// then uses its own clock).
+func ReadDate(v string) time.Time {
+	for _, f := range []string{time.RFC3339Nano, time.RFC1123Z, time.RFC1123} {
+		if t, err := time.Parse(f, strings.TrimSpace(v)); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
 
 func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 	m.HandleFunc("POST /email-ingest/token", func(w http.ResponseWriter, r *http.Request) {
@@ -64,11 +80,12 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 // email takes one alert email's HTML as the raw body. It needs no sign-in:
 // Apps Script holds only the token, which names the owner.
 func (rt *Routes) email(w http.ResponseWriter, r *http.Request) {
-	if _, err := rt.Tokens.EmailIngestOwner(r.Context(), r.Header.Get(TokenHeader)); err != nil {
+	uid, err := rt.Tokens.EmailIngestOwner(r.Context(), r.Header.Get(TokenHeader))
+	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	res, err := rt.Svc.Ingest(r.Context(), r.Header.Get(FromHeader), r.Body)
+	res, err := rt.Svc.IngestAlert(r.Context(), Alert{UID: uid, From: r.Header.Get(FromHeader), At: ReadDate(r.Header.Get(DateHeader))}, r.Body)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		err = ErrSize
