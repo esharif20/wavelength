@@ -43,6 +43,17 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [view, setView] = useState<"page" | "pdf">("pdf");
   const [showTex, setShowTex] = useState(false);
   const [showSpider, setShowSpider] = useState(false);
+  // The open spider takes the stage's full width below the bullets, so bring it into view when it opens.
+  const spiderRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!showSpider) return;
+    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Only the stage's own scroller moves; scrollIntoView would also scroll the page and push the top bar away.
+    const el = spiderRef.current, sc = el?.closest(".scroll");
+    if (!el || !sc) return;
+    const top = sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+    sc.scrollTo?.({ top, behavior: reduce ? "auto" : "smooth" });
+  }, [showSpider]);
   const [sw, setSw] = useState<Weights>({});
   const [applied, setApplied] = useState<{ busy: boolean; done: boolean; err?: string }>({ busy: false, done: false });
   const [render, setRender] = useState<{ busy: boolean; out?: RenderResult; err?: string }>({ busy: false });
@@ -249,7 +260,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
 
       <div className={`tailor-split ${showTex || showSpider ? "" : "one"}`}>
         {showSpider && (
-          <section aria-label="Requirement spider" className="tailor-pane pane-spider">
+          <section ref={spiderRef} aria-label="Requirement spider" className="tailor-pane pane-spider">
             <h3 className="t-label m-0 px-3 py-2">Requirement spider <span className="t-meta normal-case">· drag a spoke out to lean toward it</span></h3>
             <div className="min-h-0 flex-1 overflow-hidden px-2">
               <FitRadar concepts={spokes} weights={sw} onChange={(w) => { setSw(w); setChoice(pickSteps(tb, w, spokes.length)); }} room={110} />
