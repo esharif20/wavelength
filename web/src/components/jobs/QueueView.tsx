@@ -72,7 +72,7 @@ export function QueueView() {
             ))}
           </p>
         )}
-        <Proposals onApplied={(t) => { setSaid(t); void rows.state === "ready" && reloadRows(); }} />
+        <Proposals onApplied={(t) => { setSaid(t); reloadRows(); }} />
         <p role="status" className="sr-only">{said}</p>
         {err && <p role="alert" className="t-meta m-0 px-4 py-2 text-fault">{err}</p>}
         {rows.state === "loading" && <p className="t-meta m-0 p-4">Loading your queue.</p>}
@@ -112,16 +112,17 @@ export function QueueView() {
                           {r.outcome && <span className={`pill t-label mt-1 ${r.outcome === "offer" ? "match" : "fault"}`}>{r.outcome === "offer" ? "Offer" : "Rejected"}</span>}
                           {r.state === "assessment" && r.mail && <MailNote m={r.mail} />}
                           {d !== null && active(r.state) && d <= SOON && <span className={`pill t-label mt-2 ${d < 0 ? "fault" : "warn"}`}>{fmtLeft(d)}</span>}
-                          <div className="mt-2 flex flex-nowrap items-center gap-1 [&>.btn]:whitespace-nowrap">
+                          <div className="mt-2 flex flex-wrap items-center gap-1 [&>.btn]:whitespace-nowrap">
                             {(r.state === "shortlist" || r.state === "tailoring" || r.state === "ready") && (
                               <a className="btn t-tab no-underline" href={href("tailor", r.event_id)}>Tailor <Arrow /></a>
                             )}
                             {r.state === "ready" && (r.event.apply_url || r.event.url) && (
                               <a className="btn ghost t-tab no-underline" href={r.event.apply_url || r.event.url} target="_blank" rel="noreferrer">Apply <External /></a>
                             )}
-                            <span className="ml-auto" />
+                            <span className="ml-auto flex flex-none gap-1">
                             {left && <button type="button" className="btn icon" aria-label={`Move ${r.event.title} to ${STATE_LABEL[left]}`} onClick={() => void move(r, left)}><Back /></button>}
                             {right && <button type="button" className="btn icon" aria-label={`Move ${r.event.title} to ${STATE_LABEL[right]}`} onClick={() => void move(r, right)}><Chevron /></button>}
+                          </span>
                           </div>
                         </article>
                       </li>
@@ -187,7 +188,7 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
     <section aria-label="From your mail" className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
       <span className="t-label">From your mail</span>
       {data.proposals.length > 0 && <p className="t-meta m-0">Your mail suggests these. Nothing changes until you confirm.</p>}
-      <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Suggestions from your mail">
+      <ul className="scroll m-0 flex max-h-[200px] list-none flex-col gap-3 overflow-y-auto p-0" aria-label="Suggestions from your mail" tabIndex={0}>
         {data.proposals.map((p) => (
           <li key={p.id} className="flex flex-col gap-1">
             <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
@@ -201,7 +202,7 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
           </li>
         ))}
       </ul>
-      {data.unsettled.length > 0 && <p className="t-meta m-0" role="status">{data.unsettled.length} {data.unsettled.length === 1 ? "email" : "emails"} not read yet ({[...new Set(data.unsettled.map((u) => u.reason.replace(/_/g, " ")))].join(", ")}). They are kept as a count only.</p>}
+      {data.unsettled.length > 0 && <p className="t-meta m-0" aria-live="polite">{data.unsettled.length} {data.unsettled.length === 1 ? "email" : "emails"} not read yet ({[...new Set(data.unsettled.map((u) => u.reason.replace(/_/g, " ")))].join(", ")}). They are kept as a count only.</p>}
       {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
     </section>
   );

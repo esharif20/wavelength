@@ -273,7 +273,7 @@ export const NO_FACTS: Facts = { degree_level: "", degree_subject: "", degree_cl
 
 /** JR-70: one Gmail account's script. The token is shown once, when the account is made or its token rotated. */
 export interface MailCounts { received: number; by_rules: number; needs_model: number; by_label: Record<string, number>; since?: string; latest_at?: string }
-export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; calendar: boolean; dry_run?: MailCounts | null }
+export interface EmailAccount { id: string; label: string; created_at: string; last_received_at: string | null; /** The calendar writer's last event write. */ last_written_at?: string | null; calendar: boolean; dry_run?: MailCounts | null }
 export interface EmailAccounts { accounts: EmailAccount[]; max: number }
 
 /** JR-59. `reason` is why a job is hidden (avoid, interest, eligibility, or a rule name); `pay_stated` false reads "pay not stated". */
@@ -286,7 +286,7 @@ export interface MailInfo { deadline: string | null; deadline_found: boolean; de
 export interface MailProposal {
   id: string; label: string; company: string; role: string; platform?: string; sentence: string; deadline: string | null; deadline_sentence?: string; deadline_found?: boolean;
   link: string | null; link_host?: string; sender_domain: string; received_at: string; application_id: string | null; account_id?: string; event_start?: string | null;
-  by: "rules" | "model"; confidence: number; reason?: "outcome" | "low_confidence" | "ambiguous" | "no_company";
+  by: "rules" | "model"; confidence: string; reason?: "outcome" | "low_confidence" | "ambiguous" | "no_company";
 }
 /** `unsettled`: mails nothing could read yet; `reason` is daily_budget, monthly_budget, model_failed, model_invalid or no_model. */
 export interface MailProposals { proposals: MailProposal[]; unsettled: (Omit<MailProposal, "label" | "reason"> & { label: ""; reason: string })[] }
