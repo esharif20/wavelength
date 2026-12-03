@@ -1,4 +1,6 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { pinsOf, placeInRightMargin, type Pin } from "../../lib/pins";
+import { FocusRail } from "./FocusRail";
 import { Panel } from "../shell/Panel";
 import {
   coverReducer, finishedCount, initialCover, samePrompt, sentences, toTex, toTxt, type CoverEvent, type CoverState, type Dials,
@@ -101,8 +103,8 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
   const plain = (
     <p className="t-body" data-testid="cover-text">
       {parts.map((p) => p.reason
-        ? <u key={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{p.text}</u>
-        : <span key={p.index} title={p.drawsOn ? `Draws on: ${p.drawsOn}` : undefined} style={p.scrubbed ? SCRUBBED : undefined}>{p.text}</span>)}
+        ? <u key={p.index} data-sentence={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{p.text}</u>
+        : <span key={p.index} data-sentence={p.index} title={p.drawsOn ? `Draws on: ${p.drawsOn}` : undefined} style={p.scrubbed ? SCRUBBED : undefined}>{p.text}</span>)}
     </p>
   );
 
@@ -154,9 +156,11 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
             <span className="t-meta">{drag !== null && drag < total ? `Release to keep ${drag} sentence${drag === 1 ? "" : "s"} and rewrite from sentence ${drag + 1}` : pin !== null ? `Pinned at sentence ${pin + 1}: a dial change rewrites from here` : "Drag back to rewrite the note from a sentence"}</span>
           </label>
         )}
-        <div aria-live="off">
-          {empty ? <p className="t-meta">{source && !error ? "Writing…" : "No note yet."}</p> : renderText ? renderText(parts, state) : plain}
-        </div>
+        {empty ? <p className="t-meta" aria-live="off">{source && !error ? "Writing…" : "No note yet."}</p> : (
+          <RequirementPins pins={pinsOf(state, drag)} textKey={total} draws={state.draws} requirements={state.requirements ?? []}>
+            <div aria-live="off">{renderText ? renderText(parts, state) : plain}</div>
+          </RequirementPins>
+        )}
         {/* A failure is said once, in the alert below; the status line just stops saying "Writing…". */}
         <p className="t-meta" role="status">{error ? "" : state.done ? "Done" : source ? "Writing…" : ""}</p>
         {(drawn.size > 0 || unbacked.length > 0) && (
@@ -181,5 +185,67 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
         {error && <p role="alert" className="pill fault t-meta">{error}</p>}
       </div>
     </Panel>
+  );
+}
+
+const PIN_SAYS: Record<Pin["state"], (n: number) => string> = {
+  open: () => "not addressed yet",
+  pending: (n) => `sentence ${n}, being checked`,
+  met: (n) => `sentence ${n}, checked against your CV`,
+  unsupported: (n) => `sentence ${n}, the check could not find it in your CV`,
+};
+
+/**
+ * Spaceship S2: the job's requirements as chips. A chip flies to the right margin, level with the first sentence that
+ * addresses it (bge score from the draws events), and goes solid only when that sentence's claim check passes;
+ * unsupported it stays dashed. Scrubbing the timeline back before the sentence unpins it. Placement runs when a pin
+ * or the text changes, never per frame; pins move with a CSS transform transition.
+ */
+function RequirementPins({ pins, textKey, draws, requirements, children }: {
+  pins: Pin[]; textKey: number; draws: CoverState["draws"]; requirements: string[]; children: ReactNode;
+}) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLElement>(null);
+  const hasRail = Object.values(draws ?? {}).some((d) => d.near?.length || d.reqs?.length);
+  const [tops, setTops] = useState<Record<number, number>>({});
+  const pinned = pins.filter((p) => p.sentence !== undefined);
+  const key = pinned.map((p) => `${p.req}@${p.sentence}:${p.state}`).join(",");
+  useLayoutEffect(() => {
+    const el = sheet.current;
+    if (!el || !pinned.length) return;
+    const anchors = pinned.map((p) => (el.querySelector<HTMLElement>(`[data-sentence="${p.sentence}"]`)?.offsetTop ?? 0));
+    const heights = pinned.map((p) => el.querySelector<HTMLElement>(`[data-pin="${p.req}"]`)?.offsetHeight ?? 24);
+    const placed = placeInRightMargin(pinned.map((_, i) => ({ anchor: anchors[i], height: heights[i] })));
+    const next: Record<number, number> = {};
+    pinned.forEach((p, i) => { next[p.req] = placed[i]; });
+    setTops((t) => (pinned.every((p) => t[p.req] === next[p.req]) && Object.keys(t).length === pinned.length ? t : next));
+  }, [key, textKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const met = pins.filter((p) => p.state === "met").length;
+  const chip = (p: Pin) => (
+    <li key={p.req} data-pin={p.req} data-state={p.state} className={`req-pin t-meta is-${p.state}`}
+      aria-label={`${p.text}: ${PIN_SAYS[p.state](p.sentence !== undefined ? p.sentence + 1 : 0)}`}
+      style={p.sentence !== undefined && tops[p.req] !== undefined ? { transform: `translateY(${tops[p.req]}px)` } : undefined}>
+      <span className="req-pin-text">{p.text}</span>
+    </li>
+  );
+  return (
+    // One tree shape whether or not requirements have arrived: swapping it would remount the note and replay its
+    // word landing.
+    <section ref={wrap} aria-label={pins.length ? "Requirements this note covers" : undefined} className="req-sheet-wrap">
+      {pins.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="t-label">Requirements</span>
+            <span className="t-meta" aria-live="polite">Covers {met} of {pins.length}</span>
+          </div>
+          <ul className="req-open m-0 flex list-none flex-wrap gap-1 p-0">{pins.filter((p) => p.sentence === undefined).map(chip)}</ul>
+        </>
+      )}
+      <div ref={sheet} className="req-sheet">
+        {children}
+        <ul className="req-margin m-0 list-none p-0">{pinned.map(chip)}</ul>
+      </div>
+      {hasRail && <FocusRail area={wrap} draws={draws} requirements={requirements} />}
+    </section>
   );
 }

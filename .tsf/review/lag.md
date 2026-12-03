@@ -94,3 +94,30 @@ Stretch now re-ranks the list during the drag from the dots (rescore.ts rebase, 
 | Why spider | 1/143 | 33.3 ms | 1.3 ms | 0 of 6 |
 
 The harness now skips the tour and opens Why it fits first (the page can open on Tailor, where the dials step aside), and finds the Stretch track with `:has()` since the label gained a help wrapper.
+
+## S2 requirement pins (cover note streaming), 6x CPU, production mock build, 1512
+
+rAF frame log from "Write a cover note" to Done (~230 frames). Pins on: 1-2 frames >25 ms, max 33.4, p95 16.8.
+Same run with RequirementPins stubbed out: 1-4 frames >25 ms, max 33.4, p95 16.8. The 33 ms frames
+belong to the existing streaming (StreamText word landing), not to the pins. Placement reads layout once
+per finished sentence (it read layout per token in the first cut: one 49.9 ms frame, now gone).
+Screens: .tsf/review/spaceship/s2-1512.png, s2-2560.png.
+
+## S1 focus rail hover, 6x CPU, production mock build, 1512
+
+Sweep: real mouse moves over every sentence and requirement chip, 3 passes (~370 frames a run).
+- Spaceship-style per-segment background fade: 1-6 frames >25 ms a run (max 50). The cost was paint
+  on the main thread, not script: no task over 5 ms in a CDP trace.
+- One bar per meter with a composited scaleX transition: still 0-4 a run.
+- Shipped, meters jump (no transition), rows memoised, rail contained: 1 frame >25 ms (33.3) in 8 runs,
+  2,958 frames; 7 of 8 runs max 16.8, p95 16.7-16.8. Hover state stubbed out: 0 in 4 runs.
+Screens: .tsf/review/spaceship/s1-sentence.png, s1-requirement.png (pin hover shades its sentence).
+
+## S3 Dial HUD, Stretch drag, 6x CPU, HEAVY=1, production mock build (qa/lag-trace.mjs)
+
+Old Dial (left/width per move), 3 runs: over 2/1/0 frames, max 33.4; layout during drag ~102 passes, 50-57 ms.
+New Dial (one --p custom property; translate/scale in cqw; graduations static), 4 runs: over 1/2/1/0,
+max 33.4; layout during drag 15-17 passes, 20-32 ms; the drops show no long animation frame (loafDuring
+empty). The remaining layouts belong to the live re-rank (InboxView, lane jobs). Why spider (WhyJob, lane
+jobs now): 0-1 frames of 33 ms a run, unchanged; left to lane jobs per the ownership change.
+Screens: .tsf/review/spaceship/s3-dial-{light,dark}{,-drag}.png.

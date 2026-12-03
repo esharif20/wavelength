@@ -88,8 +88,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
                 {parts.map((p) => {
                   const body = <StreamText text={p.text} landOnMount={p.index >= settled.current} className="whitespace-pre-wrap" />;
                   return p.reason
-                    ? <u key={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{body}</u>
-                    : <span key={p.index} style={p.scrubbed ? { opacity: 0.4, textDecoration: "line-through" } : undefined}>{body}</span>;
+                    ? <u key={p.index} data-sentence={p.index} className="cover-unsupported" title={p.reason} style={{ textDecorationColor: "var(--fault-text)", textDecorationStyle: "wavy" }}>{body}</u>
+                    : <span key={p.index} data-sentence={p.index} style={p.scrubbed ? { opacity: 0.4, textDecoration: "line-through" } : undefined}>{body}</span>;
                 })}
               </p>
               {flagged.length > 0 && (
