@@ -1,0 +1,124 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"testing"
+
+	"github.com/esharif20/wavelength/services/api/internal/activity"
+	"github.com/esharif20/wavelength/services/api/internal/httpapi"
+	"github.com/esharif20/wavelength/services/api/internal/market"
+	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
+)
+
+type noSources struct{}
+
+func (noSources) List(context.Context) ([]activity.Source, error) { return nil, nil }
+
+func jobsHarness(t *testing.T) (*harness, *search.Archive, *int) {
+	h := newHarness(t, "dev")
+	e := h.e
+	ps := &search.Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}
+	a := &search.Archive{Blob: e.Blob, Lister: search.MemLister{Mem: e.Blob}, Now: e.Clock.Now}
+	ticks := 0
+	j := &httpapi.JobsRoutes{
+		Search: &search.Service{Profiles: ps, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()},
+		Activity: &activity.Service{Profiles: ps, Archive: a, Store: e.Store, Sources: noSources{}, Now: e.Clock.Now,
+			Trigger: func(context.Context) error { ticks++; return nil }},
+		Market:  &market.Service{Profiles: ps, Archive: a, Store: e.Store, Embed: e.Embed},
+		Archive: a,
+	}
+	h.srv.Extra = append(h.srv.Extra, j.Register)
+	h.h = h.srv.Handler()
+	return h, a, &ticks
+}
+
+func jobPush(event string) map[string]any {
+	return map[string]any{"message": map[string]any{"data": base64.StdEncoding.EncodeToString([]byte(event)), "messageId": "m1"}}
+}
+
+func TestJobsRoutesOwnerOnly(t *testing.T) {
+	h, _, _ := jobsHarness(t)
+	_, _, _, sbxTok := h.setup(creds{user: "alice"})
+	routes := []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", "/search", map[string]any{"text": "go"}},
+		{"GET", "/activity", nil},
+		{"GET", "/market", nil},
+		{"POST", "/check-now", nil},
+	}
+	// Before a CV: not found. Sandbox: forbidden. Not signed in: 401.
+	for _, rt := range routes {
+		if w := h.do(rt.method, rt.path, rt.body, creds{user: "alice"}); w.Code != 404 {
+			t.Errorf("%s %s before CV: %d %s", rt.method, rt.path, w.Code, w.Body)
+		}
+		if w := h.do(rt.method, rt.path, rt.body, creds{sandbox: sbxTok}); w.Code != 403 {
+			t.Errorf("%s %s with sandbox token: %d", rt.method, rt.path, w.Code)
+		}
+		if w := h.do(rt.method, rt.path, rt.body, creds{}); w.Code != 401 {
+			t.Errorf("%s %s anonymous: %d", rt.method, rt.path, w.Code)
+		}
+		if w := h.do(rt.method, rt.path, rt.body, creds{user: "eve"}); w.Code != 403 {
+			t.Errorf("%s %s not allowlisted: %d", rt.method, rt.path, w.Code)
+		}
+	}
+}
+
+func TestJobsRoutesEndToEnd(t *testing.T) {
+	h, a, ticks := jobsHarness(t)
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "\\documentclass{article}"}, creds{user: "alice"}), 200, nil)
+
+	// A job Event arrives through the push and is archived; a research
+	// Event is ignored.
+	q := testutil.RandUnit(77)
+	h.e.Embed.Vectors["compilers"] = q
+	vecJSON, _ := json.Marshal(testutil.Toward(q, 0.9, 78))
+	job := `{"event_id":"j1","kind":"job","lifecycle":"opened","title":"Compiler Engineer","company":{"id":"acme","name":"Acme"},
+"seniority":"senior","skills":["Rust"],"vector":` + string(vecJSON) + `}`
+	if w := h.do("POST", "/push/job-vectors", jobPush(job), creds{}); w.Code != 204 {
+		t.Fatalf("push: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("POST", "/push/job-vectors", jobPush(`{"event_id":"r1","source":"arxiv"}`), creds{}); w.Code != 204 {
+		t.Fatalf("research push: %d", w.Code)
+	}
+	if w := h.do("POST", "/push/job-vectors", map[string]any{"message": map[string]any{"data": "!!"}}, creds{}); w.Code != 204 {
+		t.Fatalf("malformed push must be acked: %d", w.Code)
+	}
+	jobs, err := a.Recent(context.Background(), 1)
+	if err != nil || len(jobs) != 1 || jobs[0].EventID != "j1" {
+		t.Fatalf("archive %+v %v", jobs, err)
+	}
+
+	var sr search.Response
+	h.mustJSON(h.do("POST", "/search", map[string]any{"text": "compilers"}, creds{user: "alice"}), 200, &sr)
+	if len(sr.Results) != 1 || sr.Results[0].Outcome != search.OutcomeRemoved || sr.Results[0].Rule != search.RuleSeniority {
+		t.Fatalf("search %+v", sr)
+	}
+	if w := h.do("POST", "/search", map[string]any{"text": "x", "days": 99}, creds{user: "alice"}); w.Code != 400 {
+		t.Fatalf("bad days: %d", w.Code)
+	}
+
+	var ar activity.Response
+	h.mustJSON(h.do("GET", "/activity", nil, creds{user: "alice"}), 200, &ar)
+	if len(ar.Events) != 1 || ar.Events[0].Rule != search.RuleSeniority {
+		t.Fatalf("activity %+v", ar)
+	}
+
+	var mr market.Response
+	h.mustJSON(h.do("GET", "/market?scope=seen", nil, creds{user: "alice"}), 200, &mr)
+	if mr.Scope != "seen" || mr.Jobs != 0 {
+		t.Fatalf("market %+v", mr)
+	}
+	if w := h.do("GET", "/market?scope=all", nil, creds{user: "alice"}); w.Code != 400 {
+		t.Fatalf("bad scope: %d", w.Code)
+	}
+
+	h.mustJSON(h.do("POST", "/check-now", nil, creds{user: "alice"}), 202, nil)
+	if w := h.do("POST", "/check-now", nil, creds{user: "alice"}); w.Code != 429 || *ticks != 1 {
+		t.Fatalf("second check-now: %d ticks=%d", w.Code, *ticks)
+	}
+}

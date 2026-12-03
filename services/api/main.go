@@ -18,12 +18,15 @@ import (
 	"cloud.google.com/go/storage"
 	firebase "firebase.google.com/go/v4"
 	"google.golang.org/api/idtoken"
+	"google.golang.org/api/option"
+	htransport "google.golang.org/api/transport/http"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/credentials/oauth"
 
 	wavelengthv1 "github.com/esharif20/wavelength/gen/go/wavelength/v1"
+	"github.com/esharif20/wavelength/services/api/internal/activity"
 	"github.com/esharif20/wavelength/services/api/internal/auth"
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/core"
@@ -31,6 +34,8 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/httpapi"
 	"github.com/esharif20/wavelength/services/api/internal/index"
 	"github.com/esharif20/wavelength/services/api/internal/lab"
+	"github.com/esharif20/wavelength/services/api/internal/market"
+	"github.com/esharif20/wavelength/services/api/internal/search"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
@@ -253,6 +258,33 @@ func main() {
 		Origins:      strings.Split(env("ALLOWED_ORIGINS", "*"), ","),
 		Wake:         waker(embedderURL, routerURL, client(ctx, embedderURL, 20*time.Second), client(ctx, routerURL, 20*time.Second), addrs),
 	}
+	// JR-20 jobs routes (lane jobs): search, activity, market, check-now and
+	// the job-vector archive fed by events.embedded.
+	{
+		archive := &search.Archive{Blob: st, Lister: search.GCSLister{Bucket: gcs.Bucket(bucket)}, Now: time.Now}
+		profiles := &search.Profiles{Store: svc.Store, Blob: st, Concepts: concepts}
+		// In the cloud a manual sweep runs the ingest-tick Scheduler job;
+		// locally there is no Scheduler, so it posts ingest /tick directly.
+		var trigger activity.Trigger
+		if job := os.Getenv("CHECK_NOW_JOB"); job != "" {
+			hc, _, err := htransport.NewClient(ctx, option.WithScopes("https://www.googleapis.com/auth/cloud-platform"))
+			if err != nil {
+				fatal("scheduler client", err)
+			}
+			trigger = activity.SchedulerTrigger(hc, job)
+		} else {
+			ingestURL := env("INGEST_URL", "http://ingest:8003")
+			trigger = activity.HTTPTrigger(client(ctx, ingestURL, 15*time.Minute), ingestURL)
+		}
+		jobs := &httpapi.JobsRoutes{
+			Search:   &search.Service{Profiles: profiles, Archive: archive, Embed: svc.Embed, Concepts: concepts},
+			Activity: &activity.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Sources: activity.FirestoreSources{C: fs}, Trigger: trigger, Now: time.Now},
+			Market:   &market.Service{Profiles: profiles, Archive: archive, Store: svc.Store, Embed: svc.Embed},
+			Archive:  archive,
+		}
+		srv.Extra = append(srv.Extra, jobs.Register)
+	}
+	// end JR-20
 	addr := ":" + env("PORT", "8000")
 	slog.Info("api listening", "addr", addr, "auth_mode", authMode, "concepts", len(concepts.List()))
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
