@@ -136,7 +136,7 @@ prose:
 GH-25 (go) local end-to-end smoke: `make e2e` runs deploy/local/e2e.sh: compose up, wait for healthz, load a fixture index, publish 3 fixture Events to events.raw, assert deliveries in the Firestore emulator carry route + hops, kill matcher-1 and assert no lost matches. Verify: `make e2e`
 
 ## Machine limits (16 GB M1 Pro; added after swap filled on 2026-12-02)
-- At most 3 builder sessions at once on this machine.
+- At most 4 builder sessions at once (Claude sessions are ~200 MB each); the binding limit is heavy local jobs below.
 - Only one lane at a time runs a heavy local job: the compose stack, the Briefing model on MPS, or an Ollama model. Stop it (`make down`, Ctrl-C the briefing, `ollama stop <model>`) as soon as the run is done.
 - Docker Desktop is capped at 5 GiB RAM + 1 GiB swap; compose services keep their mem_limit.
 - Ollama keeps at most 1 model loaded and unloads it after 2 minutes idle.
