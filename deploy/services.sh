@@ -87,9 +87,13 @@ deploy_service() {
       invoker latex "$(sa api)"
       ;;
     tailor)
-      ENV_EXTRA="|VERTEX_LOCATION=${REGION}|GEMINI_MODEL=gemini-2.5-flash|LATEX_URL=$(url latex)"
+      # Gemini 3.x is not served in europe-west1 or west4; the "eu"
+      # multi-region keeps CV text processed in the EU. Never "global".
+      ENV_EXTRA="|VERTEX_LOCATION=eu|GEMINI_MODEL=gemini-3.1-flash-lite|GEMINI_DAILY_CALLS=14"
+      ENV_EXTRA+="|EMBEDDER_URL=$(url embedder)|LATEX_URL=$(url latex)"
       deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300
       invoker tailor "$(sa api)"
+      invoker embedder "$(sa tailor)"
       ;;
     api)
       for w in $MATCHERS_LIST; do m+="${m:+,}${w}=$(host "$w"):443"; done

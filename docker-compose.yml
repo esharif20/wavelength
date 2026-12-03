@@ -77,8 +77,9 @@ services:
   # the rest of the stack works.
   tailor:
     profiles: [cv]
-    build: services/tailor
-    environment: {<<: *gcp-env, LATEX_URL: "http://latex:8006", VERTEX_LOCATION: europe-west1}
+    build: {context: ., dockerfile: services/tailor/Dockerfile}
+    environment: {<<: *gcp-env, LATEX_URL: "http://latex:8006", EMBEDDER_URL: "http://embedder:8001",
+      VERTEX_LOCATION: eu, GEMINI_MODEL: gemini-3.1-flash-lite, GEMINI_DAILY_CALLS: "14"}
     ports: ["8005:8005"]
     mem_limit: 512m
   latex:
