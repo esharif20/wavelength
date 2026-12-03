@@ -29,8 +29,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [sel, setSel] = useState(0);
   const [pos, setPos] = useState<Record<string, number>>({});
   const [choice, setChoice] = useState<Record<string, Choice>>({});
-  const [view, setView] = useState<"page" |<div className="flex flex-wrap items-center gap-2 px-3 py-2">
-            <Tabs<"page" | "pdf">("pdf");
+  const [view, setView] = useState<"page" | "pdf">("pdf");
   const [showTex, setShowTex] = useState(false);
   const [showSpider, setShowSpider] = useState(false);
   const [sw, setSw] = useState<Weights>({});
@@ -221,7 +220,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           </pre>
         </section>}
         <section aria-label="Preview" className="tailor-pane">
-          <div className="flex items-center gap-2 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2">
             <Tabs<"page" | "pdf"> idPrefix="pv" label="Preview" value={view} onChange={setView}
               tabs={[{ id: "pdf", label: "PDF", disabled: !render.out?.pdf_url }, { id: "page", label: "Text" }]} />
             <span className="ml-auto" />
