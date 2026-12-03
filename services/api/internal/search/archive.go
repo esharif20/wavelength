@@ -151,7 +151,11 @@ func (a *Archive) Recent(ctx context.Context, days int) ([]Job, error) {
 	}
 	latest := map[string]Job{}
 	for _, j := range jobs {
-		if prev, ok := latest[j.EventID]; !ok || j.ArrivedAt.After(prev.ArrivedAt) {
+		prev, ok := latest[j.EventID]
+		// On a tie the closing is the later state: a job closes after it opens.
+		newer := !ok || j.ArrivedAt.After(prev.ArrivedAt) ||
+			j.ArrivedAt.Equal(prev.ArrivedAt) && j.Lifecycle == "closed" && prev.Lifecycle != "closed"
+		if newer {
 			// A closed Event carries no useful vector (its text is the
 			// title); keep the open job's vector and record the closing.
 			if ok && j.Lifecycle == "closed" && len(j.Vector) == 0 {
@@ -245,7 +249,9 @@ func (a *Archive) fetchNamed(ctx context.Context, names []string) (map[string]Jo
 		j, hit := a.cache[n]
 		a.mu.Unlock()
 		if hit {
+			mu.Lock()
 			out[n] = j
+			mu.Unlock()
 			continue
 		}
 		wg.Add(1)

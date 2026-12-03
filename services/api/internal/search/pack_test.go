@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,11 +24,13 @@ func (c *countLister) List(ctx context.Context, prefix string) ([]string, error)
 
 type countBlob struct {
 	*blob.Mem
-	gets int
+	n atomic.Int64
 }
 
+func (c *countBlob) gets() int { return int(c.n.Load()) }
+
 func (c *countBlob) Get(ctx context.Context, key string) ([]byte, int64, error) {
-	c.gets++
+	c.n.Add(1)
 	return c.Mem.Get(ctx, key)
 }
 
@@ -97,11 +100,11 @@ func TestSealedPackAnswersWithoutListing(t *testing.T) {
 	}
 	sameJobs(t, got, want)
 	// Today is listed (empty); yesterday is its sealed pack: one GET.
-	if cl.calls != 1 || cb.gets != 1 {
-		t.Fatalf("cold read: %d lists, %d gets", cl.calls, cb.gets)
+	if cl.calls != 1 || cb.gets() != 1 {
+		t.Fatalf("cold read: %d lists, %d gets", cl.calls, cb.gets())
 	}
-	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 2 || cb.gets != 1 {
-		t.Fatalf("warm read: %d lists, %d gets", cl.calls, cb.gets)
+	if _, err := cold.Recent(ctx, 2); err != nil || cl.calls != 2 || cb.gets() != 1 {
+		t.Fatalf("warm read: %d lists, %d gets", cl.calls, cb.gets())
 	}
 }
 
@@ -125,8 +128,8 @@ func TestTodayReadsPackOnlyWhenWorthIt(t *testing.T) {
 	if err != nil || len(got) != packWorth+11 {
 		t.Fatalf("%d jobs %v", len(got), err)
 	}
-	if cb.gets != 2 { // the pack, then the late object
-		t.Fatalf("%d gets, want 2", cb.gets)
+	if cb.gets() != 2 { // the pack, then the late object
+		t.Fatalf("%d gets, want 2", cb.gets())
 	}
 
 	// A few uncached objects are fetched one by one, without the pack.
@@ -135,8 +138,8 @@ func TestTodayReadsPackOnlyWhenWorthIt(t *testing.T) {
 	putJobs(t, w2, 5, "c")
 	w2.Pack(ctx, 1)
 	cb2 := &countBlob{Mem: e2.Blob}
-	if _, err := (&Archive{Blob: cb2, Lister: MemLister{e2.Blob}, Now: e2.Clock.Now}).Recent(ctx, 1); err != nil || cb2.gets != 5 {
-		t.Fatalf("small day: %d gets %v", cb2.gets, err)
+	if _, err := (&Archive{Blob: cb2, Lister: MemLister{e2.Blob}, Now: e2.Clock.Now}).Recent(ctx, 1); err != nil || cb2.gets() != 5 {
+		t.Fatalf("small day: %d gets %v", cb2.gets(), err)
 	}
 }
 
