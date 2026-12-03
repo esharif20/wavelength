@@ -1128,6 +1128,22 @@ describe("Gmail accounts (JR-70)", () => {
     expect(await within(box).findByRole("button", { name: "Three accounts is the most" })).toBeDisabled();
   });
 
+  it("pairs a waiting script by its six-digit code: wrong codes say how many tries are left, the right one connects", async () => {
+    const { u, box } = await open();
+    expect(await within(box).findByText(/A script for alex\.uni@gmail\.com wants to connect/)).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Connect" })).toBeDisabled();
+    const input = within(box).getByLabelText(/wants to connect/);
+    await u.type(input, "11x1111");
+    expect((input as HTMLInputElement).value).toBe("111111");
+    await u.click(within(box).getByRole("button", { name: "Connect" }));
+    expect(await within(box).findByText(/4 tries left/)).toBeInTheDocument();
+    await u.clear(input); await u.type(input, "123456");
+    await u.click(within(box).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(sent("POST", "/email-ingest/accounts/acc-uni/pair").at(-1)?.body).toEqual({ code: "123456" }));
+    expect(await within(box).findByText(/alex\.uni@gmail\.com is connected/)).toBeInTheDocument();
+    await waitFor(() => expect(within(box).queryByLabelText(/wants to connect/)).toBeNull());
+  });
+
   it("only one account writes the calendar; removing one calls DELETE", async () => {
     const { u, box } = await open();
     await within(box).findByText("University");
