@@ -33,6 +33,9 @@ type Profile struct {
 	// finishes, so expiry and DELETE can always find a half-done upload, and
 	// "deleting" once a DELETE has started.
 	Status string `firestore:"status" json:"status"`
+	// CalendarTokenHash is sha256(hex) of the secret in the owner's calendar
+	// URL; the secret itself is never stored, so a leaked doc gives no feed.
+	CalendarTokenHash string `firestore:"calendar_token_hash,omitempty" json:"-"`
 	// Rules live on the profile subscription; reads copy them here.
 	Rules *Rules `firestore:"-" json:"rules,omitempty"`
 }

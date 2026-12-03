@@ -15,6 +15,25 @@ func (f Firestore) GetProfile(ctx context.Context, uid string) (Profile, error) 
 	return p, err
 }
 
+func (f Firestore) ProfileByCalendarToken(ctx context.Context, hash string) (Profile, error) {
+	if hash == "" {
+		return Profile{}, ErrNotFound
+	}
+	docs, err := f.C.Collection("profiles").Where("calendar_token_hash", "==", hash).Limit(1).Documents(ctx).GetAll()
+	if err != nil {
+		return Profile{}, err
+	}
+	if len(docs) == 0 {
+		return Profile{}, ErrNotFound
+	}
+	var p Profile
+	if err := docs[0].DataTo(&p); err != nil {
+		return Profile{}, err
+	}
+	p.UID = docs[0].Ref.ID
+	return p, nil
+}
+
 func (f Firestore) PutProfile(ctx context.Context, p Profile) error {
 	_, err := f.C.Collection("profiles").Doc(p.UID).Set(ctx, p)
 	return err
