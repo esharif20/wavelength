@@ -146,7 +146,10 @@ Research to read only when an issue points at it: .tsf/research/job-sources.md, 
 
 lane jobs: JR-1 JR-2 JR-3 JR-4 JR-15 JR-16 JR-21 JR-18 JR-19 JR-20 JR-17 JR-9a JR-20b JR-22 JR-26 JR-27
 lane profile: JR-5 JR-8 JR-6 JR-7 JR-9 JR-24
-lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23 JR-25 JR-28
+lane ui: UI-1 (done) JR-10 JR-11 JR-12 JR-13 JR-14 JR-23
+lane ui2: JR-28 JR-25
+skills ui2: frontend motion
+seat ui2: lane-builder-standard (panels and a writer screen inside an established design system)
 review: JR-5 JR-8 JR-9
 skills jobs: backend
 skills profile: backend
@@ -157,7 +160,8 @@ Lead owns: deploy/**, docker-compose.yml, deploy/local/pubsub-init.sh, firestore
 ## M5 files owned
 - jobs: services/ingest/**, services/router/**, services/matcher/**, proto/**, gen/**, radars/**, seed/**, services/api/internal/index/** (placement), deploy/**, docker-compose.yml, deploy/local/** (moved from Lead 2026-12-03)
 - profile: services/api/**, services/tailor/** (new, Python), services/latex/** (new)
-- ui: web/**
+- ui: web/** except the ui2 paths
+- ui2 (added 2026-12-03 to unblock the UI queue): web/src/components/whatif/**, web/src/components/taste/**, web/src/components/cover/**, web/src/lib/whatif.ts, web/src/lib/cover.ts and their tests. Exports components; lane ui mounts them (one route/tab line each). Reuses existing tokens, components and, for JR-25, lane ui's stream component from JR-23 (import, don't edit).
 
 ## M5 shared contract
 Ports: tailor 8005, latex 8006. New topic tailor.requests → push tailor:8005/push/tailor (DLQ tailor.dlq, 5 attempts). Gemini: Vertex AI only (GOOGLE_CLOUD_PROJECT, VERTEX_LOCATION=europe-west1, GEMINI_MODEL=gemini-3.8-flash (2.5-flash retired 2026-10-20; check price)); no API keys, never the AI Studio free tier for CV text.
