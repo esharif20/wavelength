@@ -500,10 +500,10 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 	if err != nil {
 		return err
 	}
+	// Every subscription the owner made goes, watched searches included:
+	// they hold the owner's query text and uid (QA B6).
 	for _, sub := range subs {
-		if sub.Kind == store.KindProfile {
-			subIDs[sub.ID] = true
-		}
+		subIDs[sub.ID] = true
 	}
 	for id := range subIDs {
 		if err := s.DeleteSubscription(ctx, id, uid); err != nil {

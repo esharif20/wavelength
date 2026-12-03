@@ -50,6 +50,8 @@ func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials st
 		return errf("invalid", "%s", err.Error())
 	case errors.Is(err, tailor.ErrBudget):
 		return errf("budget_exhausted", "the daily model budget is spent")
+	case errors.Is(err, tailor.ErrUnavailable):
+		return errf("model_unavailable", "the model is unavailable; try again in a minute")
 	case err != nil:
 		return err
 	}

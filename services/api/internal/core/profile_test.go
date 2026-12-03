@@ -233,8 +233,8 @@ func TestDeleteProfileCascadesEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.Store.Counts("alice")
-	// Only the research subscription (not Job Radar data) remains.
-	if got["profiles"]+got["applications"]+got["tailorings"] != 0 || got["subscriptions"] != 1 {
+	// Watched searches go too (QA B6): they hold the owner's query and uid.
+	if got["profiles"]+got["applications"]+got["tailorings"]+got["subscriptions"] != 0 {
 		t.Fatalf("left after delete: %v", got)
 	}
 	if _, err := e.Store.GetDelivery(ctx, store.DeliveryID(p.SubID, "job1")); !errors.Is(err, store.ErrNotFound) {
@@ -246,8 +246,8 @@ func TestDeleteProfileCascadesEverything(t *testing.T) {
 	if _, ok := indexRow(t, e, p.SubID); ok {
 		t.Fatal("index row survived")
 	}
-	if _, ok := indexRow(t, e, research.ID); !ok {
-		t.Fatal("research subscription row was removed")
+	if _, ok := indexRow(t, e, research.ID); ok {
+		t.Fatal("watched search's index row survived")
 	}
 	if c := e.Store.Counts("bob"); c["profiles"] != 1 || c["subscriptions"] != 1 || len(e.Blob.Keys("private/bob/")) == 0 {
 		t.Fatalf("bob's data touched: %v", c)
@@ -316,5 +316,28 @@ func TestGetProfileRecordsActivity(t *testing.T) {
 	e.Clock.Add(2 * 24 * time.Hour)
 	if n, _ := e.Core.ExpireProfiles(ctx); n != 0 {
 		t.Fatalf("a visit 2 days ago must keep the profile, expired %d", n)
+	}
+}
+
+// QA B6: "delete my data" also removes searches the owner watches, not only
+// the profile subscription: they hold the owner's query text and uid.
+func TestDeleteProfileRemovesWatchedSearches(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\documentclass{article}"); err != nil {
+		t.Fatal(err)
+	}
+	search := create(t, e, "alice", "rust platform roles in london", nil)
+	other := create(t, e, "bob", "go backend roles", nil)
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if subs, _ := e.Store.ListSubscriptions(ctx, "alice"); len(subs) != 0 {
+		t.Fatalf("left %+v", subs)
+	}
+	if _, err := e.Store.GetSubscription(ctx, search.ID); err == nil {
+		t.Fatal("watched search survived")
+	}
+	if _, err := e.Store.GetSubscription(ctx, other.ID); err != nil {
+		t.Fatalf("bob's search went too: %v", err)
 	}
 }

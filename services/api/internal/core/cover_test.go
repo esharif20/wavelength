@@ -128,7 +128,8 @@ func TestStreamCoverTailorErrors(t *testing.T) {
 	for _, c := range []struct {
 		err  error
 		code string
-	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"}} {
+	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"},
+		{tailor.ErrUnavailable, "model_unavailable"}} { // QA B4
 		e := coverEnv(t)
 		e.Cover.Err = c.err
 		if _, err := streamCover(e, ""); code(err) != c.code {

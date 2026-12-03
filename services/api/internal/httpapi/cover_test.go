@@ -33,6 +33,10 @@ func TestCoverStreamErrorsBeforeFirstEvent(t *testing.T) {
 	if w := h.do("GET", "/cover/ev1/stream", nil, creds{user: "alice"}); w.Code != 429 || !strings.Contains(w.Body.String(), "budget_exhausted") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
+	h.e.Cover.Err = tailor.ErrUnavailable // QA B4: Gemini down is a 503 the UI can word
+	if w := h.do("GET", "/cover/ev1/stream", nil, creds{user: "alice"}); w.Code != 503 || !strings.Contains(w.Body.String(), "model_unavailable") {
+		t.Fatalf("model down: %d %s", w.Code, w.Body)
+	}
 	if w := h.do("GET", "/cover/ev1/stream?warmth=abc", nil, creds{user: "alice"}); w.Code != 400 {
 		t.Fatalf("bad dial %d", w.Code)
 	}

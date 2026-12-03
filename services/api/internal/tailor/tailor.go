@@ -24,6 +24,10 @@ var ErrNotFound = errors.New("tailor: not found")
 // ErrBudget is a 429 from /cover/stream: the daily model budget is spent.
 var ErrBudget = errors.New("tailor: budget exhausted")
 
+// ErrUnavailable is a 502 or 503 from /cover/stream: the model is down or
+// another run holds the job; the caller may try again.
+var ErrUnavailable = errors.New("tailor: model unavailable")
+
 type Parsed struct {
 	Bullets    []store.Bullet `json:"bullets"`
 	Skills     []string       `json:"skills"`
@@ -76,6 +80,8 @@ func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadClose
 		return nil, ErrNotFound
 	case 429:
 		return nil, ErrBudget
+	case 502, 503:
+		return nil, ErrUnavailable
 	case 400, 422:
 		var e struct {
 			Message string `json:"message"`
