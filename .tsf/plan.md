@@ -418,3 +418,4 @@ lane panes: panes (.tsf/briefs/panes.md). Owns web/src/components/shell/**, benc
 lane search: after search-quality, Market families/skills quality (MarketDock in SearchView.tsx; market code in services/api/internal/search) once .tsf/research/ingest-quality.md says what the owner means.
 lane jobs: after gmail-connect, cover-v3 (.tsf/briefs/cover-v3.md); lane jobs now also owns services/tailor/** and the api cover routes.
 lane search: search-quality amended 13:00Z (chips, RRF, read-as-you-type).
+lane panes: after panes, ingest-quality (.tsf/briefs/ingest-quality.md); owns services/ingest/**, libs/go/jobclass/**, services/matcher/internal/snapshot/rules.go, families code.
