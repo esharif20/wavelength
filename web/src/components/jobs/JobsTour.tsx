@@ -11,8 +11,9 @@ export const STEPS: Step[] = [
   // The list itself, not the whole Today panel: the panel is mostly filters, and a card pinned inside it hid the jobs.
   { target: ['[aria-label="Picked for you"]', '[aria-labelledby="today-title"]'], title: "Your matches, best first", text: "Every job here fits your CV and your rules. The best match is on top; pick one to see why." },
   { target: ['[role="group"][aria-label="Role types"]', "#today-filters-toggle"], title: "Say what you want", text: "Open Filters to choose the kinds of role you want and add phrases like “robotics software”. The list follows." },
-  { target: '[aria-labelledby="why-job-title"]', title: "Drag to re-rank live", text: "Each dial on the radar is something you care about. Drag one and the list re-ranks as you move; nothing is saved until you let go." },
-  { target: '[role="tablist"][aria-label="Stage view"]', title: "Keep a job to tailor your CV", text: "Why it fits shows which of your bullets answer each requirement. Keep a job and Tailor CV opens, with a PDF." },
+  // Steer is the stage's first view (identity layout); Why holds the small radar when the stage shows Why it fits.
+  { target: ['[role="tabpanel"]#jobstage-panel-dials', '[aria-labelledby="why-job-title"]'], title: "Drag to re-rank live", text: "Each dial on the radar is something you care about. Drag one and the list re-ranks as you move; nothing is saved until you let go." },
+  { target: ['[role="group"][aria-label="Write for this job"]', '[aria-label="Job stage"]'], title: "Write for this job", text: "Cover note writes a letter you steer as it streams; Tailor CV moves your bullets toward the job, with a PDF." },
   { target: '[aria-labelledby="trip-title"]', title: "Watch each job arrive", text: "This is the pipeline a job travels, timed at every stop, from the company's board to your list." },
 ];
 
