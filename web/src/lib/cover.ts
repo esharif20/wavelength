@@ -86,11 +86,28 @@ export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: strin
 
 export interface Variant { text: string; supported: boolean; unsupported: string[] }
 
+/** A check entry that is not a verdict: the check never ran for it (a spent cap, a busy counter, a skipped sentence). */
+const NOT_CHECKED = /^not checked/i;
+
+/** Cover v4: no verdict either way. Shown as "not checked yet", never as a failed claim. */
+export const isUnchecked = (c: { supported: boolean; unsupported: string[] }) =>
+  !c.supported && c.unsupported.length > 0 && c.unsupported.every((m) => NOT_CHECKED.test(m));
+
+/** Why a sentence is flagged, naming the claim words the check could not find; null when the check never ran. */
+export function claimReason(unsupported: string[]): string | null {
+  const words = unsupported.filter((m) => !NOT_CHECKED.test(m));
+  if (unsupported.length && !words.length) return null;
+  return words.length ? `Not in your CV or the ad: ${words.map((w) => `"${w}"`).join(", ")}` : "Not in your CV or the ad.";
+}
+
 /** A saved note as writer events: its text, then each sentence's check, then done. No request, no model call. */
 export function savedEvents(saved: { text: string; checks: { supported: boolean; unsupported: string[] }[] }): CoverEvent[] {
   const n = sentences(saved.text).length;
   const out: CoverEvent[] = [{ type: "token", text: saved.text }];
-  saved.checks.slice(0, n).forEach((c, i) => out.push(c.supported ? { type: "claim", sentence: i, ok: true } : { type: "claim", sentence: i, ok: false, reason: c.unsupported.join(", ") || "No CV bullet or line in the ad shows this claim." }));
+  saved.checks.slice(0, n).forEach((c, i) => {
+    if (isUnchecked(c)) return;
+    out.push(c.supported ? { type: "claim", sentence: i, ok: true } : { type: "claim", sentence: i, ok: false, reason: claimReason(c.unsupported) ?? undefined });
+  });
   out.push({ type: "done" });
   return out;
 }

@@ -974,7 +974,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
   const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout });
+    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout });
     knobOf(stage).focus();
     await u.keyboard("{End}");
     return within(stage).getByTestId("cover-text");
@@ -1038,11 +1038,10 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await writeNote(stage, u);
     const checks = () => log.filter((c) => c.m === "POST" && /^\/cover\/[^/]+\/check$/.test(c.path));
-    await u.click(within(stage).getByRole("button", { name: "Style" }));
-    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
-    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await new Promise((r) => setTimeout(r, 300));
+    await u.click(stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!);
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     // The first draft asks with no fresh flag (a stored letter would come back); nothing is checked yet.
     expect((coverStreams()[0].body as { fresh?: boolean }).fresh).toBeUndefined();
@@ -1124,22 +1123,15 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await waitFor(() => expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ")).toMatch(/served features to models over gRPC at low latency\./));
   }, 20000);
 
-  it("cover v3 C: dial knobs are cleared by a visible chip", async () => {
+  it("cover v4: no free-floating dial knobs on this surface (tone and length live under Style)", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await writeNote(stage, u);
-    const clear = stage.querySelector<HTMLButtonElement>('[data-chip="clear"]')!;
-    expect(clear).not.toBeVisible();
     await u.click(within(stage).getByRole("button", { name: "Style" }));
-    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
-    knobOf(stage).focus();
-    await waitFor(() => expect(clear).toBeVisible());
-    // React renders the knob template's child into the page: it is not a knob.
-    const dials = () => [...stage.querySelectorAll(".knob.future")].filter((k) => !k.closest("template")).length;
-    expect(dials()).toBe(1);
-    await u.click(clear);
-    expect(dials()).toBe(0);
+    expect(within(stage).queryByRole("button", { name: /^Add a .* knob$/ })).toBeNull();
+    expect(stage).not.toHaveTextContent(/\+Tone|\+Detail|\+Length/);
+    expect(stage.querySelector('[data-chip="clear"]')).not.toBeVisible();
   }, 20000);
 
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
@@ -1156,7 +1148,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // A saved letter opens with all of it shown and its check said.
     await waitFor(() => expect(back.textContent!.replace(/\s+/g, " ")).toBe(written));
     expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
-    expect(within(stage).getByText(/^Checked: 1 unbacked/)).toBeInTheDocument();
+    expect(within(stage).getByText("1 claim to check")).toBeInTheDocument();
     expect(coverStreams()).toHaveLength(1);
   }, 20000); // the sample writes at the real model's pace, so a loaded run needs more than vitest's 5 s
 
@@ -1168,10 +1160,12 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
     expect(text.textContent!.replace(/\s+/g, " ")).toMatch(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
-    // e2e-live #20: what the check couldn't find is said on the page, not only in a hover title.
-    const flagged = within(stage).getByRole("list", { name: "Claims the check couldn't find" });
-    expect(within(flagged).getAllByRole("listitem")).toHaveLength(1);
-    expect(flagged).toHaveTextContent(/^Sentence 4: No CV bullet or line in the ad shows .*kubernetes/i);
+    // Cover v4 E4: one line, "1 claim to check", and the claim's words as a quiet link (its reason on hover).
+    const checks = within(stage).getByRole("region", { name: "Checks" });
+    expect(within(checks).getByText("1 claim to check")).toBeInTheDocument();
+    const claim = within(checks).getByRole("button", { name: /kubernetes/i });
+    expect(claim).toHaveAttribute("title", expect.stringMatching(/^Not in your CV or the ad: .*kubernetes/i));
+    expect(checks).not.toHaveTextContent(/Sentence \d/);
     expect(coverStreams()[0]).toMatchObject({ m: "POST", body: { warmth: 0.5, technical: 0.5, length: 0.5 } });
     expect(coverStreams()[0].body).not.toHaveProperty("from");
     // Cover v2 part 2: the letter's frame (made without a model) around the body, and each paragraph's length.
@@ -1179,14 +1173,14 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(header).toHaveTextContent(`Subject: Application for ${job.event.title}`);
     expect(header).toHaveTextContent("Dear Hiring Manager,");
     expect(within(stage).getByText(/^Kind regards,/)).toBeInTheDocument();
-    expect(within(stage).getByLabelText("Paragraph lengths")).toHaveTextContent(/^\d+ words¶1 \d+\/60–90/);
-    // Part 3: the company facts the letter may use, each with its source chips; the unsourced one is not used.
-    const facts = within(stage).getByRole("region", { name: "Company facts" });
-    expect(within(facts).getAllByRole("listitem")).toHaveLength(2);
-    const chip = within(facts).getAllByRole("link")[0];
+    // Cover v4 B: no paragraph counters; the facts the letter uses, with their sources in a fold (the unsourced one is
+    // never shown).
+    expect(within(stage).queryByLabelText("Paragraph lengths")).toBeNull();
+    expect(stage).not.toHaveTextContent(/¶\d/);
+    const facts = within(stage).getByRole("region", { name: "Facts used" });
+    const chip = within(facts).getAllByRole("link", { hidden: true })[0];
     expect(chip).toHaveAttribute("href", "https://example.com/engineering/feature-store");
     expect(chip).toHaveAttribute("rel", "noopener noreferrer");
-    expect(facts).toHaveTextContent("1 more with no source: not used.");
   }, 15000);
 
   it("Spaceship: moving the knob back and resting writes everything past it again, once, from exactly the words kept", async () => {
@@ -1195,22 +1189,18 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
     expect(coverStreams()).toHaveLength(1);
-    // Steering with the knob at the end of a finished letter has nothing past it to change: no call.
-    await u.click(within(stage).getByRole("button", { name: "Style" }));
-    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
-    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
-    await new Promise((r) => setTimeout(r, 300));
-    expect(coverStreams()).toHaveLength(1);
-    // Back five words, quickly: one rest, one call, the kept words as `from`, the knob's length past midway.
+    // Back five words, then Write on: one call, the kept words as `from` (dragging back alone only reads).
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(coverStreams()).toHaveLength(1);
+    await u.click(stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!);
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     const words = all.trim().split(" ");
     const body = coverStreams()[1].body as { from?: string; length: number };
     expect(body.from!.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 5).join(" "));
-    expect(body.length).toBeGreaterThan(0.5);
     expect(coverStreams().every((c) => !c.path.includes("?"))).toBe(true);
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
@@ -1231,7 +1221,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
     expect(coverStreams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Own model" }));
@@ -1259,7 +1249,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // A new draft plays itself; any key on the knob stops it, here before it has moved.
     (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
     await u.keyboard("{Shift}");
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
     knobOf(stage).focus();
     await u.keyboard("v");
@@ -1293,7 +1283,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
     await u.keyboard("{Shift}");
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     knobOf(stage).focus();
     await u.keyboard("{End}v");
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
@@ -1324,7 +1314,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     expect(await within(stage).findByText("Dear Hiring Manager,")).toBeInTheDocument();
-    expect(within(stage).getByText(/No CV bullet or line in the ad shows this claim/)).toBeInTheDocument();
+    expect(within(stage).getByText("1 claim to check")).toBeInTheDocument();
+    expect(within(stage).getByRole("button", { name: "this claim" })).toHaveAttribute("title", "Not in your CV or the ad.");
     expect(screen.queryByText(/failed to draw/)).toBeNull();
   }, 15000);
 
@@ -1390,7 +1381,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     within(within(stage).getByRole("dialog", { name: "Export" })).getByRole("button", { name: "Download .tex" });
   }, 25000);
 
-  it("Cover budget: opening Cover warms the tailor; moving a future knob pre-writes its stop and the rest serves it", async () => {
+  it("Cover budget: opening Cover warms the tailor and writes nothing ahead on its own", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
@@ -1399,21 +1390,13 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const knob = await within(stage).findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
     await u.keyboard("{Shift}");
-    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     expect(sent("POST", "/cover/warm")).toHaveLength(1);
     // The first draft is Gemini's: the playhead says so by colour, no words.
     expect(knob.dataset.source).toBe("gemini");
-    knob.focus();
-    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
-    await u.click(within(stage).getByRole("button", { name: "Style" }));
-    await u.click(within(stage).getByRole("button", { name: "Add a warmth knob" }));
-    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
-    await waitFor(() => expect(log.some((c) => (c.body as { mode?: string })?.mode === "prewrite")).toBe(true));
-    const pre = log.filter((c) => (c.body as { mode?: string })?.mode === "prewrite").map((c) => c.body as { from: string; warmth: number });
-    // Only the kept text (the words before the playhead) goes, at a snapped stop.
-    expect(pre[0].from.trim().length).toBeGreaterThan(0);
-    expect([0.17, 0.5, 0.83]).toContain(pre[0].warmth);
-    await waitFor(() => expect(knob.dataset.source).toBe("cache"), { timeout: 6000 });
+    // Cover v4 E2: no speculative pre-writes while the owner only reads (there are no dial knobs to pre-write for).
+    await new Promise((r) => setTimeout(r, 500));
+    expect(log.some((c) => (c.body as { mode?: string })?.mode === "prewrite")).toBe(false);
   }, 20000);
 
   it("Cover v2: Focus fills the screen and Esc leaves it", async () => {

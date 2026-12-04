@@ -1,0 +1,9 @@
+     × a pass that restarts the letter after a stall leaves one opening, not two 5070ms
+     × counts and lists only the real unsupported claim, naming its words 3024ms
+     × all backed reads as one line 3023ms
+     × claimReason gives no reason for a check that never ran 1ms
+     × a stream check that mixes a skip with a real miss names only the miss 2ms
+     × rolls back to the last full sentence and says so 4011ms
+     × a stall (no words for a while) is ended the same way 3314ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+      Tests  7 failed (7)

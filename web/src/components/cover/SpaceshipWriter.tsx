@@ -1,13 +1,13 @@
 import { Help } from "../bits/Help";
 import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { canLeanAway, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
+import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
 import { MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
-import { checkedLine } from "./CoverWriter";
+import { createSplice } from "../../lib/spaceship/splice";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
 
@@ -39,8 +39,10 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
-/** No verdict (a spent cap, a busy counter): neither a flag nor a green mark. */
-const unchecked = (c: { supported: boolean; unsupported: string[] }) => !c.supported && c.unsupported.length > 0 && c.unsupported.every((m) => /^not checked/.test(m));
+/** No verdict (a spent cap, a busy counter): neither a flag nor a green mark; counted as not checked yet. */
+const unchecked = isUnchecked;
+/** A flag's reason: the claim words the check could not find (cover v4: never "not checked" as a reason). */
+const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in your CV or the ad.";
 
 /**
  * Cover v2 (owner ask): Spaceship's writer, ported (lib/spaceship). A knob you drag through the letter shows it word
@@ -88,7 +90,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
   const baseRef = useRef(base);
   baseRef.current = base;
-  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
+  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, reasonOf(c.unsupported)] as [number, string]]))));
   const cap = useRef<Cap | null>(null);
   /** Passes asked for so far, the settle-check timer, and the text last checked. */
   /** A pass has written words in this writer (so a draft from nothing now is a Regenerate). */
@@ -107,6 +109,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const backed = useRef(new Set<number>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [i] : []))));
   const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
   const [error, setError] = useState<string | null>(null);
+  /** Cover v4 A4: the last pass stopped inside a sentence and its half sentence was taken out. */
+  const [stopped, setStopped] = useState<"ended" | "failed" | "stalled" | null>(null);
   /** Cover v3: today's letters, as the last done said, and the refusal when they ran out. */
   const [letters, setLetters] = useState<Cap | null>(null);
   const [limited, setLimited] = useState<{ limit: number | null } | null>(null);
@@ -119,7 +123,17 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [frameOf, setFrameOf] = useState<CoverLetterFrame | null>(initialLetter ?? null);
   const [facts, setFacts] = useState<{ facts: CompanyFact[]; unverified: string[]; error?: string } | null>(
     initialLetter?.facts ? { facts: initialLetter.facts, unverified: [] } : null);
+  // The count of flags when a check last answered; null while a pass writes (only its re-render matters now).
   const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
+  /** Cover v4: a settle check is in flight ("Checking…"), and the one the Checks panel can ask for now. */
+  const [checking, setChecking] = useState(false);
+  const checkNow = useRef<() => void>(() => {});
+  /** Brings the page to a sentence the side panel names (a flag, a fact's use). */
+  const showSentence = (i: number) => {
+    const spans = sentenceSpans(writer.current?.text() ?? "");
+    if (!spans[i]) return;
+    root.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  };
   // Cover v3 C2: the paragraphs shown in full, for the margin handles; measured again only when one is added, the
   // letter is rewritten or the page changes width (never per word while the playhead moves).
   const [margin, setMargin] = useState<{ paras: Paragraph[]; column: { left: number; right: number }; width: number } | null>(null);
@@ -273,7 +287,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
       template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"), chips: q(".sp-chips"),
     }, {
-      dimensions: DIMENSIONS,
+      // Cover v4 (owner): no free-floating dial knobs on this surface; tone and length live under Style only.
+      dimensions: [],
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       unsupported: () => {
@@ -314,7 +329,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           prewrite(d, kept, ac.signal).then((r) => {
             if (r.prewritten) { pw.done.add(key); if (pw.done.size > 64) pw.done.clear(); }
             else if (r.reason === "cap") pw.off = true;
-          }, () => {}).finally(() => { if (pw.flying.get(key) === ac) pw.flying.delete(key); });
+          }, (err) => { if (err instanceof ApiRequestError && err.status === 429) pw.off = true; }).finally(() => { if (pw.flying.get(key) === ac) pw.flying.delete(key); });
         });
       }),
       variants: variants && ((before, ending, signal) => variants(dialsOf(baseRef.current, []), before, ending, signal)),
@@ -323,8 +338,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         const spans = sentenceSpans(writer.current?.text() ?? "");
         const i = spans.findIndex((sp) => at < sp.end);
         if (i < 0) return;
-        if (v.supported) { claims.current.delete(i); backed.current.add(i); }
-        else { claims.current.set(i, `No CV bullet or line in the ad shows ${v.unsupported.join(", ") || "this claim"}.`); backed.current.delete(i); }
+        // An ending whose check never ran is no verdict: its sentence reads as not checked yet (cover v4 A2).
+        if (unchecked(v)) { claims.current.delete(i); backed.current.delete(i); }
+        else if (v.supported) { claims.current.delete(i); backed.current.add(i); }
+        else { claims.current.set(i, reasonOf(v.unsupported)); backed.current.delete(i); }
         flag();
         setChecked(claims.current.size);
       },
@@ -334,6 +351,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       },
       autoplay: !initial,
       // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
+      onStopped: (why) => { setStopped(why); measureAxes(); measureMargin(); },
       onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full, shown) => {
@@ -362,17 +380,26 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           pre.current.done.clear();
           let first = true;
           setWriting(true);
+          setStopped(null);
+          // Cover v4 A1: words that restart the letter, or the half sentence at the anchor, are dropped, not appended.
+          const splice = createSplice(prefix);
+          const lead = (t: string) => {
+            // A pass that continues mid-sentence starts on a space, whatever the model sent.
+            if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
+            // ...and after a space, never a second one (a dropped repeat leaves the space that came before it).
+            else if (first && prefix && /\s$/.test(prefix)) t = t.replace(/^[ \t]+/, "");
+            first = false;
+            return t;
+          };
           try {
             for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh)) {
               if (signal.aborted) return;
               if (e.type === "token") {
                 measureLive();
-                // A pass that continues mid-sentence starts on a space, whatever the model sent.
-                let t = e.text;
-                if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
-                first = false;
+                const t = splice.push(e.text);
+                if (!t) continue;
                 wrote.current = true;
-                yield t;
+                yield lead(t);
               } else if (e.type === "source") {
                 showSource(e.provider);
               } else if (e.type === "facts") {
@@ -383,10 +410,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 flag();
               } else if (e.type === "claim") {
                 if (e.ok) { claims.current.delete(e.sentence); backed.current.add(e.sentence); }
-                else { claims.current.set(e.sentence, e.reason ?? "Not supported by your CV or the job ad"); backed.current.delete(e.sentence); }
+                else { claims.current.set(e.sentence, e.reason ?? "Not in your CV or the ad."); backed.current.delete(e.sentence); }
                 flag();
                 w.mark();
               } else if (e.type === "done") {
+                const rest = splice.end();
+                if (rest) { wrote.current = true; yield lead(rest); }
                 if (e.cap) { cap.current = e.cap; setLetters(e.cap); }
                 setLimited(null);
                 // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
@@ -396,6 +425,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 measureAxes();
               }
             }
+            if (!signal.aborted) { const rest = splice.end(); if (rest) { wrote.current = true; yield lead(rest); } }
           } catch (err) {
             if (!signal.aborted) setError(err instanceof Error ? err.message : "The writer stopped");
             // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
@@ -414,19 +444,22 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       const text = w.text();
       if (!check || !text.trim() || text === lastChecked.current) return;
       lastChecked.current = text;
+      setChecking(true);
       try {
         const { checks } = await check(text);
         if (writer.current !== w || w.text() !== text) return; // rewritten meanwhile: its own settle will check
         checks.forEach((c, i) => {
           if (unchecked(c)) return;
           if (c.supported) { claims.current.delete(i); backed.current.add(i); }
-          else { claims.current.set(i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."); backed.current.delete(i); }
+          else { claims.current.set(i, reasonOf(c.unsupported)); backed.current.delete(i); }
         });
         flag();
         setChecked(claims.current.size);
         w.mark();
-      } catch { /* a spent cap or a failed check leaves the marks as they were */ }
+      } catch { /* a spent cap or a failed check leaves the marks as they were: they read as not checked yet */ }
+      finally { setChecking(false); }
     };
+    checkNow.current = () => { window.clearTimeout(settle.current); lastChecked.current = ""; void settleCheck(); };
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
     if (initial) measureAxes();
@@ -538,7 +571,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       </footer>
       {axes && !empty && (
         <CoverAxes data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
-          onKnob={(k) => { const d = DIMENSIONS.find((x) => x.name === k); if (d) writer.current?.addKnob(d); }}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
           onLean={(id, pull) => {
             const a = axesData?.axes.find((x) => x.id === id);
@@ -556,38 +588,27 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <Help label="the limit">Each account has a set number of letters a day (a first draft or a Regenerate; rewrites past the knob do not count) and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help>
         </p>
       ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
-      {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
-      {frameOf && (
-        <p className="t-meta m-0 flex flex-wrap gap-x-3 px-4" aria-label="Paragraph lengths">
-          <span className="tabular-nums">{frameOf.words} words</span>
-          {frameOf.lengths?.map((l) => (
-            <span key={l.para} className={`tabular-nums ${l.ok ? "" : "text-fault"}`} title={l.name}>¶{l.para + 1} {l.words}/{l.min}–{l.max}</span>
-          ))}
-          {frameOf.lint.length > 0 && <span className="text-fault">stock: {frameOf.lint.join(", ")}</span>}
+      {stopped && !writing && (
+        <p className="t-meta m-0 px-4" role="status">
+          {stopped === "stalled" ? "The writer went quiet and stopped mid-sentence" : "The writer stopped mid-sentence"}; the half sentence was taken out.{" "}
+          <button type="button" className="linkbtn t-meta" onClick={() => { setStopped(null); setError(null); writer.current?.resume(); }}>Write on</button>
         </p>
       )}
-      {facts && (
-        <section className="sp-facts" aria-label="Company facts">
-          <h3 className="t-label m-0">Company facts {facts.facts.length > 0 && <span className="tabular-nums">· {facts.facts.length}</span>}</h3>
-          {facts.error ? <p className="t-meta m-0">The web search failed, so the letter says only what the ad says about the company.</p>
-            : facts.facts.length === 0 ? <p className="t-meta m-0">The search found nothing with a source, so the letter says only what the ad says.</p>
-            : (
-              <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {facts.facts.map((f, i) => (
-                  <li key={i} className="t-meta">
-                    {f.text}{" "}
-                    {f.sources.map((src) => <a key={src.url} className="sp-source" href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a>)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          {facts.unverified.length > 0 && <p className="t-meta m-0">{facts.unverified.length} more with no source: not used.</p>}
+      {(checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
+        onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
+      {facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
+      {axesData && axesData.axes.length > 0 && (
+        <section className="ov sp-leans" aria-label="What the axes lean on">
+          <h3 className="ov-eyebrow m-0">Axes</h3>
+          <dl className="kv">
+            {axesData.axes.map((a) => (
+              <div key={a.id} className="contents">
+                <dt>{a.label}</dt>
+                <dd>{a.evidence[0] ? a.evidence[0].text : "No CV line yet"}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
-      )}
-      {flagged.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-1 px-4 pb-3" aria-label="Claims the check couldn't find">
-          {flagged.map(([i, why]) => <li key={i} className="t-meta"><span className="text-fault">Sentence {i + 1}:</span> {why}</li>)}
-        </ul>
       )}
       </div>
     </section>
@@ -598,7 +619,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
  *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
 /** A 429 from a spent day or month budget (api budget_exhausted, tailor budget): final until a new ask. */
 function isCap(err: unknown) {
-  return err instanceof ApiRequestError && err.status === 429 && (["budget_exhausted", "budget", "letters"].includes(String(err.code)));
+  // Any 429 (cover v4: four in one second at 18:21:55 were a retry on a code not listed here): asking again at once
+  // only gets another.
+  return err instanceof ApiRequestError && err.status === 429;
 }
 
 /** The cap's three words, from the message the api sends ("the daily model budget is spent"), else null. */
@@ -642,5 +665,89 @@ function MenuButton({ label, children, compact, disabled, open: shown, onOpen }:
       <button type="button" className="btn ghost t-tab" aria-expanded={open} aria-controls={id} disabled={disabled} onClick={() => setOpen((v) => !v)}>{label}</button>
       <div ref={box} id={id} className={`sp-menu${compact ? " sp-menu-compact" : ""}`} role="dialog" aria-label={label} hidden={!open}>{children}</div>
     </>
+  );
+}
+
+/** Sentences with no verdict yet: neither backed nor flagged (the check has not run on them, or could not). */
+export function pendingOf(text: string, flagged: [number, string][], backed: Set<number>) {
+  const n = sentences(text).length;
+  const flags = flagged.filter(([i]) => i < n).length;
+  return Math.max(0, n - flags - [...backed].filter((i) => i < n && !flagged.some(([j]) => j === i)).length);
+}
+
+/** The claim words of a flag's reason ("Not in your CV or the ad: "x", "y"" gives "x", "y"). */
+const claimWords = (why: string) => why.replace(/^Not in your CV or the ad:?\s*/, "").replace(/\.$/, "") || "this claim";
+
+/**
+ * Cover v4 B and E4: one line for the claim check. "All claims backed by your CV", or "N claims to check" with each
+ * claim's words as a quiet link to its sentence (the reason on hover). Sentences the check has not reached are
+ * counted apart, as not checked yet, never as failed claims.
+ */
+function ChecksPanel({ flagged, pending, checking, onCheck, onShow }: {
+  flagged: [number, string][]; pending: number; checking: boolean; onCheck?: () => void; onShow(i: number): void;
+}) {
+  const n = flagged.length;
+  return (
+    <section className="ov sp-checks" aria-label="Checks">
+      <h3 className="ov-eyebrow m-0">Checks</h3>
+      <p className="t-meta m-0" role="status">
+        {n === 0 ? (pending === 0 ? "All claims backed by your CV" : checking ? "Checking…" : "No claims flagged") : `${n} ${n === 1 ? "claim" : "claims"} to check`}
+      </p>
+      {n > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {flagged.map(([i, why]) => (
+            <li key={i}><button type="button" className="linkbtn t-meta" title={why} onClick={() => onShow(i)}>{claimWords(why)}</button></li>
+          ))}
+        </ul>
+      )}
+      {pending > 0 && (
+        <p className="t-meta m-0">{checking ? "Checking…" : `${pending} ${pending === 1 ? "sentence" : "sentences"} not checked yet`}
+          {onCheck && !checking && <>{" "}<button type="button" className="linkbtn t-meta" onClick={onCheck}>Check now</button></>}</p>
+      )}
+    </section>
+  );
+}
+
+const STOP = new Set(["that", "with", "this", "from", "have", "their", "they", "which", "about", "into", "over", "more", "than", "your", "were", "been", "will", "also"]);
+const contentWords = (s: string) => new Set((s.toLowerCase().match(/[a-z0-9][a-z0-9'-]{3,}/g) ?? []).filter((w) => !STOP.has(w)));
+
+/** The sentence of `letter` that uses `fact` most (two content words in common at least), or -1. */
+export function factSentence(fact: string, letter: string) {
+  const want = contentWords(fact);
+  let best = -1, most = 1;
+  sentences(letter).forEach((s, i) => {
+    let n = 0;
+    for (const w of contentWords(s)) if (want.has(w)) n++;
+    if (n > most) { most = n; best = i; }
+  });
+  return best;
+}
+
+/** Cover v4 B: the company facts the letter uses, each linked to its sentence; sources sit in one fold. */
+function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; unverified: string[]; error?: string }; letter: string; onShow(i: number): void }) {
+  const used = facts.facts.map((f) => ({ f, at: factSentence(f.text, letter) })).filter((x) => x.at >= 0);
+  return (
+    <section className="ov sp-facts" aria-label="Facts used">
+      <h3 className="ov-eyebrow m-0">Facts used · <span className="tabular-nums">{used.length}</span></h3>
+      {facts.error ? <p className="t-meta m-0">The web search failed, so the letter says only what the ad says about the company.</p>
+        : used.length === 0 ? <p className="t-meta m-0">{facts.facts.length ? "None of the company facts made it into this letter." : "No company facts with a source, so the letter says only what the ad says."}</p>
+        : (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {used.map(({ f, at }, i) => (
+              <li key={i}><button type="button" className="linkbtn t-meta text-left" onClick={() => onShow(at)}>{f.text}</button></li>
+            ))}
+          </ul>
+        )}
+      {facts.facts.length > 0 && (
+        <details className="ov-fold">
+          <summary className="t-meta">Sources</summary>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {facts.facts.flatMap((f) => f.sources).map((src, i) => (
+              <li key={i}><a className="sp-source t-meta" href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a></li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
 }
