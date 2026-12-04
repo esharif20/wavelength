@@ -307,6 +307,21 @@ html.theme-swap *, html.theme-swap *::before, html.theme-swap *::after { transit
 
 .bench { display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr) var(--details-w); grid-template-rows: minmax(0, 1fr) var(--dock-h); gap: var(--gutter); min-height: 0; }
 .bench.no-dock { grid-template-rows: minmax(0, 1fr); }
+/* Pane splitters (components/shell/Panes.tsx): a 12 px hit area centred in the gutter, a 1 px line inside it. */
+.bench { position: relative; }
+.pane-split { position: absolute; z-index: var(--z-callout); touch-action: none; outline: none; }
+.pane-split[hidden] { display: none; }
+.pane-split.v { width: 12px; cursor: col-resize; }
+.pane-split.h { height: 12px; cursor: row-resize; }
+.pane-split::after { content: ""; position: absolute; background: var(--line-soft); transition: background-color var(--d-instant) linear; }
+.pane-split.v::after { left: 5px; width: 1px; top: 0; bottom: 0; }
+.pane-split.h::after { top: 5px; height: 1px; left: 0; right: 0; }
+@media (hover: hover) { .pane-split:hover::after { background: var(--line-mid); } }
+.pane-split:focus-visible::after, .pane-split.is-drag::after { background: var(--active); }
+.pane-split:focus-visible.v::after { left: 4px; width: 3px; }
+.pane-split:focus-visible.h::after { top: 4px; height: 3px; }
+.bench.writing > .pane-split, .bench.board > .pane-split { display: none; }
+@media (max-width: 899px) { .pane-split { display: none; } }
 .a-list { grid-column: 1; grid-row: 1 / -1; }
 .a-stage { grid-column: 2; grid-row: 1; }
 .a-details { grid-column: 3; grid-row: 1; }

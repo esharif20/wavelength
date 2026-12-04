@@ -6,6 +6,7 @@ import { Briefing } from "./components/Briefing";
 import { Lab } from "./components/Lab";
 import { Onboarding, useActiveSubscription } from "./components/Account";
 import { BottomNav, TopBar } from "./components/shell/Shell";
+import { Panes } from "./components/shell/Panes";
 import { CaptureSheet } from "./components/capture/CaptureSheet";
 import { radarOf, useRoute, type View } from "./lib/route";
 import { JobRadar } from "./components/jobs/JobRadar";
@@ -60,6 +61,7 @@ export function App() {
       <a href="#main" className="skip t-tab">Skip to the workbench</a>
       <TopBar view={route.view} />
       <main id="main" tabIndex={-1} className={`main ${entering ? "entering" : ""}`}>{content}</main>
+      <Panes view={route.view} />
       <BottomNav view={route.view} />
     </div>
   );
