@@ -129,3 +129,4 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - Two independent UI reviews (impeccable / design-taste): final-3 25/40 -> final-4 27/40, then all final-4 items fixed (incl. a writer pointer bug that threw every frame). Profile bullet tags now come from embeddings vs dial vectors (no keyword lists).
 - Google Connect configured (consent screen, scopes, client, Picker key, secrets); privacy page at /privacy.html.
 - Pending: live Cerebras rewrite/V/Focus re-check after the e2e account's daily cover cap resets (00:00Z); Workable proof poll 15:30Z; Gmail script link (owner).
+- 05:30Z: final-5 review 29/40 (no regressions; writer at 6x: 0 errors, worst frame 33 ms); its last items fixed after: hold/V at the letter's end, Esc keeps the writer open from its knobs, plain status row ('76 words | 14 of 16 left today | ?'), no clipped labels, sign-off follows the body.
