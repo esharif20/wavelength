@@ -62,7 +62,7 @@ function mount(bench: HTMLElement, view: string): () => void {
     const cols = getComputedStyle(bench).gridTemplateColumns.split(" ").length;
     for (const kind of ["list", "details", "dock"] as const) {
       const el = els[kind], s = seps[kind];
-      const ok = wide && live(el) && (kind !== "details" || cols >= 3) && (kind !== "dock" || !bench.classList.contains("no-dock"));
+      const ok = wide && live(el) && (kind !== "list" || el.offsetWidth < b.width * 0.9) && (kind !== "details" || cols >= 3) && (kind !== "dock" || !bench.classList.contains("no-dock"));
       s.hidden = !ok;
       if (!ok) continue;
       const r = el.getBoundingClientRect();
@@ -71,7 +71,7 @@ function mount(bench: HTMLElement, view: string): () => void {
         s.setAttribute("aria-valuenow", String(Math.round(r.height)));
       } else {
         const x = kind === "list" ? r.right - b.left + g / 2 : r.left - b.left - g / 2;
-        s.style.cssText = `left:${x - 6}px;top:0;height:${b.height}px`;
+        s.style.cssText = `left:${x - 6}px;top:${r.top - b.top}px;height:${r.height}px`;
         s.setAttribute("aria-valuenow", String(Math.round(r.width)));
       }
       s.setAttribute("aria-valuemin", String(MIN[kind]));
@@ -99,7 +99,9 @@ function mount(bench: HTMLElement, view: string): () => void {
     const ncols = getComputedStyle(bench).gridTemplateColumns.split(" ").length;
     if (kind === "dock") {
       const h = clampDock(v, b.height, g);
-      bench.style.gridTemplateRows = `minmax(0, 1fr) ${h}px`;
+      // Search at 900 to 1279 px has a query bar row above the stage: its row stays auto.
+      const nrows = getComputedStyle(bench).gridTemplateRows.split(" ").length;
+      bench.style.gridTemplateRows = `${nrows >= 3 ? "auto " : ""}minmax(0, 1fr) ${h}px`;
       return h;
     }
     const L = kind === "list" ? clampSide(v, ncols >= 3 ? size("details") : 0, b.width, g, MIN.list) : size("list");
@@ -122,6 +124,10 @@ function mount(bench: HTMLElement, view: string): () => void {
     const x0 = parseFloat(s.style.left), y0 = parseFloat(s.style.top);
     let want = start, raf = 0, last = start;
     s.setPointerCapture(e.pointerId);
+    // A column drag moves two or three panes' edges. Their contents keep the width they had at the start and are clipped
+    // or left bare as the edge moves, so the text is laid out once, at the end, and not on every frame (6x CPU: 100 ms).
+    const frozen = kind === "dock" ? [] : Array.from(bench.querySelectorAll<HTMLElement>(":scope > .a-list, :scope > .a-stage, :scope > .a-details, :scope > .a-dock"));
+    for (const f of frozen) { f.style.setProperty("--fw", `${f.offsetWidth}px`); f.classList.add("pane-frozen"); }
     s.classList.add("is-drag");
     document.body.classList.add("pane-dragging");
     const frame = () => {
@@ -141,6 +147,7 @@ function mount(bench: HTMLElement, view: string): () => void {
       s.classList.remove("is-drag");
       document.body.classList.remove("pane-dragging");
       frame();
+      for (const f of frozen) { f.classList.remove("pane-frozen"); f.style.removeProperty("--fw"); }
       commit(kind, last);
     };
     s.addEventListener("pointermove", move); s.addEventListener("pointerup", up); s.addEventListener("pointercancel", up);
