@@ -420,3 +420,4 @@ lane jobs: after gmail-connect, cover-v3 (.tsf/briefs/cover-v3.md); lane jobs no
 lane search: search-quality amended 13:00Z (chips, RRF, read-as-you-type).
 lane panes: after panes, ingest-quality (.tsf/briefs/ingest-quality.md); owns services/ingest/**, libs/go/jobclass/**, services/matcher/internal/snapshot/rules.go, families code.
 - 60 FPS exception (panes): splitter drag start/release frames 67-117 ms at 6x (one freeze + one relayout); mid-drag 16.8 ms.
+review (afternoon): cover-v3 B (spend gate rewrite) before it lands.
