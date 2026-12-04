@@ -94,7 +94,8 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   // Jobs redesign: on a wide stage the dial effects and the rank moves sit in a rail beside the chart, where the
   // eye already is while dragging; the radar takes the rest of the width. Narrower, the effects stay one line above.
   const rail = box.cw >= 760;
-  const railW = rail ? Math.min(280, box.cw * 0.26) + 24 : 0;
+  // Wider on a big stage, so a 2560 screen's width goes to the readout, not hatch.
+  const railW = rail ? Math.min(box.cw >= 1500 ? 360 : 280, box.cw * 0.26) + 24 : 0;
   const top = cards.length > 0 && !rail ? 36 : 0;
   // The radar fits the stage's height down to MIN_W (final-3 F3: a 640 floor clipped it at 1024x768 and 1280x800);
   // only a stage shorter than that scrolls.
@@ -122,7 +123,7 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
           style={{ left: ox + p.x * s, top: oy + p.y * s, ["--gx" as string]: `${Math.cos(p.a) * 40}px`, ["--gy" as string]: `${Math.sin(p.a) * 40}px` }} />;
       })()}
       {rail && (
-        <aside className="steer-rail" aria-label="What your dials do">
+        <aside className="steer-rail" aria-label="What your dials do" style={{ top: Math.max(12, oy), width: railW - 24 }}>
           <section className="flex flex-col gap-2">
             <h3 className="ov-eyebrow m-0">{hovered ? "Dials on this job" : "Your strongest dials"}</h3>
             {cards.length === 0 ? <p className="ov-text m-0">All dials at zero. Drag one out to steer.</p> : (
@@ -143,7 +144,9 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {moves.map((m) => (
                   <li key={m.id} className="mover"><span className="truncate" title={m.title}>{m.title}</span>
-                    <span className={`rank-chip ${m.to < m.from ? "up" : "down"}`} style={{ animation: "none" }}>{m.from + 1} → {m.to + 1}</span></li>
+                    {/* Words, not an arrow glyph: the bundled font subsets lack one, and the system fallback it pulled in cost a
+                        150 ms layout at 6x on the first move (trace 2026-12-04). */}
+                    <span className={`rank-chip ${m.to < m.from ? "up" : "down"}`}>{m.from + 1} to {m.to + 1}</span></li>
                 ))}
               </ul>
             </section>

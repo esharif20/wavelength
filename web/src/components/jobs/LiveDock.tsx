@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { held } from "../../lib/held";
 import { blipsOf, legsOf, reasonOf, SHOW_ANYWAY, BAR_RING, FAMILIES, legMs, msText, NODES, stopOf, type Blip } from "../../lib/liveradar";
 import type { Activity, InboxItem } from "../../lib/jobtypes";
 import { useReducedMotionPref } from "../../lib/theme";
@@ -174,7 +175,8 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
     }
     // The pipeline is still between arrivals: redraw it only when something changed or a dot is moving. The dock is
     // always open now (identity layout), and a full-canvas redraw every frame cost Stretch drags a frame at 6x.
-    const loop = (t: number) => { const d = data.current; if (d.mode === "radar" || d.dirty || d.dots.length) draw(t); raf = requestAnimationFrame(loop); };
+    // Not while a dial is held (lib/held.ts): the drag's frames are the list's and the radar's (6x trace, 2026-12-04).
+    const loop = (t: number) => { const d = data.current; if (!held.now && (d.mode === "radar" || d.dirty || d.dots.length)) draw(t); raf = requestAnimationFrame(loop); };
     resize();
     if (!reduce) raf = requestAnimationFrame(loop);
 

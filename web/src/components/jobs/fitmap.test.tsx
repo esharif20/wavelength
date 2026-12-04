@@ -47,6 +47,13 @@ describe("FitMap", () => {
     expect(within(gaps).getByText("Missing").querySelector(".sr-only")).toHaveTextContent("fit 0.20");
   });
 
+  it("names a bullet shown above by its row instead of repeating it, and calls a missing row's bullet the nearest", () => {
+    render(<FitMap it={{ ...item, requirement_fit: [...item.requirement_fit!, { requirement: "Terraform", bullet_id: "b2", score: 0.3 }] } as InboxItem} bullets={bullets} market={null} />);
+    expect(rows()[2]).toHaveTextContent("the same bullet as row 2");
+    expect(rows()[2]).not.toHaveTextContent("Ran the data platform");
+    expect(rows()[3]).toHaveTextContent("Nearest: the same bullet as row 1");
+  });
+
   it("cuts a long requirement to two lines with More", () => {
     render(<FitMap it={item} bullets={bullets} market={null} />);
     const more = within(rows()[1]).getByRole("button", { name: "More" });
