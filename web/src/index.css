@@ -1130,3 +1130,26 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* The flash a drag leaves on the rows it moved (InboxView animates this ::after's opacity). */
 .bench.jobs .delivery-row { position: relative; }
 .bench.jobs .delivery-row::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--active) 10%, transparent); box-shadow: inset 3px 0 0 var(--active); opacity: 0; pointer-events: none; }
+/* final-3 F12: Search from 900 to 1279 px puts the query in a top bar so the results get the width; the details panel stays beside them. */
+@media (min-width: 900px) and (max-width: 1279px) {
+  .bench.search { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto minmax(0, 1fr) var(--dock-h); }
+  .bench.search > .a-list { grid-column: 1 / -1; grid-row: 1; }
+  .bench.search > .a-stage { grid-column: 1; grid-row: 2; }
+  .bench.search > .a-details { grid-column: 2; grid-row: 2; }
+  .bench.search > .a-dock { grid-column: 1 / -1; grid-row: 3; }
+  .bench.search > .a-list .scroll { overflow: visible; flex: none; }
+  .bench.search > .a-list .scroll > :not(form) { display: none; }
+  .bench.search > .a-list form { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; padding: 8px 16px; }
+  .bench.search > .a-list form > label { display: none; }
+  .bench.search > .a-list form > textarea { flex: 1 1 240px; height: 56px; min-height: 0; }
+  .bench.search > .a-list form [role="status"]:empty { display: none; }
+}
+/* The Why panel's keep and skip row sits at the panel's foot. */
+.why-flow > .why-actions { margin-top: auto; }
+@media (min-width: 900px) and (max-width: 1279px) {
+  .bench.search > .a-list > :not(.scroll) { display: none; }
+}
+@media (min-width: 900px) and (max-width: 1279px) and (max-height: 899px) {
+  .bench.search { grid-template-rows: auto minmax(0, 1fr); }
+  .bench.search > .a-dock { display: none; }
+}

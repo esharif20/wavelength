@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { aimOf, stretchText } from "../../lib/aim";
-import { EligibilityBlock } from "./Eligibility";
+import { BAND_LABEL, EligibilityBlock } from "./Eligibility";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
 
 /** JR-59 one-taps beside the api's skip reasons: each skips the job, labels it, and offers the follow-up (an avoid phrase, or sorting by pay). */
@@ -8,7 +8,7 @@ export type ExtraSkip = "wrong_industry" | "pay_too_low";
 const EXTRA_SKIP: [ExtraSkip, string][] = [["wrong_industry", "Wrong industry"], ["pay_too_low", "Pay too low"]];
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
-import { Fold } from "../bits/Help";
+import { Fold, Help } from "../bits/Help";
 import { matchLabel, reasons } from "../../lib/scorewords";
 import { phraseConcepts } from "../../lib/live";
 import { Check, Close, External } from "../shell/Icons";
@@ -66,26 +66,18 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
     <Panel area="a-details" title="Why" titleId="why-job-title" drawer="Why">
       <div className="scroll flex flex-1 flex-col gap-4 p-4">
         {it ? (
-          <div key={it.event_id} className="why-flow swap-in">
+          <div key={it.event_id} className="why-flow swap-in flex-1">
             <div>
             <p className="m-0 flex items-baseline gap-2" data-testid="match-label">
               <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
             </p>
-            <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
-              {why.slice(0, 2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+            <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Why this score">
+              {why.slice(0, 2).map((r) => <li key={r.text} className={`pill t-label ${r.sign === "+" ? "match" : "below"}`}><span aria-hidden="true" className="mr-1">{r.sign}</span>{r.text}</li>)}
             </ul>
             </div>
-            <EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} />
-            {matched && (
-              <div className="flex flex-col gap-1">
-                <p className="t-meta m-0">Matches your interest: <strong>{matched}</strong></p>
-                {nearest.length > 0 && (
-                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Requirements nearest ${matched}`}>
-                    {nearest.map((r) => <li key={r} className="t-meta bg-match-tint px-2 py-1 text-match-text">{r}</li>)}
-                  </ul>
-                )}
-              </div>
-            )}
+            {/* The band is the chip; the ad's sentences and the checks wait one click (owner: far less text). */}
+            {it.eligibility && <Fold label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Fold>}
+            {matched && <p className="t-meta m-0" data-testid="interest"><span className="pill match t-label">{matched}</span>{nearest.length > 0 && <Help label={matched}><span className="flex flex-col gap-1">{nearest.map((r) => <span key={r}>{r}</span>)}</span></Help>}</p>}
             {/* Two reasons up front; the rest, the evidence and the maths wait one click each (spaceship-gap #4),
                 stacked as one ruled list of folds. */}
             <div className="flex flex-col">
@@ -126,7 +118,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               </div>
             </Fold>
             </div>
-            <div className="why-actions">
+            <div className="why-actions mt-auto">
               {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
               {kept && onApplied && state !== "applied" && state !== "interview" && <button type="button" className={`btn t-tab ${tailoring ? "show-phone" : ""}`} onClick={onApplied} disabled={busy}>Mark applied</button>}

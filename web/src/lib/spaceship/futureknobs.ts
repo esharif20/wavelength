@@ -1,3 +1,4 @@
+import { patchChildren } from "./patch"
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/future-knobs.ts), MIT License,
 // Copyright (c) 2026 Sun. See web/NOTICE. Changes: boxes from known points rather than layout reads (mainCircle, size); the menu is the cover writer's own tone dimensions, offered at
 // once (no model call, so no loading sound); a dropped knob keeps steering until it is deleted (Spaceship's
@@ -81,6 +82,7 @@ type KnobSound = {
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
 export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+  let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
 
@@ -111,7 +113,13 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       size: 12,
     }
     layer.append(element)
-    knob.size = element.offsetWidth || 12
+    // Every knob is a clone of one template, so one measure serves all. Read on the next frame, when layout is clean:
+    // reading it here, right after the append, forced a layout inside the spawn frame (cover-budget trace, 7.7 ms at 6x).
+    knob.size = knobSize || 12
+    if (!knobSize) requestAnimationFrame(() => {
+      knobSize = element.offsetWidth || 12
+      for (const k of knobs) k.size = knobSize
+    })
     knobs.push(knob)
     makeDraggable(element, {
       onStart: () => {
@@ -183,8 +191,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     linkPath.toggleAttribute("data-dimmed", tuned !== undefined)
     tunedLinkPath.setAttribute("d", linksOf(tuned ? [tuned] : []))
     tunedLinkPath.toggleAttribute("data-choosing", tuned !== undefined && !tuned.dimension)
-    hud.replaceChildren(
-      ...(shown
+    patchChildren(hud,
+      (shown
         ? hudNodesOf({
             center: at(main.center),
             rimRadius: shown.dimension ? rimRadiusOf(shown, main.radius) : minDistanceOf(shown, main.radius) + MENU_GATE_PX,
