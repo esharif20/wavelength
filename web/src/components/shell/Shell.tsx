@@ -1,4 +1,6 @@
 import { useNewBuild } from "../../lib/buildcheck";
+import { useAutoTitles } from "../../lib/autotip";
+import { useSettleOnResize } from "../../lib/settle";
 import type { ReactNode } from "react";
 import { href, navigate, radarOf, RADAR_LABEL, RADAR_VIEWS, RADARS, VIEW_LABEL, type Radar, type View } from "../../lib/route";
 import { setTheme, useTheme } from "../../lib/theme";
@@ -38,6 +40,9 @@ export function RadarSwitch({ view }: { view: View }) {
 
 export function TopBar({ view }: { view: View }) {
   const newBuild = useNewBuild();
+  // The top bar is on every page once: truncated text anywhere reads whole on hover (lib/autotip).
+  useAutoTitles();
+  useSettleOnResize();
   return (
     <header className="topbar">
       <div className="flex min-w-0 items-center gap-3">

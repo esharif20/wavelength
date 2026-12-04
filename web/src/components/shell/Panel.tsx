@@ -1,22 +1,51 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 /** A framed panel: `<section aria-labelledby>` with a 44px header (title left, actions right). */
-export function Panel({ title, note, actions, className, children, area, titleId, headClass }: {
+export function Panel({ title, note, actions, className, children, area, titleId, headClass, drawer }: {
   title: ReactNode; actions?: ReactNode; className?: string; children: ReactNode; area?: string; titleId?: string; headClass?: string;
   /** A remark that belongs to the title (the sample flag), kept beside it so it never reads as one of the actions. */
   note?: ReactNode;
+  /** May fold into a drawer: where the layout says so (index.css, .panel-drawer), the panel slides in from the right
+   *  edge behind a handle instead of taking a column. Elsewhere the handle and the close button are not shown. */
+  drawer?: string;
 }) {
   const auto = useId();
   const id = titleId ?? auto;
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const handle = useRef<HTMLButtonElement>(null);
+  // Closing hands focus back to the handle, so it never stays inside a panel that has slid out of view.
+  // The handle is hidden while the drawer is open, so it can take focus only once the close has rendered.
+  const close = () => {
+    const inside = ref.current?.contains(document.activeElement);
+    setOpen(false);
+    if (inside) requestAnimationFrame(() => handle.current?.focus());
+  };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [open]);
   return (
-    <section aria-labelledby={id} className={`panel ${area ?? ""} ${className ?? ""}`}>
-      <div className={`panel-head ${headClass ?? ""}`}>
-        <h2 id={id} className="t-panel">{title}</h2>
-        {note && <span className="ml-2 shrink-0">{note}</span>}
-        {actions && <div className="ml-auto flex min-w-0 items-center gap-2">{actions}</div>}
-      </div>
-      {children}
-    </section>
+    <>
+      {drawer && (
+        <button ref={handle} type="button" className={`drawer-handle t-tab ${area ?? ""}-handle`} aria-expanded={open} aria-controls={`${id}-panel`}
+          onClick={() => { setOpen(!open); if (!open) requestAnimationFrame(() => ref.current?.focus()); }}>{drawer}</button>
+      )}
+      <section ref={ref} id={drawer ? `${id}-panel` : undefined} tabIndex={drawer ? -1 : undefined} aria-labelledby={id}
+        className={`panel ${area ?? ""} ${drawer ? `panel-drawer${open ? " is-open" : ""}` : ""} ${className ?? ""}`}>
+        <div className={`panel-head ${headClass ?? ""}`}>
+          <h2 id={id} className="t-panel">{title}</h2>
+          {note && <span className="ml-2 shrink-0">{note}</span>}
+          {actions && <div className="ml-auto flex min-w-0 items-center gap-2">{actions}</div>}
+          {drawer && <button type="button" className={`drawer-close btn ghost t-tab ${actions ? "" : "ml-auto"}`} onClick={close} aria-label={`Close ${drawer}`}>×</button>}
+        </div>
+        {children}
+      </section>
+    </>
   );
 }
 
