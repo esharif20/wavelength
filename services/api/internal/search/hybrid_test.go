@@ -25,7 +25,13 @@ func TestLexiconReadsTheQuery(t *testing.T) {
 	// into every "data engineer" query.
 	for i := 0; i < commonTitleDF+1; i++ {
 		jobs = append(jobs, Job{EventID: "d" + string(rune('a'+i)), Title: "Data Analyst"})
+		jobs = append(jobs, Job{EventID: "i" + string(rune('a'+i)), Title: "Software Engineer Intern"})
+		// London is in many titles but in more locations: still a place.
+		jobs = append(jobs, Job{EventID: "l" + string(rune('a'+i)), Title: "Engineer London", Location: &Location{City: "London"}})
+		jobs = append(jobs, Job{EventID: "m" + string(rune('a'+i)), Title: "Analyst", Location: &Location{City: "London"}})
 	}
+	// A posting whose location was parsed as "Intern" (2026-12-04: "ai engineer intern" searched a town called Intern).
+	jobs = append(jobs, Job{EventID: "bad", Title: "Engineer", Location: &Location{City: "Intern"}})
 	lx := NewLexicon(jobs)
 	for _, c := range []struct {
 		q, shown, company, city, country string
@@ -38,6 +44,7 @@ func TestLexiconReadsTheQuery(t *testing.T) {
 		{q: "jane street engineer remote", company: "Jane Street", remote: true, terms: "engineer"},
 		{q: "data engineer uk", country: "GB", terms: "data engineer"},
 		{q: "ai engineer london", city: "london", terms: "ai engineer"},
+		{q: "ai engineer intern", terms: "ai engineer intern"},
 		// Short words and words the archive knows are never "corrected".
 		{q: "go engineer", terms: "go engineer"},
 	} {

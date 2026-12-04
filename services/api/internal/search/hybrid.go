@@ -45,7 +45,8 @@ const (
 )
 
 // commonTitleDF is how many titles a word may be in and still be read as a
-// company name: "Data" or "Elastic" as a company must not swallow the word.
+// company or city name: "Data" or "Elastic" as a company, or "Intern" as a
+// mis-parsed city, must not swallow the word.
 const commonTitleDF = 25
 
 // countryWords are the names people type for the countries the archive
@@ -88,6 +89,7 @@ func NewLexicon(jobs []Job) *Lexicon {
 	lx := &Lexicon{jobs: jobs, docs: make([]lexDoc, len(jobs)), df: map[string]int{}, n: len(jobs),
 		companies: map[string]string{}, cities: map[string]bool{}, countries: map[string]bool{}}
 	total := 0
+	cityN := map[string]int{}
 	for i, j := range jobs {
 		d := lexDoc{title: tokens(j.Title), company: tokens(j.Company.Name)}
 		lx.docs[i] = d
@@ -103,7 +105,9 @@ func NewLexicon(jobs []Job) *Lexicon {
 			lx.companies[c] = strings.Join(strings.Fields(j.Company.Name), " ")
 		}
 		if j.Location != nil && j.Location.City != "" {
-			lx.cities[strings.Join(tokens(j.Location.City), " ")] = true
+			c := strings.Join(tokens(j.Location.City), " ")
+			lx.cities[c] = true
+			cityN[c]++
 		}
 		if c := j.Attrs["country"]; c != "" {
 			lx.countries[c] = true
@@ -112,10 +116,20 @@ func NewLexicon(jobs []Job) *Lexicon {
 	if len(jobs) > 0 {
 		lx.avgLen = float64(total) / float64(len(jobs))
 	}
-	// A company named like a common title word is not recognised as one.
+	// A company or city named like a common title word is not recognised as
+	// one: a location parsed as "Intern" turned "ai engineer intern" into a
+	// search for a town called Intern.
 	for c := range lx.companies {
 		if !strings.Contains(c, " ") && lx.df[c] > commonTitleDF {
 			delete(lx.companies, c)
+		}
+	}
+	// A real city often named in titles ("Engineer - London") is a location
+	// far more often still, so only a word titles use more than locations do
+	// stops being a place.
+	for c := range lx.cities {
+		if !strings.Contains(c, " ") && lx.df[c] > commonTitleDF && lx.df[c] > cityN[c] {
+			delete(lx.cities, c)
 		}
 	}
 	return lx
