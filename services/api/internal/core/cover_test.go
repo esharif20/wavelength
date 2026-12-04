@@ -111,8 +111,10 @@ func TestStreamCoverEmitErrorClosesBody(t *testing.T) {
 	if !e.Cover.Last.Closed() {
 		t.Fatal("body not closed")
 	}
-	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
-		t.Fatal("cover stored")
+	// Review cover-v3-B #1: the client left after the first words; what was written is kept, so reopening serves it
+	// rather than counting another letter.
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover == nil || tl.Cover.Text != "Hello." || tl.Cover.Model != "partial" {
+		t.Fatalf("partial not stored: %+v", tl.Cover)
 	}
 }
 
@@ -122,6 +124,38 @@ func TestStreamCoverEndingEarlyEmitsError(t *testing.T) {
 	got, err := streamCover(e, "")
 	if err != nil || len(got) != 2 || got[1].name != "error" || !strings.Contains(got[1].data, "ended early") {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Review cover-v3-B #1: a first draft cut before done is stored as far as it got; a rewrite stores the kept text with
+// it; a stream that wrote nothing stores nothing, and a prefetch never stores.
+func TestStreamCoverEndingEarlyStoresWhatWasWritten(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: chunk\ndata: {\"text\":\"I build payment\",\"para\":0}\n\nevent: chunk\ndata: {\"text\":\" systems.\",\"para\":0}\n\n"
+	if _, err := streamCover(e, ""); err != nil {
+		t.Fatal(err)
+	}
+	tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1"))
+	if tl.Cover == nil || tl.Cover.Text != "I build payment systems." || tl.Cover.Dials.Warmth != 0.5 {
+		t.Fatalf("cover %+v", tl.Cover)
+	}
+	if _, err := streamCover(e, "Kept first. "); err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ = e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover.Text != "Kept first. I build payment systems." {
+		t.Fatalf("rewrite partial %q", tl.Cover.Text)
+	}
+
+	e2 := coverEnv(t)
+	e2.Cover.Body = ": keepalive\n\n"
+	_, _ = streamCover(e2, "")
+	e2.Cover.Body = "event: chunk\ndata: {\"text\":\"guess\",\"para\":0}\n\n"
+	err := e2.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Prefix: "Kept. ", Mode: "prefetch"}, func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ := e2.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("stored %+v", tl.Cover)
 	}
 }
 

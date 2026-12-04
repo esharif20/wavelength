@@ -69,6 +69,10 @@ class MemStore:
         self.calls[day_key] = self.calls.get(day_key, 0) + 1
         return True
 
+    def give_back_letter(self, day_key):
+        if self.calls.get(day_key, 0) > 0:
+            self.calls[day_key] -= 1
+
     def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
         m = self.months.get(month_key, {"micro_usd": 0, "pending": {}})
         if day_key is not None and self.calls.get(day_key, 0) >= cap:

@@ -585,6 +585,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           isComplete = true
           return render()
         }
+        // A pass that ended with no words failed too (review cover-v3-B #5: it was retried for ever, a full pass each).
+        failures += 1
+        if (failures >= MAX_FAILURES) { retryAt = Infinity; opts.onGiveUp?.(new Error("The writer sent no words")); return report() }
         retryAt = performance.now() + retryMs
         window.setTimeout(scheduleTopUp, retryMs)
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)

@@ -104,3 +104,61 @@ def test_a_reopened_job_serves_its_stored_letter_and_regenerate_writes_a_new_one
     # Regenerate (fresh): a new letter, counted.
     ev = _events(env, StreamLLM(NOTE), fresh=True)
     assert ev[-1][0] == "done" and "served" not in ev[-1][1] and env.store.calls[LETTERS] == 1
+
+
+# Review cover-v3-B (.tsf/review/cover-v3-B.md): each defect as a test.
+
+def test_review1_a_draft_whose_model_fails_before_its_first_piece_gives_its_letter_back(env):
+    # Gemini answers 502 on the first piece: nothing was written, so nothing is counted (it used to cost a letter, and
+    # the writer's retry a second one).
+    llm = StreamLLM(NOTE, fail_after=0)
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    events = cover.stream(cover.Note(env, UID, EID, {}, ""))
+    try:
+        next(events)
+        raise AssertionError("a failed first piece produced an event")
+    except Exception as e:
+        assert "gemini stream failed" in str(e)
+    assert env.store.calls.get(LETTERS, 0) == 0
+    # A draft that does write is one letter, as before.
+    run(env, StreamLLM(NOTE))
+    assert env.store.calls[LETTERS] == 1
+
+
+def test_review2_endings_are_not_checked_on_gemini_under_half_the_letters(env):
+    from tests.test_fast import FastLLM, with_fast
+    with_fast(env, FastLLM(pieces=["served 2k payments a second.\nkept p99 low.\n"]))
+    env.store.calls[LETTERS] = 8  # 7 of 15 left
+    llm = StreamLLM(["unused"])
+    ev = variants(env, llm)
+    got = ev[0][1]["variants"]
+    assert got and llm.checks == []  # no Gemini check
+    assert all(v["unsupported"] == ["not checked"] and v["supported"] is False for v in got)
+
+
+def test_review3_a_rewrite_never_starts_a_search_under_half_the_letters(env, monkeypatch):
+    import research
+    searched = []
+    monkeypatch.setattr(research, "find", lambda d, *a, **k: searched.append(1) or None)
+    monkeypatch.setattr(research, "cached", lambda store, company, now=None: None)
+    env.store.calls[LETTERS] = 8
+    run(env, StreamLLM(NOTE), prefix="I build payment systems in Go. ")
+    assert searched == []
+    # With most of the day left a rewrite may still search (and a letter always may).
+    env.store.calls[LETTERS] = 1
+    run(env, StreamLLM(NOTE), prefix="I build payment systems in Go. ")
+    assert searched == [1]
+
+
+def test_review4_prefetch_never_falls_back_to_gemini_under_half_the_letters(env):
+    env.fast = None
+    env.store.calls[LETTERS] = 8
+    llm = StreamLLM(NOTE)
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    events = cover.stream(cover.Note(env, UID, EID, {}, "I build payment systems in Go. ", mode="prefetch"))
+    try:
+        next(events)
+        raise AssertionError("a prefetch ran on Gemini with under half the letters left")
+    except deps.BudgetExceeded:
+        pass
+    assert llm.prompts == []

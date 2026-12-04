@@ -34,6 +34,7 @@ class Store(Protocol):
     def settle(self, month_key: str, call_id: str, actual: int) -> None: ...
     def calls_today(self, day_key: str) -> int: ...
     def take_letter(self, day_key: str, cap: int) -> bool: ...
+    def give_back_letter(self, day_key: str) -> None: ...
     def get_research(self, key: str) -> dict | None: ...
     def put_research(self, key: str, data: dict) -> None: ...
 
@@ -163,6 +164,18 @@ class Budgeted:
             except Exception as e:
                 if not _contended(e) or i == 2:
                     raise CounterBusy("letter counter busy") from None
+
+    def give_back_letter(self):
+        """A letter that wrote nothing (the model failed before its first piece) is not one: the count goes back.
+        Never raises: a refund that cannot be made leaves the count high, which errs on the side of money."""
+        for i in range(3):
+            try:
+                self.store.give_back_letter(self._day_key("_letters"))
+                return
+            except Exception as e:
+                if not _contended(e) or i == 2:
+                    log.warning("letter refund failed: %s", type(e).__name__)
+                    return
 
     def letters_left(self) -> dict:
         """This user's letters left today (a read, for the client and the background rule)."""
@@ -421,6 +434,18 @@ class FirestoreStore:
             return True
 
         return txn(self.db.transaction())
+
+    def give_back_letter(self, day_key):
+        ref = self.db.collection("usage").document(day_key)
+
+        @self._fs.transactional
+        def txn(t):
+            s = ref.get(transaction=t)
+            n = (s.to_dict() or {}).get("calls", 0) if s.exists else 0
+            if n > 0:
+                t.set(ref, {"calls": n - 1})
+
+        txn(self.db.transaction())
 
     def settle(self, month_key, call_id, actual):
         month = self.db.collection("usage").document(month_key)

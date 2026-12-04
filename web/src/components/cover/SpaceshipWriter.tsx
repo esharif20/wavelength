@@ -82,7 +82,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
   const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
   const cap = useRef<Cap | null>(null);
   /** Passes asked for so far, the settle-check timer, and the text last checked. */
-  const passes = useRef(0);
+  /** A pass has written words in this writer (so a draft from nothing now is a Regenerate). */
+  const wrote = useRef(false);
   const settle = useRef(0);
   const lastChecked = useRef(initial ?? "");
   /** Stops pre-written (by snapped dials and kept text), those in flight, the last steering seen, and whether to stop. */
@@ -232,9 +233,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
       },
       source: {
         async *complete(prefix, steering, signal) {
-          // A draft from nothing after the first pass (or over a saved letter) is a Regenerate: a new letter.
-          const fresh = !prefix && (passes.current > 0 || !!initial);
-          passes.current++;
+          // A draft from nothing over a letter that was shown (a saved one, or a pass that wrote words) is a Regenerate:
+          // a new letter. The writer's own retry of a pass that wrote nothing is not (review cover-v3-B #1).
+          const fresh = !prefix && (wrote.current || !!initial);
           window.clearTimeout(settle.current);
           setError(null);
           setChecked(null);
@@ -251,6 +252,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
                 let t = e.text;
                 if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
                 first = false;
+                wrote.current = true;
                 yield t;
               } else if (e.type === "source") {
                 showSource(e.provider);

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -91,6 +92,26 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	}
 	defer body.Close()
 
+	// Review cover-v3-B #1: a note that ends before done (closed, timed out, an error) used to leave nothing stored,
+	// so the next open wrote, and counted, another letter. What it wrote is stored instead (ctx may be gone: a
+	// short context of its own).
+	var written strings.Builder
+	sawDone := false
+	if ed.Mode == "" || ed.Mode == "note" {
+		defer func() {
+			text := strings.TrimSpace(prefix + written.String())
+			if sawDone || written.Len() == 0 || text == "" {
+				return
+			}
+			sctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer stop()
+			payload, _ := json.Marshal(map[string]any{"text": text, "dials": dials, "model": "partial"})
+			if err := s.storeCover(sctx, uid, eventID, payload); err != nil {
+				slog.Warn("cover partial store", "event", eventID, "err", err)
+			}
+		}()
+	}
+
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 64<<10), maxSSELine)
 	var event string
@@ -108,6 +129,17 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			// A prefetch is a guess at a band the owner may never pick: the saved note stays as it was.
 			// Variants (the scrubber) are alternatives the owner may never take: nothing to store either.
 			// A pre-write fills the tailor's cache for a stop; its text is a preview the owner may never take: nothing to store.
+			if name == "chunk" {
+				var c struct {
+					Text string `json:"text"`
+				}
+				if json.Unmarshal(payload, &c) == nil {
+					written.WriteString(c.Text)
+				}
+			}
+			if name == "done" {
+				sawDone = true
+			}
 			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err

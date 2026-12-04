@@ -491,6 +491,9 @@ def _write(note: Note, prompt: str, max_output: int):
             note.fallback = "error"
         # Time spent on Cerebras before falling back (a cap refusal should cost ~0; an error is bounded by its timeout).
         note.mark("fast_spent", int((time.monotonic() - t0) * 1000))
+    # A prefetch is a guess (background): on Gemini only while over half the letters are left (review cover-v3-B #4).
+    if note.mode == "prefetch" and not _spare(note):
+        raise BudgetExceeded("prefetch waits: under half of today's letters are left")
     pieces = note.d.cover_llm.stream(prompt, SYSTEM, max_output)
     first = next(pieces, "")
     note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
@@ -658,7 +661,12 @@ def _variants(note: Note) -> Iterator[str]:
     head = head.lstrip()
     if head and not head[-1].isspace():
         head += " "
-    checks = note.check([head + t for t in out]) if out else []
+    # The endings' claim check is a Gemini call: background work, so only while over half the letters are left
+    # (review cover-v3-B #2). Under that the endings come back marked "not checked", as a failed check would.
+    if out and _spare(note):
+        checks = note.check([head + t for t in out])
+    else:
+        checks = [{"supported": False, "unsupported": ["not checked"]} for _ in out]
     yield _sse("variants", {"variants": [{"text": t, "supported": c["supported"], "unsupported": c["unsupported"]}
                                          for t, c in zip(out, checks)],
                             **({"reason": reason} if reason else {}), "provider": provider})
@@ -685,6 +693,9 @@ def stream(note: Note) -> Iterator[str]:
             yield from _serve_saved(note)
             return
         _take_letter(note)  # raises LettersSpent before any event: the api answers 429
+        took = True
+    else:
+        took = False
     # A draft checks each paragraph as it ends (the checks are part of the letter). A rewrite past the knob does not:
     # the writer asks for one check of the changed sentences once the letter settles (POST /cover/check), so a run of
     # steers pays for none of the passes it threw away (cover-spend: up to 5 checks per release).
@@ -695,12 +706,23 @@ def stream(note: Note) -> Iterator[str]:
     current: list[str] = paras[-1] if continuing else []
     para = len(paras) - 1 if continuing else len(paras)
 
-    found = research.find(note.d, letter.company_of(note.job), str(note.job.get("title") or ""), letter.place_of(note.job))
-    if found is not None:
-        note.facts = found["facts"]
-    note.mark("research")
-    # Raises before any event if the model is unavailable (first piece taken in _write).
-    pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
+    try:
+        # A letter may search (it is part of the letter). A rewrite searches only while over half the letters are
+        # left, else it uses what is cached (review cover-v3-B #3: a failed search is not cached, so each steer
+        # started a new one).
+        company = letter.company_of(note.job)
+        found = (research.find(note.d, company, str(note.job.get("title") or ""), letter.place_of(note.job))
+                 if took or _spare(note) else research.cached(note.d.store, company))
+        if found is not None:
+            note.facts = found["facts"]
+        note.mark("research")
+        # Raises before any event if the model is unavailable (first piece taken in _write).
+        pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
+    except BaseException:
+        # Nothing written: the letter was not one (review cover-v3-B #1). The writer's retry then costs no second.
+        if took and hasattr(note.d.cover_llm, "give_back_letter"):
+            note.d.cover_llm.give_back_letter()
+        raise
     # Where the words come from, before the first of them: the web colours its playhead by it (no text).
     yield _sse("source", {"provider": note.provider})
     if found is not None:
