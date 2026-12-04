@@ -55,7 +55,7 @@ type Modifiers = { shiftKey: boolean; altKey: boolean };
 const SPRING_UI = { type: 'spring' as const, duration: 0.3, bounce: 0 };
 const LEAN = 4;
 const SIZES: Record<ScrubFieldSize, { height: number; font: number; radius: number; width: number }> = {
-  sm: { height: 28, font: 12, radius: 6, width: 104 },
+  sm: { height: 28, font: 13, radius: 6, width: 104 },
   md: { height: 34, font: 13, radius: 8, width: 128 },
   lg: { height: 44, font: 16, radius: 10, width: 160 }
 };
@@ -395,7 +395,7 @@ const ScrubField: React.FC<ScrubFieldProps> = ({
       {showDelta ? (
         <span
           ref={ghostRef}
-          className="pointer-events-none absolute -top-1.5 left-0 origin-bottom whitespace-nowrap rounded-full px-1.5 py-0.5 text-[12px] leading-[1.4] font-semibold tabular-nums opacity-0 [color:var(--sf-ghost-ink)] [translate:0_-100%] [scale:0.95] [background:var(--sf-accent)] [transition:opacity_125ms_var(--sf-ease-out),scale_125ms_var(--sf-ease-out)] group-data-[dragging=true]:opacity-100 group-data-[dragging=true]:[scale:1] motion-reduce:[scale:1] motion-reduce:[transition:opacity_200ms_ease]"
+          className="pointer-events-none absolute -top-1.5 left-0 origin-bottom whitespace-nowrap rounded-full px-1.5 py-0.5 text-[13px] leading-[1.4] font-semibold tabular-nums opacity-0 [color:var(--sf-ghost-ink)] [translate:0_-100%] [scale:0.95] [background:var(--sf-accent)] [transition:opacity_125ms_var(--sf-ease-out),scale_125ms_var(--sf-ease-out)] group-data-[dragging=true]:opacity-100 group-data-[dragging=true]:[scale:1] motion-reduce:[scale:1] motion-reduce:[transition:opacity_200ms_ease]"
           aria-hidden="true"
         />
       ) : null}
