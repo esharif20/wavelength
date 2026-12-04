@@ -33,6 +33,20 @@ type Source struct {
 	Held      int       `firestore:"held" json:"held"`
 	NextDueAt time.Time `firestore:"next_due_at" json:"next_due"`
 	Error     string    `firestore:"error" json:"error,omitempty"`
+
+	// Health, written by ingest. Zero means unknown (an older ingest or a
+	// source not yet polled), so these are omitted rather than sent as 0.
+	LatencyMs    int       `firestore:"latency_ms" json:"latency_ms,omitempty"`
+	OKRate       float64   `firestore:"ok_rate" json:"ok_rate,omitempty"` // EWMA of poll success, 0..1
+	LastGoodAt   time.Time `firestore:"last_good_at" json:"last_good_at,omitzero"`
+	Jobs         int       `firestore:"jobs" json:"jobs,omitempty"` // listing size at the last good poll
+	JobsDelta    int       `firestore:"jobs_delta" json:"jobs_delta,omitempty"`
+	Fails        int       `firestore:"fails" json:"fails,omitempty"`     // consecutive failed polls
+	Breaker      string    `firestore:"breaker" json:"breaker,omitempty"` // "" closed | "open"
+	BreakerUntil time.Time `firestore:"breaker_until" json:"breaker_until,omitzero"`
+	Day          string    `firestore:"day" json:"day,omitempty"` // UTC date the two counts below belong to
+	DayOpened    int       `firestore:"day_opened" json:"day_opened,omitempty"`
+	DayClosed    int       `firestore:"day_closed" json:"day_closed,omitempty"`
 }
 
 // Sources lists the sweep state of every polled source.
