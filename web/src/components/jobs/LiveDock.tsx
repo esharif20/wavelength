@@ -231,9 +231,11 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
   // Reduced motion draws only when something changed (no loop): a resize, a mode switch or new data.
   useEffect(() => { if (reduce) wrap.current?.dispatchEvent(new Event("wl:redraw")); }, [reduce, blips, mode]);
 
-  // The figures count what the canvas counts (live arrivals too), so Today always equals Ingest.
-  const all = data.current.blips;
-  const arrived = all.filter((b) => b.today).length;
+  // The three figures count one set, today's arrivals (live ones too), so Today equals Ingest and is never less than
+  // Good fits plus Removed (final-6 F1: earlier days' picks counted in Good fits read 10 / 6 / 6). Those picks still
+  // reach the matcher and You on the canvas.
+  const all = data.current.blips.filter((b) => b.today);
+  const arrived = all.length;
   const above = all.filter((b) => b.fate === "picked" || b.fate === "above").length;
   const removed = all.filter((b) => b.fate === "removed").length;
   const label = mode === "radar"
