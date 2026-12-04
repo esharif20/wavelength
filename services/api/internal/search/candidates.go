@@ -73,7 +73,7 @@ func (lx *Lexicon) candidates(q string) []string {
 // or more characters with a letter, in no title, no archived company, no
 // place and no list of query words.
 func (lx *Lexicon) unseen(w string) bool {
-	if len(w) < 3 || notNames[w] || lx.df[stem(w)] > 0 || lx.cities[w] {
+	if len(w) < 3 || notNames[w] || lx.df[stem(w)] > 0 || lx.cities[w] != "" {
 		return false
 	}
 	if _, ok := countryWords[w]; ok {
