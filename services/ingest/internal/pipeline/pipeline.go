@@ -271,6 +271,7 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 		n++
 		res.Report.Count(e.Lifecycle)
+		res.Report.Gate(e.Lifecycle, deref(e.Location.Country), e.Remote, e.Field)
 		if !engChecked && !ok && engFields[e.Field] {
 			engChecked = true
 			if err := pl.FirstEng(ctx, e); err != nil {

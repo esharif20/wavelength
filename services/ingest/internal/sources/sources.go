@@ -82,6 +82,25 @@ type Result struct {
 type PollReport struct {
 	Open, Closes                            int
 	Opened, Closed, Edited, Refreshed, Held int
+	// Embedded counts the published events the embedder will embed (all
+	// but closed); NonGB and NonTech how many of them a country gate
+	// (located outside the UK and not remote) or a field gate (non_tech)
+	// would drop before embedding. Counted only: nothing is dropped.
+	Embedded, NonGB, NonTech int
+}
+
+// Gate counts one published event for the cost guard.
+func (r *PollReport) Gate(lifecycle, country, remote, field string) {
+	if r == nil || lifecycle == "closed" {
+		return
+	}
+	r.Embedded++
+	if country != "" && country != "GB" && remote != "remote" {
+		r.NonGB++
+	}
+	if field == "non_tech" {
+		r.NonTech++
+	}
 }
 
 // Count adds one published event's lifecycle.

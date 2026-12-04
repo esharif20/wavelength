@@ -1,6 +1,7 @@
 package radar
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -41,5 +42,21 @@ func TestHealthBreakerOpensCoolsAndHalfOpens(t *testing.T) {
 	h.Record(true, time.Second, 0, true, 0, 0, time.Hour, now.Add(15*time.Hour))
 	if h.Jobs != 35 || h.Day != "2026-12-05" || h.DayClosed != 0 {
 		t.Fatalf("304 next day: %+v", h)
+	}
+}
+
+// The tick reports what it sends to the embedder and what country and
+// field gates would drop (cost guard); nothing is dropped.
+func TestTickCountsGateDrops(t *testing.T) {
+	tk, _, _, _ := setup(t)
+	res, err := tk.Tick(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Embedded != res.Published || res.Embedded == 0 || res.NonGB > res.Embedded || res.NonTech > res.Embedded {
+		t.Fatalf("%+v", res)
+	}
+	if res.NonGB == 0 {
+		t.Fatalf("fixtures hold non-UK jobs (Palantir, Synthesia US): %+v", res)
 	}
 }

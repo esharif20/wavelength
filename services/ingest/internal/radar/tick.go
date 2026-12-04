@@ -137,12 +137,17 @@ type Ticker struct {
 
 // Result summarises a tick for the /tick response and logs.
 type Result struct {
-	Due         int      `json:"due"`
-	Polled      int      `json:"polled"`
-	NotModified int      `json:"not_modified"`
-	Published   int      `json:"published"`
-	Deferred    int      `json:"deferred"`
-	Errors      []string `json:"errors,omitempty"`
+	Due         int `json:"due"`
+	Polled      int `json:"polled"`
+	NotModified int `json:"not_modified"`
+	Published   int `json:"published"`
+	Deferred    int `json:"deferred"`
+	// Cost guard: events sent to the embedder this tick and how many a
+	// country or field gate would have dropped (sources.PollReport.Gate).
+	Embedded int      `json:"embedded"`
+	NonGB    int      `json:"non_gb"`
+	NonTech  int      `json:"non_tech"`
+	Errors   []string `json:"errors,omitempty"`
 }
 
 type due struct {
@@ -197,6 +202,9 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		}
 		st, out := t.poll(ctx, d, fast[d.src.ID])
 		res.Published += out.published
+		res.Embedded += out.rep.Embedded
+		res.NonGB += out.rep.NonGB
+		res.NonTech += out.rep.NonTech
 		switch {
 		case out.notModified:
 			res.NotModified++
@@ -226,6 +234,7 @@ type pollOut struct {
 	polled, notModified bool
 	published, roles    int
 	err                 error
+	rep                 sources.PollReport
 }
 
 // poll fetches one source and hands it to the pipeline, behind the close
@@ -269,6 +278,7 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		st.ReleaseHold = false // used by this poll
 		n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
 		out.published = n
+		out.rep = *rep
 		st.Opened, st.Closed, st.Edited, st.Refreshed, st.Held = rep.Opened, rep.Closed, rep.Edited, rep.Refreshed, rep.Held
 		if st.Published = n; n > 0 {
 			st.Outcome = "published"
