@@ -206,7 +206,8 @@ export function createSampleStore(): JobsApi {
   // Spaceship batch 2: the sample's cover calls today, against the tailor default of 16, so the dwell prefetch
   // rule (only while over half is left) can be seen.
   // Cover v3: the sample meters letters like the tailor (a draft from nothing is one; rewrites and endings are not).
-  let coverLetters = 0, rewrites = 0;
+  // ?letters=N starts the day with N used (the limit card in shots).
+  let coverLetters = Math.min(15, Number(new URLSearchParams(globalThis.location?.search ?? "").get("letters")) || 0), rewrites = 0;
   const coverCap = () => ({ left: Math.max(0, 15 - coverLetters), limit: 15 });
   const sentencesOf = (t: string) => t.match(/[^.!?]+(?:[.!?]+["')\]]*)?\s*/g)?.filter((x) => x.trim()) ?? [];
   /** Cover v2: the sample letter's frame, as tailor makes it (a fictional applicant; the body's lengths as checked). */
@@ -230,6 +231,8 @@ export function createSampleStore(): JobsApi {
   const stopKey = (id: string, d: Dials, kept: string) => `${id}|${JSON.stringify(snapDials(d))}|${kept}`;
   let lastKept = "";
   async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false): AsyncGenerator<CoverEvent> {
+    // As the tailor: a letter from nothing past the day's 15 is refused before any word.
+    if (from === 0 && !prefetch && coverLetters >= 15) throw new ApiRequestError(429, "letters", "all 15 of today's letters are used");
     // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
     const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
     const sharesWord = (a: string, b: string) => { const w = words(a); return [...words(b)].some((x) => w.has(x)); };

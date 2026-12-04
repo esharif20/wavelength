@@ -1081,6 +1081,64 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(await within(stage).findByText("3 letters left today")).toBeInTheDocument();
   }, 15000);
 
+  it("cover v3 C: dragging back only reads; Write on writes the rest again from the playhead", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ").trim();
+    const write = stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
+    expect(write.getAttribute("aria-label")).toMatch(/^Write on from here/);
+    expect(write).not.toBeVisible();
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await new Promise((r) => setTimeout(r, 600));
+    // Before: the rest was cut and written again on rest. Now nothing is asked and nothing is lost.
+    expect(coverStreams()).toHaveLength(1);
+    await u.keyboard("{End}");
+    expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(all);
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(write).toBeVisible());
+    await u.click(write);
+    await waitFor(() => expect(coverStreams()).toHaveLength(2));
+    const words = all.split(" ");
+    expect((coverStreams()[1].body as { from: string }).from.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 3).join(" "));
+  }, 20000);
+
+  it("cover v3 C: Endings is a visible chip; a click picks an ending and Take puts it in", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const endings = stage.querySelector<HTMLButtonElement>('[data-chip="endings"]')!;
+    await waitFor(() => expect(endings).toBeVisible());
+    await u.click(endings);
+    const panel = stage.querySelector<HTMLElement>(".sp-scrub")!;
+    await waitFor(() => expect(within(panel).getByText("1")).toBeInTheDocument(), { timeout: 3000 });
+    await u.click(within(panel).getByText("1"));
+    await u.click(within(panel).getByRole("button", { name: "Take" }));
+    knobOf(stage).focus();
+    await u.keyboard("{End}");
+    await waitFor(() => expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ")).toMatch(/served features to models over gRPC at low latency\./));
+  }, 20000);
+
+  it("cover v3 C: dial knobs are cleared by a visible chip", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const clear = stage.querySelector<HTMLButtonElement>('[data-chip="clear"]')!;
+    expect(clear).not.toBeVisible();
+    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
+    knobOf(stage).focus();
+    await waitFor(() => expect(clear).toBeVisible());
+    // React renders the knob template's child into the page: it is not a knob.
+    const dials = () => [...stage.querySelectorAll(".knob.future")].filter((k) => !k.closest("template")).length;
+    expect(dials()).toBe(1);
+    await u.click(clear);
+    expect(dials()).toBe(0);
+  }, 20000);
+
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

@@ -1293,3 +1293,24 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .sp-limit { position: absolute; inset: 0; margin: auto; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: min(360px, calc(100% - 32px)); height: fit-content; padding: 20px; text-align: center; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
 .sp-limit-draft { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; }
 .sp-limit-draft p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Cover v3 C: the playhead's chips (write on, endings, clear dials), one control per action, and a larger playhead. */
+.sp .sp-main { --size: 22px; }
+.sp-chips { position: absolute; left: 0; top: 0; z-index: 3; display: flex; gap: 4px; will-change: transform; }
+.sp-chips[hidden], .sp-chip[hidden] { display: none; }
+.sp-chip { min-height: 28px; padding: 2px 8px; border: var(--hair) solid var(--ink-3); border-radius: 14px; background: var(--bg); color: var(--ink-1); font: var(--hud-size)/1 var(--font-data); white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+.sp-chip:hover, .sp-chip:focus-visible { border-color: var(--hot); color: var(--ink-1); }
+.sp-chip[data-chip="write"] { border-color: var(--hot); }
+.sp-scrub[data-clickable] { pointer-events: auto; }
+.sp-scrub[data-clickable] .sp-scrub-slots li { cursor: pointer; }
+.sp-scrub-acts { display: flex; gap: 6px; margin: 6px 0 0; }
+/* Until the first steer: a ghost playhead slides back along the line and fades, looping (no words). */
+.sp .sp-main[data-hint]::before { animation: sp-ghost 2.4s ease-in-out 0.8s infinite; }
+@keyframes sp-ghost {
+  0%, 20% { translate: 0 0; opacity: 1; box-shadow: 0 0 0 0 transparent; }
+  55% { translate: -48px 0; opacity: 0.35; box-shadow: 0 0 0 6px var(--hot-wash); }
+  80%, 100% { translate: 0 0; opacity: 1; box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .sp .sp-main[data-hint]::before { animation: none; } }
+/* Cover v3 D: with the limit card up there is nothing to steer: no lone playhead beside it. */
+.sp:has(.sp-limit) .sp-main, .sp:has(.sp-limit) .sp-chips { visibility: hidden; }

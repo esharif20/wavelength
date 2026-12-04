@@ -133,7 +133,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
     const w = createWriter({
       root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
-      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"),
+      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"), chips: q(".sp-chips"),
     }, {
       dimensions: DIMENSIONS,
       initial,
@@ -328,8 +328,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
             <path className="sp-tuned-link" />
           </svg>
           <div className="sp-scrub" hidden aria-live="polite" />
+          {/* Cover v3 C: one visible control per action, under the playhead (the writer shows the ones that apply). */}
+          <div className="sp-chips" hidden>
+            <button type="button" className="sp-chip" data-chip="write" hidden aria-label="Write on from here: the text after the playhead is written again">Write on</button>
+            <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
+            <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
+          </div>
           <button type="button" className="knob sp-main"
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs. Hold still, or press V, for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
