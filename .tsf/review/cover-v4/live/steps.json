@@ -1,134 +1,63 @@
 [
  {
-  "t": "21:24:40",
+  "t": "21:46:44",
   "step": "open",
   "url": "https://wavelength-es01.web.app/#/jobs/48926d883cea1db4"
  },
  {
-  "t": "21:24:40",
+  "t": "21:46:45",
   "step": "shot",
   "name": "01-job"
  },
  {
-  "t": "21:25:10",
+  "t": "21:47:15",
   "step": "outline",
   "shown": false,
   "paragraphs": 0
  },
  {
-  "t": "21:25:10",
+  "t": "21:47:15",
   "step": "shot",
   "name": "02-outline"
  },
  {
-  "t": "21:25:13",
+  "t": "21:47:17",
   "step": "shot",
   "name": "03-writing"
  },
  {
-  "t": "21:25:13",
+  "t": "21:47:17",
   "step": "written",
   "done": true,
-  "ms": 2615
+  "ms": 2605
  },
  {
-  "t": "21:25:17",
+  "t": "21:47:21",
   "step": "shot",
   "name": "04-written"
  },
  {
-  "t": "21:25:17",
-  "step": "lock",
-  "picked_chars": 93
- },
- {
-  "t": "21:25:17",
-  "step": "shot",
-  "name": "05-locked"
- },
- {
-  "t": "21:25:48",
-  "step": "aim",
-  "options": 3,
-  "swapped": false,
-  "changed": false,
-  "locked_kept": false
- },
- {
-  "t": "21:25:48",
-  "step": "shot",
-  "name": "06-aimed"
- },
- {
-  "t": "21:25:50",
-  "step": "shot",
-  "name": "07-version-1"
- },
- {
-  "t": "21:25:50",
-  "step": "shot",
-  "name": "08-version-flipped"
- },
- {
-  "t": "21:25:50",
-  "step": "versions",
-  "shown": true,
-  "first": "Version 1 of 3",
-  "flipped_to": "Version 2 of 3",
-  "locked_kept": false,
-  "refused": ""
- },
- {
-  "t": "21:25:51",
+  "t": "21:47:22",
   "step": "steer1",
   "requirement": "Projects you have",
-  "state": "refused",
-  "changed": false,
-  "locked_kept": false
+  "state": "applied",
+  "panel": "Paragraph 5… UndoPut in. Esc undoes.",
+  "changed": false
  },
  {
-  "t": "21:25:51",
+  "t": "21:47:22",
   "step": "shot",
   "name": "09-steer-1"
  },
  {
-  "t": "21:25:55",
-  "step": "steer2",
-  "requirement": "Confident in Python",
-  "state": "refused",
-  "changed": false,
-  "locked_kept": false
- },
- {
-  "t": "21:25:55",
-  "step": "shot",
-  "name": "09-steer-2"
- },
- {
-  "t": "21:26:15",
-  "step": "reopen",
-  "same_as_final": false,
-  "locked_kept": false,
-  "lock_marked": 1,
-  "stream_calls_on_reopen": []
- },
- {
-  "t": "21:26:15",
-  "step": "shot",
-  "name": "10-reopened"
- },
- {
-  "t": "21:26:15",
+  "t": "21:47:26",
   "step": "calls",
   "split": {
-   "/cover/{id}/research research 200": 2,
-   "/cover/{id} warm 204": 2,
-   "/cover/{id}/axes axes 200": 3,
-   "/cover/{id}/stream aim 200": 1,
-   "/cover/{id}/stream alts 200": 1,
-   "/cover/{id}/stream restore 200": 1,
-   "/cover/{id}/stream lean 200": 2,
-   "/cover/{id}/check check 200": 1
+   "/cover/{id}/research research 200": 1,
+   "/cover/{id} warm 204": 1,
+   "/cover/{id}/axes axes 200": 1,
+   "/cover/{id}/stream lean 200": 1,
+   "/cover/{id}/stream restore 200": 1
   }
  }
 ]
