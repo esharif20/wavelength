@@ -119,13 +119,16 @@ type Event struct {
 	PayDisclosed *bool `json:"pay_disclosed,omitempty"`
 	// PayEstimate is never stated pay; it lives apart from Salary so
 	// nothing that sorts or filters on stated pay picks it up by mistake.
-	PayEstimate      *Salary  `json:"pay_estimate,omitempty"`
-	ClosesAt         *string  `json:"closes_at"`
-	ApplyURL         *string  `json:"apply_url"`
-	ATS              *ATS     `json:"ats"`
-	Sponsor          *bool    `json:"sponsor"`
-	CanonicalKey     string   `json:"canonical_key"`
-	Lifecycle        string   `json:"lifecycle"`
+	PayEstimate  *Salary `json:"pay_estimate,omitempty"`
+	ClosesAt     *string `json:"closes_at"`
+	ApplyURL     *string `json:"apply_url"`
+	ATS          *ATS    `json:"ats"`
+	Sponsor      *bool   `json:"sponsor"`
+	CanonicalKey string  `json:"canonical_key"`
+	Lifecycle    string  `json:"lifecycle"`
+	// CloseReason says why a closed Event closed: absent_2_runs,
+	// http_404_410 or valid_through.
+	CloseReason      string   `json:"close_reason,omitempty"`
 	Requirements     []string `json:"requirements"`
 	Responsibilities []string `json:"responsibilities"`
 	Skills           []string `json:"skills"`

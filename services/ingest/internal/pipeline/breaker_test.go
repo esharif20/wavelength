@@ -76,8 +76,11 @@ func TestBreakerLetsNormalPollsThrough(t *testing.T) {
 	pub.take()
 	// 5 of 60 close (8%): under a 10% limit.
 	rep := &PollReport{}
-	if n, err := pl.Process(context.Background(), wk, sources.Result{Postings: ps[5:], Complete: true, CloseLimit: 0.1, Report: rep}, nil); err != nil || n != 5 {
-		t.Fatalf("normal closes: %d %v", n, err)
+	if n, err := pl.Process(context.Background(), wk, sources.Result{Postings: ps[5:], Complete: true, CloseLimit: 0.1, Report: rep}, nil); err != nil || n != 0 {
+		t.Fatalf("first miss: %d %v", n, err)
+	}
+	if n, err := pl.Process(context.Background(), wk, sources.Result{Postings: ps[5:], Complete: true, CloseLimit: 0.1}, nil); err != nil || n != 5 {
+		t.Fatalf("normal closes on the second miss: %d %v", n, err)
 	}
 	if rep.Open != 60 || rep.Closes != 5 {
 		t.Fatalf("report %+v", rep)
@@ -155,7 +158,8 @@ func TestPollReportCountsWhatWasPublished(t *testing.T) {
 	if _, err := pl.Process(context.Background(), wk, sources.Result{Postings: next, Complete: true, CloseLimit: 0.5, Report: rep}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if rep.Opened != 1 || rep.Closed != 5 || rep.Edited != 1 || rep.Refreshed != 1 || rep.Held != 0 {
+	// The 5 missing jobs are counted as missed once, not closed yet.
+	if rep.Opened != 1 || rep.Closed != 0 || rep.Closes != 5 || rep.Edited != 1 || rep.Refreshed != 1 || rep.Held != 0 {
 		t.Fatalf("normal poll %+v", rep)
 	}
 	var gone []jobs.Posting
@@ -166,7 +170,8 @@ func TestPollReportCountsWhatWasPublished(t *testing.T) {
 	if _, err := pl.Process(context.Background(), wk, sources.Result{Postings: gone, Complete: true, CloseLimit: 0.5, Report: rep}, nil); err == nil {
 		t.Fatal("not held")
 	}
-	if rep.Held != 56 || rep.Opened+rep.Closed+rep.Edited+rep.Refreshed != 0 {
+	// 61 open: the 5 missed once are still open.
+	if rep.Held != 61 || rep.Opened+rep.Closed+rep.Edited+rep.Refreshed != 0 {
 		t.Fatalf("held poll %+v", rep)
 	}
 }
