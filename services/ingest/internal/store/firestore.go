@@ -92,6 +92,11 @@ func (f *Firestore) loadCompanies(ctx context.Context) error {
 	return nil
 }
 
+// pollable are the ATS kinds polled per company. Workday and Workable
+// boards are left out until their seeded rows are checked (Workday answers
+// 429 from GCP, 2026-12-04).
+var pollable = map[string]bool{"greenhouse": true, "lever": true, "ashby": true, "jsonld": true, "oracle": true, "amazon": true}
+
 // PollableCompanies are companies with an ATS board that someone watches
 // or that the seed tagged as tech.
 func (f *Firestore) PollableCompanies(ctx context.Context) ([]radar.CompanyRow, error) {
@@ -102,9 +107,7 @@ func (f *Firestore) PollableCompanies(ctx context.Context) ([]radar.CompanyRow, 
 	}
 	out := []radar.CompanyRow{}
 	for id, c := range f.companies {
-		switch c.ATS.Type {
-		case "greenhouse", "lever", "ashby":
-		default:
+		if !pollable[c.ATS.Type] {
 			continue
 		}
 		if len(c.WatchedBy) == 0 && !slices.Contains(c.Tags, "tech") {
