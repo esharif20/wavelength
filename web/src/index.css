@@ -1412,8 +1412,8 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .ov .why-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .ov .why-preview { display: flex; flex-direction: column; gap: var(--s2); }
 .ov-folds { display: flex; flex-direction: column; }
-.ov-fold { border-top: var(--hair); }
-.ov-fold:last-child { border-bottom: var(--hair); }
+.ov-fold { border-top: var(--rule); }
+.ov-fold:last-child { border-bottom: var(--rule); }
 .kv > dd { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 /* Three requirement states, each with its own word and colour; partial is never shown as missing or met. */
 .pill.part { background: var(--route-tint); color: var(--route-text); }
@@ -1424,8 +1424,8 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .req-meter { display: flex; gap: 3px; flex: 1; min-width: 120px; max-width: 360px; }
 .req-meter > span { height: 8px; flex: 1; border-radius: 2px; background: var(--line-soft); }
 .req-meter > .is-met { background: var(--match); } .req-meter > .is-part { background: var(--route); }
-.req-steps { gap: 0; border-top: var(--hair); }
-.req-steps > .step { padding: 12px 0; border-bottom: var(--hair); grid-template-columns: 24px minmax(0, 1fr) auto; }
+.req-steps { gap: 0; border-top: var(--rule); }
+.req-steps > .step { padding: 12px 0; border-bottom: var(--rule); grid-template-columns: 24px minmax(0, 1fr) auto; }
 .req-steps > .step:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 .req-steps .step-n.is-met { background: var(--match-tint); color: var(--match-text); }
 .req-steps .step-n.is-part { background: var(--route-tint); color: var(--route-text); }
