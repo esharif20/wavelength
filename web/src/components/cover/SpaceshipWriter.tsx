@@ -1,3 +1,5 @@
+import { Help } from "../bits/Help";
+import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
@@ -216,6 +218,8 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
             }
           } catch (err) {
             if (!signal.aborted) setError(err instanceof Error ? err.message : "The writer stopped");
+            // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
+            if (isCap(err)) (err as { final?: boolean }).final = true;
             throw err;
           }
         },
@@ -295,7 +299,11 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
-      {error && <p className="t-meta m-0 text-fault" role="alert">{error}</p>}
+      {error && (capLine(error) ? (
+        <p className="t-meta m-0 px-4 text-fault" role="alert">{capLine(error)}{" "}
+          <Help label="the limit">Each account has a set number of model calls a day for cover notes, and a shared budget for the month. The day's count resets at 00:00 UTC. Own model still works.</Help>
+        </p>
+      ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
       {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
       {frameOf && (
         <p className="t-meta m-0 flex flex-wrap gap-x-3 px-4" aria-label="Paragraph lengths">
@@ -336,6 +344,18 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
 
 /** A ghost button that opens one panel under it; Esc or a press outside closes it. The panel stays mounted when
  *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
+/** A 429 from a spent day or month budget (api budget_exhausted, tailor budget): final until a new ask. */
+function isCap(err: unknown) {
+  return err instanceof ApiRequestError && err.status === 429 && (["budget_exhausted", "budget"].includes(String(err.code)));
+}
+
+/** The cap's three words, from the message the api sends ("the daily model budget is spent"), else null. */
+function capLine(message: string) {
+  if (/month/i.test(message) && /budget|limit/i.test(message)) return "Monthly limit reached";
+  if (/dai|day/i.test(message) && /budget|limit/i.test(message)) return "Daily limit reached";
+  return null;
+}
+
 function MenuButton({ label, children, compact, disabled }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
