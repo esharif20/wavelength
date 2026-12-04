@@ -27,21 +27,17 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 			City    *string `json:"city"`
 			Raw     string  `json:"raw"`
 		} `json:"location"`
-		Seniority string           `json:"seniority"`
-		Remote    string           `json:"remote"`
-		Sponsor   *bool            `json:"sponsor"`
-		Field     string           `json:"field"`
-		RoleType  string           `json:"role_type"`
-		Skills    []string         `json:"skills"`
-		Stated    []verdict.Stated `json:"stated"`
-		Salary    *struct {
-			Min      *float64 `json:"min"`
-			Max      *float64 `json:"max"`
-			Currency *string  `json:"currency"`
-			Period   *string  `json:"period"`
-		} `json:"salary"`
-		FullText string `json:"full_text"`
-		Trace    struct {
+		Seniority   string           `json:"seniority"`
+		Remote      string           `json:"remote"`
+		Sponsor     *bool            `json:"sponsor"`
+		Field       string           `json:"field"`
+		RoleType    string           `json:"role_type"`
+		Skills      []string         `json:"skills"`
+		Stated      []verdict.Stated `json:"stated"`
+		Salary      *eventPay        `json:"salary"`
+		PayEstimate *eventPay        `json:"pay_estimate"`
+		FullText    string           `json:"full_text"`
+		Trace       struct {
 			PublishedAt string `json:"published_at"`
 			EmbeddedAt  string `json:"embedded_at"`
 		} `json:"trace"`
@@ -55,15 +51,7 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 	j = Job{EventID: e.EventID, Title: e.Title, URL: e.URL, PublishedAt: e.PublishedAt,
 		Lifecycle: e.Lifecycle, Skills: e.Skills, Attrs: map[string]string{},
 		Stated: e.Stated, FullText: e.FullText}
-	if sa := e.Salary; sa != nil && (sa.Min != nil || sa.Max != nil) {
-		j.Pay = &Pay{Min: sa.Min, Max: sa.Max}
-		if sa.Currency != nil {
-			j.Pay.Currency = *sa.Currency
-		}
-		if sa.Period != nil {
-			j.Pay.Period = *sa.Period
-		}
-	}
+	j.Pay, j.PayEstimate = e.Salary.pay(), e.PayEstimate.pay()
 	if e.Lifecycle != "closed" {
 		j.Vector = e.Vector
 	}
@@ -108,4 +96,32 @@ func hopMs(from, to string) *int {
 	}
 	ms := int(b.Sub(a).Milliseconds())
 	return &ms
+}
+
+// eventPay is ingest's jobs.Salary as the api reads it.
+type eventPay struct {
+	Min        *float64 `json:"min"`
+	Max        *float64 `json:"max"`
+	Currency   *string  `json:"currency"`
+	Period     *string  `json:"period"`
+	Layer      string   `json:"layer"`
+	Source     string   `json:"source"`
+	N          int      `json:"n"`
+	Confidence string   `json:"confidence"`
+	Variable   bool     `json:"variable"`
+}
+
+// pay is sa as a Pay, nil when it holds no figure.
+func (sa *eventPay) pay() *Pay {
+	if sa == nil || (sa.Min == nil && sa.Max == nil) {
+		return nil
+	}
+	p := &Pay{Min: sa.Min, Max: sa.Max, Layer: sa.Layer, Source: sa.Source, N: sa.N, Confidence: sa.Confidence, Variable: sa.Variable}
+	if sa.Currency != nil {
+		p.Currency = *sa.Currency
+	}
+	if sa.Period != nil {
+		p.Period = *sa.Period
+	}
+	return p
 }

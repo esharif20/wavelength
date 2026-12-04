@@ -47,6 +47,10 @@ type Job struct {
 	// Pay is the ad's stated pay, nil when it states none (JR-59: sort and
 	// a "pay not stated" label only; never estimated).
 	Pay *Pay `json:"pay,omitempty"`
+	// PayEstimate is ingest's estimate for a job that states no pay. It
+	// stays apart from Pay so nothing that reads stated pay (the verdict,
+	// salary sort, inbox fills) takes it for stated; only a Result shows it.
+	PayEstimate *Pay `json:"pay_estimate,omitempty"`
 	// EmbedMs is the pipeline's first hop for this job: ingest published it
 	// to the embedder's stamp (trace.embedded_at), nil when either is
 	// missing. The Live dock's pipeline shows it for every job that arrives,
@@ -71,6 +75,15 @@ type Pay struct {
 	Max      *float64 `json:"max,omitempty"`
 	Currency string   `json:"currency,omitempty"`
 	Period   string   `json:"period,omitempty"`
+	// Layer, Source and N say where the figure comes from (ingest
+	// jobs.Salary): stated_structured, stated_text or estimated; for an
+	// estimate, its method ("knn", "ashe") and how many postings it rests
+	// on. The web's PayLabel marks an estimate "est." from these.
+	Layer      string `json:"layer,omitempty"`
+	Source     string `json:"source,omitempty"`
+	N          int    `json:"n,omitempty"`
+	Confidence string `json:"confidence,omitempty"`
+	Variable   bool   `json:"variable,omitempty"`
 }
 
 type Company struct {
