@@ -65,3 +65,14 @@ reply). Aim live after this deploy: not measured yet.
 
 All 7 are from this rerun and the two direct calls above; no first draft ran on the fast model in the window. A
 lean prompt (6.9 KB) is the largest: it carries the whole letter before and after the paragraph.
+
+## Final check on 83a405a (21:43 to 21:47 UTC, same account and job, no new letter)
+
+| Step | Result |
+|---|---|
+| Aim | Applied. "I thank you for considering my background." became "I would bring the experience of building a Go service that reconciled 2k card payments per second with exactly-once writes.", plain prose from the chosen CV line, with Undo (`06-aimed.png`). |
+| Steer | One lean on "Projects you have": applied ("Put in. Esc undoes."), kept with restore 200 (`09-steer-1.png`). |
+| Saved letter | Read back from the api after both: 5 paragraphs, no JSON keys, braces or escaped newlines. |
+
+Not part of this check: the full harness stopped at its versions step (a 30 s wait on the version label); versions
+were not rerun on 83a405a.
