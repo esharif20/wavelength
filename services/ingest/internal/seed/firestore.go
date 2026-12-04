@@ -13,11 +13,11 @@ type FirestoreWriter struct{ Client *firestore.Client }
 // nil Tags slice would clear tags; Run always sets it.
 func (w FirestoreWriter) Put(ctx context.Context, id string, c Company) error {
 	fields := map[string]any{
-		"name":    c.Name,
-		"domain":  c.Domain,
-		"ats":     map[string]any{"type": c.ATS.Type, "slug": c.ATS.Slug},
-		"stage":   c.Stage,
-		"tags":    c.Tags,
+		"name":   c.Name,
+		"domain": c.Domain,
+		"ats":    map[string]any{"type": c.ATS.Type, "slug": c.ATS.Slug},
+		"stage":  c.Stage,
+		"tags":   c.Tags,
 	}
 	// Sponsor is written only on a register match, so a seed run without the
 	// register never clears a flag an earlier run set.
