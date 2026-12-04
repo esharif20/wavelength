@@ -434,3 +434,4 @@ Design language: one token scaffold (type scale, spacing, panel, key/value rows,
 lane cover: cover-v4 (.tsf/briefs/cover-v4.md). Owns web/src/components/cover/**, web/src/lib/cover*.ts, web/src/lib/coverstream.ts, web/src/lib/spaceship/**, services/tailor/cover.py, services/tailor/letter.py (moved from lane jobs). Seat: lane-builder (Opus).
 lane ui: type-pass (.tsf/briefs/type-pass.md). Owns web/src/components/jobs/** except TailorEditor.tsx, shell/**, search, profile/queue views, index.css type-roles section. Seat: lane-builder-standard.
 lane jobs: tailor-v3 (.tsf/briefs/tailor-v3.md): TailorEditor.tsx, lib/tailorv2.ts, CV paper/preview components.
+lane cover (v5): .tsf/briefs/cover-v5.md. Owner said yes (2026-12-04 ~22:30Z) to Cerebras first drafts, Cerebras tailoring (TAILOR_FAST=1), gap questions stored in profile_evidence/{uid}. Seat: lane-builder (Opus: data + privacy).
