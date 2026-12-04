@@ -72,6 +72,8 @@ type CoverRequest struct {
 	Para string  `json:"para,omitempty"`
 	Axis int     `json:"axis"`
 	Pull float64 `json:"pull,omitempty"`
+	// Aim (cover v4): the evidence the span is rewritten with ("bullet:<id>" or "fact:<n>").
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The

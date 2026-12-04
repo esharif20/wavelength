@@ -39,7 +39,9 @@ export type CoverEvent =
   /** Swaps one sentence's text (a rewrite landing, or its Undo), dropping its old marks. */
   | { type: "replace"; sentence: number; text: string }
   /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
-  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame; provider?: CoverSource; prewritten?: boolean; reason?: string; refused?: string }
+  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame; provider?: CoverSource; prewritten?: boolean; reason?: string; refused?: string;
+      /** Cover v4 aim: the claim check of the sentence the new span makes. */
+      checks?: { supported: boolean; unsupported: string[] }[] }
   /** Cover budget: where this stream's words come from, sent before the first of them. */
   | { type: "source"; provider: CoverSource }
   /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */

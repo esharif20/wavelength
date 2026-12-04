@@ -189,3 +189,35 @@ describe("the bar #1: a lean keeps locked sentences byte-identical", () => {
     expect(keepLocked(old, "A. B.", new Set())).toBe("A. B.");
   });
 });
+
+describe("the bar #2: Aim", () => {
+  it("a span edit changes only that span: every other byte is the same", async () => {
+    const LETTER = "I ship Go services. At Kestrel I ran a small team for two years. I enjoy clear docs.";
+    const sent: { before: string; span: string; after: string; evidence: string }[] = [];
+    const aim = vi.fn(async (_d: Dials, before: string, span: string, after: string, evidence: string) => {
+      sent.push({ before, span, after, evidence });
+      return { text: "At Kestrel I moved billing to queues and cut costs by a third.", checks: [{ supported: true, unsupported: [] }] };
+    });
+    const kept: string[] = [];
+    const axes = vi.fn(async (): Promise<CoverAxes> => ({ axes: [{ id: 0, label: "Queues", source: "requirement", value: 0.2, headroom: 0.8, para: 0, para_value: 0.2,
+      evidence: [{ bullet_id: "b7", text: "Moved billing to queues, cutting costs by a third." }] }], gaps: [], dead_band: 0.05 }));
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} axes={axes} aim={aim}
+      keep={async (t) => { kept.push(t); }} filename="aim-test" />);
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    const u = (await import("@testing-library/user-event")).default.setup();
+    knob.focus();
+    await u.keyboard("{ArrowLeft}".repeat(6) + "l" + "l"); // pick the middle sentence (lock, then unlock)
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    const option = await within(pick).findByRole("button", { name: /Moved billing to queues/ });
+    await u.click(option);
+    await waitFor(() => expect(kept).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ span: "At Kestrel I ran a small team for two years.", evidence: "bullet:b7" });
+    const after = kept[0];
+    expect(after).toBe("I ship Go services. At Kestrel I moved billing to queues and cut costs by a third. I enjoy clear docs.");
+    // Before and after, in place, with Undo.
+    const swapped = within(pick).getByRole("status", { name: "Swapped" });
+    expect(within(swapped).getByText("At Kestrel I ran a small team for two years.")).toBeInTheDocument();
+    await u.click(within(swapped).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(kept.at(-1)).toBe(LETTER));
+  }, 20000);
+});

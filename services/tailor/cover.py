@@ -85,7 +85,8 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # lean (Cover v3 C2+C3): the fast model rewrites one paragraph to lean toward or away from one of the job's axes
 # (axes.py), with that axis's evidence; the paragraph comes back in done, never stored by the api (the web keeps it
 # with restore once shown). Fast model only: a refusal is a reason, never a Gemini call.
-MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean")
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim")
+AIM_TOKENS = 200  # one span of a sentence, with room
 LEAN_TOKENS = 600  # one paragraph of up to ~200 words, with room
 # The pull is snapped to these, so equal asks make equal prompts (the fast model's prompt cache, as snap() does).
 PULLS = {-1.0: "Give much less weight to", -0.5: "Give a little less weight to",
@@ -198,7 +199,7 @@ class Note:
 
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
                  after: str = "", arrived: float | None = None, fresh: bool = False,
-                 para: str = "", axis: int = -1, pull: float = 0.0):
+                 para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = ""):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -235,6 +236,9 @@ class Note:
         self.axis = axis
         self.pull = min(PULLS, key=lambda k: abs(k - pull)) if pull else 0.0
         self.lean: dict | None = None
+        # aim: the owner's chosen evidence (resolved by _aim to its kind and text).
+        self.evidence = evidence[:160]
+        self.aim: tuple[str, str] | None = None
         self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
         self._profile_bullets = [b for b in profile.get("bullets") or []]
         self._vecs: list[tuple[str, str, list[float]]] | None = None
@@ -328,7 +332,7 @@ class Note:
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
-        if self.mode in ("sentence", "variants", "lean"):
+        if self.mode in ("sentence", "variants", "lean", "aim"):
             p += "\n\n" + _tone(self.dials)
         elif self.owner_prompt.strip():
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
@@ -362,6 +366,14 @@ class Note:
                   "other points and about its length, and say nothing the bullets or the ad do not state. Output only "
                   "the paragraph:\n" + json.dumps({"before": self.before, "paragraph": self.para, "after": self.after},
                                                    ensure_ascii=False))
+        elif self.mode == "aim" and self.aim:
+            kind, text = self.aim
+            p += (f"\n\nRewrite one span of the note (JSON: the text just before it, the span, the text just after it) so "
+                  f"it uses this {kind} instead of what it says now: {json.dumps(text, ensure_ascii=False)}. Keep the "
+                  "span's grammatical role and about its length, so the sentence reads on from before into after; change "
+                  "nothing outside the span, and say nothing the evidence, the bullets or the ad do not state. Output only "
+                  "the new span:\n" + json.dumps({"before": self.before[-600:], "span": self.para, "after": self.after[:300]},
+                                                 ensure_ascii=False))
         elif self.prefix.strip():
             p += ("\n\nThe note so far (JSON string). Continue it from exactly where it stops, in "
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
@@ -571,7 +583,7 @@ def _write(note: Note, prompt: str, max_output: int):
             note.provider = "cache"
             note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
             return (p for p in ()), got  # a generator: the stream closes it like any model's
-    live = note.mode in ("sentence", "prefetch") or (note.mode == "note" and bool(note.prefix.strip()))
+    live = note.mode in ("sentence", "prefetch", "aim") or (note.mode == "note" and bool(note.prefix.strip()))
     gate = getattr(note.d, "fast", None)
     if live and gate is not None:
         try:
@@ -673,6 +685,55 @@ def _lean(note: Note) -> Iterator[str]:
         yield refuse("empty")
         return
     yield _sse("done", {"text": para, "provider": "cerebras", "axis": note.axis, "pull": note.pull,
+                        "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
+
+
+def _evidence(note: Note) -> tuple[str, str] | None:
+    """The owner's pick as (kind, text): a CV bullet by id, or a company fact by its place in the research."""
+    kind, _, ref = note.evidence.partition(":")
+    if kind == "bullet":
+        b = next((b for b in note._profile_bullets if str(b.get("id") or "") == ref and b.get("text")), None)
+        return ("CV bullet", str(b["text"])) if b else None
+    if kind == "fact" and note.facts and ref.isdigit() and int(ref) < len(note.facts):
+        return ("company fact", str(note.facts[int(ref)]["text"]))
+    return None
+
+
+def _aim(note: Note) -> Iterator[str]:
+    """The bar #2: one span rewritten to use the evidence the owner chose; the text around it is not sent back, so the
+    web puts the span in and leaves every other byte as it was. One call (the fast model when it may, else Gemini),
+    then the claim check of the sentence the span makes. A refusal comes back as a reason."""
+    def refuse(reason: str):
+        return _sse("done", {"refused": reason})
+
+    note.aim = _evidence(note)
+    if note.aim is None:
+        yield refuse("no such evidence")
+        return
+    t0 = time.monotonic()
+    try:
+        pieces, first = _write(note, note.prompt(), AIM_TOKENS)
+        raw = first + "".join(pieces)
+    except BudgetExceeded:
+        yield refuse("cap")
+        return
+    except LLMError as e:
+        log.warning("cover aim %s__%s: %s", note.uid, note.event_id, e)
+        yield refuse("error")
+        return
+    span = letter.clean(next((ln for ln in raw.strip().splitlines() if ln.strip()), "")).strip().strip('"')
+    if not span or len(span) > max(400, 3 * len(note.para)):
+        yield refuse("empty")
+        return
+    # Keep the span's own edges: a span that ended in a full stop keeps one, and one that did not gains none.
+    if not re.search(r"[.!?]$", note.para.strip()):
+        span = span.rstrip(".")
+    ends = list(re.finditer(r"[.!?][\"')\]]*\s+", note.before))
+    head = note.before[ends[-1].end():] if ends else note.before
+    tail = re.match(r"^[^.!?]*[.!?]?[\"')\]]*", note.after)
+    made = (head + span + (tail.group(0) if tail else "")).strip()
+    checks = note.check([s for p in sentences(made) for s in p]) if made else []
+    yield _sse("done", {"text": span, "checks": checks, "provider": note.provider,
                         "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
 
 
@@ -831,6 +892,9 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "lean":
         yield from _lean(note)
+        return
+    if note.mode == "aim":
+        yield from _aim(note)
         return
     if note.mode == "note" and not note.prefix.strip():
         if not note.fresh and str(note.saved.get("text") or "").strip():
