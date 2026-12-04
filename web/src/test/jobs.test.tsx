@@ -1406,8 +1406,13 @@ describe("JR-42 CV as it prints", () => {
   });
   it("falls back to the bullets when the CV does not compile", async () => {
     await at("#/profile", async () => { cvRoutes(null, "refused"); });
-    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
+    // final-4 N8: two words in the chip, the reason in its title and for screen readers.
+    const chip = await screen.findByText("No PDF");
+    expect(chip.title).toMatch(/did not compile/);
+    expect(chip).toHaveTextContent(/No PDF: .*did not compile/);
     expect(screen.getByText(/^\d+ bullets$/)).toBeTruthy();
+    // F15: each bullet sits beside the dial it feeds, and the head counts them per dial.
+    expect(within(screen.getByRole("list", { name: "Bullets per dial" })).getAllByRole("listitem").length).toBeGreaterThan(0);
   });
   it("uses the signed-URL compile when the api has no cache route", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });

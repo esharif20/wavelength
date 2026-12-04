@@ -1174,3 +1174,6 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 @media (prefers-reduced-motion: reduce) { .rerank-dot::before { animation: none; } }
 /* Rows sliding past each other during a re-rank cover one another instead of mixing their text (final-4 N7). */
 .bench.jobs .a-list [data-flip] { position: relative; background: var(--panel); }
+/* Profile's "What we read": each bullet beside the dial it feeds (final-4 F15). */
+.cv-read .cv-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.cv-read .cv-row > .pill { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
