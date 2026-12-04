@@ -51,3 +51,21 @@ When letters run out, the letter area shows one centred card: the allowance used
   - a 6x-CPU trace on handle drag.
 - The e2e cover counter resets at 00:05Z. Do not delete or edit usage docs.
 - Commit on lane/jobs and report a ready line. This goes after gmail-connect.
+
+## C3: dials come from the job, not a fixed list (owner, 14:20Z: "is +warmth +technical +length too hard-coded? what am I tweaking?")
+Today warmth, technical and length are fixed prompt bands (cover.py _tone and snap). Replace the three fixed knobs with **content axes** for each job:
+- **Where axes come from:**
+  - the job's extracted requirements (reqs);
+  - the cached company research facts;
+  - the CV bullets that evidence them.
+  
+  Take the 3–5 themes that separate this job most, e.g. "Distributed systems", "Climate mission", "Your PyTorch project". Each axis is an embedding direction (theme vector minus the letter's mean) with a ≤3-word label taken from the requirement or research text itself. No hand lists and no LLM call: use the embedder, which is free.
+- **Steering:** moving an axis asks Cerebras to rewrite and lean into that theme using the named evidence, on release only. Then re-embed the changed paragraphs and **measure** the letter's projection on each axis. The PullBar shows the measured position, not just the requested one, so the user sees how much the letter actually moved (a closed loop).
+- **Tone and length** stay, folded under a small "Style" control. Tone defaults from the research (startup vs bank), and length is structural.
+- Axes for a job are cached alongside its letter.
+
+Acceptance:
+- two different jobs show different axes;
+- moving an axis moves its measured PullBar in the same direction in at least 80% of sample cases;
+- no model call during drag;
+- 60 FPS.

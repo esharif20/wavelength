@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 before="${1:-}" after="${2:-HEAD}"; shift 2 || true
-ALL_IMAGES="router matcher api ingest embedder briefing"
+ALL_IMAGES="router matcher api ingest embedder briefing latex tailor"
 
 if [ $# -gt 0 ] && [ -n "$*" ]; then
   files=""; images="$*"; everything=false
