@@ -329,6 +329,21 @@ describe("Job workbench", () => {
     expect(within(stage()).getByRole("tab", { name: "Steer" })).toHaveAttribute("aria-selected", "true");
   });
 
+  // final-4 N5: Why's chips are three words (the sentence in a tooltip), and its middle holds the cover slot.
+  it("Why: three-word chips, and a cover slot in the middle that opens the writer", async () => {
+    await at("#/jobs");
+    const panel = await screen.findByRole("region", { name: "Why" }).catch(() => screen.getByLabelText("Why"));
+    const chips = within(await within(document.body).findByRole("list", { name: "Why this score" })).getAllByRole("listitem");
+    for (const c of chips) {
+      expect(c.querySelector("[aria-hidden]")!.textContent!.replace(/^[+−]/, "").trim().split(/\s+/).length).toBeLessThanOrEqual(3);
+      expect(c.title.length).toBeGreaterThan(0);
+    }
+    expect(panel).toBeTruthy();
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Cover note for .+: write it live$/ }));
+    expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
+    expect(screen.queryByRole("button", { name: /: write it live$/ })).toBeNull();
+  });
+
   it("keeps a job: POSTs shortlist, the list stays, and Tailor CV opens the editor wide", async () => {
     await at("#/jobs");
     const job = await fresh();

@@ -376,6 +376,14 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // JR-64: Tailor CV and Cover note are never disabled. On a job that isn't kept yet, the click keeps it and opens the
   // tab, which shows the loader until the application exists.
   const [keeping, setKeeping] = useState(false);
+  // Why's middle (final-4 N5): lane mail's <CoverPreview eventId/> mounts here when it lands; until then a slot that
+  // opens the writer, so the panel's empty middle sells it. Not while the writer is open.
+  const coverSlot = current && !writing ? (
+    <button type="button" className="cover-slot hide-phone" onClick={() => openTab("cover")} aria-label={`Cover note for ${current.event.title}: write it live`}>
+      <span className="t-label">Cover note</span>
+      <span className="t-body">Write it live <span aria-hidden="true">→</span></span>
+    </button>
+  ) : null;
   const openTab = (t: Stage) => {
     chose.current = true;
     setTab(t);
@@ -519,7 +527,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
-        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor} />
+        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor}
+        preview={coverSlot} />
 
       <JobsTour ready={!!data && !!p} />
 
