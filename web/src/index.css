@@ -183,7 +183,10 @@ a { color: inherit; text-underline-offset: 3px; }
 /* Panels: 1px cobalt frame, square corners, no shadow. */
 .panel { background: var(--panel); border: var(--hairline); border-radius: var(--r-struct); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .panel-head { min-height: 48px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--pad); border-bottom: var(--rule); flex: none; }
-.scroll { overflow: auto; overscroll-behavior: contain; min-height: 0; }
+/* position: relative makes the scroller the containing block of what it holds, so absolutely positioned content
+   (the sr-only labels: "Add an interest", "Add skill") is clipped by it; anchored to the body instead, those
+   labels sat below the fold and made the whole page scroll (final-4 N8: Profile 1057 px tall at 1024x768). */
+.scroll { overflow: auto; overscroll-behavior: contain; min-height: 0; position: relative; }
 
 /* Controls */
 .btn {
@@ -1199,3 +1202,21 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
   .bench.search { grid-template-rows: auto minmax(0, 1fr); }
   .bench.search > .a-dock { display: none; }
 }
+/* Why's middle: lane mail's cover preview (final-4 N5), between the folds and Keep/Skip. */
+.why-preview { margin-top: 16px; }
+/* Re-ranking: a pulsing dot beside Today's "?", zero width so the header row never reflows (final-4 N7). */
+.rerank-dot { position: relative; display: inline-block; width: 0; height: 0; }
+.rerank-dot::before { content: ""; position: absolute; left: 8px; top: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--active); animation: rerank-pulse 0.9s ease-in-out infinite alternate; }
+@keyframes rerank-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rerank-dot::before { animation: none; } }
+/* Rows sliding past each other during a re-rank cover one another instead of mixing their text (final-4 N7). */
+.bench.jobs .a-list [data-flip] { position: relative; background: var(--panel); }
+/* Profile's "What we read": each bullet beside the dial it feeds (final-4 F15). */
+.cv-read .cv-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.cv-read .cv-row > .pill { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The account menu (final-4 N9): one round initial in the header; address, access and build behind it. */
+.acct-btn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-mid); background: var(--panel); color: var(--ink-strong); cursor: pointer; }
+@media (hover: hover) { .acct-btn:hover { background: var(--tint); } }
+.acct-btn:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.acct-pop { position: absolute; top: calc(100% + 8px); right: 0; width: max-content; max-width: min(420px, 90vw); z-index: var(--z-popover); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; white-space: nowrap; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
+.acct-pop[hidden] { display: none; }

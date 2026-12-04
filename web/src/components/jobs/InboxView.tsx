@@ -1,3 +1,4 @@
+import { CoverPreview } from "../cover/CoverPreview";
 import { pinOpen, type Pin } from "../../lib/pin";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
@@ -174,7 +175,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
-  const natural = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // The job that opened by itself stays open when a re-rank gives the list a new #1 (final-4 N7: Why switched
+  // from the job being read to whichever rose to the top); a click, or that job leaving the list, moves on.
+  const auto = useRef<string | null>(null);
+  const natural = all.find((x) => x.event_id === selected) ?? (auto.current ? all.find((x) => x.event_id === auto.current) : undefined) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  if (!selected) auto.current = natural?.event_id ?? null;
   // A drag keeps the open job; a click still opens another (lib/pin.ts).
   const pinned = useRef<Pin>({ id: null });
   const steering = !!live || liveStretch !== null;
@@ -302,6 +307,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const topShown = filling.current ? top.slice(0, landed) : top;
   // The dock's You is what the list counts as picked today (a string, so a drag that reorders the list doesn't
   // re-render the dock).
+  // Bumped on each dial release: the Live dock sends today's picks through router, matcher, You once (final-4 N6).
+  const [steered, setSteered] = useState(0);
   const pickedKey = topShown.filter((x) => !isHiringSoon(x)).map((x) => x.event_id).sort().join(",");
   const polls = useRef(0);
   useEffect(() => {
@@ -376,6 +383,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // JR-64: Tailor CV and Cover note are never disabled. On a job that isn't kept yet, the click keeps it and opens the
   // tab, which shows the loader until the application exists.
   const [keeping, setKeeping] = useState(false);
+  // Why's middle (final-4 N5/N4): the selected job's cover preview (lane mail's), which opens the writer. Not while
+  // the writer is open, and not on a phone (Why is a drawer there).
+  const coverSlot = current && !writing ? (
+    <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} onOpen={() => openTab("cover")} /></div>
+  ) : null;
   const openTab = (t: Stage) => {
     chose.current = true;
     setTab(t);
@@ -405,7 +417,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   return (
     <div className={`bench jobs${writing ? " writing" : ""}`}>
       <Panel area="a-list" title="Today" titleId="today-title"
-        note={<><Help label="Today">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</Help>{saving && <span className="t-meta ml-2" role="status" data-testid="rerank-status">Re-ranking…</span>}</>}
+        note={<><Help label="Today">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</Help>{/* A dot that takes no width, so "+ Add a job" never moves (final-4 N7); the words are for screen readers. */}
+          {saving && <span className="rerank-dot" role="status" data-testid="rerank-status" title="Re-ranking"><span className="sr-only">Re-ranking…</span></span>}</>}
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
@@ -508,7 +521,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone min-h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -519,11 +532,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
-        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor} />
+        onWeights={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor}
+        preview={coverSlot} />
 
       <JobsTour ready={!!data && !!p} />
 
-      <StillDock items={dockItems} picked={pickedKey} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <StillDock items={dockItems} picked={pickedKey} steered={steered} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );

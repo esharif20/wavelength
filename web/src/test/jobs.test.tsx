@@ -284,6 +284,28 @@ describe("Job workbench", () => {
     await waitFor(() => expect(open()).toBe(other.getAttribute("data-flip")));
   });
 
+  // final-4 N7: the job that opened by itself is still the one open after a release gives the list a new #1.
+  it("keeps the open job after a released dial re-ranks a new job to the top", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const open = () => document.querySelector("li[data-flip] button[aria-pressed='true']")?.closest("li")?.getAttribute("data-flip");
+    const first = () => document.querySelector("li[data-flip]")?.getAttribute("data-flip");
+    await waitFor(() => expect(open()).toBeTruthy());
+    const was = open();
+    expect(first()).toBe(was);
+    await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    // Pull Why's dials down one by one until the list has a new #1 (each release saves, and the api's list lands).
+    for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
+      dial.focus();
+      await u.keyboard("{Home}");
+      await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
+      if (first() !== was) break;
+    }
+    expect(first()).not.toBe(was);
+    expect(open()).toBe(was);
+  });
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
@@ -327,6 +349,21 @@ describe("Job workbench", () => {
     expect(bench).not.toHaveClass("writing");
     // Back on the view the owner had.
     expect(within(stage()).getByRole("tab", { name: "Steer" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  // final-4 N5: Why's chips are three words (the sentence in a tooltip), and its middle holds the cover slot.
+  it("Why: three-word chips, and the cover preview in the middle opens the writer", async () => {
+    await at("#/jobs");
+    const panel = await screen.findByRole("region", { name: "Why" });
+    const chips = within(await within(document.body).findByRole("list", { name: "Why this score" })).getAllByRole("listitem");
+    for (const c of chips) {
+      expect(c.querySelector("[aria-hidden]")!.textContent!.replace(/^[+−]/, "").trim().split(/\s+/).length).toBeLessThanOrEqual(3);
+      expect(c.title.length).toBeGreaterThan(0);
+    }
+    expect(panel).toBeTruthy();
+    await userEvent.setup().click(await within(panel).findByRole("button", { name: "Open the cover note" }));
+    expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
+    expect(screen.queryByRole("button", { name: "Open the cover note" })).toBeNull();
   });
 
   it("keeps a job: POSTs shortlist, the list stays, and Tailor CV opens the editor wide", async () => {
@@ -1421,8 +1458,13 @@ describe("JR-42 CV as it prints", () => {
   });
   it("falls back to the bullets when the CV does not compile", async () => {
     await at("#/profile", async () => { cvRoutes(null, "refused"); });
-    expect(await screen.findByText(/No PDF: .*did not compile/)).toBeTruthy();
+    // final-4 N8: two words in the chip, the reason in its title and for screen readers.
+    const chip = await screen.findByText("No PDF");
+    expect(chip.title).toMatch(/did not compile/);
+    expect(chip).toHaveTextContent(/No PDF: .*did not compile/);
     expect(screen.getByText(/^\d+ bullets$/)).toBeTruthy();
+    // F15: each bullet sits beside the dial it feeds, and the head counts them per dial.
+    expect(within(screen.getByRole("list", { name: "Bullets per dial" })).getAllByRole("listitem").length).toBeGreaterThan(0);
   });
   it("uses the signed-URL compile when the api has no cache route", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });

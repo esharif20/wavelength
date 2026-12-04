@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { aimOf, stretchText } from "../../lib/aim";
 import { BAND_LABEL, EligibilityBlock } from "./Eligibility";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
@@ -18,7 +18,9 @@ import { Dial } from "./Dial";
 const BASE = ["cv", "target", "base"];
 
 /** Right panel: why this job scored what it did (exactly), the dials and Stretch that set it, and keep or skip. */
-export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, onLiveStretch, stretchPending, steering, tailoring }: {
+export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights, onLive, live, onStretch, onLiveStretch, stretchPending, steering, tailoring, preview }: {
+  /** The panel's middle (final-4 N5/N4): the selected job's cover preview, mounted by the Jobs page. */
+  preview?: ReactNode;
   /** Each Stretch move, so the list re-ranks during the drag (InboxView). */
   onLiveStretch?(v: number): void;
   it: InboxItem | null; profile: Profile | null; busy: boolean;
@@ -72,7 +74,8 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
             </p>
             <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Why this score">
-              {why.slice(0, 2).map((r) => <li key={r.text} className={`pill t-label ${r.sign === "+" ? "match" : "below"}`}><span aria-hidden="true" className="mr-1">{r.sign}</span>{r.text}</li>)}
+              {/* Three-word chips; the sentence in the tooltip and for screen readers (final-4 N5). */}
+              {why.slice(0, 2).map((r) => <li key={r.text} title={r.text} className={`pill t-label ${r.sign === "+" ? "match" : "below"}`}><span aria-hidden="true"><span className="mr-1">{r.sign}</span>{r.short}</span><span className="sr-only">{r.text}</span></li>)}
             </ul>
             </div>
             {/* The band is the chip; the ad's sentences and the checks wait one click (owner: far less text). */}
@@ -118,6 +121,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               </div>
             </Fold>
             </div>
+            {preview && <div className="why-preview" data-slot="cover-preview">{preview}</div>}
             <div className="why-actions mt-auto">
               {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
