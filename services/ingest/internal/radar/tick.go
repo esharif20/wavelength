@@ -125,6 +125,11 @@ type Ticker struct {
 	Getter   sources.Getter
 	Pipeline Pipeline
 	Now      func() time.Time
+	// DLQ receives a source whose fetch or parse failed; nil turns it off.
+	DLQ func(ctx context.Context, d DeadLetter) error
+	// Raw keeps the postings of a poll that published something; nil
+	// turns it off.
+	Raw RawStore
 	// Budget stops starting new sources once spent, so a tick finishes inside
 	// the scheduler's request timeout; the rest are oldest-first next time.
 	Budget time.Duration
@@ -236,6 +241,17 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		// A held poll is the close breaker doing its job, not a failing source.
 		ok := out.err == nil || st.Outcome == "held"
 		st.Health.Record(ok, latency, out.roles, out.notModified, st.Opened, st.Closed, interval(d.src.Kind, fast), t.Now())
+		if !ok && t.DLQ != nil {
+			dl := DeadLetter{SourceID: d.src.ID, Kind: d.src.Kind, Slug: d.src.Slug, Error: out.err.Error(), Fails: st.Fails, At: polled}
+			if err := t.DLQ(context.WithoutCancel(ctx), dl); err != nil {
+				slog.Error("dead letter", "source", d.src.ID, "err", err)
+			}
+		}
+		if ok && t.Raw != nil && out.published > 0 && err == nil {
+			if _, rerr := t.Raw.PutRaw(context.WithoutCancel(ctx), d.src.ID, polled, fr.Postings); rerr != nil {
+				slog.Error("raw postings", "source", d.src.ID, "err", rerr)
+			}
+		}
 	}()
 	switch {
 	case errors.Is(err, fetch.ErrNotModified):

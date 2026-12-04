@@ -13,11 +13,13 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
 	"cloud.google.com/go/firestore"
 	"cloud.google.com/go/pubsub/v2"
+	"cloud.google.com/go/storage"
 
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/ingest/internal/discover"
@@ -70,6 +72,11 @@ type server struct {
 	runs map[string]bool // Lab run ids already started, so a redelivered lab.runs message does not replay twice
 
 	ticker *radar.Ticker
+	// raw is the GCS store of polled postings (nil when RAW_BUCKET is unset).
+	raw *store.Raw
+	// dlqSub pulls ingest.dlq for POST /dlq/replay ("" turns it off).
+	dlq    *pubsub.Client
+	dlqSub string
 	// learner probes ATS boards for companies the baselines showed (JR-39).
 	learner *discover.Learner
 	// seeker finds a company by name for a search or the owner (coverage).
@@ -350,6 +357,30 @@ func main() {
 		return err
 	}
 	s.ticker = &radar.Ticker{Store: companies, Getter: getter, Pipeline: pl, Now: time.Now, Budget: budget}
+	// Failed fetches and parses go to the dead-letter topic; POST
+	// /dlq/replay polls them again. Raw postings go to GCS for backfill.
+	if t := os.Getenv("INGEST_DLQ_TOPIC"); t != "" {
+		dp := client.Publisher(t)
+		defer dp.Stop()
+		s.ticker.DLQ = func(ctx context.Context, d radar.DeadLetter) error {
+			b, err := json.Marshal(d)
+			if err != nil {
+				return err
+			}
+			return psPublisher{dp}.Publish(ctx, b)
+		}
+		s.dlq, s.dlqSub = client, env("INGEST_DLQ_SUBSCRIPTION", t+"-pull")
+	}
+	if b := os.Getenv("RAW_BUCKET"); b != "" {
+		gcs, err := storage.NewClient(ctx)
+		if err != nil {
+			slog.Error("gcs client", "err", err)
+			os.Exit(1)
+		}
+		defer gcs.Close()
+		s.raw = &store.Raw{B: gcs.Bucket(b)}
+		s.ticker.Raw = s.raw
+	}
 	s.lease = store.TickLease{C: fs}
 	s.signals = &signals.Ticker{Store: companies, Getter: getter, Emit: emit, Now: time.Now}
 	s.learner = &discover.Learner{Store: discover.Firestore{C: fs}, Prober: discover.Prober{Get: getter}, Now: time.Now}
@@ -375,10 +406,112 @@ func main() {
 	mux.HandleFunc("POST /tick", s.tick)
 	mux.HandleFunc("POST /discover", s.discover)
 	mux.HandleFunc("POST /discover/names", s.discoverNames)
+	mux.HandleFunc("POST /dlq/replay", s.dlqReplay)
+	mux.HandleFunc("POST /backfill", s.backfill)
 	addr := ":" + env("PORT", "8003")
 	slog.Info("ingest listening", "addr", addr)
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		slog.Error("serve", "err", err)
 		os.Exit(1)
 	}
+}
+
+// dlqReplay pulls up to ?max= (default 50) dead letters from ingest.dlq and
+// polls each named source again once. A message is acked when its source
+// polled cleanly or is no longer pollable; a failing one is nacked, stays
+// on the subscription and goes back to the DLQ topic via the next tick.
+func (s *server) dlqReplay(w http.ResponseWriter, r *http.Request) {
+	if s.dlq == nil {
+		http.Error(w, "INGEST_DLQ_TOPIC not set", http.StatusNotImplemented)
+		return
+	}
+	max := 50
+	if v, err := strconv.Atoi(r.URL.Query().Get("max")); err == nil && v > 0 {
+		max = v
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+	sub := s.dlq.Subscriber(s.dlqSub)
+	sub.ReceiveSettings.MaxOutstandingMessages = 1
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	type row struct {
+		Source  string `json:"source"`
+		Outcome string `json:"outcome"`
+		Error   string `json:"error,omitempty"`
+	}
+	var out []row
+	n := 0
+	// Receive returns when ctx ends; it is cancelled after max messages or
+	// 20 s with nothing new.
+	idle := time.AfterFunc(20*time.Second, cancel)
+	err := sub.Receive(ctx, func(mctx context.Context, m *pubsub.Message) {
+		idle.Reset(20 * time.Second)
+		var d radar.DeadLetter
+		if err := json.Unmarshal(m.Data, &d); err != nil {
+			m.Ack() // not a dead letter we can act on
+			return
+		}
+		mu.Lock()
+		dup := seen[d.SourceID]
+		seen[d.SourceID] = true
+		n++
+		if n >= max {
+			cancel()
+		}
+		mu.Unlock()
+		if dup {
+			m.Ack()
+			return
+		}
+		p, err := s.ticker.Repoll(mctx, d.SourceID)
+		rw := row{Source: d.SourceID, Outcome: p.Outcome}
+		if err != nil {
+			rw.Error = err.Error()
+			m.Nack()
+		} else {
+			m.Ack()
+		}
+		mu.Lock()
+		out = append(out, rw)
+		mu.Unlock()
+	})
+	if err != nil && ctx.Err() == nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"replayed": out})
+}
+
+// backfill republishes a source's stored raw postings from ?since= (UTC
+// date, default today) through the pipeline: ?source=greenhouse:monzo.
+func (s *server) backfill(w http.ResponseWriter, r *http.Request) {
+	if s.raw == nil {
+		http.Error(w, "RAW_BUCKET not set", http.StatusNotImplemented)
+		return
+	}
+	src := r.URL.Query().Get("source")
+	since := r.URL.Query().Get("since")
+	if since == "" {
+		since = time.Now().UTC().Format("2006-01-02")
+	}
+	if src == "" {
+		http.Error(w, "source required", http.StatusBadRequest)
+		return
+	}
+	polls, err := s.raw.Since(r.Context(), src, since)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	published := 0
+	for _, ps := range polls {
+		n, err := s.ticker.Backfill(r.Context(), src, ps)
+		published += n
+		if err != nil {
+			writeJSON(w, 500, map[string]any{"error": err.Error(), "published": published})
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]int{"polls": len(polls), "published": published})
 }

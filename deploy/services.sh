@@ -95,6 +95,8 @@ deploy_service() {
       # bootstrap.sh has made the topics, since a failed publish fails the poll.
       g pubsub topics describe job.upserted >/dev/null 2>&1 && g pubsub topics describe job.closed >/dev/null 2>&1 &&
         ENV_EXTRA+="|JOB_UPSERTED_TOPIC=job.upserted|JOB_CLOSED_TOPIC=job.closed"
+      g pubsub subscriptions describe ingest.dlq-pull >/dev/null 2>&1 &&
+        ENV_EXTRA+="|INGEST_DLQ_TOPIC=ingest.dlq|INGEST_DLQ_SUBSCRIPTION=ingest.dlq-pull|RAW_BUCKET=${BUCKET}"
       # Two instances so a Lab replay is not queued behind a tick, which
       # pins one instance's CPU; a Firestore lease keeps one tick at a time.
       # Companies House filings are read only once its key is a secret.
