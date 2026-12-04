@@ -81,8 +81,9 @@ deploy_service() {
       # The same image for interactive embeds only (sandbox, profile, paste,
       # tailor). Pub/Sub's job bursts go to embedder and kept it busy
       # enough that the api's sandbox embed got 429 for 25 min.
+      # max 3 (was 1): cover axes re-measure while writing and 429ed the owner (2026-12-04).
       ENV_EXTRA="|EMBEDDED_TOPIC=events.embedded|SNAPSHOT_DIR=/snapshot"
-      deploy embedder-live --port 8001 --cpu 1 --memory 2Gi --max-instances 1 --concurrency 4 --cpu-boost \
+      deploy embedder-live --port 8001 --cpu 1 --memory 2Gi --max-instances 3 --concurrency 4 --cpu-boost \
         $(gcs_mount snapshot assets/snapshot /snapshot)
       invoker embedder-live "$(sa api)"
       invoker embedder-live "$(sa tailor)"
