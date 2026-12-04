@@ -224,7 +224,7 @@ func New() *Env {
 		Parser: &Parser{Results: map[string]tailor.Parsed{}, Default: tailor.Parsed{Bullets: CVBullets, Skills: []string{"Go", "PyTorch"},
 			Seniority: "grad", Locations: []string{"London, UK"}, VisaNeeded: new(bool)}}}
 	idx := &index.Writer{Blob: e.Blob, Now: e.Clock.Now}
-	e.Core = &core.Service{Store: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), JobConcepts: JobConcepts(), Embed: e.Embed, Now: e.Clock.Now}
+	e.Core = &core.Service{Store: e.Store, Evidence: e.Store, Blob: e.Blob, Index: idx, Concepts: Concepts(), JobConcepts: JobConcepts(), Embed: e.Embed, Now: e.Clock.Now}
 	e.Core.Tailor = e.Parser
 	e.Render = &Renderer{}
 	e.Core.Render = e.Render
