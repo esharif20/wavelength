@@ -144,9 +144,12 @@ def test_review3_a_rewrite_never_starts_a_search_under_half_the_letters(env, mon
     env.store.calls[LETTERS] = 8
     run(env, StreamLLM(NOTE), prefix="I build payment systems in Go. ")
     assert searched == []
-    # With most of the day left a rewrite may still search (and a letter always may).
+    # Cover v4: with most of the day left a rewrite still reads the cache only (a search per steer spent the call
+    # cap); a letter always may search.
     env.store.calls[LETTERS] = 1
     run(env, StreamLLM(NOTE), prefix="I build payment systems in Go. ")
+    assert searched == []
+    run(env, StreamLLM(NOTE))
     assert searched == [1]
 
 
