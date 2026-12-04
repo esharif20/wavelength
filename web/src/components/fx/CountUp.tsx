@@ -3,8 +3,13 @@
 // re-renders React.
 import { useEffect, useRef } from "react";
 import { useReducedMotionPref } from "../../lib/theme";
+import { held } from "../../lib/held";
 
-/** A number that counts from where it was to `to` over `ms`, easing out. Reduced motion: it jumps. */
+/**
+ * A number that counts from where it was to `to` over `ms`, easing out. Reduced motion, or a dial held (lib/held.ts):
+ * it jumps, since a count restarted on every move of a drag rewrote the text each frame (6x trace, 2026-12-04).
+ * Only a change in the shown digits does anything.
+ */
 export function CountUp({ to, decimals = 2, ms = 600, className, prefix = "", suffix = "" }: {
   to: number; decimals?: number; ms?: number; className?: string; prefix?: string; suffix?: string;
 }) {
@@ -12,12 +17,13 @@ export function CountUp({ to, decimals = 2, ms = 600, className, prefix = "", su
   const from = useRef<number | null>(null);
   const reduce = useReducedMotionPref();
   const fmt = (v: number) => `${prefix}${v.toFixed(decimals)}${suffix}`;
+  const shown = fmt(to);
   useEffect(() => {
     const node = el.current;
     if (!node) return;
     const start = from.current ?? 0;
     from.current = to;
-    if (reduce || start === to || typeof requestAnimationFrame !== "function") { node.textContent = fmt(to); return; }
+    if (reduce || held.now || start === to || typeof requestAnimationFrame !== "function") { node.textContent = fmt(to); return; }
     const t0 = performance.now();
     let raf = 0;
     const tick = (t: number) => {
@@ -28,7 +34,7 @@ export function CountUp({ to, decimals = 2, ms = 600, className, prefix = "", su
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [to, reduce]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, reduce]); // eslint-disable-line react-hooks/exhaustive-deps
   // The final value is the server-rendered and screen-reader text; the loop only changes what is drawn.
   return <span ref={el} className={className}>{fmt(to)}</span>;
 }

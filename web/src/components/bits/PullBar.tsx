@@ -24,14 +24,27 @@ export type PullBarProps = {
   /** The thumb moved to a new stop (no model call is ever made from here). */
   onMove?: (v: number) => void;
   onHover?: (on: boolean) => void;
+  /** "centre" (default): signed, -1 to 1, zero in the middle. "start": 0 to 1 from the left (Tailor's Me ↔ Job). */
+  origin?: "centre" | "start";
+  /** Words at the two ends of the track, shown (Tailor: "Me", "Job"). */
+  ends?: [string, string];
+  /** A short tooltip on the track. */
+  title?: string;
+  /** How the value reads to a screen reader (default "asked +0.50"). */
+  valueText?: (v: number) => string;
+  /** How the delta reads (default signed, two decimals; Tailor shows points on its 0 to 100 scale). */
+  fmt?: (v: number) => string;
 };
 
 const STOPS = [-1, -0.5, 0, 0.5, 1];
-const clamp = (v: number) => Math.max(-1, Math.min(1, v));
 const snapTo = (v: number, stops: number[]) => stops.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
 const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(2)}`;
 
-export function PullBar({ label, requested, measured = null, delta = null, deadBand = 0, hint, gap, busy, disabled, stops = STOPS, onCommit, onMove, onHover }: PullBarProps) {
+export function PullBar({ label, requested, measured = null, delta = null, deadBand = 0, hint, gap, busy, disabled, stops = STOPS, onCommit, onMove, onHover, origin = "centre", ends, title, valueText, fmt = signed }: PullBarProps) {
+  const start = origin === "start";
+  const lo = start ? 0 : -1;
+  const clampV = (v: number) => Math.max(lo, Math.min(1, v));
+  const pct = (v: number) => (start ? clampV(v) * 100 : 50 + clampV(v) * 50);
   const track = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
   const drag = useRef<{ v: number; stop: number } | null>(null);
@@ -40,7 +53,7 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
 
   // The thumb moves on every pointer move by its left inside a layout-contained track (no React render, no layout
   // outside the track); React hears only a new stop.
-  const place = (v: number) => { if (thumb.current) thumb.current.style.left = `${50 + clamp(v) * 50}%`; };
+  const place = (v: number) => { if (thumb.current) thumb.current.style.left = `${pct(v)}%`; };
   useEffect(() => place(shown));
 
   if (gap) {
@@ -55,17 +68,18 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
 
   const at = (e: PointerEvent) => {
     const r = track.current!.getBoundingClientRect();
-    return r.width ? clamp(((e.clientX - r.left) / r.width) * 2 - 1) : 0;
+    const f = r.width ? (e.clientX - r.left) / r.width : 0;
+    return clampV(start ? f : f * 2 - 1);
   };
   const still = disabled || busy;
   const within = delta !== null && Math.abs(delta) < deadBand;
-  const m = measured === null ? null : clamp(measured);
+  const m = measured === null ? null : clampV(measured);
   return (
-    <div className="pullbar" data-busy={busy ? "" : undefined} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}>
+    <div className="pullbar" data-busy={busy ? "" : undefined} data-origin={origin} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}>
       <span className="pullbar-label">{label}</span>
       <div ref={track} className="pullbar-track" role="slider" tabIndex={still ? -1 : 0} aria-label={label} aria-disabled={still || undefined}
-        aria-valuemin={-1} aria-valuemax={1} aria-valuenow={shown}
-        aria-valuetext={`asked ${signed(shown)}${m === null ? "" : `, measured ${signed(m)}`}`}
+        aria-valuemin={lo} aria-valuemax={1} aria-valuenow={shown} title={title}
+        aria-valuetext={valueText ? valueText(shown) : `asked ${signed(shown)}${m === null ? "" : `, measured ${signed(m)}`}`}
         onPointerDown={(e) => {
           if (still) return;
           e.stopPropagation();
@@ -102,13 +116,14 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
           if (e.key === "Escape" && kb !== null) { e.preventDefault(); setKb(null); }
         }}
         onBlur={() => setKb(null)}>
-        <span className="pullbar-zero" aria-hidden="true" />
-        {m !== null && <span className="pullbar-fill" aria-hidden="true" data-sign={m < 0 ? "-" : "+"}
+        {!start && <span className="pullbar-zero" aria-hidden="true" />}
+        {ends && <><span className="pullbar-end" data-at="start" aria-hidden="true">{ends[0]}</span><span className="pullbar-end" data-at="end" aria-hidden="true">{ends[1]}</span></>}
+        {m !== null && <span className="pullbar-fill" aria-hidden="true" data-sign={start ? "start" : m < 0 ? "-" : "+"}
           style={{ transform: `scaleX(${Math.abs(m)})` }} />}
         <span ref={thumb} className="pullbar-thumb" aria-hidden="true" />
       </div>
       <span className="pullbar-delta" data-dead={within ? "" : undefined}>
-        {busy ? "…" : delta === null ? "" : within ? "no change" : signed(delta)}
+        {busy ? "…" : delta === null ? "" : within ? "no change" : fmt(delta)}
       </span>
       {hint && <span className="pullbar-hint">{hint}</span>}
     </div>

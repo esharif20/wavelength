@@ -35,7 +35,11 @@ export function FitMap({ it, bullets, market }: { it: InboxItem; bullets: Bullet
           <p className="ov-text m-0">{metN} of {fits.length} met{partN > 0 ? `, ${partN} partly` : ""}</p>
         </div>
         <ol className="steps req-steps" aria-label="Requirements">
-          {ranked.map(({ f, i, st }, n) => <Req key={i} f={f} n={n} st={st} bullet={byId.get(f.bullet_id)} open={expanded.has(i)} onToggle={() => toggle(i)} />)}
+          {ranked.map(({ f, i, st }, n) => {
+            // A bullet already shown above is named by its row, not repeated (QA 1530: rows 3 and 4 read as a bug).
+            const first = ranked.findIndex((r) => r.f.bullet_id === f.bullet_id);
+            return <Req key={i} f={f} n={n} st={st} bullet={byId.get(f.bullet_id)} same={first < n && byId.has(f.bullet_id) ? first + 1 : undefined} open={expanded.has(i)} onToggle={() => toggle(i)} />;
+          })}
         </ol>
       </div>
       <Gaps it={it} market={market} />
@@ -43,7 +47,7 @@ export function FitMap({ it, bullets, market }: { it: InboxItem; bullets: Bullet
   );
 }
 
-function Req({ f, n, st, bullet, open, onToggle }: { f: RequirementFit; n: number; st: FitState; bullet?: Bullet; open: boolean; onToggle(): void }) {
+function Req({ f, n, st, bullet, same, open, onToggle }: { f: RequirementFit; n: number; st: FitState; bullet?: Bullet; same?: number; open: boolean; onToggle(): void }) {
   // More only where the text is long enough to pass two lines in the stage's measure.
   const long = f.requirement.length > 140;
   return (
@@ -51,7 +55,10 @@ function Req({ f, n, st, bullet, open, onToggle }: { f: RequirementFit; n: numbe
       <span className={`step-n is-${st}`} aria-hidden="true">{n + 1}</span>
       <span className="min-w-0">
         <span data-req-text className={`req-t block ${long && !open ? "clamp-2" : ""}`}>{f.requirement}</span>
-        <span className="req-ev block">{bullet ? <><b>{bullet.section}</b>{bullet.text}</> : <span className="text-soft">No bullet in your CV</span>}</span>
+        {/* A missing requirement's bullet is only the nearest one, and says so. */}
+        <span className="req-ev block">{!bullet ? <span className="text-soft">No bullet in your CV</span>
+          : same ? <span className="text-soft">{st === "miss" ? "Nearest: " : ""}the same bullet as row {same}</span>
+          : <><b>{st === "miss" ? "Nearest" : bullet.section}</b>{bullet.text}</>}</span>
         {long && <button type="button" className="linkbtn t-meta" aria-expanded={open} onClick={onToggle}>{open ? "Less" : "More"}</button>}
       </span>
       <span className={`pill ${PILL_CLS[st]}`} title={`Best bullet's fit: ${f.score.toFixed(2)}`}>{FIT_STATE_LABEL[st]}<span className="sr-only">, fit {f.score.toFixed(2)}</span></span>
@@ -67,8 +74,8 @@ function Gaps({ it, market }: { it: InboxItem; market: Market | null }) {
   const info = new Map((market?.skills ?? []).map((m) => [m.skill, m]));
   return (
     <div className="fit-gaps">
-      <section aria-labelledby="gap-req" className="paper">
-        <h3 id="gap-req" className="t-label m-0">Not covered by your CV</h3>
+      <section aria-labelledby="gap-req" className="gap-sec">
+        <h3 id="gap-req" className="ov-eyebrow m-0">Not covered by your CV</h3>
         {missing.length === 0 ? <p className="t-meta m-0 mt-2">Every requirement has a bullet that meets it at least partly.</p> : (
           <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
             {missing.map((f, i) => (
@@ -80,8 +87,8 @@ function Gaps({ it, market }: { it: InboxItem; market: Market | null }) {
           </ul>
         )}
       </section>
-      <section aria-labelledby="gap-skills" className="paper">
-        <h3 id="gap-skills" className="t-label m-0">Skills in this job</h3>
+      <section aria-labelledby="gap-skills" className="gap-sec">
+        <h3 id="gap-skills" className="ov-eyebrow m-0">Skills in this job</h3>
         {skills.length === 0 ? <p className="t-meta m-0 mt-2">No skills recognised in this posting.</p> : (
           <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Skills in this job">
             {skills.map((sk) => {
@@ -96,7 +103,7 @@ function Gaps({ it, market }: { it: InboxItem; market: Market | null }) {
             })}
           </ul>
         )}
-        <p className="t-meta m-0 mt-2">Ticked skills are covered by a CV bullet. The number is how many companies in your feed ask for it.</p>
+        <p className="t-meta m-0 mt-2">Ticked: covered by your CV. Number: companies asking for it.</p>
       </section>
     </div>
   );

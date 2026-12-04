@@ -256,11 +256,22 @@ def _chunks(items: list, n: int) -> list[list]:
     return [items[i:i + n] for i in range(0, len(items), n)]
 
 
-def _ladder(llm: LLM, job: dict, reqs: list[str], job_text: str, chosen) -> dict[str, list[dict]]:
+def _ladder(llm: LLM, job: dict, reqs: list[str], job_text: str, chosen, on_part=None) -> dict[str, list[dict]]:
     out = {}
     for part in _chunks(list(chosen), LADDER_CHUNK):
         out.update(_ladder_call(llm, job, reqs, job_text, part))
+        if on_part:
+            on_part(list(out))
     return out
+
+
+def _progress(d: Deps, uid: str, event_id: str, fields: dict) -> None:
+    """Tailor v2: where a pending tailoring is, for the editor's live rows (no blind wait). Best effort: a failed
+    write only costs the live view, never the tailoring."""
+    try:
+        d.store.merge_tailoring(uid, doc_id(uid, event_id), fields)
+    except Exception as e:
+        log.warning("tailoring progress %s: %s", doc_id(uid, event_id), type(e).__name__)
 
 
 def _ladder_call(llm: LLM, job: dict, reqs: list[str], job_text: str, chosen) -> dict[str, list[dict]]:
@@ -373,7 +384,15 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     m0 = d.latex.measure(texedit.wrap_original(tex, spans, ids), ids)
     budget = {i: int((m0.get("lines") or {}).get(i, 0)) for i in ids}
 
-    ladders = _ladder(d.llm, job, reqs, job_text, chosen)
+    # The rows the editor shows at once (the bullets as written), then each batch as it is written.
+    total = len(ids)
+    _progress(d, uid, event_id, {
+        "bullets": [{"bullet_id": b["id"], "original": b["text"], "ladder": [], "lines_budget": budget[b["id"]]}
+                    for b, _ in chosen],
+        "requirements": reqs, "progress": {"stage": "writing", "done": 0, "total": total, "written": []}})
+    ladders = _ladder(d.llm, job, reqs, job_text, chosen, on_part=lambda got: _progress(d, uid, event_id, {
+        "progress": {"stage": "writing", "done": len(got), "total": total, "written": got}}))
+    _progress(d, uid, event_id, {"progress": {"stage": "checking", "done": total, "total": total, "written": ids}})
     # versions[id][k][j]: step k+1, candidate j. Keys for the batched checks are "id:k:j".
     versions: dict[str, list[list[Version]]] = {}
     for b, addr in chosen:
@@ -435,6 +454,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                          and lines.get(i, budget[i] + 1) > budget[i]]
         return over
 
+    _progress(d, uid, event_id, {"progress": {"stage": "measuring", "done": total, "total": total, "written": ids}})
     over = over_budget(set(every_ok()))
     if over:
         # One try at shortening: aim for the length that fits the budget, with 5% slack.
@@ -466,6 +486,11 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
         qs = [qv[a] for a in addresses] if reqs and addresses else qv
         return round(max(_cos(tv[text], q) for q in qs), 4)
 
+    def cover(text) -> list[float]:
+        """Tailor v2: this text's cosine to each requirement, for the match ring and the requirement meters (the
+        client takes, per requirement, the best of the CV's bullets with the chosen versions in place)."""
+        return [round(_cos(tv[text], q), 3) for q in qv] if reqs else []
+
     def draws_on(text) -> dict:
         """The CV bullet a version is closest to (JR-68b); bullet_id is None when none is close
         enough, which the editor shows as a soft warning beside the claim check."""
@@ -484,7 +509,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     for b, addr in chosen:
         i = b["id"]
         ladder = [{"text": original[i], "why": "your original", "adds_facts": False,
-                   "addresses": addr, "fit": fit(original[i], addr),
+                   "addresses": addr, "fit": fit(original[i], addr), "cover": cover(original[i]),
                    "guard": {"ok": True, "new_tokens": [], "claim_ok": True, "reasons": []}}]
         for row in versions[i]:
             # Only candidates that passed every check, best requirement fit first; the rung
@@ -496,7 +521,7 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                 if v.ok and v.text not in seen:
                     seen.add(v.text)
                     alts.append({"text": v.text, "why": v.why, "adds_facts": v.adds_facts,
-                                 "addresses": v.addresses, "fit": fit(v.text, v.addresses),
+                                 "addresses": v.addresses, "fit": fit(v.text, v.addresses), "cover": cover(v.text),
                                  "draws_on": draws_on(v.text), "guard": guard(v)})
             alts.sort(key=lambda a: -a["fit"])
             if alts:
@@ -509,7 +534,8 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
                          Version(text=original[i], why="", adds_facts=False, addresses=addr, claim_ok=True))
                 ladder.append({"text": original[i], "why": "kept your original",
                                "adds_facts": v.adds_facts, "addresses": addr,
-                               "fit": fit(original[i], addr), "guard": guard(v), "alternatives": []})
+                               "fit": fit(original[i], addr), "cover": cover(original[i]), "guard": guard(v),
+                               "alternatives": []})
         out.append({"bullet_id": i, "original": original[i], "ladder": ladder,
                     "lines_budget": budget[i]})
     every = [v for i in ids for row in versions[i] for v in row]
@@ -517,7 +543,10 @@ def build(d: Deps, uid: str, event_id: str, tex: str, profile: dict, job: dict) 
     checks = {"written": len(every), "passed": sum(v.ok for v in every),
               "claim_checked": sum(v.claim_ok or "claim_check" in v.reasons for v in every),
               "claim_passed": sum(v.claim_ok for v in every)}
-    return {"requirements": reqs, "job_flags": flags, "bullets": out, "checks": checks}
+    # Tailor v2: each requirement's best cosine over the whole CV as written, the match ring's "before" (bullets
+    # outside the ladder still cover requirements).
+    base = [round(max(_cos(q, v) for v in bv), 3) for q in qv] if reqs and bv else []
+    return {"requirements": reqs, "job_flags": flags, "bullets": out, "checks": checks, "coverage_base": base}
 
 
 def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:

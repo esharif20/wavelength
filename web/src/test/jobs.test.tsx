@@ -402,7 +402,7 @@ describe("Job workbench", () => {
     expect(await within(panel).findAllByTestId("match-label")).toHaveLength(1);
     const facts = within(panel).getByLabelText("About this job");
     for (const k of ["Pay", "Posted", "Match"]) expect(within(facts).getByText(k)).toBeInTheDocument();
-    expect(within(panel).getByText("Cover note · click to edit")).toBeInTheDocument();
+    expect(within(panel).getByText("A cover letter written from this job and your CV; steer it live.")).toBeInTheDocument();
     await userEvent.setup().click(await within(panel).findByRole("button", { name: "Open the cover note" }));
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
     expect(screen.queryByRole("button", { name: "Open the cover note" })).toBeNull();
@@ -422,9 +422,9 @@ describe("Job workbench", () => {
     await u.click(await within(stage()).findByRole("button", { name: "Tailor CV" }));
     expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true");
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
-    expect(await within(stage()).findByText("Writing tailored bullets for this job")).toBeInTheDocument();
-    // The ladder dial is held with a ready ring until the tailoring lands.
-    expect(within(stage()).getByRole("slider", { name: "Me ↔ Job" })).toHaveAttribute("aria-busy", "true");
+    expect(await within(stage()).findByText("Choosing which bullets to rewrite")).toBeInTheDocument();
+    // Tailor v2: no blind wait on a held dial; the stage says what it is doing and rows fill in as they are written.
+    expect(within(stage()).queryByRole("slider", { name: "Me ↔ Job" })).toBeNull();
   });
 
   it("JR-64: Tailor CV on an unkept job keeps it, shows the loader, then tailors; Cover note does the same", async () => {
@@ -605,82 +605,66 @@ describe("Tailor editor", () => {
   const bi = t.bullets.findIndex((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok));
   const bad = t.bullets[bi].ladder.findIndex((l) => !l.guard.ok || !l.guard.claim_ok);
 
-  it("cycles a step's checked alternatives with the arrow keys, locally, and renders the one shown (JR-68c)", async () => {
-    const b0 = t.bullets[0];
-    const k = b0.ladder.findIndex((l, i) => i > 0 && l.guard.ok && l.guard.claim_ok);
-    const alt = (text: string, fit: number) => ({ ...b0.ladder[k], text, fit });
-    const alts = [{ ...alt(b0.ladder[k].text, 0.9), draws_on: { bullet_id: b0.bullet_id, score: 0.91 } },
-      { ...alt("Fictional second wording", 0.8), draws_on: { bullet_id: null, score: 0.41 } }, alt("Fictional third wording", 0.7)];
-    await at(`#/tailor/${id}`, async (s) => {
-      const get = s.tailoring.bind(s);
-      s.tailoring = async (x) => {
-        const r = await get(x);
-        return x !== id ? r : { ...r, bullets: r.bullets.map((b, i) => (i ? b : { ...b, ladder: b.ladder.map((l, j) => (j === k ? { ...alts[0], alternatives: alts } : l)) })) };
-      };
-    });
-    const u = userEvent.setup();
-    const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
-    const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
-    dial.focus();
-    for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
-    // Only tailoring calls count: background work (activity polls, the company research a dwell starts) may land meanwhile.
-    const tailorCalls = () => log.filter((c) => c.path.includes("/tailor")).length;
-    const before = tailorCalls();
-    // JR-68b: the version names the CV bullet it draws on; one that draws on none gets a soft warning.
-    expect(within(stage).getByText("Draws on").nextElementSibling).toHaveTextContent(`${b0.original} (0.91)`);
-    const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
-    versions.focus();
-    await u.keyboard("{ArrowDown}");
-    expect(within(stage).getByText("version 2 of 3")).toBeInTheDocument();
-    expect(within(stage).getByText(/no CV bullet behind it/)).toBeInTheDocument();
-    expect(within(stage).getByText("Fit").nextElementSibling).toHaveTextContent(/to 0\.80/);
-    expect(tailorCalls()).toBe(before);
-    await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
-    await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
-    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: k }, alts: { [b0.bullet_id]: 1 } }));
-  });
-
-  it("walks a bullet along the ladder with no network, blocks guard failures, and renders the accepted steps", async () => {
+  it("Tailor v2: every bullet is a row; Me ↔ Job moves them with no network; a refusal is a ghost row; accepted steps render and persist", async () => {
+    localStorage.clear();
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     expect(await within(stage).findByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true");
-    await u.click(await within(stage).findByRole("button", { name: new RegExp(`Bullet ${bi + 1}$`) }));
-    const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
-    expect(dial).toHaveAttribute("aria-valuetext", "Step 1 of 5, closest to you");
-    // The centre renders the compiled CV by itself once the ladder is ready; the dial then adds no calls.
+    const rows = await within(stage).findByRole("list", { name: "Your bullets" });
+    expect(rows.querySelectorAll(":scope > li")).toHaveLength(t.bullets.length);
+    expect(within(stage).getByLabelText(/^Match \d+ to \d+ out of 100$/)).toBeInTheDocument();
+    // The centre renders the compiled CV by itself once the ladder is ready; steering then adds no calls.
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
-    const before = log.length;
-    dial.focus();
+    // Only tailoring calls count: background work (activity polls, the company research a dwell starts) may land meanwhile.
+    const tailorCalls = () => log.filter((c) => c.path.includes("/tailor")).length;
+    const before = tailorCalls();
+    const all = within(stage).getByRole("slider", { name: "Me ↔ Job" });
+    all.focus();
     for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
-    expect(log.length).toBe(before);
-    // e2e-live #8: a refused rung is not shown as "your original": the nearest rung that passed is, with why.
-    const lad = t.bullets[bi].ladder;
-    let fb = bad - 1;
-    while (fb > 0 && !(lad[fb].guard.ok && lad[fb].guard.claim_ok)) fb--;
-    expect(within(stage).getByText(new RegExp(`^Step ${bad + 1} refused: it adds`))).toHaveTextContent(fb === 0 ? /Showing your original\.$/ : new RegExp(`Showing step ${fb + 1}\.$`));
-    expect(within(stage).queryByText("kept your original")).toBeNull();
-    expect(within(stage).getByText(/^Addresses \d+ of \d+:$/)).toBeInTheDocument();
-    if (fb > 0) expect(within(stage).getByRole("button", { name: `Accept step ${fb + 1}` })).toBeEnabled();
-    expect(within(stage).queryByRole("button", { name: `Accept step ${bad + 1}` })).toBeNull();
-    // Back to a clean step: accept it, and the .tex marks the changed line.
-    dial.focus();
-    await u.keyboard("{Home}");
+    expect(tailorCalls()).toBe(before);
+    // The refused step is never a silent snap-back: a ghost line under its row says why and what shows instead.
+    const row = rows.querySelectorAll<HTMLElement>(":scope > li")[bi]!;
+    expect(within(row).getByText(new RegExp(`^Step ${bad + 1} not used: it adds`))).toBeInTheDocument();
+    // Accept one row's shown step; it renders, and the choice survives closing the editor.
     const ok = t.bullets[bi].ladder.findIndex((l) => l.guard.ok && l.guard.claim_ok && l.text !== t.bullets[bi].original);
+    const mine = within(row).getByRole("slider", { name: `Bullet ${bi + 1}` });
+    mine.focus();
+    await u.keyboard("{Home}");
     for (let i = 0; i < ok; i++) await u.keyboard("{ArrowRight}");
-    await u.click(within(stage).getByRole("button", { name: `Accept step ${ok + 1}` }));
-    expect(within(stage).getByText(/^1\/\d+ decided$/)).toBeInTheDocument();
-    await u.click(within(stage).getByRole("button", { name: "Show .tex" }));
-    const src = within(stage).getByLabelText("CV source with changes");
-    expect(src.querySelectorAll(".texline.is-changed").length).toBeGreaterThan(0);
+    await u.keyboard("{Enter}");
+    await u.click(within(row).getByRole("button", { name: `Accept bullet ${bi + 1}` }));
+    expect(within(row).getByText(`Accepted, step ${ok + 1}`)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice).toEqual({ [t.bullets[bi].bullet_id]: ok });
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [t.bullets[bi].bullet_id]: ok } }));
     expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
     expect(within(stage).getByRole("link", { name: "Download .tex" })).toHaveAttribute("download", "cv-tailored.tex");
+    // A requirement meter lights the rows that speak to it.
+    const meters = within(stage).getByRole("complementary", { name: "What the job asks for" });
+    const meter = meters.querySelector<HTMLButtonElement>(".tv2-meter")!;
+    await u.click(meter);
+    expect(meter).toHaveAttribute("aria-pressed", "true");
     await u.click(within(stage).getByRole("button", { name: "Mark applied" }));
     await waitFor(() => expect(sent("POST", `/applications/${id}`).at(-1)?.body).toEqual({ state: "applied" }));
     expect(await within(stage).findByText("Applied")).toBeInTheDocument();
+    expect(log.filter((c) => c.path.includes("/tailor") && c.m !== "GET" && !c.path.endsWith("/render"))).toHaveLength(0);
+  });
+
+  it("Tailor v2: while the ladder is written the rows show at once and fill as each batch lands", async () => {
+    await at(`#/tailor/${id}`, async (s) => {
+      const get = s.tailoring.bind(s);
+      s.tailoring = async (x) => {
+        const r = await get(x);
+        return x !== id ? r : { ...r, status: "pending", progress: { stage: "writing", done: 1, total: r.bullets.length, written: [r.bullets[0]!.bullet_id] },
+          bullets: r.bullets.map((b) => ({ ...b, ladder: [] })) };
+      };
+    });
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    expect(await within(stage).findByText(`Writing ${t.bullets.length} bullets · 1 written`)).toBeInTheDocument();
+    const rows = within(stage).getByRole("list", { name: "Your bullets" });
+    expect(rows.querySelectorAll(":scope > li")).toHaveLength(t.bullets.length);
+    expect(within(rows).getAllByText("written · checking next")).toHaveLength(1);
   });
 
   it("draws a render on the stage in place from its bytes (live editor lane)", async () => {
@@ -1757,21 +1741,6 @@ describe("JR-50 phone path", () => {
   });
 });
 
-describe("JR-47 requirement spider", () => {
-  it("opens beside the preview with one spoke per requirement and resets without a request", async () => {
-    const [id] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready")!;
-    await at(`#/tailor/${id}`);
-    const u = userEvent.setup();
-    const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Lean all bullets" }));
-    const pane = within(stage).getByRole("region", { name: "Requirement dials" });
-    expect(within(pane).getAllByRole("slider").length).toBeGreaterThan(0);
-    const before = log.length;
-    await u.click(within(pane).getByRole("button", { name: "Reset dials" }));
-    expect(log.length).toBe(before);
-  });
-});
-
 describe("JR-49 own spokes", () => {
   it("adds a spoke from a phrase on the Dials radar and removes it", async () => {
     await at("#/jobs");
@@ -1862,6 +1831,8 @@ describe("Eligibility (JR-60)", () => {
     // Facts unanswered: the Backend job's years check is "not checked" and says so with the ad's words.
     const card = (await screen.findAllByText("Backend Engineer (Go)"))[0];
     await userEvent.setup().click(card);
+    // The fold's body mounts when opened (Expand).
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Can you apply/ }));
     const block = await screen.findByTestId("eligibility");
     expect(block).toHaveTextContent("Not checked");
     expect(block).toHaveTextContent("At least 3 years of experience building backend services.");

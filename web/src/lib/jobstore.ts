@@ -520,11 +520,20 @@ export function createSampleStore(): JobsApi {
       const reqs = jobs.find((j) => j.event_id === id)?.event.requirements ?? [];
       const words = (x: string) => new Set(x.toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) ?? []);
       const out = clone(t);
+      // Tailor v2: a cosine stand-in per requirement from the share of its words a line uses (0.55 for none, about
+      // 0.9 for all), for the match ring and the requirement meters.
+      const near = (text: string) => { const w = words(text); return reqs.map((r) => { const rw = [...words(r)]; const hit = rw.filter((x) => w.has(x)).length;
+        return Math.round((0.55 + 0.35 * (rw.length ? hit / rw.length : 0)) * 1000) / 1000; }); };
       for (const b of out.bullets) for (const step of b.ladder) {
+        step.cover ??= near(step.text);
+        for (const a of step.alternatives ?? []) a.cover ??= near(a.text);
         if (step.addresses) continue;
         const w = words(step.text);
         step.addresses = reqs.flatMap((r, i) => ([...words(r)].some((x) => w.has(x)) ? [i] : []));
       }
+      out.requirements ??= reqs;
+      const all = (profile?.bullets ?? []).map((b) => near(b.text));
+      out.coverage_base ??= reqs.map((_, r) => Math.max(0.55, ...all.map((c) => c[r] ?? 0), ...out.bullets.map((b) => b.ladder[0]?.cover?.[r] ?? 0)));
       return delay(out);
     },
     async render(id, choices) {

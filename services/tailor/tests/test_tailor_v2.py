@@ -1,0 +1,83 @@
+"""Tailor v2: the editor sees the CV move toward the job. While the ladder is written the doc carries the rows (the
+bullets as written) and an honest stage; a ready tailoring carries each version's cosine to every requirement and
+the whole CV's coverage before, for the match ring and the requirement meters. No extra model call for any of it."""
+import tailoring
+from tests.test_tailoring import DID, EID, UID, env  # noqa: F401  (fixture)
+
+
+def test_pending_rows_and_stages_then_cover_on_every_version(env):
+    seen = []
+    merge = env.store.merge_tailoring
+
+    def spy(uid, did, fields):
+        if "progress" in fields:
+            seen.append((fields["progress"]["stage"], fields["progress"]["done"], fields["progress"]["total"],
+                         [b["bullet_id"] for b in fields.get("bullets", [])]))
+        return merge(uid, did, fields)
+    env.store.merge_tailoring = spy
+    calls = len(env.fake.calls)
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    stages = [s[0] for s in seen]
+    # Rows first (the bullets as written, before any model call), then each batch written, checking, measuring.
+    assert stages[0] == "writing" and seen[0][1] == 0 and seen[0][3]
+    assert stages[-2:] == ["checking", "measuring"]
+    assert any(s == "writing" and done == total and done > 0 for s, done, total, _ in seen)
+    t = env.store.get_tailoring(DID)
+    assert "progress" not in t  # gone once ready
+    n = len(t["requirements"])
+    assert n and len(t["coverage_base"]) == n
+    for b in t["bullets"]:
+        for rung in b["ladder"]:
+            assert len(rung["cover"]) == n and all(-1 <= c <= 1 for c in rung["cover"])
+            for a in rung.get("alternatives") or []:
+                assert len(a["cover"]) == n
+    # The whole CV covers each requirement at least as well as any one tailored bullet as written.
+    for b in t["bullets"]:
+        assert all(base >= c - 1e-3 for base, c in zip(t["coverage_base"], b["ladder"][0]["cover"]))
+    assert len(env.fake.calls) > calls  # the ladder ran; progress itself makes no model call
+
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import app as appmod  # noqa: E402
+from tests.test_fast import FastLLM, with_fast  # noqa: E402
+
+
+def _client(env):
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    return TestClient(appmod.app)
+
+
+def test_live_steer_is_off_by_default_and_calls_nothing(env, monkeypatch):
+    monkeypatch.delenv("TAILOR_FAST", raising=False)
+    tailoring.handle(env, UID, EID, 1)
+    f = FastLLM(["Wrote Go services."])
+    with_fast(env, f)
+    bid = env.store.get_tailoring(DID)["bullets"][0]["bullet_id"]
+    try:
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": bid, "requirement": 0})
+    finally:
+        appmod.app.dependency_overrides.clear()
+    assert r.status_code == 404 and r.json()["code"] == "off"
+    assert f.prompts == []
+
+
+def test_live_steer_on_goes_fast_redacted_then_guard_and_a_gemini_claim_check(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    t = env.store.get_tailoring(DID)
+    b = t["bullets"][0]
+    f = FastLLM([b["original"].rstrip(".") + "."])
+    with_fast(env, f)
+    gemini_before = len(env.fake.calls)
+    try:
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 0})
+    finally:
+        appmod.app.dependency_overrides.clear()
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["provider"] == "cerebras" and len(f.prompts) == 1
+    assert "jake" not in f.prompts[0].lower()  # the CV header's name is redacted before it leaves
+    assert len(env.fake.calls) == gemini_before + 1  # the claim check, on Gemini; the fast model never marks its own work
+    assert set(got["guard"]) >= {"ok", "claim_ok", "reasons"}
+    assert env.store.get_tailoring(DID) == t  # nothing stored
