@@ -189,7 +189,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         <section className="tv3-sheet" aria-label="Your CV, as it reads now">
           {paper.map((sec, si) => (
             <div key={sec.name} className="tv3-sec" style={{ display: "contents" }}>
-              <h3 className="tv3-cell tv3-h" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
+              <h3 className="tv3-cell tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
               <span className="tv3-gut" aria-hidden="true" />
               {sec.items.map((p, k) => {
                 const hit = byId.get(p.id);
@@ -287,7 +287,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         {render.out?.pdf_url
           ? <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />Download PDF</a>
           : <button type="button" className="btn t-tab" onClick={() => void doRender()} disabled={render.busy}>{render.busy ? "Making the PDF…" : "Export PDF"}</button>}
-        {applied.done ? <span className="pill match t-label">Applied</span>
+        {applied.done ? <span className="pill match t-eyebrow">Applied</span>
           : <button type="button" className="btn primary t-tab" onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
       </footer>
       {fold.tex && (
@@ -334,7 +334,7 @@ function Pending({ t, root, paper }: { t: Tailoring | null; root: React.RefObjec
           <section className="tv3-sheet" aria-label="Your CV, as it reads now">
             {paper.map((sec, si) => (
               <div key={sec.name} style={{ display: "contents" }}>
-                <h3 className="tv3-cell tv3-h" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
+                <h3 className="tv3-cell tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
                 <span className="tv3-gut" aria-hidden="true" />
                 {sec.items.map((b, k) => {
                   const i = idx.get(b.id);

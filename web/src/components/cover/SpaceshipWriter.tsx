@@ -518,7 +518,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             ) : <p className="t-body m-0">{error}</p>}
             {limited && lastDraft?.trim() && (
               <div className="sp-limit-draft">
-                <span className="t-label">Last draft</span>
+                <span className="t-eyebrow">Last draft</span>
                 <p className="t-meta m-0">{lastDraft.trim()}</p>
                 <button type="button" className="btn ghost t-tab self-start" onClick={() => void navigator.clipboard?.writeText(lastDraft.trim())}>Copy it</button>
               </div>

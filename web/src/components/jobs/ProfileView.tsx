@@ -178,7 +178,7 @@ function UploadBox({ has, onStage }: { has: boolean; onStage?(s: UploadStage | n
   };
   return (
     <div className="flex flex-col gap-2">
-      {!has && <span className="t-label">Upload your CV</span>}
+      {!has && <span className="t-eyebrow">Upload your CV</span>}
       <label className={`dropzone ${over ? "is-over" : ""}`}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); void send(e.dataTransfer.files[0]); }}>
@@ -231,7 +231,7 @@ function NotifyMe() {
   const ios = isIos();
   return (
     <div className="flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
-      <span className="t-label">Notify me</span>
+      <span className="t-eyebrow">Notify me</span>
       {!push.supported() ? (
         <p className="t-meta m-0">{ios && !isStandalone() ? "On iPhone, add Wavelength to your Home Screen first (Share, then Add to Home Screen), then open it from there. Needs iOS 16.4 or later." : "This browser can't show push notifications."}</p>
       ) : (
@@ -322,7 +322,7 @@ function WatchCompany() {
   };
   return (
     <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <span className="flex items-center"><label htmlFor="watch-co" className="t-label">Watch a company</label>
+      <span className="flex items-center"><label htmlFor="watch-co" className="t-eyebrow">Watch a company</label>
         <Help label="Watch a company">We look for its public jobs board on Greenhouse, Lever, Ashby or Workable, check it is theirs, and add it as a source.</Help></span>
       <div className="flex gap-2">
         <input id="watch-co" className="field t-body min-w-0 flex-1" value={name} maxLength={80} placeholder="e.g. Brindlewood" onChange={(e) => setName(e.target.value)} />
@@ -345,7 +345,7 @@ function DeleteData() {
   };
   return (
     <div className="mt-auto flex flex-col gap-2 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
-      <span className="t-label">Your data</span>
+      <span className="t-eyebrow">Your data</span>
       {!ask ? (
         <button type="button" className="btn danger t-tab self-start" onClick={() => setAsk(true)}>Delete my data</button>
       ) : (
@@ -442,7 +442,7 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
         {tab !== "edit" && <p className="t-meta m-0" role="status">
           {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}`
             : pdf.state === "paper" && showPdf ? (pdf.fresh ? (pages ? `${pages} page${pages === 1 ? "" : "s"}` : "") : "Updating…") : ""}
-          {pdf.state === "error" && (sample ? <span className="pill below t-label">Sample: no PDF</span> : (
+          {pdf.state === "error" && (sample ? <span className="pill below t-eyebrow">Sample: no PDF</span> : (
             // A dropped request said "No PDF: Failed to fetch" (final-live P1): plain words, one chip, the one action that helps.
             <span className="inline-flex min-w-0 items-center gap-2">
               {/* Two words in the chip, the reason in its title (final-4 N8: the sentence was clipped mid-word). */}
@@ -590,7 +590,7 @@ function Skills({ skills }: { skills: string[] }) {
   const shown = all ? skills : skills.slice(0, FIRST);
   return (
     <div>
-      <span className="t-label">Skills</span>
+      <span className="t-eyebrow">Skills</span>
       <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Skills">
         {shown.map((s) => <li key={s} className="pill below t-data">{s}</li>)}
         {skills.length > FIRST && <li><button type="button" className="linkbtn t-meta h-[22px]" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Fewer" : `+${skills.length - FIRST} more`}</button></li>}

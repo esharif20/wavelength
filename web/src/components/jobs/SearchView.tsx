@@ -50,7 +50,7 @@ function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: Sea
   return (
     <div className="flex flex-col gap-2" data-testid="reading">
       {chips.length > 0 && <div role="group" aria-label="Read as" className="flex flex-wrap items-center gap-1">
-        <span className="t-label mr-1">Read as</span>
+        <span className="t-eyebrow mr-1">Read as</span>
         {chips.map((c) => (
           <span key={c.kind} className={`chip t-tab ${c.applied ? "" : "line-through text-soft"}`}>
             {CHIP_LABEL[c.kind] && <span className="text-soft">{CHIP_LABEL[c.kind]} </span>}{c.value}
@@ -297,7 +297,7 @@ export function SearchView() {
             {res.state === "error" ? <SearchError message={res.message} onRetry={() => void run()} />
               : <>
                 {fresh && <p role="status" className="swap-in t-body m-0 mb-2 border bg-panel px-3 py-2" style={{ borderColor: "var(--match)" }} data-testid="new-since">
-                  <span className="pill match t-label mr-2">New</span>{fresh.ids.size} new since {clock(fresh.since)}, marked below.
+                  <span className="pill match t-eyebrow mr-2">New</span>{fresh.ids.size} new since {clock(fresh.since)}, marked below.
                 </p>}
                 {res.state === "loading" && !res.refreshing && <SearchProgress days={Number(days)} asked={text.trim()} />}
                 {res.state === "loading" && !res.data && <SkeletonRows />}
@@ -478,7 +478,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
   return (
     <section aria-labelledby="sweep-title" className="border-t" style={{ borderColor: "var(--line-soft)" }}>
       <div className="flex items-center gap-2 px-4 pb-1 pt-3">
-        <h3 id="sweep-title" className="t-label m-0 text-ink-strong">Sweep</h3>
+        <h3 id="sweep-title" className="t-eyebrow m-0 text-ink-strong">Sweep</h3>
         {Number.isFinite(next) && <span className="t-meta" aria-label="Next check">{next - now <= 0 ? "next check due" : <>next in <span className="t-num">{countdown(next - now)}</span></>}</span>}
         {!sample && (
           <button type="button" className="btn ghost t-tab ml-auto" onClick={() => void doCheck()} disabled={check.state === "busy" || cooling}>

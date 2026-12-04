@@ -169,10 +169,14 @@ a { color: inherit; text-underline-offset: 3px; }
 .t-object.caps { text-transform: uppercase; }
 /* Item titles (paper names) inside panels: a step below panel objects, at every width. */
 .t-object.t-item { font-size: var(--fs-item); line-height: var(--lh-item); }
-.t-panel { font: 700 var(--fs-panel)/var(--lh-panel) var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-strong); margin: 0; }
-.t-tab { font: 600 var(--fs-tab)/var(--lh-tab) var(--font-cond); font-stretch: 85%; letter-spacing: .05em; text-transform: uppercase; }
-.t-label { font: 600 var(--fs-label)/var(--lh-label) var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; }
-.t-callout { font: 700 var(--fs-label)/var(--lh-label) var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-strong); }
+.t-panel { font: 700 var(--fs-panel)/var(--lh-panel) var(--font-cond); font-stretch: 85%; letter-spacing: .02em; color: var(--ink-strong); margin: 0; }
+.t-tab { font: 600 var(--fs-tab)/var(--lh-tab) var(--font-cond); font-stretch: 85%; letter-spacing: .02em; }
+/* Type roles (type-pass): title (.t-object, .t-panel), eyebrow, label, body, meta, data. Uppercase is the eyebrow only
+   and only up to three words; a label, button or panel title is sentence case, so long text never shouts or wraps
+   in tracked caps. Short chip/spoke labels come from lib/shortlabel.ts, never from cutting text. */
+.t-eyebrow { font: 600 var(--fs-label)/var(--lh-label) var(--font-cond); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; }
+.t-label { font: 600 var(--fs-label)/var(--lh-label) var(--font-cond); font-stretch: 85%; letter-spacing: .02em; }
+.t-callout { font: 700 var(--fs-label)/var(--lh-label) var(--font-cond); font-stretch: 85%; letter-spacing: .02em; color: var(--ink-strong); }
 .t-lede { font: 400 var(--fs-lede)/var(--lh-lede) var(--font-text); }
 .t-body { font: 400 var(--fs-body)/var(--lh-body) var(--font-text); }
 .t-meta { font: 400 var(--fs-meta)/var(--lh-meta) var(--font-text); color: var(--ink-soft); }
@@ -1522,7 +1526,7 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start; }
 .tv3-sheet { display: grid; grid-template-columns: minmax(0, 960px) minmax(320px, 420px); column-gap: var(--s5); row-gap: 0; align-items: stretch; }
 .tv3-cell { margin: 0; background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-.tv3-h { padding: var(--s4) var(--s6) var(--s1); font: 700 13px/1.5 var(--font-data); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-strong); }
+.tv3-h { padding: var(--s4) var(--s6) var(--s1); color: var(--ink-strong); }
 .tv3-h[data-first] { border-top: 1px solid var(--line); padding-top: var(--s6); }
 .tv3-b { position: relative; padding: 6px var(--s6) 6px calc(var(--s6) + 16px); font: 400 13.5px/1.6 var(--font-body, inherit); color: var(--ink);
   transition: background var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }

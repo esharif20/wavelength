@@ -73,7 +73,7 @@ export function TourCard() {
   return (
     <a href={href("steer") } onClick={() => setTimeout(() => document.getElementById("tour")?.focus(), 0)}
       className="tourcard hide-phone">
-      <span className="t-label">Tour</span>{" "}
+      <span className="t-eyebrow">Tour</span>{" "}
       <span className="flex gap-[2px]" aria-hidden="true">
         {TOUR.map((s) => <span key={s.id} className="h-[6px] w-[22px]" style={{ background: done.includes(s.id) ? "var(--match)" : "var(--line-mid)" }} />)}
       </span>

@@ -73,7 +73,7 @@ export function SampleLine() {
   if (!sample) return null;
   return (
     <p className="t-meta m-0 border-b px-4 py-2" style={{ borderColor: "var(--line-soft)" }}>
-      <span className="pill warn t-label mr-2">Sample</span>A made-up CV and sample jobs. Your own CV needs an owner account.
+      <span className="pill warn t-eyebrow mr-2">Sample</span>A made-up CV and sample jobs. Your own CV needs an owner account.
     </p>
   );
 }

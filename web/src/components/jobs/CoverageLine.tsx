@@ -72,7 +72,7 @@ export function CoverageLine({ q, typed = false, everything, onEverything, onLan
         const c = r.company_id ? counts[r.company_id] : undefined;
         return (
           <li key={r.name} className="t-meta" data-testid="coverage-line">
-            <span className="pill match t-label mr-2">New source</span>
+            <span className="pill match t-eyebrow mr-2">New source</span>
             <b className="text-ink-strong">{r.company}</b>: <span className="t-num">{r.roles}</span> {r.roles === 1 ? "role" : "roles"}
             {" · "}{c ? <><span className="t-num">{c.match}</span> match your rules</> : "arriving…"}
             {c && c.match < c.total && !everything && <>{" · "}<button type="button" className="linkbtn" onClick={onEverything}>Show anyway</button></>}

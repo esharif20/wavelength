@@ -201,14 +201,14 @@ export function FillCounts({ fill, compact }: { fill: FillStats; compact?: boole
   if (compact) {
     return (
       <p className="t-meta m-0 flex flex-wrap items-baseline gap-x-3 border bg-panel px-2 py-1" style={{ borderColor: "var(--line-soft)" }} aria-label="Filling your inbox from the last 7 days" role="group">
-        <span className="t-label">Filling your inbox</span>
+        <span className="t-eyebrow">Filling your inbox</span>
         {steps.map(([label, n]) => <span key={label}><span className="t-data text-ink-strong"><Figure value={n} decimals={0} /></span> {label.toLowerCase()}</span>)}
       </p>
     );
   }
   return (
     <ol className="m-0 flex list-none flex-col gap-1 border bg-panel p-3" style={{ borderColor: "var(--line-soft)" }} aria-label="Filling your inbox from the last 7 days">
-      <li className="t-label">Filling your inbox</li>
+      <li className="t-eyebrow">Filling your inbox</li>
       {steps.map(([label, n]) => (
         <li key={label} className="flex items-baseline justify-between gap-3">
           <span className="t-meta">{label}</span>
@@ -243,7 +243,7 @@ function AddSpoke({ own, onAdd, onRemove, open = true, onToggle }: { own: OwnSpo
     <div className={`${onToggle ? "spoke-pop" : "relative"} flex w-full flex-col gap-2 border bg-panel p-3`} style={{ borderColor: "var(--line-mid)" }}>
       {onToggle && <button type="button" className="linkbtn t-meta absolute right-3 top-3" onClick={() => onToggle(false)}>Fold</button>}
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add a dial">
-        <label htmlFor="spoke-phrase" className="t-label">Add a dial</label>
+        <label htmlFor="spoke-phrase" className="t-eyebrow">Add a dial</label>
         <div className="flex gap-2">
           <input id="spoke-phrase" className="field t-body min-w-0 flex-1" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. robotics" disabled={busy || own.length >= 8} />
           <button type="submit" className="btn primary t-tab" disabled={busy || own.length >= 8}>{busy ? "Adding…" : "Add"}</button>
