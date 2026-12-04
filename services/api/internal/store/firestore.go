@@ -211,8 +211,42 @@ func (f Firestore) PutEvent(ctx context.Context, e Event) error {
 	if e.Kind != "" {
 		doc["kind"] = e.Kind
 	}
+	if e.Hops != (Hops{}) {
+		doc["hops"] = map[string]any{"published": e.Hops.Published, "embedded": e.Hops.Embedded, "routed": e.Hops.Routed, "matched": e.Hops.Matched}
+	}
 	_, err := f.C.Collection("events").Doc(e.ID).Set(ctx, doc, firestore.MergeAll)
 	return err
+}
+
+// EventHops reads the hops field of each events/{id} in one batch.
+func (f Firestore) EventHops(ctx context.Context, ids []string) (map[string]Hops, error) {
+	out := map[string]Hops{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	refs := make([]*firestore.DocumentRef, len(ids))
+	for i, id := range ids {
+		refs[i] = f.C.Collection("events").Doc(id)
+	}
+	snaps, err := f.C.GetAll(ctx, refs)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range snaps {
+		if !s.Exists() {
+			continue
+		}
+		v, err := s.DataAt("hops")
+		if err != nil {
+			continue
+		}
+		m, _ := v.(map[string]any)
+		str := func(k string) string { x, _ := m[k].(string); return x }
+		if h := (Hops{Published: str("published"), Embedded: str("embedded"), Routed: str("routed"), Matched: str("matched")}); h != (Hops{}) {
+			out[s.Ref.ID] = h
+		}
+	}
+	return out, nil
 }
 
 func (f Firestore) ListEvents(ctx context.Context, since time.Time) ([]Event, error) {

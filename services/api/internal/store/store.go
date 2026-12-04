@@ -122,6 +122,11 @@ type Event struct {
 	// Kind is "job" for a job Event (ingest writes it on the same doc),
 	// empty for research; replay keeps each subscription to its radar.
 	Kind string `firestore:"kind" json:"kind,omitempty"`
+	// Hops are the pipeline's stamps for this event as the router's Matches
+	// message carried them (published, embedded, routed, matched; delivered
+	// stays empty: it is per subscription). Every routed job has them, not
+	// only delivered ones, so the Live dock can time each hop all day.
+	Hops Hops `firestore:"hops" json:"-"`
 }
 
 type DeliveryEvent struct {
@@ -331,6 +336,9 @@ type Store interface {
 
 	PutEvent(ctx context.Context, e Event) error
 	ListEvents(ctx context.Context, since time.Time) ([]Event, error)
+	// EventHops returns the pipeline stamps of the events in ids that have
+	// any (a missing doc or one archived before hops were kept is left out).
+	EventHops(ctx context.Context, ids []string) (map[string]Hops, error)
 
 	GetProfile(ctx context.Context, uid string) (Profile, error)
 	// ProfileByCalendarToken finds the profile whose calendar_token_hash is hash.

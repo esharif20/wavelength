@@ -52,12 +52,21 @@ func TestActivityOutcomes(t *testing.T) {
 		e.Clock.Add(time.Minute)
 	}
 	embed := 357
-	put(search.Job{EventID: "del", Vector: testutil.Toward(v.Vector, 0.95, 1), EmbedMs: &embed})
+	put(search.Job{EventID: "del", Vector: testutil.Toward(v.Vector, 0.95, 1)})
 	put(search.Job{EventID: "below", Vector: testutil.RandUnit(2)})
 	put(search.Job{EventID: "senior", Vector: testutil.Toward(v.Vector, 0.95, 3), Attrs: map[string]string{"seniority": "senior"}})
-	put(search.Job{EventID: "abroad", Vector: testutil.Toward(v.Vector, 0.95, 4), Attrs: map[string]string{"country": "US"}})
+	put(search.Job{EventID: "abroad", Vector: testutil.Toward(v.Vector, 0.95, 4), Attrs: map[string]string{"country": "US"}, EmbedMs: &embed})
+	at := func(ms int) string {
+		return time.Date(2026, 12, 4, 9, 0, 0, ms*int(time.Millisecond), time.UTC).Format(time.RFC3339Nano)
+	}
+	stamps := store.Hops{Published: at(0), Embedded: at(300), Routed: at(390), Matched: at(475)}
+	for _, id := range []string{"del", "below"} {
+		if err := e.Store.PutEvent(ctx, store.Event{ID: id, Hops: stamps}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := e.Store.CreateDelivery(ctx, store.Delivery{ID: store.DeliveryID(p.SubID, "del"), SubID: p.SubID, OwnerUID: "alice",
-		EventID: "del", Score: 0.81, Threshold: 0.69, IndexVersion: 7}); err != nil {
+		EventID: "del", Score: 0.81, Threshold: 0.69, IndexVersion: 7, Route: store.Route{Mode: "sharded"}, Hops: store.Hops{Delivered: at(1400)}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,12 +78,32 @@ func TestActivityOutcomes(t *testing.T) {
 	for _, it := range resp.Events {
 		got[it.EventID] = it
 	}
-	// The ingest-to-embedder hop rides along from the archive (Live dock pipeline).
-	if d := got["del"]; d.Outcome != OutcomeDelivered || d.Score != 0.81 || d.IndexVersion != 7 || d.EmbedMs == nil || *d.EmbedMs != 357 {
+	if d := got["del"]; d.Outcome != OutcomeDelivered || d.Score != 0.81 || d.IndexVersion != 7 {
 		t.Errorf("delivered: %+v", d)
 	}
 	if b := got["below"]; b.Outcome != search.OutcomeBelow || b.Gap >= 0 {
 		t.Errorf("below: %+v", b)
+	}
+	// Every hop from the router's stamps, for a job that was not delivered
+	// too; the delivery hop only for the routed delivery.
+	ms := func(p *int) int {
+		if p == nil {
+			return -1
+		}
+		return *p
+	}
+	if d := got["del"]; ms(d.EmbedMs) != 300 || ms(d.RouteMs) != 90 || ms(d.MatchMs) != 85 || ms(d.DeliverMs) != 925 {
+		t.Errorf("delivered hops %v %v %v %v", ms(d.EmbedMs), ms(d.RouteMs), ms(d.MatchMs), ms(d.DeliverMs))
+	}
+	if b := got["below"]; ms(b.EmbedMs) != 300 || ms(b.RouteMs) != 90 || ms(b.MatchMs) != 85 || b.DeliverMs != nil {
+		t.Errorf("below hops %v %v %v %v", ms(b.EmbedMs), ms(b.RouteMs), ms(b.MatchMs), ms(b.DeliverMs))
+	}
+	if r := got["senior"]; r.RouteMs != nil {
+		t.Errorf("unstamped job got a route hop %v", *r.RouteMs)
+	}
+	// With no stamps on its event, the archive's embed hop stands.
+	if a := got["abroad"]; ms(a.EmbedMs) != 357 || a.RouteMs != nil {
+		t.Errorf("abroad hops %v %v", ms(a.EmbedMs), ms(a.RouteMs))
 	}
 	// The fake CV parses as grad in London, so seniority_max is junior
 	// and country GB.

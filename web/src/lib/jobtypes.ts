@@ -262,8 +262,9 @@ export interface GoogleConnection {
 export interface GoogleConnections { client_id: string; picker_app_id: string; connections: GoogleConnection[] }
 
 export interface ActivityEvent extends Judged { lifecycle: string; arrived_at: string; index_version?: number;
-  /** Ingest to embedder in ms, from the embedder's stamp: the one pipeline hop every job has, delivered or not. */
-  embed_ms?: number }
+  /** The pipeline's hops in ms from the router's stamps (every routed job, delivered or not): ingest to embedder,
+   *  embedder to router, the router's scatter to the matchers; deliver_ms only for a routed delivery. */
+  embed_ms?: number; route_ms?: number; match_ms?: number; deliver_ms?: number }
 export interface SourceSweep {
   id: string;
   last_check: string;

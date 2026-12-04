@@ -50,10 +50,10 @@ describe("live radar", () => {
     expect(b.map((x) => [x.id, x.fate, x.listed])).toEqual([["cut", "removed", false], ["in", "picked", true]]);
     expect(b[1].shard).toBe(3);
     expect(b[1].legs[0]).toBeNull();
-    // A job that wasn't delivered carries only its ingest-to-embedder hop (/activity's embed_ms), never router times.
+    // A job that wasn't delivered carries its hop times from /activity (the router's stamps); none when unstamped.
     expect(b[0].legs).toEqual([null, null, null, null]);
-    const timed = blipsOf([], [{ ...ev("t", 12, "below_bar"), embed_ms: 357 }], DAY);
-    expect(timed[0].legs).toEqual([357, null, null, null]);
+    const timed = blipsOf([], [{ ...ev("t", 12, "below_bar"), embed_ms: 357, route_ms: 87, match_ms: 85 }], DAY);
+    expect(timed[0].legs).toEqual([357, 87, 85, null]);
   });
   it("puts a removed job outside the bar ring and names its reason in at most two words", () => {
     for (const id of ["a", "b", "c", "d"]) { const r = removedRadius(id); expect(r).toBeGreaterThan(BAR_RING + 0.1); expect(r).toBeLessThanOrEqual(0.97); }

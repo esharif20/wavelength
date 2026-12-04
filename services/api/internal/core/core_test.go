@@ -264,3 +264,23 @@ func TestUnitVectorHelpers(t *testing.T) {
 		t.Fatal("Toward")
 	}
 }
+
+// Every routed job keeps the router's stamps on events/{id}, matched or
+// not, so the Live dock can time each hop for jobs never delivered.
+func TestHandleMatchesStampsTheEventsHops(t *testing.T) {
+	e := testutil.New()
+	_, ev := deliverable(t, e)
+	m := e.Matches("ev1", ev, e.Clock.Now().Add(-time.Second), nil)
+	m.Matches = nil // no subscription took it: still routed, still timed
+	if err := e.Core.HandleMatches(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	h, err := e.Store.EventHops(ctx, []string{"ev1", "nope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := store.Hops{Published: m.Trace.PublishedAt, Embedded: m.Trace.EmbeddedAt, Routed: m.Trace.RoutedAt, Matched: m.Trace.MatchedAt}
+	if len(h) != 1 || h["ev1"] != want {
+		t.Fatalf("hops %+v, want ev1 %+v", h, want)
+	}
+}

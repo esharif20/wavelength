@@ -265,6 +265,20 @@ func (m *Mem) PutEvent(_ context.Context, e Event) error {
 	return nil
 }
 
+func (m *Mem) EventHops(_ context.Context, ids []string) (map[string]Hops, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	out := map[string]Hops{}
+	for _, id := range ids {
+		if e, ok := m.evs[id]; ok && e.Hops != (Hops{}) {
+			out[id] = e.Hops
+		}
+	}
+	return out, nil
+}
+
 func (m *Mem) ListEvents(_ context.Context, since time.Time) ([]Event, error) {
 	defer m.lock()()
 	if m.Fail != nil {
