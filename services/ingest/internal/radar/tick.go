@@ -107,8 +107,10 @@ var Intervals = map[string]time.Duration{
 	sources.Lever:         time.Hour,
 	sources.Ashby:         time.Hour,
 	sources.WorkableBoard: time.Hour,
-	sources.Workable:      24 * time.Hour,
-	sources.HNHiring:      6 * time.Hour,
+	// A Workday poll is up to 150 ad fetches, 1 s apart, on a cold start; later polls fetch only new ads.
+	sources.Workday:  6 * time.Hour,
+	sources.Workable: 24 * time.Hour,
+	sources.HNHiring: 6 * time.Hour,
 }
 
 // Ticker holds the dependencies of a tick.

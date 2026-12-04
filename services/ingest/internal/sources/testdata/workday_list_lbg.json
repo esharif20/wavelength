@@ -1,0 +1,498 @@
+{
+ "total": 4,
+ "jobPostings": [
+  {
+   "title": "Credit Controller - Lloyds Living",
+   "externalPath": "/job/Manchester-East-Embankment-Tower/Credit-Controller---Lloyds-Living_165392",
+   "locationsText": "Manchester East Embankment Tower",
+   "postedOn": "Posted Today",
+   "bulletFields": [
+    "165392",
+    "2026-12-18"
+   ]
+  },
+  {
+   "title": "UX Designer - 12 Month FTC",
+   "externalPath": "/job/Bristol/UX-Designer---12-Month-FTC_167434-1",
+   "locationsText": "3 Locations",
+   "postedOn": "Posted Today",
+   "bulletFields": [
+    "167434",
+    "2026-12-18"
+   ]
+  },
+  {
+   "title": "Service Designer - 12 Month FTC",
+   "externalPath": "/job/London/Service-Designer---12-Month-FTC_167191-2",
+   "locationsText": "London",
+   "postedOn": "Posted Today",
+   "bulletFields": [
+    "167191",
+    "2026-12-11"
+   ]
+  },
+  {
+   "title": "UX Designer - 12 Month FTC",
+   "externalPath": "/job/London/UX-Designer_167189-1",
+   "locationsText": "London",
+   "postedOn": "Posted Today",
+   "bulletFields": [
+    "167189",
+    "2026-12-11"
+   ]
+  }
+ ],
+ "facets": [
+  {
+   "facetParameter": "jobFamilyGroup",
+   "descriptor": "Job Category",
+   "values": [
+    {
+     "descriptor": "Risk Management",
+     "id": "373443f4ecb001529b96e2c601125446",
+     "count": 19
+    },
+    {
+     "descriptor": "Change",
+     "id": "373443f4ecb001a793dfe0c601124c46",
+     "count": 15
+    },
+    {
+     "descriptor": "Technical Platform Specialists",
+     "id": "43f069c24ef5101225214a72a6230000",
+     "count": 8
+    },
+    {
+     "descriptor": "Customer",
+     "id": "373443f4ecb001a8fd3ae5c601125e46",
+     "count": 7
+    },
+    {
+     "descriptor": "Software Engineering",
+     "id": "0a3924858bf21012240cdaa61ab60000",
+     "count": 6
+    },
+    {
+     "descriptor": "Relationship Management",
+     "id": "373443f4ecb001f229ede2c601125646",
+     "count": 6
+    },
+    {
+     "descriptor": "Central Operations",
+     "id": "a7e8f7dbf80701d4480627984e305aef",
+     "count": 6
+    },
+    {
+     "descriptor": "BI & Analytics",
+     "id": "0a3924858bf21012288800818ea10000",
+     "count": 5
+    },
+    {
+     "descriptor": "Products & Propositions",
+     "id": "f9f8b7a1bfe2019fc41f453c4f3071f0",
+     "count": 4
+    },
+    {
+     "descriptor": "Finance roles",
+     "id": "373443f4ecb001b601d0e4c601125c46",
+     "count": 4
+    },
+    {
+     "descriptor": "Business Development roles",
+     "id": "f1a7989448d501d7b90f9b548d01eee7",
+     "count": 4
+    },
+    {
+     "descriptor": "Asset Management",
+     "id": "e59595ba754901522ea6187f4e3011ee",
+     "count": 4
+    },
+    {
+     "descriptor": "Security",
+     "id": "a7e8f7dbf807010484a249d84e3096ef",
+     "count": 3
+    },
+    {
+     "descriptor": "Client Markets",
+     "id": "373443f4ecb001f01c3ae2c601125246",
+     "count": 2
+    },
+    {
+     "descriptor": "Regulated Customer",
+     "id": "91707777fc3f103cc6280bd957260000",
+     "count": 2
+    },
+    {
+     "descriptor": "Private Banking roles",
+     "id": "7c627b66d7bb10018f2c0585d9740000",
+     "count": 2
+    },
+    {
+     "descriptor": "Human Resources",
+     "id": "97223d94ea3210005c5b1626ca2b0000",
+     "count": 2
+    },
+    {
+     "descriptor": "Data Science & AI",
+     "id": "c70ae449471710122a5a748945ad0000",
+     "count": 2
+    },
+    {
+     "descriptor": "Client Operations",
+     "id": "373443f4ecb001d96d6ee4c601125a46",
+     "count": 2
+    },
+    {
+     "descriptor": "Tech",
+     "id": "373443f4ecb001bfa1dae1c601125046",
+     "count": 1
+    },
+    {
+     "descriptor": "Product Excellence",
+     "id": "b5a8d7391c3b1051124e9c6f62d70000",
+     "count": 1
+    },
+    {
+     "descriptor": "Platform Engineering",
+     "id": "5847462d70a4101224b2a031263e0000",
+     "count": 1
+    },
+    {
+     "descriptor": "Global Transactions",
+     "id": "f9f8b7a1bfe20197ee9f52144f30f0ef",
+     "count": 1
+    },
+    {
+     "descriptor": "Business Excellence",
+     "id": "9cdad9d6917c100c0b2062fe8cd80000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "facetParameter": "workerSubType",
+   "descriptor": "Job Type",
+   "values": [
+    {
+     "descriptor": "Permanent",
+     "id": "373443f4ecb0011970a7080fe411eb0e",
+     "count": 78
+    },
+    {
+     "descriptor": "Apprentice (Level 4+)",
+     "id": "319644ebbab801324520d7ed5f3b1cfa",
+     "count": 17
+    },
+    {
+     "descriptor": "Fixed Term Contract (Fixed Term)",
+     "id": "373443f4ecb00133f3ac290fe411ec0e",
+     "count": 13
+    }
+   ]
+  },
+  {
+   "facetParameter": "timeType",
+   "descriptor": "Full/Part-time",
+   "values": [
+    {
+     "descriptor": "Full time",
+     "id": "ae73709ec7900155fba9b76861087b00",
+     "count": 105
+    },
+    {
+     "descriptor": "Part time",
+     "id": "ae73709ec790011d5497b76861087a00",
+     "count": 3
+    }
+   ]
+  },
+  {
+   "facetParameter": "startDate",
+   "descriptor": "Posted Date",
+   "values": [
+    {
+     "descriptor": "Within the last 7 days",
+     "id": "a6e09e1f3296100014ae1d5e16f80099",
+     "count": 48
+    },
+    {
+     "descriptor": "8 - 30 days ago",
+     "id": "a6e09e1f3296100014ae1d666dbe009a",
+     "count": 46
+    },
+    {
+     "descriptor": "31 - 120  days ago",
+     "id": "a6e09e1f3296100014ae1d700784009b",
+     "count": 14
+    }
+   ]
+  },
+  {
+   "facetParameter": "locationMainGroup",
+   "values": [
+    {
+     "facetParameter": "locations",
+     "descriptor": "Locations",
+     "values": [
+      {
+       "descriptor": "Andover",
+       "id": "373443f4ecb00170250f7af4f311bfda",
+       "count": 1
+      },
+      {
+       "descriptor": "Basildon",
+       "id": "373443f4ecb0014842b08df2f3115dd8",
+       "count": 1
+      },
+      {
+       "descriptor": "Belfast",
+       "id": "373443f4ecb001f3b354a7f2f3117bd8",
+       "count": 7
+      },
+      {
+       "descriptor": "Birmingham",
+       "id": "373443f4ecb001649d1102fdf31123e5",
+       "count": 16
+      },
+      {
+       "descriptor": "Birmingham 125 Colmore Row",
+       "id": "373443f4ecb0016a444a3abff6114ef4",
+       "count": 5
+      },
+      {
+       "descriptor": "Braintree",
+       "id": "373443f4ecb001adef5e1602f411faea",
+       "count": 1
+      },
+      {
+       "descriptor": "Brentwood",
+       "id": "373443f4ecb001f1a5d80802f411ebea",
+       "count": 1
+      },
+      {
+       "descriptor": "Bridlington",
+       "id": "373443f4ecb001cb01f01af2f311f9d7",
+       "count": 1
+      },
+      {
+       "descriptor": "Brighton",
+       "id": "373443f4ecb001f868bb06f2f311e0d7",
+       "count": 1
+      },
+      {
+       "descriptor": "Bristol",
+       "id": "373443f4ecb001bc15ab02f2f311dbd7",
+       "count": 32
+      },
+      {
+       "descriptor": "Bristol Harbourside",
+       "id": "373443f4ecb001dcc5cd76e1f611f01b",
+       "count": 10
+      },
+      {
+       "descriptor": "Cambridge",
+       "id": "373443f4ecb0010ecd1b7bf3f31184d9",
+       "count": 2
+      },
+      {
+       "descriptor": "Cardiff",
+       "id": "373443f4ecb001e3ecd968f3f3116bd9",
+       "count": 4
+      },
+      {
+       "descriptor": "Cardiff John Street",
+       "id": "1186bfd1884e10348c2376d1116c0000",
+       "count": 1
+      },
+      {
+       "descriptor": "Chelmsford",
+       "id": "373443f4ecb00102d6d7bbf3f311cfd9",
+       "count": 1
+      },
+      {
+       "descriptor": "Cheltenham",
+       "id": "373443f4ecb0017844edb6f3f311cad9",
+       "count": 1
+      },
+      {
+       "descriptor": "Chester",
+       "id": "373443f4ecb001dd3a2ff3f3f31110da",
+       "count": 7
+      },
+      {
+       "descriptor": "Chester Cawley House",
+       "id": "373443f4ecb0016da06c56e4f611421f",
+       "count": 2
+      },
+      {
+       "descriptor": "Colchester",
+       "id": "373443f4ecb0018b76f372f4f311b5da",
+       "count": 1
+      },
+      {
+       "descriptor": "Coventry",
+       "id": "373443f4ecb0019dc0493ef7f311e9dd",
+       "count": 1
+      },
+      {
+       "descriptor": "Crewe",
+       "id": "373443f4ecb0015ee11b0cf5f3117ddb",
+       "count": 1
+      },
+      {
+       "descriptor": "Douglas Villiers House",
+       "id": "a5ce11b405bf016ee4557561ed015330",
+       "count": 3
+      },
+      {
+       "descriptor": "Driffield 15 Market Place",
+       "id": "373443f4ecb0012506ea14c5f61189fa",
+       "count": 1
+      },
+      {
+       "descriptor": "Edinburgh",
+       "id": "373443f4ecb00136fba13ef6f311dbdc",
+       "count": 41
+      },
+      {
+       "descriptor": "Edinburgh Ettrick House",
+       "id": "373443f4ecb0010d2fd659c7f61127fd",
+       "count": 1
+      },
+      {
+       "descriptor": "Edinburgh New Uberior House Head Office",
+       "id": "373443f4ecb001f539924cc7f61118fd",
+       "count": 2
+      },
+      {
+       "descriptor": "Edinburgh Sighthill North",
+       "id": "373443f4ecb001946479e0c3f61121f9",
+       "count": 4
+      },
+      {
+       "descriptor": "Exeter",
+       "id": "373443f4ecb0016d79bbb0f4f3110adb",
+       "count": 2
+      },
+      {
+       "descriptor": "Glasgow",
+       "id": "373443f4ecb001caf3d2aef6f31144dd",
+       "count": 9
+      },
+      {
+       "descriptor": "Halifax",
+       "id": "373443f4ecb001ab0af317f8f31101df",
+       "count": 11
+      },
+      {
+       "descriptor": "Harlow",
+       "id": "373443f4ecb00189502605f8f311e8de",
+       "count": 1
+      },
+      {
+       "descriptor": "Hove",
+       "id": "373443f4ecb0015d2521f0f6f3118fdd",
+       "count": 4
+      },
+      {
+       "descriptor": "Leeds",
+       "id": "373443f4ecb0018799a299f8f311a1df",
+       "count": 17
+      },
+      {
+       "descriptor": "Leeds Wellington Place",
+       "id": "5f6e4c017165100199c4c02af0780000",
+       "count": 15
+      },
+      {
+       "descriptor": "London",
+       "id": "373443f4ecb0019f0153a1f9f311ebe0",
+       "count": 26
+      },
+      {
+       "descriptor": "London 10 Gresham Street",
+       "id": "373443f4ecb001084bfad3cbf6115902",
+       "count": 1
+      },
+      {
+       "descriptor": "London 33 Old Broad Street",
+       "id": "373443f4ecb00170df7ab1e2f611531d",
+       "count": 8
+      },
+      {
+       "descriptor": "Manchester",
+       "id": "373443f4ecb0010e9ead33fbf311e4e2",
+       "count": 31
+      },
+      {
+       "descriptor": "Manchester East Embankment Tower",
+       "id": "f6b6232c2ebb1003c0718353c84a0000",
+       "count": 2
+      },
+      {
+       "descriptor": "Manchester Westminster House",
+       "id": "373443f4ecb001de631772d4f611370c",
+       "count": 2
+      },
+      {
+       "descriptor": "Milton Keynes",
+       "id": "373443f4ecb00119826ab7faf31153e2",
+       "count": 1
+      },
+      {
+       "descriptor": "Nationwide",
+       "id": "373443f4ecb00166a282b6f1f31181d7",
+       "count": 2
+      },
+      {
+       "descriptor": "Newcastle",
+       "id": "373443f4ecb00194b62d5bfaf311dbe1",
+       "count": 1
+      },
+      {
+       "descriptor": "Newton Abbot 37 Courtenay Street",
+       "id": "373443f4ecb00195b8ec98e3f611611e",
+       "count": 1
+      },
+      {
+       "descriptor": "Northwich",
+       "id": "373443f4ecb001453b3b12faf31181e1",
+       "count": 1
+      },
+      {
+       "descriptor": "Paignton 2 Palace Avenue",
+       "id": "373443f4ecb0011a9f2080e3f611431e",
+       "count": 1
+      },
+      {
+       "descriptor": "St Helier 9 Broad Street Office",
+       "id": "373443f4ecb001f4f48b1fcaf6116a00",
+       "count": 2
+      },
+      {
+       "descriptor": "St Peter Port Smith Street",
+       "id": "373443f4ecb001e7518736ccf611c202",
+       "count": 1
+      },
+      {
+       "descriptor": "Warrington",
+       "id": "373443f4ecb001639f76cdfef31126e7",
+       "count": 1
+      },
+      {
+       "descriptor": "Watford Croxley Green Business Park",
+       "id": "ab6a7372e8251001533b8b36e7180000",
+       "count": 5
+      },
+      {
+       "descriptor": "Wolverhampton",
+       "id": "373443f4ecb001120b442101f411e7e9",
+       "count": 1
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "userAuthenticated": false
+}
