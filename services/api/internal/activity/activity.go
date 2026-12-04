@@ -76,6 +76,8 @@ type Item struct {
 	Gap          float64        `json:"gap"`
 	Rule         string         `json:"rule,omitempty"`
 	IndexVersion int            `json:"index_version,omitempty"`
+	// EmbedMs is the job's ingest-to-embedder hop (search.Job.EmbedMs).
+	EmbedMs *int `json:"embed_ms,omitempty"`
 }
 
 // Response is GET /activity.
@@ -147,7 +149,7 @@ func (s *Service) Activity(ctx context.Context, uid string) (Response, error) {
 	for _, j := range jobs {
 		r := search.Judge(j, v.Vector, v.Sub.Threshold, v.Sub.Rules)
 		it := Item{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL, Lifecycle: j.Lifecycle,
-			ArrivedAt: j.ArrivedAt, Outcome: r.Outcome, Score: r.Score, Bar: r.Bar, Gap: r.Gap, Rule: r.Rule}
+			ArrivedAt: j.ArrivedAt, Outcome: r.Outcome, Score: r.Score, Bar: r.Bar, Gap: r.Gap, Rule: r.Rule, EmbedMs: j.EmbedMs}
 		if d, ok := delivered[j.EventID]; ok {
 			// The Delivery's own score and index version are what the
 			// owner was shown; the recomputed score may use newer weights.

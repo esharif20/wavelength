@@ -51,7 +51,8 @@ func TestActivityOutcomes(t *testing.T) {
 		}
 		e.Clock.Add(time.Minute)
 	}
-	put(search.Job{EventID: "del", Vector: testutil.Toward(v.Vector, 0.95, 1)})
+	embed := 357
+	put(search.Job{EventID: "del", Vector: testutil.Toward(v.Vector, 0.95, 1), EmbedMs: &embed})
 	put(search.Job{EventID: "below", Vector: testutil.RandUnit(2)})
 	put(search.Job{EventID: "senior", Vector: testutil.Toward(v.Vector, 0.95, 3), Attrs: map[string]string{"seniority": "senior"}})
 	put(search.Job{EventID: "abroad", Vector: testutil.Toward(v.Vector, 0.95, 4), Attrs: map[string]string{"country": "US"}})
@@ -68,7 +69,8 @@ func TestActivityOutcomes(t *testing.T) {
 	for _, it := range resp.Events {
 		got[it.EventID] = it
 	}
-	if d := got["del"]; d.Outcome != OutcomeDelivered || d.Score != 0.81 || d.IndexVersion != 7 {
+	// The ingest-to-embedder hop rides along from the archive (Live dock pipeline).
+	if d := got["del"]; d.Outcome != OutcomeDelivered || d.Score != 0.81 || d.IndexVersion != 7 || d.EmbedMs == nil || *d.EmbedMs != 357 {
 		t.Errorf("delivered: %+v", d)
 	}
 	if b := got["below"]; b.Outcome != search.OutcomeBelow || b.Gap >= 0 {

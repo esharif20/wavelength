@@ -6,7 +6,7 @@ import { href, navigate } from "../../lib/route";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment, Working } from "../bits";
 import { Help } from "../bits/Help";
-import { Plus } from "../shell/Icons";
+import { Close, Plus } from "../shell/Icons";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { FitMap } from "./FitMap";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
@@ -15,7 +15,6 @@ import { CoverNote } from "./CoverNote";
 import { Dial } from "./Dial";
 import { dialToK, kToDial, perDay, PICK_DEFAULT, PICK_MANUAL, pickOf } from "./picky";
 import { SpokeChips } from "./SpokeChips";
-import { FirstRun } from "./FirstRun";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { WhyJob } from "./WhyJob";
@@ -32,6 +31,7 @@ import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
 import { CompanyChip } from "./CompanyChip";
+import { useCompanyResearch } from "../../lib/coverresearch";
 import { CompanyMark, MATCH_TEXT, MatchBadge, matchLevel, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
@@ -213,9 +213,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
-  // The dock folds to its header on laptop screens so the stage keeps the height; the owner's choice is remembered.
-  const [dockOpen, setDockOpen] = useState(dockStartsOpen);
-  const foldDock = useCallback(() => setDockOpen((o) => { try { localStorage.setItem(DOCK_KEY, o ? "folded" : "open"); } catch { /* private mode: it resets next visit */ } return !o; }), []);
+  // Lane mail's contract: research the company while the owner dwells on a kept job, so Cover's first word is < 1 s.
+  useCompanyResearch(api, canTailor ? current?.event_id : null);
   // The dock shows the pipeline and this job's trip, never a score: it gets the api's own items (looked up by id), so
   // a dial drag, which rescores every item on each move, does not re-render it (lag trace 2026-12-03: the dock's
   // Today's radar was the largest cost per move).
@@ -226,7 +225,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const dockItems = useMemo(() => { const ids = new Set(dockKey.split(",")); return [...byId.values()].filter((x) => ids.has(x.event_id)); }, [dockKey, byId]);
   const dockIt = current ? byId.get(current.event_id) ?? current : null;
   const dockLatest = useMemo(() => newestLive(dockItems), [dockItems]);
-  const [tab, setTab] = useState<"fit" | "tailor" | "cover" | "dials">(tabArg ?? "fit");
+  // The stage shows Steer (the dials) or Why it fits; Tailor CV and Cover note are the job's actions and open wide over
+  // the list (identity layout, owner 2026-12-04). Steer first: the dials are what move the list.
+  const [tab, setTab] = useState<Stage>(tabArg ?? "dials");
+  const writing = (tab === "tailor" || tab === "cover") && !!current;
+  const view = useRef<"fit" | "dials">(tabArg === "fit" ? "fit" : "dials");
+  if (tab === "fit" || tab === "dials") view.current = tab;
   useScrollCue(stageRef, `${tab}:${current?.event_id}`);
   // Pick the stage tab when a different job opens. A reload (a dial saved, a spoke added) empties the inbox for a
   // moment: that is not a new job, so the tab the owner chose stays.
@@ -241,11 +245,25 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     lastJob.current = id;
     // The first job opens by itself: do not override a tab the owner already picked while it loaded.
     if (first && chose.current) return;
-    // Steering re-ranks the list, which changes the top job under you: stay on Steer, do not jump to another tab.
-    if (tabNow.current === "dials") return;
     chose.current = false;
-    setTab(tabArg ?? (canTailor ? "tailor" : "fit"));
+    // A route to a tailoring opens the writer; otherwise the stage keeps the view the owner had (Steer re-ranks the
+    // list, which changes the top job under you), and a writer left open on a job that can't be tailored closes.
+    if (tabArg) setTab(tabArg);
+    else if ((tabNow.current === "tailor" || tabNow.current === "cover") && !canTailor) setTab(view.current);
   }, [current?.event_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Escape closes the writer back to the list, unless it belongs to something inside: a text field (a letter being
+  // pasted), a popover or the writer's Focus mode, an open menu.
+  useEffect(() => {
+    if (!writing) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, [contenteditable=true], [role=dialog], [aria-expanded=true]") || document.querySelector(".sp-focus, :popover-open")) return;
+      setTab(view.current);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [writing]);
   // First run: an empty inbox right after the upload. Show the fill's counts and look again every 6 s, up to 20 times.
   const empty = !!data && all.length === 0 && !anyTop;
   const fill = empty ? p?.fill_stats ?? null : null;
@@ -312,7 +330,6 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       } else {
         setInbox({ top: patch(data.top), below: { count: data.below.count, items: patch(data.below.items) } });
         setSaid({ text: `Kept ${it.event.title}. Tailored bullets are being written for it.` });
-        if (current?.event_id === it.event_id) setTab("tailor");
       }
       return true;
     } catch (e) {
@@ -335,7 +352,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // JR-64: Tailor CV and Cover note are never disabled. On a job that isn't kept yet, the click keeps it and opens the
   // tab, which shows the loader until the application exists.
   const [keeping, setKeeping] = useState(false);
-  const openTab = (t: "fit" | "tailor" | "cover" | "dials") => {
+  const openTab = (t: Stage) => {
     chose.current = true;
     setTab(t);
     if ((t === "tailor" || t === "cover") && current && !canTailor && !keeping) {
@@ -362,7 +379,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   if (profile.state === "error") return <ProfileError load={profile} />;
 
   return (
-    <div className={`bench jobs ${dockOpen ? "" : "dock-folded"}`}>
+    <div className={`bench jobs${writing ? " writing" : ""}`}>
       <Panel area="a-list" title="Today" titleId="today-title"
         note={<><Help label="Today">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</Help>{saving && <span className="t-meta ml-2" role="status" data-testid="rerank-status">Re-ranking…</span>}</>}
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
@@ -437,20 +454,28 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       <section aria-label="Job stage" className="panel a-stage relative overflow-hidden">
         <div className="relative flex min-h-0 flex-1 flex-col bg-stage">
           <IsoGrid />
-          <FirstRun canTailor={canTailor} onOpen={(t) => openTab(t)} />
           <div className="relative z-[1] flex flex-wrap items-center gap-3 p-3">
-            <Tabs<"fit" | "tailor" | "cover" | "dials"> idPrefix="jobstage" label="Stage view" value={tab} onChange={(t) => openTab(t)}
-              tabs={[{ id: "fit", label: "Why it fits" }, { id: "dials", label: "Steer" }, { id: "tailor", label: "Tailor CV" }, { id: "cover", label: "Cover note" }]} />
-            {/* What the tab is for, behind "?": the owner asked for far less text on the stage. */}
+            {writing
+              ? <button type="button" className="btn icon" aria-label="Close and show the list" title="Close (Esc)" onClick={() => setTab(view.current)}><Close /></button>
+              : <Tabs<"fit" | "dials"> idPrefix="jobstage" label="Stage view" value={tab === "fit" ? "fit" : "dials"} onChange={(t) => openTab(t)}
+                  tabs={[{ id: "dials", label: "Steer" }, { id: "fit", label: "Why it fits" }]} />}
+            {/* What the view is for, behind "?": the owner asked for far less text on the stage. */}
             <span data-testid="stage-hint"><Help label={STAGE_LABEL[tab]}>{STAGE_HINT[tab]}</Help></span>
             {current && (
-              <p className="t-meta m-0 min-w-0 truncate">
+              <p className="t-meta m-0 min-w-0 flex-1 truncate">
                 <a href={current.event.apply_url || current.event.url} target="_blank" rel="noreferrer" className="font-semibold">{current.event.title}</a>
                 {" "}· {current.event.company?.name}
               </p>
             )}
+            {/* The job's actions: the writer first. On a job not kept yet the click keeps it (JR-64). */}
+            {current && (
+              <div role="group" aria-label="Write for this job" className="hide-phone ml-auto flex flex-none items-center gap-2">
+                <button type="button" className={`btn t-tab ${tab === "cover" ? "" : "primary"}`} aria-pressed={tab === "cover"} onClick={() => openTab("cover")}>Cover note</button>
+                <button type="button" className="btn ghost t-tab" aria-pressed={tab === "tailor"} onClick={() => openTab("tailor")}>Tailor CV</button>
+              </div>
+            )}
           </div>
-          <div {...tabPanelProps("jobstage", tab)} ref={stageRef} tabIndex={0} className="stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
+          <div {...(writing ? {} : tabPanelProps("jobstage", tab))} ref={stageRef} tabIndex={0} className="stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
               <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
                 {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />
@@ -459,8 +484,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[520px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
-              : tab === "cover" && canTailor ? <div className="hide-phone h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+              : tab === "cover" && canTailor ? <div className="hide-phone min-h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}
@@ -474,20 +499,14 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <JobsTour ready={!!data && !!p} />
 
-      <StillDock open={dockOpen} onFold={foldDock} items={dockItems} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <StillDock items={dockItems} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
 }
 
-const DOCK_KEY = "wl.jobs.dock";
 /** TripDock re-rendered only when what it shows changes (its props are kept stable across a drag above). */
 const StillDock = memo(TripDock);
-/** Open by default only where the stage has room to spare (a large external screen); a saved choice wins. */
-function dockStartsOpen(): boolean {
-  try { const saved = localStorage.getItem(DOCK_KEY); if (saved) return saved === "open"; } catch { /* fall through */ }
-  return typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1800px) and (min-height: 1100px)").matches;
-}
 
 /** "first seen N min ago, reached you in M" from hop times: ingest's first sight and the delivery. */
 export function freshness(it: InboxItem, now = Date.now()): string | null {
@@ -581,9 +600,10 @@ export function filterSummary(within: string, roles: string[], interests: number
   return parts.join(" · ");
 }
 
-const STAGE_LABEL: Record<"fit" | "tailor" | "cover" | "dials", string> = { fit: "Why it fits", dials: "Steer", tailor: "Tailor CV", cover: "Cover note" };
+type Stage = "fit" | "tailor" | "cover" | "dials";
+const STAGE_LABEL: Record<Stage, string> = { fit: "Why it fits", dials: "Steer", tailor: "Tailor CV", cover: "Cover note" };
 /** What each stage tab is for, behind its "?". */
-const STAGE_HINT: Record<"fit" | "tailor" | "cover" | "dials", string> = {
+const STAGE_HINT: Record<Stage, string> = {
   fit: "Which of your bullets and skills match each requirement of this job.",
   dials: "Drag a dial out to lean toward it; the list re-ranks as you move.",
   tailor: "Move each bullet's dial from Me toward Job, then get a PDF.",

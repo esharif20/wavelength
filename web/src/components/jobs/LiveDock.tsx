@@ -144,7 +144,9 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
       }
       d.dirty = false;
     }
-    const loop = (t: number) => { draw(t); raf = requestAnimationFrame(loop); };
+    // The pipeline is still between arrivals: redraw it only when something changed or a dot is moving. The dock is
+    // always open now (identity layout), and a full-canvas redraw every frame cost Stretch drags a frame at 6x.
+    const loop = (t: number) => { const d = data.current; if (d.mode === "radar" || d.dirty || d.dots.length) draw(t); raf = requestAnimationFrame(loop); };
     resize();
     if (!reduce) raf = requestAnimationFrame(loop);
 
