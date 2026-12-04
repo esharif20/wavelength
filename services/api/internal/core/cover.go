@@ -41,6 +41,11 @@ type CoverEdit struct {
 	Prefix, After, Mode string
 	// Fresh: a Regenerate. Without it, a draft from nothing serves the stored letter (no model call, no letter counted).
 	Fresh bool
+	// Lean (cover v3 C2+C3): Para, the paragraph between Prefix and After, rewritten toward (Pull > 0) or away from
+	// the job's axis Axis on the fast model. Never stored: the web keeps it with restore once the owner sees it.
+	Para string
+	Axis int
+	Pull float64
 }
 
 // StreamCoverEdit is StreamCover for any CoverEdit.
@@ -48,12 +53,16 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	prefix := ed.Prefix
 	switch ed.Mode {
 	case "", "note", "prefetch", "sentence", "variants", "prewrite":
+	case "lean":
+		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > maxCoverPrefix || !(ed.Pull >= -1 && ed.Pull <= 1) || ed.Pull == 0 {
+			return errf("invalid", "lean needs the paragraph and a pull between -1 and 1")
+		}
 	case "restore":
 		if strings.TrimSpace(prefix) == "" {
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean or restore")
 	}
 	if len(ed.After) > maxCoverPrefix {
 		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
@@ -71,7 +80,8 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	}
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
-	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh})
+	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -140,7 +150,8 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			if name == "done" {
 				sawDone = true
 			}
-			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" {
+			// A lean is one paragraph the owner may never keep: the web stores the letter with restore if they do.
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -67,6 +68,37 @@ type CoverChecker interface {
 }
 
 const maxPastedLetter = 8000
+
+// CoverAxer measures a letter on its job's steering axes (cover v3 C2+C3).
+type CoverAxer interface {
+	CoverAxes(ctx context.Context, uid, eventID, text string) (json.RawMessage, error)
+}
+
+// CoverAxes is the job's steering axes and where the letter sits on each: tailor's JSON as it is (labels, values,
+// evidence bullets of this owner's own CV). The embedder only: no model call, not metered.
+func (s *Service) CoverAxes(ctx context.Context, uid, eventID, text string) (json.RawMessage, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || utf8.RuneCountInString(text) > maxPastedLetter {
+		return nil, errf("invalid", "the letter is 1 to %d characters", maxPastedLetter)
+	}
+	if err := s.coverProfileOK(ctx, uid); err != nil {
+		return nil, err
+	}
+	c, ok := s.Cover.(CoverAxer)
+	if !ok {
+		return nil, errf("model_unavailable", "the axes are not configured")
+	}
+	raw, err := c.CoverAxes(ctx, uid, eventID, text)
+	switch {
+	case errors.Is(err, tailor.ErrNotFound):
+		return nil, errf("not_found", "no job %s", eventID)
+	case errors.Is(err, tailor.ErrInvalid):
+		return nil, errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrUnavailable):
+		return nil, errf("model_unavailable", "the embedder is unavailable; try again in a minute")
+	}
+	return raw, err
+}
 
 // CheckCover runs the paragraph claim check over a letter the owner wrote
 // elsewhere and pasted back, so unsupported sentences are marked before

@@ -1,11 +1,12 @@
 import { Help } from "../bits/Help";
 import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
+import { canLeanAway, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
-import { MarginHandles } from "./MarginHandles";
+import { MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
+import { CoverAxes } from "./CoverAxes";
 import { checkedLine } from "./CoverWriter";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
@@ -47,9 +48,11 @@ const unchecked = (c: { supported: boolean; unsupported: string[] }) => !c.suppo
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-const stopKey = (d: Dials, kept: string) => `${d.warmth}|${d.technical}|${d.length}|${kept}`;
+/** The letter's paragraphs as the tailor counts them (split on blank lines, empty ones skipped), with their spans. */
+const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
+  .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
@@ -57,8 +60,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
   prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string; text?: string }>;
-  /** Stores the letter as it stands, with no model call (restore): a margin stop put in, or undone. */
+  /** Stores the letter as it stands, with no model call (restore): a lean put in, or undone. */
   keep?: (text: string) => Promise<void>;
+  /** Cover v3 C2+C3: the job's axes and the letter's place on each (the embedder; no model call). */
+  axes?: (text: string) => Promise<CoverAxesData>;
+  /** One paragraph leaned toward (pull > 0) or away from an axis, on the fast model; a refusal has a reason. */
+  lean?: (dials: Dials, before: string, para: string, after: string, axis: number, pull: number, signal: AbortSignal) => Promise<{ text?: string; refused?: string }>;
+  /** Style: the tone and length dials changed (the base the writer writes from). */
+  onBase?: (d: Dials) => void;
   /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
   draftFrame?: Pick<CoverLetterFrame, "header" | "salutation" | "sign_off">;
   /** One quiet secondary menu in the head (final-3 F5: the own-model tools), opened over the letter. */
@@ -116,7 +125,115 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
   const [margin, setMargin] = useState<{ paras: Paragraph[]; column: { left: number; right: number }; width: number } | null>(null);
   const marginKey = useRef("");
   const marginTimer = useRef(0);
-  const stops = useRef(new Map<string, string>());
+  // Cover v3 C2+C3: the job's axes, what was asked on each, the last steer's measured change, the lean in flight,
+  // the ghost under a paragraph, and the paragraph a hovered axis would rewrite.
+  const [axesData, setAxesData] = useState<CoverAxesData | null>(null);
+  const axesNow = useRef<CoverAxesData | null>(null);
+  const [requested, setRequested] = useState<Record<number, number>>({});
+  const [deltas, setDeltas] = useState<Record<number, number | null>>({});
+  const [busy, setBusy] = useState<number | null>(null);
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [ruleFor, setRuleFor] = useState<number | null>(null);
+  const leans = useRef(new Map<string, { text?: string; refused?: string }>());
+  const leanCtl = useRef<AbortController | null>(null);
+  const measureTimer = useRef(0);
+  /** Measures the letter on its axes once it rests; `after` gets the new reading (for a steer's delta). */
+  // QA 15:30: the axes were measured only when a letter finished, so a letter being written showed "Reading the
+  // job's themes" throughout, and a failed call left it there for good. Now: measured once the first sentence or so
+  // is in, again every few seconds while the writer runs (the embedder only), and a failure says so with Retry.
+  const [axesFailed, setAxesFailed] = useState(false);
+  // The axes show while a letter is written, but a steer waits until it rests: a lean rewrites a whole paragraph.
+  const [writing, setWriting] = useState(false);
+  const axesBusy = useRef(false);
+  const lastLive = useRef(0);
+  const askAxes = (after?: (got: CoverAxesData) => void) => {
+    const text = writer.current?.text() ?? "";
+    if (!axes || !text.trim()) return;
+    axesBusy.current = true;
+    axes(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); after?.(got); },
+      () => { if (!axesNow.current) setAxesFailed(true); }).finally(() => { axesBusy.current = false; });
+  };
+  const measureAxes = (after?: (got: CoverAxesData) => void) => {
+    window.clearTimeout(measureTimer.current);
+    measureTimer.current = window.setTimeout(() => askAxes(after), after ? 0 : 400);
+  };
+  /** While the writer runs: a reading as soon as there is a sentence or two, then at most every 3 s. */
+  const measureLive = () => {
+    const now = performance.now();
+    if (!axes || axesBusy.current || now - lastLive.current < (axesNow.current ? 3000 : 600)) return;
+    if ((writer.current?.text() ?? "").split(/\s+/).length < 12) return;
+    lastLive.current = now;
+    askAxes();
+  };
+  /** Leans paragraph `i` on axis `id`. A preview shows the ghost; otherwise it is put in, kept, checked and measured. */
+  const leanPara = async (i: number, id: number, pull: number, preview: boolean) => {
+    const w = writer.current;
+    if (!w || !lean) return;
+    const sp = spansOf(w.text())[i];
+    if (!sp) return;
+    const key = `${id}|${pull}|${sp.text}`;
+    let got = leans.current.get(key);
+    if (!got) {
+      leanCtl.current?.abort();
+      const ac = new AbortController();
+      leanCtl.current = ac;
+      setGhost({ i, state: "loading", old: sp.text, axis: id, pull });
+      setBusy(id);
+      try {
+        const full = w.text();
+        got = await lean(dialsOf(baseRef.current, []), full.slice(0, sp.start), sp.text, full.slice(sp.end), id, pull, ac.signal);
+      } catch {
+        got = { refused: "the fast model did not answer" };
+      } finally {
+        if (leanCtl.current === ac) { leanCtl.current = null; setBusy(null); }
+      }
+      if (ac.signal.aborted) return;
+      if (leans.current.size > 32) leans.current.clear();
+      leans.current.set(key, got);
+    }
+    if (!got.text) {
+      setGhost({ i, state: "refused", old: sp.text, reason: got.refused ?? "no rewrite", axis: id, pull });
+      setRequested((r) => ({ ...r, [id]: 0 }));
+      return;
+    }
+    if (preview) setGhost({ i, state: "preview", old: sp.text, next: got.text, axis: id, pull });
+    else await putIn(i, sp.text, got.text, id, pull);
+  };
+  const putIn = async (i: number, from: string, to: string, id: number, pull: number) => {
+    const w = writer.current;
+    if (!w) return;
+    const sp = spansOf(w.text())[i];
+    if (!sp || sp.text !== from) return;
+    const before = axesNow.current?.axes.find((a) => a.id === id);
+    const full = w.replaceParagraph(sp.start, sp.end, to);
+    void keep?.(full).catch(() => {});
+    settleRef.current();
+    measureMargin();
+    setGhost({ i, state: "applied", old: from, next: to, axis: id, pull });
+    setRequested((r) => ({ ...r, [id]: pull }));
+    // The bar moves by the changed paragraph's measure (cover-axes-signal: about 3.5x the letter's); within the dead
+    // band it reads "no change", so a paraphrase never looks like a steer.
+    measureAxes((got) => {
+      const now = got.axes.find((a) => a.id === id);
+      if (!now || !before) return;
+      const d = now.para === before.para ? now.para_value - before.para_value : now.value - before.value;
+      setDeltas((x) => ({ ...x, [id]: Math.round(d * 1000) / 1000 }));
+    });
+  };
+  const undoLean = async () => {
+    const g = ghost, w = writer.current;
+    if (!g || g.state !== "applied" || !g.next || !w) return;
+    const sp = spansOf(w.text())[g.i];
+    if (!sp || sp.text !== g.next.trim()) { setGhost(null); return; }
+    const full = w.replaceParagraph(sp.start, sp.end, g.old);
+    void keep?.(full).catch(() => {});
+    settleRef.current();
+    measureMargin();
+    setGhost(null);
+    setRequested((r) => ({ ...r, [g.axis]: 0 }));
+    setDeltas((x) => ({ ...x, [g.axis]: null }));
+    measureAxes();
+  };
   const settleRef = useRef<() => void>(() => {});
   const measureMargin = () => {
     window.clearTimeout(marginTimer.current);
@@ -244,10 +361,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
           pre.current.at = undefined;
           pre.current.done.clear();
           let first = true;
+          setWriting(true);
           try {
             for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh)) {
               if (signal.aborted) return;
               if (e.type === "token") {
+                measureLive();
                 // A pass that continues mid-sentence starts on a space, whatever the model sent.
                 let t = e.text;
                 if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
@@ -274,6 +393,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
                 if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
                 setChecked(claims.current.size);
+                measureAxes();
               }
             }
           } catch (err) {
@@ -282,6 +402,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
             if (isCap(err)) (err as { final?: boolean }).final = true;
             if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
             throw err;
+          } finally {
+            setWriting(false);
           }
         },
       },
@@ -307,6 +429,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
     };
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
+    if (initial) measureAxes();
     const resized = new ResizeObserver(() => measureMargin());
     resized.observe(r);
     return () => { resized.disconnect(); window.clearTimeout(marginTimer.current); window.clearTimeout(kick); window.clearTimeout(settle.current); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
@@ -368,31 +491,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
             <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
             <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
           </div>
-          {margin && prewrite && !empty && (
-            <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} base={base}
-              cached={(p, stop) => stops.current.get(stopKey(stop, writer.current?.text().slice(0, p.start) ?? ""))}
-              ask={async (p, stop, signal) => {
-                const kept = writer.current?.text().slice(0, p.start) ?? "";
-                const r = await prewrite(stop, kept, signal);
-                // The continuation from here: its first paragraph is this paragraph at the new stop.
-                const para = r.text?.trim().split(/\n\s*\n/)[0]?.trim();
-                if (!para) return undefined;
-                if (stops.current.size > 64) stops.current.clear();
-                stops.current.set(stopKey(stop, kept), para);
-                return para;
-              }}
-              apply={(from, to, near) => {
-                const w = writer.current;
-                if (!w) return;
-                const now = w.text();
-                const at = now.indexOf(from, Math.max(0, near - 400));
-                const i = at >= 0 ? at : now.indexOf(from);
-                if (i < 0) return;
-                const full = w.replaceParagraph(i, i + from.length, to);
-                void keep?.(full).catch(() => {});
-                settleRef.current();
-                measureMargin();
-              }} />
+          {margin && lean && !empty && (
+            <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} top={axesData?.axes[0] ?? null}
+              away={(i) => { const t = axesData?.axes[0]; return !!t && t.para === i && canLeanAway(t, axesData!.dead_band); }}
+              ghost={ghost} ruleFor={ruleFor}
+              onLean={(i, pull, preview) => { const top = axesData?.axes[0]; if (top) void leanPara(i, top.id, pull, preview); }}
+              onUse={() => { if (ghost?.state === "preview" && ghost.next) void putIn(ghost.i, ghost.old, ghost.next, ghost.axis, ghost.pull); }}
+              onUndo={() => void undoLean()} onClose={() => setGhost(null)} />
           )}
           <button type="button" className="knob sp-main"
             aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
@@ -429,11 +534,20 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, 
       {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
-        <span className="zone">
-          {DIMENSIONS.map((d) => <button key={d.name} type="button" data-sp-tray="" onClick={() => writer.current?.addKnob(d)} aria-label={`Add a ${d.name} knob`}>+{d.name}</button>)}
-        </span>
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
+      {axes && !empty && (
+        <CoverAxes data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
+          onKnob={(k) => { const d = DIMENSIONS.find((x) => x.name === k); if (d) writer.current?.addKnob(d); }}
+          onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
+          onLean={(id, pull) => {
+            const a = axesData?.axes.find((x) => x.id === id);
+            if (!a) return;
+            setRequested((r) => ({ ...r, [id]: pull }));
+            if (pull === 0) return;
+            void leanPara(a.para, id, pull, false);
+          }} />
+      )}
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
       {letters && letters.left > 0 && letters.left < 5 && <p className="t-meta m-0 px-4" role="status">{letters.left} {letters.left === 1 ? "letter" : "letters"} left today</p>}
@@ -495,11 +609,6 @@ function capLine(message: string) {
   return null;
 }
 
-/** The page's own pointer handlers (drag the knob) sit on .sp-page, natively, so React's stopPropagation is too late:
- *  a press on the card stops at the card. Stable, so it runs once per mount. */
-function keepPointer(el: HTMLElement | null) {
-  for (const t of ["pointerdown", "pointermove", "pointerup"]) el?.addEventListener(t, (e) => e.stopPropagation());
-}
 
 /** Time to the next 00:00 UTC (when the day's letters reset), ticking each second. */
 function Countdown() {

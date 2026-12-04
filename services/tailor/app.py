@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
+import axes as axes_mod
 import cover
 import research
 import letter
@@ -218,6 +219,10 @@ class CoverIn(BaseModel):
     mode: str = "note"
     after: str = ""
     fresh: bool = False  # Cover v3: a Regenerate; without it a draft from nothing serves the stored letter
+    # lean (Cover v3 C2+C3): the paragraph between prefix and after, the axis id and the pull (-1 to 1).
+    para: str = ""
+    axis: int = -1
+    pull: float = 0.0
 
 
 @app.post("/cover/stream")
@@ -225,11 +230,13 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     arrived = time.monotonic()
     if len(body.prefix) > cover.MAX_PREFIX or any(not 0 <= v <= 1 for v in body.dials.values()):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
-    if body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or (body.mode == "restore" and not body.prefix.strip()):
-        return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants or prewrite (restore needs the text)")
+    if (body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or len(body.para) > cover.MAX_PREFIX
+            or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())):
+        return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite or lean "
+                     "(restore needs the text; pull is -1 to 1)")
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
-                          fresh=body.fresh)
+                          fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
@@ -277,6 +284,23 @@ def cover_check(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
     except deps.LLMError:
         return error(503, "model_unavailable", "the model is unavailable")
     return {"checks": checks}
+
+
+@app.post("/cover/axes")
+def cover_axes(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
+    """Cover v3 C2+C3: the job's axes (built once, kept on the tailoring) and where this letter sits on each. The
+    embedder only: no model call, so it is not metered."""
+    if not body.text.strip() or len(body.text) > cover.MAX_LETTER:
+        return error(400, "invalid", f"the letter is 1 to {cover.MAX_LETTER} characters")
+    try:
+        note = cover.Note(d, body.uid, body.event_id, {}, "")
+    except LookupError:
+        return error(404, "not_found", "no profile or job for this letter")
+    try:
+        return axes_mod.measure(note, axes_mod.cached(note), body.text)
+    except Exception as e:  # the embedder scales to zero and 429s under load: the bars wait, the letter does not
+        log.warning("cover axes: %s", type(e).__name__)
+        return error(503, "model_unavailable", "the embedder is unavailable")
 
 
 if __name__ == "__main__":
