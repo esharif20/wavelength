@@ -144,6 +144,7 @@ func TestRefreshedKeepsArrival(t *testing.T) {
 	fixed := Job{EventID: "w", Title: "Graduate Engineer", Lifecycle: "refreshed", Vector: testutil.RandUnit(2),
 		Company: Company{Name: "Acme Ltd"}, PublishedAt: "2026-11-28T09:00:00Z", ArrivedAt: now,
 		Location: &Location{City: "London", Raw: "London, UK"},
+		Pay:      &Pay{Min: func(x float64) *float64 { return &x }(40000), Currency: "GBP", Period: "year", Layer: "stated_text"},
 		Stated:   []verdict.Stated{{Kind: "years", Value: "2", Essential: true, Quote: "2-4 years of experience in backend engineering"}}}
 	stray := Job{EventID: "gone", Title: "Old Job", Lifecycle: "refreshed", Vector: testutil.RandUnit(3), ArrivedAt: now}
 	for _, j := range []Job{fixed, stray} {
@@ -166,7 +167,9 @@ func TestRefreshedKeepsArrival(t *testing.T) {
 			// A refresh also carries the location ingest did not keep before.
 			j.Location == nil || j.Location.City != "London" ||
 			// and the stated requirements archived jobs predate.
-			len(j.Stated) != 1 || j.Stated[0].Value != "2" {
+			len(j.Stated) != 1 || j.Stated[0].Value != "2" ||
+			// and the pay ingest reads since I1.
+			j.Pay == nil || *j.Pay.Min != 40000 {
 			t.Fatalf("%s: %+v", name, j)
 		}
 	}

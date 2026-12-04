@@ -33,7 +33,7 @@ func TestLeaveOneOut(t *testing.T) {
 	var pool []payest.Point
 	for _, j := range p.Jobs {
 		vec, _ := decodeVec(j.V)
-		if a, cur, ok := stated(j); ok && len(vec) > 0 && j.Lifecycle != "closed" {
+		if a, cur, ok := payest.Annual(j.Pay); ok && len(vec) > 0 && j.Lifecycle != "closed" {
 			pool = append(pool, payest.Point{ID: j.EventID, Vec: vec, Currency: cur, Annual: a,
 				Group: payest.Group{Field: j.Attrs["field"], Level: j.Attrs["seniority"], Region: payest.Region(j.Attrs["country"], j.Location.City)}})
 		}

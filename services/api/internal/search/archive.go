@@ -204,6 +204,7 @@ type Archive struct {
 	est       map[string]*Pay
 	estGen    int64
 	estAt     time.Time
+	estFileAt time.Time
 	estLoaded bool
 
 	// urls indexes open jobs by NormURL (LiveByURL); nil until first used.
@@ -571,6 +572,12 @@ func mergeJobs(base, more []Job) []Job {
 		// them (seniority reads stated years). Never cleared by an empty one.
 		if len(j.Stated) > 0 {
 			prev.Stated = j.Stated
+		}
+		// Pay too: ingest reads pay from structured fields and the ad's text
+		// since 2026-12-04, and jobs archived before get it only by refresh.
+		// Never cleared by a refresh that states none.
+		if j.Pay != nil {
+			prev.Pay = j.Pay
 		}
 		latest[j.EventID] = prev
 	}
