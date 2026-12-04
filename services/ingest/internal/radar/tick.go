@@ -33,6 +33,23 @@ type CompanyRow struct {
 // an unchanged board a 304 with no body, so the extra polls cost little.
 const FastInterval = 5 * time.Minute
 
+// ErrorRetry is how soon a failed poll is tried again, doubling per failure in
+// a row up to the source's own interval. A failed poll used to wait a whole
+// interval: Workable's feed (24 h) timed out on 2026-12-04 15:47 and would next
+// have run a day later. The source breaker still governs repeated failures.
+const ErrorRetry = time.Hour
+
+func retryAfter(fails int, every time.Duration) time.Duration {
+	if fails < 1 {
+		fails = 1
+	}
+	d := ErrorRetry << min(fails-1, 10)
+	if d <= 0 || d > every {
+		return every
+	}
+	return d
+}
+
 func interval(kind string, fast bool) time.Duration {
 	if fast && kind != sources.Workable && kind != sources.HNHiring {
 		return FastInterval
@@ -175,7 +192,10 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	var list []due
 	for _, s := range all {
 		st := states[s.ID]
-		if start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) && !st.Health.Shut(start) {
+		// Due a whole interval after its last poll, or at its next_due_at if that is sooner (a failed poll's
+		// retry, retryAfter; or an operator asking for a poll now).
+		soon := !st.NextDueAt.IsZero() && !start.Before(st.NextDueAt)
+		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon) && !st.Health.Shut(start) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
@@ -250,6 +270,9 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		// A held poll is the close breaker doing its job, not a failing source.
 		ok := out.err == nil || st.Outcome == "held"
 		st.Health.Record(ok, latency, out.roles, out.notModified, st.Opened, st.Closed, interval(d.src.Kind, fast), t.Now())
+		if out.err != nil && st.Outcome == "error" {
+			st.NextDueAt = polled.Add(retryAfter(st.Health.Fails, interval(d.src.Kind, fast)))
+		}
 		if !ok && t.DLQ != nil {
 			dl := DeadLetter{SourceID: d.src.ID, Kind: d.src.Kind, Slug: d.src.Slug, Error: out.err.Error(), Fails: st.Fails, At: polled}
 			if err := t.DLQ(context.WithoutCancel(ctx), dl); err != nil {

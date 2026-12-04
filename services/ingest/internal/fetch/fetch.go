@@ -49,6 +49,33 @@ func New(userAgent string) *Client {
 	}
 }
 
+type budgetKey struct{}
+
+// WithBudget lets one request run past the client's timeout (body included):
+// the Workable feed is one XML document of every UK job, and 60 s cut it off
+// mid-body on 2026-12-04 15:47 (the whole poll then waited 24 h).
+func WithBudget(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, budgetKey{}, d)
+}
+
+// Budget is the longer budget a context carries for its request, if any.
+func Budget(ctx context.Context) (time.Duration, bool) {
+	d, ok := ctx.Value(budgetKey{}).(time.Duration)
+	return d, ok
+}
+
+// httpFor is the client for one request: the shared one, or a copy (same
+// transport and pool) with the context's longer budget.
+func (c *Client) httpFor(ctx context.Context) *http.Client {
+	d, ok := Budget(ctx)
+	if !ok || c.HTTP == nil || c.HTTP.Timeout == 0 || d <= c.HTTP.Timeout {
+		return c.HTTP
+	}
+	long := *c.HTTP
+	long.Timeout = d
+	return &long
+}
+
 func sleepCtx(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -114,7 +141,7 @@ func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Respons
 	if v.LastModified != "" {
 		req.Header.Set("If-Modified-Since", v.LastModified)
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.httpFor(ctx).Do(req)
 	if err != nil {
 		return nil, err
 	}
