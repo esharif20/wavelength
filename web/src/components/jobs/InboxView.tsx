@@ -209,7 +209,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     orderKey.split(",").forEach((id, i) => {
       if (!id || before.indexOf(id) === i) return;
       const row = listRef.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(id)}"] .delivery-row`);
-      if (typeof row?.animate === "function") row.animate([{ boxShadow: "inset 3px 0 0 var(--active)", background: "var(--tint)" }, { boxShadow: "inset 3px 0 0 transparent", background: "transparent" }], { duration: 900, easing: "ease-out" });
+      // Opacity on the row's ::after only, so the compositor runs it (a background/box-shadow fade repainted every
+      // moved row each frame for 0.9 s: 50 ms frames after release at 6x).
+      if (typeof row?.animate === "function") row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: "ease-out", pseudoElement: "::after" });
     });
   }, [live, orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The selected job stays in view inside the list's own scroller (it sat half cut off at the bottom edge).

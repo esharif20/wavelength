@@ -1127,3 +1127,6 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* A dial's dot grows under the pointer, so it reads as something to drag (final-3 F9). */
 .radar-dot { transform-box: fill-box; transform-origin: center; }
 @media (hover: hover) { g:hover > .radar-dot { transform: scale(1.4); } }
+/* The flash a drag leaves on the rows it moved (InboxView animates this ::after's opacity). */
+.bench.jobs .delivery-row { position: relative; }
+.bench.jobs .delivery-row::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--active) 10%, transparent); box-shadow: inset 3px 0 0 var(--active); opacity: 0; pointer-events: none; }
