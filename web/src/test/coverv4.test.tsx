@@ -136,3 +136,88 @@ describe("cover v4 E3: plain messaging when the fast share or call budget is spe
     expect(document.body.textContent).not.toMatch(/fast budget/);
   });
 });
+
+describe("the bar #1: Lock", () => {
+  it("a locked sentence survives 5 steers word for word, and every pass keeps it", async () => {
+    const LOCKED = "At Kestrel I moved billing to queues.";
+    const LETTER = `I ship Go services. ${LOCKED} I enjoy clear docs.`;
+    const prefixes: string[] = [];
+    let n = 0;
+    const write = async function* (_d: Dials, prefix: string): AsyncGenerator<CoverEvent> {
+      prefixes.push(prefix);
+      yield { type: "token", text: ` Take ${++n}: I would like to talk.` };
+      yield { type: "done" };
+    };
+    const { seen, axes } = axesSpy();
+    render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} axes={axes} filename="lock-test" />);
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    knob.focus();
+    // Back to inside the second sentence, then L locks it.
+    const u = (await import("@testing-library/user-event")).default.setup();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await u.keyboard("l");
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    expect(within(pick).getByText(LOCKED)).toBeInTheDocument();
+    expect(within(pick).getByRole("button", { name: "Unlock" })).toHaveAttribute("aria-pressed", "true");
+    // Further back, into the first sentence: a steer from here would reach the lock.
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    for (let i = 1; i <= 5; i++) {
+      const chip = document.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
+      await waitFor(() => expect(chip.hidden).toBe(false));
+      chip.click();
+      await waitFor(() => expect(prefixes).toHaveLength(i));
+      await waitFor(() => expect(seen.at(-1)).toContain(`Take ${i}`), { timeout: 6000 });
+      // To the end (18 words), then back into the first sentence again.
+      knob.focus();
+      await u.keyboard("{End}" + "{ArrowLeft}".repeat(15));
+    }
+    expect(prefixes.every((p) => p.includes(LOCKED))).toBe(true);
+    expect(seen.at(-1)).toContain(`I ship Go services. ${LOCKED}`);
+    expect(JSON.parse(localStorage.getItem("wl.cover.locks.lock-test")!)).toEqual([LOCKED]);
+  }, 40000);
+});
+
+describe("the bar #1: a lean keeps locked sentences byte-identical", () => {
+  it("puts each locked sentence back at its place and rewrites the rest", async () => {
+    const { keepLocked } = await import("../components/cover/SpaceshipWriter");
+    const old = "I ship Go services. At Kestrel I moved billing to queues. I like docs.";
+    const locked = new Set(["At Kestrel I moved billing to queues."]);
+    const out = keepLocked(old, "I build Go services daily. At Kestrel, I led billing work. I write clear docs.", locked);
+    expect(out).toContain("At Kestrel I moved billing to queues.");
+    expect(out.indexOf("At Kestrel I moved")).toBeGreaterThan(out.indexOf("I build Go"));
+    expect(out).toBe("I build Go services daily. At Kestrel I moved billing to queues. I write clear docs.");
+    expect(keepLocked(old, "A. B.", new Set())).toBe("A. B.");
+  });
+});
+
+describe("the bar #2: Aim", () => {
+  it("a span edit changes only that span: every other byte is the same", async () => {
+    const LETTER = "I ship Go services. At Kestrel I ran a small team for two years. I enjoy clear docs.";
+    const sent: { before: string; span: string; after: string; evidence: string }[] = [];
+    const aim = vi.fn(async (_d: Dials, before: string, span: string, after: string, evidence: string) => {
+      sent.push({ before, span, after, evidence });
+      return { text: "At Kestrel I moved billing to queues and cut costs by a third.", checks: [{ supported: true, unsupported: [] }] };
+    });
+    const kept: string[] = [];
+    const axes = vi.fn(async (): Promise<CoverAxes> => ({ axes: [{ id: 0, label: "Queues", source: "requirement", value: 0.2, headroom: 0.8, para: 0, para_value: 0.2,
+      evidence: [{ bullet_id: "b7", text: "Moved billing to queues, cutting costs by a third." }] }], gaps: [], dead_band: 0.05 }));
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} axes={axes} aim={aim}
+      keep={async (t) => { kept.push(t); }} filename="aim-test" />);
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    const u = (await import("@testing-library/user-event")).default.setup();
+    knob.focus();
+    await u.keyboard("{ArrowLeft}".repeat(6) + "l" + "l"); // pick the middle sentence (lock, then unlock)
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    const option = await within(pick).findByRole("button", { name: /Moved billing to queues/ });
+    await u.click(option);
+    await waitFor(() => expect(kept).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ span: "At Kestrel I ran a small team for two years.", evidence: "bullet:b7" });
+    const after = kept[0];
+    expect(after).toBe("I ship Go services. At Kestrel I moved billing to queues and cut costs by a third. I enjoy clear docs.");
+    // Before and after, in place, with Undo.
+    const swapped = within(pick).getByRole("status", { name: "Swapped" });
+    expect(within(swapped).getByText("At Kestrel I ran a small team for two years.")).toBeInTheDocument();
+    await u.click(within(swapped).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(kept.at(-1)).toBe(LETTER));
+  }, 20000);
+});

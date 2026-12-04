@@ -2,6 +2,7 @@
 per-call daily cover cap, so once rewrites had spent it every sentence came back "not checked" with 14 of 15 letters
 left. Checks now have their own daily count; a rewrite reads cached research only."""
 import datetime as dt
+import json
 
 import cover
 import deps
@@ -81,3 +82,31 @@ def test_e_each_fast_call_is_logged_by_mode(env, caplog):
         run(env, StreamLLM(["unused"]), prefix="I build payment systems in Go. ")
     line = next(r.getMessage() for r in caplog.records if "cover fast call" in r.getMessage())
     assert "mode=note kind=steer" in line and "in_bytes=" in line and "out_bytes=" in line
+
+
+def _aim(env, llm, before, span, after, evidence):
+    import json as _j
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    out = []
+    for raw in cover.stream(cover.Note(env, UID, EID, {}, before, mode="aim", after=after, para=span, evidence=evidence)):
+        name, data = raw.split("\n", 1)
+        out.append((name.removeprefix("event: "), _j.loads(data.removeprefix("data: "))))
+    return out
+
+
+def test_bar2_aim_rewrites_only_the_span_with_the_chosen_bullet(env):
+    b = env.store.docs["profiles/" + UID]["bullets"][0]
+    llm = StreamLLM(["built the payment ", "service in Go\n"])
+    ev = _aim(env, llm, "Opening line. At Kestrel I ", "ran a team", " for two years.", f"bullet:{b['id']}")
+    done = ev[-1][1]
+    assert ev[-1][0] == "done" and done["text"] == "built the payment service in Go"
+    assert len(llm.prompts) == 1 and json.dumps(b["text"], ensure_ascii=False) in llm.prompts[0]
+    assert '"span": "ran a team"' in llm.prompts[0]
+    # The sentence the span makes is what is checked.
+    assert done["checks"][0]["text"] == "At Kestrel I built the payment service in Go for two years."
+
+
+def test_bar2_aim_refuses_unknown_evidence_without_a_call(env):
+    llm = StreamLLM(["x"])
+    ev = _aim(env, llm, "A. ", "b", " c.", "bullet:nope")
+    assert ev == [("done", {"refused": "no such evidence"})] and llm.prompts == []

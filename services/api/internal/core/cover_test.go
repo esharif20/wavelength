@@ -317,6 +317,28 @@ func TestStreamCoverLeanForwardsAndIsNeverStored(t *testing.T) {
 	}
 }
 
+// Cover v4, the bar #2: an aim carries its span and the chosen evidence to tailor and is never stored.
+func TestStreamCoverAimForwardsAndIsNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Prefix: "Opening. I ", After: " at Kestrel.",
+		Mode: "aim", Para: "built Go services", Evidence: "bullet:b3"}, func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Cover.Calls[0]
+	if c.Mode != "aim" || c.Para != "built Go services" || c.Evidence != "bullet:b3" || c.After != " at Kestrel." {
+		t.Fatalf("request %+v", c)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("an aim was stored: %+v", tl.Cover)
+	}
+	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}} {
+		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+}
+
 func TestCoverAxesPassesTailorsJSONAndChecksTheText(t *testing.T) {
 	e := coverEnv(t)
 	raw, err := e.Core.CoverAxes(ctx, "alice", "ev1", "  A letter.  ")

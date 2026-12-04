@@ -292,11 +292,7 @@ export function createSampleStore(): JobsApi {
     const j = jobs.find((x) => x.event_id === id);
     const all = sampleNote(j, p, dials.warmth);
     // Cover v2 part 3: the sample's company facts (made up; their links point at example.com).
-    const co = j?.event.company?.name ?? "The company";
-    const facts = [
-      { text: `${co} serves 4 billion feature lookups a day from its open-source feature store.`, sources: [{ title: "example.com", url: "https://example.com/engineering/feature-store" }] },
-      { text: `${co} competes with Tecton and Feast, and differs by running fully self-hosted.`, sources: [{ title: "example.org", url: "https://example.org/feature-stores-compared" }, { title: "example.com", url: "https://example.com/about" }] },
-    ];
+    const facts = sampleFactsFor(j);
     if (from === 0 && !prefetch) yield { type: "facts" as const, facts, unverified: ["The office has a great culture."] };
     const source = !lastKept.trim() ? "gemini" as const : prewritten.delete(stopKey(id, dials, lastKept)) ? "cache" as const : "cerebras" as const;
     yield { type: "source" as const, provider: source };
@@ -799,6 +795,16 @@ export function createSampleStore(): JobsApi {
         yield { type: "done" as const, cap: coverCap() };
         return;
       }
+      if (edit.mode === "aim") {
+        // Cover v4 aim in the sample: the span becomes the chosen bullet (or fact), lower-cased, at the fast model's pace.
+        await new Promise((r) => setTimeout(r, 250));
+        const [kind, ref] = (edit.evidence ?? "").split(":");
+        const src = kind === "bullet" ? p.bullets.find((b) => b.id === ref)?.text : kind === "fact" ? sampleFactsFor(j)[Number(ref)]?.text : undefined;
+        if (!src) { yield { type: "done" as const, refused: "no such evidence" }; return; }
+        const span = src.charAt(0).toLowerCase() + src.slice(1).replace(/\.$/, "") + (/[.!?]$/.test((edit.para ?? "").trim()) ? "." : "");
+        yield { type: "done" as const, text: span, provider: "cerebras" as const, checks: [{ supported: true, unsupported: [] }] };
+        return;
+      }
       if (edit.mode === "lean") {
         // The sample's lean: toward adds a sentence from the axis's evidence; away drops the paragraph's sentences
         // that use the theme's words (refused when there are none, as the tailor refuses). The fast model's pace.
@@ -949,4 +955,13 @@ function embedOf(h: { published?: string; embedded?: string; routed?: string; ma
   const deliver = gap(h?.matched, h?.delivered);
   return { embed_ms: gap(h?.published, h?.embedded) ?? 280 + n, route_ms: gap(h?.embedded, h?.routed) ?? 60 + (n % 61), match_ms: gap(h?.routed, h?.matched) ?? 40 + (n % 61),
     ...(deliver !== null ? { deliver_ms: deliver } : {}) };
+}
+
+/** The sample's company facts (made up; their links point at example.com). */
+function sampleFactsFor(j: { event: { company?: { name?: string } | null } } | undefined) {
+  const co = j?.event.company?.name ?? "The company";
+  return [
+    { text: `${co} serves 4 billion feature lookups a day from its open-source feature store.`, sources: [{ title: "example.com", url: "https://example.com/engineering/feature-store" }] },
+    { text: `${co} competes with Tecton and Feast, and differs by running fully self-hosted.`, sources: [{ title: "example.org", url: "https://example.org/feature-stores-compared" }, { title: "example.com", url: "https://example.com/about" }] },
+  ];
 }

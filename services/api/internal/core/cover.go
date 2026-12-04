@@ -46,6 +46,9 @@ type CoverEdit struct {
 	Para string
 	Axis int
 	Pull float64
+	// Aim (cover v4, the bar #2): Para is the span between Prefix and After to rewrite with Evidence, the owner's pick
+	// ("bullet:<id>" or "fact:<n>"); the rest of the letter is untouched. Never stored, like a lean.
+	Evidence string
 }
 
 // StreamCoverEdit is StreamCover for any CoverEdit.
@@ -57,12 +60,16 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > maxCoverPrefix || !(ed.Pull >= -1 && ed.Pull <= 1) || ed.Pull == 0 {
 			return errf("invalid", "lean needs the paragraph and a pull between -1 and 1")
 		}
+	case "aim":
+		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > maxCoverPrefix || strings.TrimSpace(ed.Evidence) == "" || len(ed.Evidence) > 160 {
+			return errf("invalid", "aim needs the span and the evidence to use")
+		}
 	case "restore":
 		if strings.TrimSpace(prefix) == "" {
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim or restore")
 	}
 	if len(ed.After) > maxCoverPrefix {
 		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
@@ -81,7 +88,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -151,7 +158,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 				sawDone = true
 			}
 			// A lean is one paragraph the owner may never keep: the web stores the letter with restore if they do.
-			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" {
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}
