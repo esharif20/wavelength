@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AimBox } from "../components/jobs/AimBox";
 import type { AimProposal } from "../lib/jobtypes";
@@ -30,7 +30,8 @@ describe("AimBox: a sentence proposes, nothing saves until confirmed", () => {
     const { propose, onAdd, onAllow, u } = setup();
     await u.type(screen.getByRole("textbox", { name: "Open to" }), "AI engineering, maybe FDE, grad roles");
     await u.click(screen.getByRole("button", { name: "Propose" }));
-    expect(propose).toHaveBeenCalledWith("AI engineering, maybe FDE, grad roles");
+    // The request starts after the click's paint (the click itself only marks the box busy).
+    await waitFor(() => expect(propose).toHaveBeenCalledWith("AI engineering, maybe FDE, grad roles"));
     const list = await screen.findByRole("list", { name: "Proposed interests" });
     const ai = within(list).getByRole("listitem", { name: "AI engineering" });
     expect(within(ai).getByRole("button", { name: "Open to" })).toHaveAttribute("aria-pressed", "true");
@@ -39,6 +40,26 @@ describe("AimBox: a sentence proposes, nothing saves until confirmed", () => {
     expect(screen.getByText("senior: there is no role type for it")).toBeInTheDocument();
     expect(onAdd).not.toHaveBeenCalled();
     expect(onAllow).not.toHaveBeenCalled();
+  });
+
+  // The click only marks the box busy: focus stays on Propose (disabling it moved focus to the page, a restyle in the
+  // click's frame), and a second click while busy sends nothing.
+  it("keeps focus on Propose while busy and sends one request", async () => {
+    let answer!: (p: AimProposal) => void;
+    const propose = vi.fn(() => new Promise<AimProposal>((r) => { answer = r; }));
+    render(<AimBox propose={propose} onAdd={vi.fn()} onAllowRole={vi.fn()} allowed={[]} />);
+    const u = userEvent.setup();
+    await u.type(screen.getByRole("textbox", { name: "Open to" }), "AI engineering");
+    const btn = screen.getByRole("button", { name: "Propose" });
+    await u.click(btn);
+    expect(btn).toHaveFocus();
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("textbox", { name: "Open to" })).toHaveAttribute("readonly");
+    await u.click(btn);
+    await waitFor(() => expect(propose).toHaveBeenCalledTimes(1));
+    answer(proposal);
+    await waitFor(() => expect(btn).not.toHaveAttribute("aria-disabled"));
+    expect(propose).toHaveBeenCalledTimes(1);
   });
 
   it("adds a chip at the tier the owner picked, the widened text when chosen, and role types one by one", async () => {

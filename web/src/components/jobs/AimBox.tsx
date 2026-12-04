@@ -1,5 +1,5 @@
 import { Help } from "../bits/Help";
-import { useId, useState } from "react";
+import { startTransition, useId, useRef, useState } from "react";
 import type { AimChip, AimProposal, SpokePreview } from "../../lib/jobtypes";
 import { TIERS, type TierId } from "../../lib/aim";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
@@ -65,15 +65,22 @@ export function AimBox({ propose, onAdd, onAllowRole, allowed }: {
   const [res, setRes] = useState<AimProposal | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [roles, setRoles] = useState<Record<string, "adding" | "added">>({});
-  const run = async () => {
+  const busyRef = useRef(false);
+  // The Propose click was one 52 ms task at 6x CPU (lag trace, 2026-12-04): disabling the focused button and the box
+  // moved focus to the body (a page restyle), and the request started inside the click. Now the click only marks the
+  // box busy (read-only, the button aria-disabled, so focus stays); the request starts after the next paint and its
+  // answer renders as a transition.
+  const run = () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setErr(null);
-    try {
-      const r = await propose(t);
-      setRes(r); setRoles({});
-      setChoices(r.chips.map((c) => ({ tier: c.tier, wide: false, state: "idle" })));
-    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't read that."); } finally { setBusy(false); }
+    requestAnimationFrame(() => setTimeout(() => {
+      propose(t).then((r) => startTransition(() => {
+        setRes(r); setRoles({});
+        setChoices(r.chips.map((c) => ({ tier: c.tier, wide: false, state: "idle" })));
+      }), (e) => setErr(e instanceof Error ? e.message : "Couldn't read that.")).finally(() => { busyRef.current = false; setBusy(false); });
+    }, 0));
   };
   const setAt = (i: number, c: Choice) => setChoices((cs) => cs.map((x, j) => (j === i ? c : x)));
   const add = async (i: number) => {
@@ -90,13 +97,13 @@ export function AimBox({ propose, onAdd, onAllowRole, allowed }: {
   const label = (t: string) => ROLE_LABEL[t as RoleType] ?? t;
   return (
     <div className="flex flex-col gap-2">
-      <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+      <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); run(); }}>
         <span className="flex items-center"><label htmlFor={id} className="t-label">Open to</label><Help label="Open to">Say it in a sentence; we propose interests and role types. Nothing is saved until you add it.</Help></span>
         <div className="flex gap-2">
-          <textarea id={id} rows={3} maxLength={500} className="field t-body min-w-0 flex-1 resize-none" value={text} disabled={busy}
+          <textarea id={id} rows={3} maxLength={500} className="field t-body min-w-0 flex-1 resize-none" value={text} readOnly={busy} aria-busy={busy}
             placeholder="e.g. AI engineering, open to FDE and data" onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void run(); } }} />
-          <button type="submit" className="btn ghost t-tab self-start" disabled={busy || !text.trim()}>Propose</button>
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); run(); } }} />
+          <button type="submit" className="btn ghost t-tab self-start" aria-disabled={busy || undefined} disabled={!busy && !text.trim()}>Propose</button>
         </div>
       </form>
       {err && <p className="t-meta text-fault m-0" role="alert">{err}</p>}
