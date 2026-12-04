@@ -217,6 +217,9 @@ type Rung struct {
 	// DrawsOn is the CV bullet this version is closest to (JR-68b); BulletID
 	// is null when none is close enough.
 	DrawsOn *DrawsOn `firestore:"draws_on,omitempty" json:"draws_on,omitempty"`
+	// Cover is this version's cosine to each requirement (Tailor v2: the match
+	// ring and the requirement meters), in Tailoring.Requirements order.
+	Cover []float64 `firestore:"cover,omitempty" json:"cover,omitempty"`
 }
 
 type DrawsOn struct {
@@ -297,6 +300,21 @@ type Tailoring struct {
 	// CVHash and JobHash identify the inputs, so a repeat request is skipped.
 	CVHash  string `firestore:"cv_hash" json:"-"`
 	JobHash string `firestore:"job_hash" json:"-"`
+	// CoverageBase is each requirement's best cosine over the whole CV as
+	// written (Tailor v2: the match ring's "before").
+	CoverageBase []float64 `firestore:"coverage_base,omitempty" json:"coverage_base,omitempty"`
+	// Progress is where a pending tailoring is (Tailor v2: honest, live
+	// progress instead of a blind wait). Absent once it is ready.
+	Progress *TailorProgress `firestore:"progress,omitempty" json:"progress,omitempty"`
+}
+
+// TailorProgress is a pending tailoring's stage: writing (Done of Total
+// bullets written, Written their ids), checking, measuring.
+type TailorProgress struct {
+	Stage   string   `firestore:"stage" json:"stage"`
+	Done    int      `firestore:"done" json:"done"`
+	Total   int      `firestore:"total" json:"total"`
+	Written []string `firestore:"written,omitempty" json:"written,omitempty"`
 }
 
 // DeviceID is a device doc's id: a hash, so the token is not in the path.

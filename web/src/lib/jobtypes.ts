@@ -160,6 +160,8 @@ export interface LadderStep {
   draws_on?: { bullet_id: string | null; score: number };
   /** This rung's candidates that passed every check, best requirement fit first (the rung's own text first). */
   alternatives?: LadderStep[];
+  /** Tailor v2: this version's cosine to each requirement (Tailoring.requirements order). */
+  cover?: number[];
 }
 
 export interface TailoredBullet {
@@ -179,6 +181,12 @@ export interface Tailoring {
   reason?: string;
   /** The last cover note the api saved when its stream finished (e2e-live #10: shown again, not rewritten). */
   cover?: SavedCover | null;
+  /** The job's requirements, in the order `addresses` and `cover` use. */
+  requirements?: string[];
+  /** Tailor v2: each requirement's best cosine over the whole CV as written (the match's "before"). */
+  coverage_base?: number[];
+  /** Tailor v2: where a pending tailoring is; its rows are the bullets as written until they are. */
+  progress?: { stage: "writing" | "checking" | "measuring"; done: number; total: number; written?: string[] };
 }
 
 /** Cover v2 part 3: a fact about the company from a web search, with the pages that state it. */

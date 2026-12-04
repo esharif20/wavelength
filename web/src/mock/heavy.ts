@@ -1,7 +1,7 @@
 // ?heavy=1 on the mock build: a dense fictional profile (26 bullets, 41 skills, own spokes, long requirements and
 // titles), so layout is checked against what real accounts carry rather than the tidy sample.
 import type { JobsApi } from "../lib/jobsapi";
-import { SAMPLE_JOBS, SAMPLE_PROFILE } from "../lib/jobsample";
+import { SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS } from "../lib/jobsample";
 
 const VERBS = ["Built", "Designed", "Migrated", "Led", "Shipped", "Cut", "Automated", "Rewrote", "Scaled", "Owned", "Profiled", "Introduced", "Ran"];
 const THINGS = [
@@ -32,12 +32,29 @@ const LONG_REQS = [
 
 /** Rewrites the sample profile's skills and the sample jobs in place before the store is created: longer titles and requirements. */
 export function heavyJobs() {
+  heavyTailorings();
   SAMPLE_PROFILE.skills = SKILLS;
   SAMPLE_PROFILE.locations = ["London, GB", "Cambridge, GB", "Remote, GB", "Berlin, DE"];
   SAMPLE_JOBS.forEach((j, i) => {
     if (i % 2 === 0) j.event.title = `${j.event.title}, Distributed Training Infrastructure and Developer Platform`;
     j.event.requirements = [...(j.event.requirements ?? []), ...LONG_REQS.slice(0, 3 + (i % 5))];
   });
+}
+
+/** Tailor v2: every ready tailoring at the tailor's ceiling, 8 bullets of long fictional versions, so a Me ↔ Job drag
+ *  re-diffs as many rows as a real account shows. */
+function heavyTailorings() {
+  for (const t of Object.values(SAMPLE_TAILORINGS)) {
+    if (t.status !== "ready" || !t.bullets.length) continue;
+    const seed = t.bullets;
+    t.bullets = Array.from({ length: 8 }, (_, i) => {
+      const b = seed[i % seed.length]!;
+      if (i < seed.length) return b;
+      const long = (x: string) => `${x.replace(/\.$/, "")}, then ${THINGS[i % THINGS.length]}`;
+      return { ...b, bullet_id: `${b.bullet_id}-h${i}`, original: long(b.original),
+        ladder: b.ladder.map((l) => ({ ...l, text: long(l.text), alternatives: l.alternatives?.map((a) => ({ ...a, text: long(a.text) })) })) };
+    });
+  }
 }
 
 /** Fills the store's profile once it exists. */
