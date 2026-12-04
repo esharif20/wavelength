@@ -183,7 +183,10 @@ a { color: inherit; text-underline-offset: 3px; }
 /* Panels: 1px cobalt frame, square corners, no shadow. */
 .panel { background: var(--panel); border: var(--hairline); border-radius: var(--r-struct); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .panel-head { min-height: 48px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--pad); border-bottom: var(--rule); flex: none; }
-.scroll { overflow: auto; overscroll-behavior: contain; min-height: 0; }
+/* position: relative makes the scroller the containing block of what it holds, so absolutely positioned content
+   (the sr-only labels: "Add an interest", "Add skill") is clipped by it; anchored to the body instead, those
+   labels sat below the fold and made the whole page scroll (final-4 N8: Profile 1057 px tall at 1024x768). */
+.scroll { overflow: auto; overscroll-behavior: contain; min-height: 0; position: relative; }
 
 /* Controls */
 .btn {

@@ -444,8 +444,9 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
           {pdf.state === "error" && (sample ? <span className="pill below t-label">Sample: no PDF</span> : (
             // A dropped request said "No PDF: Failed to fetch" (final-live P1): plain words, one chip, the one action that helps.
             <span className="inline-flex min-w-0 items-center gap-2">
-              <span className="pill fault t-label max-w-[32ch] truncate" title={isNetworkError(pdf.message) ? undefined : pdf.message}>
-                {isNetworkError(pdf.message) ? "No PDF: couldn't reach Wavelength" : `No PDF: ${pdf.message.replace(/\.?$/, "")}`}</span>
+              {/* Two words in the chip, the reason in its title (final-4 N8: the sentence was clipped mid-word). */}
+              <span className="pill fault t-label" title={isNetworkError(pdf.message) ? "Couldn't reach Wavelength" : pdf.message}>
+                No PDF<span className="sr-only">: {isNetworkError(pdf.message) ? "couldn't reach Wavelength" : pdf.message}</span></span>
               <button type="button" className="linkbtn" onClick={() => setRetry((n) => n + 1)}>Try again</button>
             </span>
           ))}
