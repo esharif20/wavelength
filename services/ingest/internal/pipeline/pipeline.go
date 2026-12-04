@@ -33,6 +33,7 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	p.Title = clean.Title(p.Title)
 	key := jobs.CanonicalKey(p)
 	c := clean.Clean(p.Title, p.HTML, p.Sections)
+	field := jobs.Field(p.Title, p.Category)
 	e := jobs.Event{
 		EventID: jobs.EventID(key), Kind: "job",
 		Source: p.Source, SourceID: p.SourceID, URL: p.URL,
@@ -40,8 +41,8 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 		PublishedAt: p.PublishedAt.UTC().Format(time.RFC3339),
 		Company:     p.Company, Location: p.Location,
 		Remote:    orUnknown(p.Remote),
-		Seniority: jobs.Seniority(p.Seniority, p.Title),
-		Field:     jobs.Field(p.Title, p.Category),
+		Seniority: jobs.SeniorityIn(p.Seniority, p.Title, field),
+		Field:     field,
 		Salary:    p.Salary, ApplyURL: jobs.Str(p.ApplyURL), ATS: p.ATS,
 		Sponsor:      p.Sponsor,
 		CanonicalKey: key, Lifecycle: "opened",

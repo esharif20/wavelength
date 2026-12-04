@@ -84,7 +84,14 @@ func (r *Rules) Allows(attrs map[string]string) bool {
 	if r.VisaNeeded && strings.EqualFold(attrs[AttrSponsor], "false") {
 		return false
 	}
-	if f := attrs[AttrField]; len(r.Fields) > 0 && f != "" && !strings.EqualFold(f, "unknown") {
+	f := attrs[AttrField]
+	undecided := f == "" || strings.EqualFold(f, "unknown")
+	// An undecided field passes, except for an entry-level job: "Associate" and intern titles with no field were
+	// 44% non-tech in the 2026-12-04 pack, and a tech profile that asks for entry roles must not see them.
+	if len(r.Fields) > 0 && undecided && entryLevel(attrs) {
+		return false
+	}
+	if len(r.Fields) > 0 && !undecided {
 		allowed := false
 		for _, x := range r.Fields {
 			allowed = allowed || strings.EqualFold(x, f)
@@ -103,4 +110,19 @@ func (r *Rules) Allows(attrs map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// entryLevel reports an intern, placement, graduate or junior job by its
+// role type, else by its seniority tag.
+func entryLevel(attrs map[string]string) bool {
+	switch strings.ToLower(attrs[AttrRoleType]) {
+	case "internship", "placement", "graduate", "junior":
+		return true
+	case "":
+		switch strings.ToLower(attrs[AttrSeniority]) {
+		case "intern", "grad", "junior":
+			return true
+		}
+	}
+	return false
 }

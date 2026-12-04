@@ -192,6 +192,12 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
   yield { type: "done", cap };
 }
 
+const MODE_WORDS = /\b(fully[- ]remote|remote[- ]friendly|remote|hybrid|on[- ]?site|in[- ]office|office|distributed|global|anywhere|worldwide|travel[- ]required|n\/a)\b/gi;
+/** A location line with its work-mode words taken out: "Hybrid" or "Remote-Friendly" is never printed as a place. */
+export function placeOf(raw: string): string {
+  return raw.replace(MODE_WORDS, " ").replace(/[\s,;|/()\-]+$/g, "").replace(/^[\s,;|/()\-]+/g, "").replace(/\s+/g, " ").trim();
+}
+
 /**
  * The letter's frame as the tailor will make it (services/tailor/letter.py frame), from what the page already has:
  * today's date, the company, the place and the role. The name and contact lines are kept as blank lines, so the body
@@ -200,7 +206,7 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
 export function draftFrame(job: JobEvent, today = new Date()): Pick<CoverLetterFrame, "header" | "salutation" | "sign_off"> {
   const one = (v: unknown) => String(v ?? "").split(/\s+/).filter(Boolean).join(" ");
   const loc = job.location;
-  let place = [loc?.city, loc?.country].map(one).filter(Boolean).join(", ") || one(loc?.raw);
+  let place = [loc?.city, loc?.country].map(one).filter(Boolean).join(", ") || placeOf(one(loc?.raw));
   if (job.remote === "remote" || job.remote === "hybrid") place = place ? `${place} (${job.remote})` : job.remote[0].toUpperCase() + job.remote.slice(1);
   const date = `${today.getDate()} ${today.toLocaleString("en-GB", { month: "long" })} ${today.getFullYear()}`;
   const blank = "\u00a0";

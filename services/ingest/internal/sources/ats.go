@@ -102,6 +102,15 @@ func parseLever(r io.Reader, s Source) ([]jobs.Posting, error) {
 			secs = append(secs, jobs.Section{Heading: l.Text, Items: listItems(l.Content)})
 		}
 		loc := jobs.ParseLocation(j.Categories.Location)
+		// The primary location can be a work mode ("Remote"); the full list then names the offices.
+		for _, l := range j.Categories.AllLocations {
+			if loc.City != nil {
+				break
+			}
+			if a := jobs.ParseLocation(l); a.City != nil {
+				loc.City, loc.Country = a.City, a.Country
+			}
+		}
 		if c := jobs.Country(j.Country); c != "" {
 			loc.Country = jobs.Str(c)
 		}
@@ -168,8 +177,9 @@ func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
 			if c := jobs.Country(j.Address.PostalAddress.AddressCountry); c != "" {
 				loc.Country = jobs.Str(c)
 			}
-			if city := j.Address.PostalAddress.AddressLocality; city != "" {
-				loc.City = jobs.Str(city)
+			// The structured locality still goes through the gazetteer: it holds "Remote" and regions too.
+			if city := jobs.ParseLocation(j.Address.PostalAddress.AddressLocality).City; city != nil {
+				loc.City = city
 			}
 		}
 		remote := jobs.RemoteFrom(j.WorkplaceType)

@@ -30,12 +30,18 @@ var techFields = map[string]bool{
 	jobclass.FieldInfra: true, jobclass.FieldSecurity: true,
 }
 
-// fieldOf is the job's sector as ingest tagged it, else from its title.
+// fieldOf is the job's sector as ingest tagged it, else from its title,
+// else the nearest field centroid of its embedding (jobclass.FieldFromVector,
+// with a margin), so a title the rules cannot read still lands in a sector.
 func fieldOf(j search.Job) string {
 	if f := j.Attrs["field"]; f != "" {
 		return f
 	}
-	return jobclass.Field(j.Title, "")
+	if f := jobclass.Field(j.Title, ""); f != "" {
+		return f
+	}
+	f, _ := jobclass.FieldFromVector(j.Vector)
+	return f
 }
 
 // Window is the archive the families are built from, in days by the
@@ -164,6 +170,8 @@ func (b *Builder) Build(ctx context.Context, jobs []search.Job) Set {
 			byName[n] = append(byName[n], g...)
 		}
 	}
+	order = mergeCatchAll(byName, order)
+	base := baseRates(all)
 	set := Set{Built: now.UTC(), Families: []Family{}}
 	for _, n := range order {
 		g := byName[n]
@@ -191,7 +199,7 @@ func (b *Builder) Build(ctx context.Context, jobs []search.Job) Set {
 			defer wg.Done()
 			gate <- struct{}{}
 			defer func() { <-gate }()
-			called := b.skills(ctx, f, byName[f.Name], now)
+			called := b.skills(ctx, f, byName[f.Name], base, now)
 			if called {
 				mu.Lock()
 				set.Calls++
@@ -206,8 +214,8 @@ func (b *Builder) Build(ctx context.Context, jobs []search.Job) Set {
 // skills fills Must and Rising: the model's picks where it answered and
 // they check out against the ads' counts, the counts alone otherwise.
 // called reports a model call made (counted against the cap).
-func (b *Builder) skills(ctx context.Context, f *Family, g []search.Job, now time.Time) (called bool) {
-	cs, week, prev := skillCounts(g, now)
+func (b *Builder) skills(ctx context.Context, f *Family, g []search.Job, base map[string]float64, now time.Time) (called bool) {
+	cs, week, prev := skillCounts(g, base, now)
 	jobsOf := map[string]int{}
 	for _, c := range cs {
 		jobsOf[strings.ToLower(c.skill)] = c.jobs
@@ -218,7 +226,7 @@ func (b *Builder) skills(ctx context.Context, f *Family, g []search.Job, now tim
 	}
 	local := func() {
 		f.Must = f.Must[:0]
-		for _, c := range cs {
+		for _, c := range cs { // cs is in lift order: what this family asks for more than the market does
 			if len(f.Must) == MaxMust {
 				break
 			}
@@ -264,7 +272,11 @@ func (b *Builder) skills(ctx context.Context, f *Family, g []search.Job, now tim
 	if len(must) < MinMust {
 		return called
 	}
-	sort.SliceStable(must, func(a, c int) bool { return must[a].Jobs > must[c].Jobs })
+	rank := map[string]int{}
+	for i, c := range cs {
+		rank[c.skill] = i
+	}
+	sort.SliceStable(must, func(a, c int) bool { return rank[must[a].Skill] < rank[must[c].Skill] })
 	rising := []string{}
 	for _, r := range picks.Rising {
 		k := strings.ToLower(strings.TrimSpace(r))
