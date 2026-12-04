@@ -228,6 +228,8 @@ class CoverIn(BaseModel):
     evidence: str = ""
     # the bar #7: bullet ids the owner swapped into earlier letters (a first draft leads with them).
     prefer: list[str] = []
+    # D1: the outline the owner settled on: one entry per paragraph (requirement, bullet id, fact index or -1).
+    plan: list[dict] = []
 
 
 @app.post("/cover/stream")
@@ -239,13 +241,13 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
             or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))
             or (body.mode == "alts" and not body.para.strip())
-            or len(body.prefer) > 5 or any(not 0 < len(p) <= 64 for p in body.prefer)):
+            or len(body.prefer) > 5 or any(not 0 < len(p) <= 64 for p in body.prefer) or len(body.plan) > 4):
         return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite, lean, aim or alts "
                      "(restore needs the text; pull is -1 to 1; aim needs the span and the evidence)")
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
                           fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence,
-                          prefer=body.prefer)
+                          prefer=body.prefer, plan=body.plan)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
@@ -323,13 +325,16 @@ def tailor_steer(body: SteerIn, d: tailoring.Deps = Depends(get_deps)):
 def cover_axes(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
     """Cover v3 C2+C3: the job's axes (built once, kept on the tailoring) and where this letter sits on each. The
     embedder only: no model call, so it is not metered."""
-    if not body.text.strip() or len(body.text) > cover.MAX_LETTER:
-        return error(400, "invalid", f"the letter is 1 to {cover.MAX_LETTER} characters")
+    # Cover v4 D1: no text asks for the outline before a letter is written (the same axes, no model call).
+    if len(body.text) > cover.MAX_LETTER:
+        return error(400, "invalid", f"the letter is at most {cover.MAX_LETTER} characters")
     try:
         note = cover.Note(d, body.uid, body.event_id, {}, "")
     except LookupError:
         return error(404, "not_found", "no profile or job for this letter")
     try:
+        if not body.text.strip():
+            return axes_mod.outline(note, axes_mod.cached(note))
         return axes_mod.measure(note, axes_mod.cached(note), body.text)
     except Exception as e:  # the embedder scales to zero and 429s under load: the bars wait, the letter does not
         log.warning("cover axes: %s", type(e).__name__)

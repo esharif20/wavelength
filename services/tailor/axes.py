@@ -149,3 +149,18 @@ def measure(note, ax: dict, text: str) -> dict:
         t["emphasis"] for t in ax["themes"] if t["id"] == r["id"]))[:MAX_GAPS]
     return {"axes": axes, "gaps": [{"id": g["id"], "label": g["label"], "source": g["source"]} for g in gaps],
             "dead_band": DEAD_BAND}
+
+
+OUTLINE_PARAS = 3
+
+
+def outline(note, ax: dict) -> dict:
+    """Cover v4 D1: the plan before prose, from the job's axes alone (no model call): the top requirements by emphasis
+    that the CV has evidence for, one paragraph each, its best bullet first and the next as the swap; one company fact
+    (cached research only) on the middle paragraph. The owner swaps and reorders it, then the draft follows it."""
+    reqs = sorted((t for t in ax.get("themes") or [] if t.get("source") == "requirement" and t.get("evidence")),
+                  key=lambda t: -float(t.get("emphasis") or 0))[:OUTLINE_PARAS]
+    facts = [f["text"] for f in (note.facts or []) if f.get("text")][:3]
+    paras = [{"requirement": t["label"], "text": t.get("text", ""), "bullets": t["evidence"][:3],
+              "fact": 0 if facts and i == 1 else -1} for i, t in enumerate(reqs)]
+    return {"outline": paras, "facts": facts}

@@ -8,7 +8,7 @@ const OUT = __dirname;
 /** Boxes of controls and of text runs inside `root`, and every pair that overlaps (nested ones excluded). */
 async function overlaps(pg) {
   return pg.evaluate(() => {
-    const root = document.querySelector('section[aria-label="Cover note"]')?.closest(".cover-col") ?? document.body;
+    const root = document.querySelector(".cover-col") ?? document.body;
     const visible = (r) => r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight;
     const CONTROL = "button, [role=slider], input, select, textarea, a[href], .pill, .knob";
     // Hidden: [hidden], inert, templates and a closed <details>' body. The playhead knob is not counted: it is the
@@ -42,6 +42,14 @@ async function overlaps(pg) {
   await pg.goto(`${BASE}/?jobs=sample#/jobs`);
   await pg.waitForTimeout(2500);
   await pg.getByRole("button", { name: "Write note" }).first().click();
+  // D1: the outline first (no letter used), then write from it.
+  const write = pg.getByRole("button", { name: "Write this letter" });
+  await write.waitFor({ timeout: 15000 });
+  await pg.waitForTimeout(300);
+  await pg.screenshot({ path: path.join(OUT, "0-outline.png") });
+  report.outline = await overlaps(pg);
+  await pg.getByRole("region", { name: "Outline" }).getByRole("button", { name: /^Move paragraph 3 up$/ }).click().catch(() => {});
+  await write.click();
   // While writing: the sample writes at the model's pace.
   await pg.waitForTimeout(1200);
   await pg.screenshot({ path: path.join(OUT, "2-writing.png") });

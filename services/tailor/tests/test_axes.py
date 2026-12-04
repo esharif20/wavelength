@@ -114,3 +114,28 @@ def test_the_axes_route_measures_with_no_model_call(job_with_a_gap):
         appmod.app.dependency_overrides.clear()
     assert r.status_code == 200 and r.json()["axes"] and r.json()["dead_band"] == axes.DEAD_BAND
     assert env.cover_llm.llm.prompts == []
+
+
+def test_d1_no_text_gives_the_outline_before_a_letter_with_no_model_call(job_with_a_gap):
+    env = job_with_a_gap
+    appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
+    try:
+        r = TestClient(appmod.app).post("/cover/axes", json={"uid": UID, "event_id": EID, "text": ""})
+    finally:
+        appmod.app.dependency_overrides.clear()
+    got = r.json()
+    assert r.status_code == 200 and got["outline"] and len(got["outline"]) <= axes.OUTLINE_PARAS
+    # Each paragraph answers a requirement the CV has evidence for; the gap is never planned.
+    assert all(p["bullets"] and p["bullets"][0]["bullet_id"] for p in got["outline"])
+    assert all(p["fact"] == -1 or p["fact"] < len(got["facts"]) for p in got["outline"])
+    assert env.cover_llm.llm.prompts == []
+
+
+def test_d1_a_first_draft_follows_the_outline_and_drops_unknown_bullets(job_with_a_gap):
+    import cover
+    env = job_with_a_gap
+    b = env.store.docs["profiles/" + UID]["bullets"][0]
+    note = cover.Note(env, UID, EID, {}, "", fresh=True,
+                      plan=[{"requirement": "Go services", "bullet": b["id"], "fact": -1}, {"requirement": "X", "bullet": "nope", "fact": 0}])
+    assert note.plan == [{"requirement": "Go services", "cv_bullet": b["text"]}]
+    assert "The applicant's outline for the body" in note.prompt() and json.dumps(b["text"], ensure_ascii=False) in note.prompt()

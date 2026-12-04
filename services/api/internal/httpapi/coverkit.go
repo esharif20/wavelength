@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -68,11 +69,19 @@ func (s *Server) coverAxes(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Text string `json:"text"`
+		// Cover v4 D1: the outline before a letter is written (no text; the same axes, no model call).
+		Outline bool `json:"outline"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	raw, err := s.Core.CoverAxes(r.Context(), uid, r.PathValue("event_id"), in.Text)
+	var raw json.RawMessage
+	var err error
+	if in.Outline {
+		raw, err = s.Core.CoverOutline(r.Context(), uid, r.PathValue("event_id"))
+	} else {
+		raw, err = s.Core.CoverAxes(r.Context(), uid, r.PathValue("event_id"), in.Text)
+	}
 	if err != nil {
 		writeErr(w, r, err)
 		return

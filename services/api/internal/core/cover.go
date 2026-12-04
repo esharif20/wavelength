@@ -51,6 +51,16 @@ type CoverEdit struct {
 	Evidence string
 	// Prefer (cover v4, the bar #7): bullet ids the owner swapped into earlier letters; a first draft leads with them.
 	Prefer []string
+	// Plan (cover v4 D1): the outline the owner settled on, one entry per body paragraph; a first draft follows it.
+	Plan []PlanPara
+}
+
+// PlanPara is one paragraph of the outline: the requirement it answers, the CV bullet id it uses and the company fact
+// (its index among the outline's facts, or -1 for none).
+type PlanPara struct {
+	Requirement string `json:"requirement"`
+	Bullet      string `json:"bullet"`
+	Fact        int    `json:"fact"`
 }
 
 // StreamCoverEdit is StreamCover for any CoverEdit.
@@ -85,6 +95,14 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "each prefer entry is a bullet id of 1 to 64 bytes")
 		}
 	}
+	if len(ed.Plan) > 4 {
+		return errf("invalid", "the outline has at most 4 paragraphs")
+	}
+	for _, p := range ed.Plan {
+		if p.Bullet == "" || len(p.Bullet) > 64 || len(p.Requirement) > 200 || p.Fact < -1 || p.Fact > 9 {
+			return errf("invalid", "each outline paragraph names a bullet id, a requirement of at most 200 bytes and a fact index")
+		}
+	}
 	if len(ed.After) > maxCoverPrefix {
 		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
 	}
@@ -102,7 +120,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan)})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -233,4 +251,15 @@ func (s *Service) storeCover(ctx context.Context, uid, eventID string, payload [
 	}
 	return s.Store.SetCover(ctx, uid, eventID, store.CoverNote{Text: done.Text, Dials: done.Dials,
 		Checks: done.Checks, Model: done.Model, Letter: done.Letter, CreatedAt: s.now().UTC()})
+}
+
+func planOf(ps []PlanPara) []tailor.PlanPara {
+	if len(ps) == 0 {
+		return nil
+	}
+	out := make([]tailor.PlanPara, len(ps))
+	for i, p := range ps {
+		out[i] = tailor.PlanPara{Requirement: p.Requirement, Bullet: p.Bullet, Fact: p.Fact}
+	}
+	return out
 }

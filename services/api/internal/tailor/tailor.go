@@ -76,6 +76,8 @@ type CoverRequest struct {
 	Evidence string `json:"evidence,omitempty"`
 	// Prefer (cover v4, the bar #7): bullet ids the owner chose in earlier letters.
 	Prefer []string `json:"prefer,omitempty"`
+	// Plan (cover v4 D1): the owner's outline, one entry per body paragraph.
+	Plan []PlanPara `json:"plan,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
@@ -381,4 +383,11 @@ func errorText(b []byte) string {
 		return s
 	}
 	return "the request was not valid"
+}
+
+// PlanPara is one paragraph of a cover outline (cover v4 D1).
+type PlanPara struct {
+	Requirement string `json:"requirement"`
+	Bullet      string `json:"bullet"`
+	Fact        int    `json:"fact"`
 }

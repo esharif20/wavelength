@@ -88,6 +88,18 @@ export const canLeanAway = (a: CoverAxis, deadBand: number) => a.para_value > de
 
 export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string }[]; dead_band: number }
 
+/** Cover v4 D1: the plan before prose. Each body paragraph answers a requirement with a CV bullet (the first of its
+ *  options) and at most one company fact (an index into facts, or -1). From the job's axes: no model call. */
+export interface OutlinePara { requirement: string; bullets: { bullet_id: string; text: string }[]; fact: number }
+export interface CoverOutline { outline: OutlinePara[]; facts: string[] }
+/** What a first draft is sent: the owner's outline, one entry per paragraph. */
+export interface PlanPara { requirement: string; bullet: string; fact: number }
+
+/** The outline as the owner left it, as the request's plan. */
+export function planOf(o: CoverOutline): PlanPara[] {
+  return o.outline.filter((p) => p.bullets[0]).slice(0, 4).map((p) => ({ requirement: p.requirement.slice(0, 200), bullet: p.bullets[0].bullet_id, fact: p.fact }));
+}
+
 export interface Variant { text: string; supported: boolean; unsupported: string[] }
 
 /** A check entry that is not a verdict: the check never ran for it (a spent cap, a busy counter, a skipped sentence). */

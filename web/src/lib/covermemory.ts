@@ -1,6 +1,8 @@
 // Cover v4, the bar #7: memory. The CV lines the owner swapped into a letter (and kept) are remembered on this device
 // and sent with the next first draft, so the next letter leads with what the owner chose before. Only bullet ids are
 // kept: never letter text, never a company fact. Undoing a swap takes it back out.
+import type { PlanPara } from "./cover";
+
 const KEY = "wl.cover.memory";
 const MAX = 20;
 const SEND = 5;
@@ -37,6 +39,11 @@ export function forget(evidence: string) {
   if (m[id].n <= 1) delete m[id]; else m[id] = { ...m[id], n: m[id].n - 1 };
   write(m);
 }
+
+// Cover v4 D1: the outline the owner settled on for a job, sent with that job's first draft (this tab only).
+const plans = new Map<string, PlanPara[]>();
+export function setPlan(eventId: string, plan: PlanPara[] | null) { if (plan?.length) plans.set(eventId, plan); else plans.delete(eventId); }
+export function planFor(eventId: string): PlanPara[] | undefined { return plans.get(eventId); }
 
 /** The bullet ids to send with a first draft: most chosen first, then most recent. */
 export function preferred(): string[] {

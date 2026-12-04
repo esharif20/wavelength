@@ -203,7 +203,7 @@ class Note:
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
                  after: str = "", arrived: float | None = None, fresh: bool = False,
                  para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = "",
-                 prefer: list[str] | None = None):
+                 prefer: list[str] | None = None, plan: list[dict] | None = None):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -247,6 +247,8 @@ class Note:
         # The bar #7: the CV lines the owner swapped into earlier letters, by id (unknown ids are dropped).
         by_id = {str(b.get("id") or ""): str(b.get("text") or "") for b in profile.get("bullets") or [] if b.get("text")}
         self.prefer = [by_id[p] for p in (prefer or [])[:5] if by_id.get(p)]
+        self._plan_in = [p for p in (plan or [])[:4] if isinstance(p, dict)]
+        self._by_id = by_id
         self.aim: tuple[str, str] | None = None
         self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
         self._profile_bullets = [b for b in profile.get("bullets") or []]
@@ -321,6 +323,19 @@ class Note:
         short prompt. Those are the fast model's calls, about 0.26 US cents each at the full prompt (18:50Z)."""
         return self.mode != "note" or bool(self.prefix.strip())
 
+    @property
+    def plan(self) -> list[dict]:
+        """D1: the owner's outline, resolved: unknown bullets and facts are dropped, never invented."""
+        out = []
+        for p in self._plan_in:
+            b = self._by_id.get(str(p.get("bullet") or ""))
+            if not b:
+                continue
+            f = p.get("fact")
+            fact = self.facts[f]["text"] if isinstance(f, int) and self.facts and 0 <= f < len(self.facts) else None
+            out.append({"requirement": str(p.get("requirement") or "")[:200], "cv_bullet": b, **({"company_fact": fact} if fact else {})})
+        return out
+
     def _compact_data(self) -> dict:
         """The requirements (not the ad's text), the CV bullets that share the most words with them, and the first
         company facts. Chosen from the job alone, so every rewrite of one letter sends the same opening bytes and the
@@ -356,6 +371,10 @@ class Note:
             ex = self.example[:COMPACT_EXAMPLE] if compact else self.example
             p += ("\n\nAn example letter by the applicant (JSON string). Match its voice and "
                   "structure; take none of its facts, employers or numbers:\n" + json.dumps(ex))
+        if self.mode == "note" and not self.prefix.strip() and self.plan:
+            p += ("\n\nThe applicant's outline for the body (JSON, one entry per paragraph after the opening line's "
+                  "paragraph order): write the paragraphs in this order, each answering its requirement with its CV "
+                  "bullet, and use a company fact only where one is given:\n" + json.dumps(self.plan, ensure_ascii=False))
         if self.mode == "note" and not self.prefix.strip() and self.prefer:
             p += ("\n\nIn earlier letters the applicant chose these CV bullets (JSON). Where one answers a requirement "
                   "of this job, lead with it; skip any that do not fit:\n" + json.dumps(self.prefer, ensure_ascii=False))

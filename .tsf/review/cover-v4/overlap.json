@@ -1,4 +1,10 @@
 {
+ "outline": {
+  "controls": 20,
+  "texts": 31,
+  "overlaps": [],
+  "count": 0
+ },
  "writing": {
   "controls": 10,
   "texts": 30,
