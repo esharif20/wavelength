@@ -67,6 +67,20 @@ Why the matchers are three separate Cloud Run services rather than one service w
 4. `api` writes `deliveries/{sub_id}__{event_id}` with a create-if-absent check, so redelivery is a no-op (effectively-once: Xu p.205, DDIA p.680). The browser listener shows it within a second.
 5. Poison messages go to `matches.dlq` after 5 attempts with exponential backoff.
 
+**Ingest sweep → events (job sources, 2026-12-04)**
+
+Topics as built: `ingest` → `events.raw` → `embedder` → `events.embedded` → `router` → `matches` → `api`; `api` also archives every `events.embedded` vector. Ingest v2 adds `job.upserted`, `job.closed` (for the search index, each with a `.dlq`) and `ingest.dlq`.
+
+1. Cloud Scheduler calls `POST /tick`. The ticker polls each due source (an ATS board, the Workable feed, HN, a `jsonld` careers site, Oracle Cloud HCM, Amazon), oldest first, within a time budget. Calls are spaced per host; HTML sites go through a per-host token bucket (1 page per 2 s), honour robots.txt and send conditional GETs.
+2. **Idempotent upsert.** Each posting has a stable id (`event_id` from the canonical key `ats:board:job_id`). Ingest compares its `content_hash` with the stored `events/{id}` doc. It publishes only an opened or edited job, or a one-off `refreshed` card fix. An unchanged job publishes nothing, so the embedder does no repeat work. The stored doc must round-trip every field it is compared on: on 2026-12-04 three were not written, and every poll republished every open job (11,956 of 12,244 events that day).
+3. **Search index contract.** An opened or edited job also goes to `job.upserted` with `job_id = sha1(source|board|ats_id)` and ordering key `source|job_ref`. A close goes to `job.closed`.
+4. **Closing.** A job closes when 2 complete polls in a row miss it, its own page answers 404/410, or its `validThrough` has passed. Closed Events carry `close_reason`.
+5. **Mass-vanish guard.** A complete poll that would remove more than the source's limit (at most 50% of its open jobs) publishes nothing and is held; a parser break never closes a board.
+6. **Source health.** Each `ingest_sources/{id}` doc keeps latency, an EWMA success rate, the last good poll, the job count and its change, and the jobs opened and closed per day. After 3 failed polls in a row a breaker skips the source for its interval, doubling up to 24 h; then one trial poll closes or reopens it. The api serves these at `GET /sources/health`, and the Search page's Sweep panel shows them.
+7. **Dead letters and backfill.** A failed fetch or parse publishes a DeadLetter to `ingest.dlq`; `POST /dlq/replay` polls those sources again. A poll that published keeps its parsed postings in GCS at `raw/ingest/{source}/{date}/`; `POST /backfill?source=&since=` replays them as incomplete listings, so nothing closes.
+8. **Cross-source dedupe.** First, the same canonical key or apply URL within a listing (re-keys). Then a company|title|city SimHash across listings. The first listing to see a job owns it, except that an ATS board takes over a job first seen on a careers site, the Workable feed or HN. Embedding cosine dedupe is not built: vectors exist only after the embedder.
+9. **Cost guard.** Each tick reports the events it sends to the embedder and how many a country gate (outside the UK, not remote) or a field gate (`non_tech`) would drop. On 2026-12-04 those were 7,059 and 5,941 of 12,244. Nothing is dropped yet.
+
 **Steer → rematch**
 1. The user drags a spoke, and the UI sends `PATCH /subscriptions/{id}` with the weights.
 2. `api` recomputes the steered vector. Its shard (rendezvous hash of sub_id) doesn't change. It writes snapshot v(N+1) to GCS and bumps `index/meta.version`.
