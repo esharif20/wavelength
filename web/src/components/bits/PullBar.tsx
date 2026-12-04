@@ -38,6 +38,8 @@ export type PullBarProps = {
 
 const STOPS = [-1, -0.5, 0, 0.5, 1];
 const snapTo = (v: number, stops: number[]) => stops.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+/** Marks the page while a bar is dragged, so looping decoration beside it (the Cover playhead hint) can pause. */
+const dragging = (on: boolean) => { document.documentElement.toggleAttribute("data-dragging", on); };
 const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(2)}`;
 
 export function PullBar({ label, requested, measured = null, delta = null, deadBand = 0, hint, gap, busy, disabled, stops = STOPS, onCommit, onMove, onHover, origin = "centre", ends, title, valueText, fmt = signed }: PullBarProps) {
@@ -47,14 +49,17 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
   const pct = (v: number) => (start ? clampV(v) * 100 : 50 + clampV(v) * 50);
   const track = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
-  const drag = useRef<{ v: number; stop: number } | null>(null);
+  // The track's box is read once per drag: read on every move, it forced a layout each time (the last move had
+  // just moved the thumb).
+  const drag = useRef<{ v: number; stop: number; box: DOMRect } | null>(null);
   const [kb, setKb] = useState<number | null>(null);
   const shown = kb ?? requested;
 
-  // The thumb moves on every pointer move by its left inside a layout-contained track (no React render, no layout
-  // outside the track); React hears only a new stop.
-  const place = (v: number) => { if (thumb.current) thumb.current.style.left = `${pct(v)}%`; };
+  // The thumb moves on every pointer move by a custom property its translate reads (index.css), so a move is a
+  // style change on one composited element: no layout, no paint, no React render. React hears only a new stop.
+  const place = (v: number) => { thumb.current?.style.setProperty("--at", String(pct(v) / 100)); };
   useEffect(() => place(shown));
+  useEffect(() => () => { if (drag.current) dragging(false); }, []);
 
   if (gap) {
     return (
@@ -66,8 +71,7 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
     );
   }
 
-  const at = (e: PointerEvent) => {
-    const r = track.current!.getBoundingClientRect();
+  const at = (e: PointerEvent, r: DOMRect = drag.current?.box ?? track.current!.getBoundingClientRect()) => {
     const f = r.width ? (e.clientX - r.left) / r.width : 0;
     return clampV(start ? f : f * 2 - 1);
   };
@@ -84,8 +88,10 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
           if (still) return;
           e.stopPropagation();
           e.currentTarget.setPointerCapture?.(e.pointerId);
-          const v = at(e);
-          drag.current = { v, stop: snapTo(v, stops) };
+          const box = e.currentTarget.getBoundingClientRect();
+          const v = at(e, box);
+          drag.current = { v, stop: snapTo(v, stops), box };
+          dragging(true);
           place(v);
         }}
         onPointerMove={(e) => {
@@ -95,17 +101,18 @@ export function PullBar({ label, requested, measured = null, delta = null, deadB
           place(v);
           const s = snapTo(v, stops);
           if (s !== drag.current.stop) onMove?.(s);
-          drag.current = { v, stop: s };
+          drag.current = { ...drag.current, v, stop: s };
         }}
         onPointerUp={(e) => {
           const d = drag.current;
           drag.current = null;
           if (!d) return;
+          dragging(false);
           e.stopPropagation();
           place(d.stop);
           if (d.stop !== requested) onCommit?.(d.stop);
         }}
-        onPointerCancel={() => { drag.current = null; place(requested); }}
+        onPointerCancel={() => { if (drag.current) dragging(false); drag.current = null; place(requested); }}
         onKeyDown={(e: KeyboardEvent) => {
           if (still) return;
           const i = stops.indexOf(snapTo(shown, stops));
