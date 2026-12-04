@@ -39,5 +39,6 @@ describe("tailor v2 numbers", () => {
     expect(draftBlocked({ ok: false, claim_ok: null, new_tokens: ["k8s"] })).toMatch(/^adds k8s/);
     expect(draftBlocked({ ok: true, claim_ok: false, unsupported: ["led a team"] })).toMatch(/led a team/);
     expect(draftBlocked({ ok: true, claim_ok: true })).toBeNull();
+    expect(draftBlocked({ ok: false, claim_ok: false, reasons: ["claim_check"] })).toBe("the claim check did not clear it");
   });
 });
