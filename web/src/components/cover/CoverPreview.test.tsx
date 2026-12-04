@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { CoverPreview } from "./CoverPreview";
+import { CoverPreview, frameText } from "./CoverPreview";
 
 const tailoring = vi.fn();
 vi.mock("../jobs/JobRadar", () => ({ useJobs: () => ({ api: { tailoring } }) }));
@@ -20,13 +20,24 @@ describe("CoverPreview", () => {
     await userEvent.setup().click(button);
     expect(onOpen).toHaveBeenCalledOnce();
   });
-  it("with no saved letter shows the frame and makes no model call", async () => {
+  // final-5 R2: with no saved letter the frame types itself word by word (writing on the first screen), from what the
+  // page already has: one read of the saved tailoring, no model call.
+  it("with no saved letter types the frame word by word and makes no model call", async () => {
+    tailoring.mockClear();
     tailoring.mockResolvedValue({});
     render(<CoverPreview eventId="ev-none" job={job} onOpen={() => {}} />);
     const button = await screen.findByRole("button", { name: "Open the cover note" });
     await act(async () => { await Promise.resolve(); });
+    await vi.waitFor(() => expect(button.textContent).toMatch(/\d{4}/), { timeout: 3000 }); // the date, first
+    expect(button.textContent).not.toMatch(/Dear Hiring Manager/); // still typing
+    await vi.waitFor(() => expect(button).toHaveTextContent("Dear Hiring Manager,"), { timeout: 8000 });
     expect(button).toHaveTextContent("Subject: Application for Platform Engineer");
-    expect(button).toHaveTextContent("Dear Hiring Manager,");
     expect(button).not.toHaveAttribute("data-saved");
+    expect(tailoring).toHaveBeenCalledTimes(1);
+  }, 12000);
+  it("frameText: date, recipient, subject and greeting, no blank header lines", () => {
+    const t = frameText(job as never, new Date(2026, 11, 4));
+    expect(t.split("\n")[0]).toBe("4 December 2026");
+    expect(t).toMatch(/Hiring Manager\nFictional Co\n\nSubject: Application for Platform Engineer\n\nDear Hiring Manager,$/);
   });
 });
