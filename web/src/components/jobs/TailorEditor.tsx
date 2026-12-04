@@ -197,7 +197,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           {paper.map((sec, si) => (
             <div key={sec.name} className="tv3-sec" style={{ display: "contents" }}>
               <h3 className="tv3-cell tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
-              <span className="tv3-gut" aria-hidden="true" />
+              {/* QA final P1 10: the control column says what it is, so its empty rows read as "nothing to change here". */}
+              {si === 0 ? <span className="tv3-colhead t-eyebrow">Rewrite strength · your wording to the job's</span> : <span className="tv3-gut" aria-hidden="true" />}
               {sec.items.map((p, k) => {
                 const hit = byId.get(p.id);
                 const last = si === paper.length - 1 && k === sec.items.length - 1 ? "" : undefined;

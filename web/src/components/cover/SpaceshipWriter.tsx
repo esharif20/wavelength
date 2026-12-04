@@ -801,7 +801,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         </div>
       </div>
       {toolHint && !empty && (
-        <p className="sp-hint t-meta m-0" role="note">
+        <p className="sp-tip t-meta m-0" role="note">
           <span>Point at a sentence to <b>Lock</b> it <kbd>L</kbd>, <b>Swap</b> the evidence behind it <kbd>S</kbd> or see other <b>Versions</b> <kbd>V</kbd>.</span>
           <button type="button" className="icon-btn" aria-label="Dismiss the tip" title="Dismiss" onClick={() => { doneHint(); cues.reject(xOfEl(root.current)); }}>✕</button>
         </p>
@@ -1277,7 +1277,7 @@ export function toolsAt(rects: Box[], columnLeft: number, width: number): { x: n
   if (columnLeft >= TOOLS_W + 16) return { x: columnLeft - TOOLS_W - 12, y: first.top, side: "gutter" };
   return { x: Math.max(0, Math.min(last.left, width - 300)), y: last.top + last.height + 4, side: "below" };
 }
-const TOOLS_W = 128;
+const TOOLS_W = 108;
 
 /** Lock, Swap evidence and Versions for one sentence, each with its key. */
 function SentenceTools({ at, locked, onLock, onSwap, onVersions, onEnter, onLeave }: {
@@ -1287,9 +1287,9 @@ function SentenceTools({ at, locked, onLock, onSwap, onVersions, onEnter, onLeav
   return (
     <div ref={keepPointer} className="sp-tools" role="toolbar" aria-label="Sentence tools" data-side={at.side}
       style={{ transform: `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)` }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
-      <button type="button" aria-pressed={locked} onClick={onLock} title={locked ? "Unlock: rewrites may change it again (L)" : "Lock: no rewrite changes this sentence (L)"}>{locked ? "Unlock" : "Lock"} <kbd>L</kbd></button>
-      {onSwap && <button type="button" disabled={locked} onClick={onSwap} title={locked ? "Unlock it to swap its evidence" : "Rewrite it with another CV line or company fact (S)"}>Swap evidence <kbd>S</kbd></button>}
-      {onVersions && <button type="button" onClick={onVersions} title="Three other versions of its paragraph (V)">Versions <kbd>V</kbd></button>}
+      <button type="button" aria-pressed={locked} onClick={onLock} aria-label={`${locked ? "Unlock" : "Lock"} (L)`} title={locked ? "Unlock: rewrites may change it again (L)" : "Lock: no rewrite changes this sentence (L)"}>{locked ? "Unlock" : "Lock"} <kbd aria-hidden="true">L</kbd></button>
+      {onSwap && <button type="button" disabled={locked} onClick={onSwap} aria-label="Swap evidence (S)" title={locked ? "Unlock it to swap its evidence" : "Swap evidence: rewrite it with another CV line or company fact (S)"}>Swap <kbd aria-hidden="true">S</kbd></button>}
+      {onVersions && <button type="button" onClick={onVersions} aria-label="Versions (V)" title="Three other versions of its paragraph (V)">Versions <kbd aria-hidden="true">V</kbd></button>}
     </div>
   );
 }

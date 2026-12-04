@@ -29,18 +29,18 @@ describe("QA fixes 1: the sentence tools sit beside the sentence", () => {
     render(<SpaceshipWriter write={saved} base={BASE} initial={LETTER} alts={alts} aim={aim} axes={axes} keep={async () => {}} filename="tools-test" />);
     const u = await pickSecond();
     const tools = await screen.findByRole("toolbar", { name: "Sentence tools" });
-    const lock = within(tools).getByRole("button", { name: "Lock L" });
-    expect(within(tools).getByRole("button", { name: "Swap evidence S" })).toBeEnabled();
-    expect(within(tools).getByRole("button", { name: "Versions V" })).toBeEnabled();
+    const lock = within(tools).getByRole("button", { name: "Lock (L)" });
+    expect(within(tools).getByRole("button", { name: "Swap evidence (S)" })).toBeEnabled();
+    expect(within(tools).getByRole("button", { name: "Versions (V)" })).toBeEnabled();
     await u.click(lock);
-    expect(within(tools).getByRole("button", { name: "Unlock L" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(tools).getByRole("button", { name: "Unlock (L)" })).toHaveAttribute("aria-pressed", "true");
     // A locked sentence cannot be swapped; unlocked again it can.
-    expect(within(tools).getByRole("button", { name: "Swap evidence S" })).toBeDisabled();
-    await u.click(within(tools).getByRole("button", { name: "Unlock L" }));
-    await u.click(within(tools).getByRole("button", { name: "Swap evidence S" }));
+    expect(within(tools).getByRole("button", { name: "Swap evidence (S)" })).toBeDisabled();
+    await u.click(within(tools).getByRole("button", { name: "Unlock (L)" }));
+    await u.click(within(tools).getByRole("button", { name: "Swap evidence (S)" }));
     const list = await screen.findByRole("list", { name: "Evidence to use instead" });
     await waitFor(() => expect(within(list).getByRole("button", { name: /Moved billing to queues/ })).toHaveFocus());
-    await u.click(within(tools).getByRole("button", { name: "Versions V" }));
+    await u.click(within(tools).getByRole("button", { name: "Versions (V)" }));
     expect(await screen.findByText("Version 1 of 1")).toBeInTheDocument();
     expect(alts).toHaveBeenCalledTimes(1);
   });
@@ -60,7 +60,7 @@ describe("QA fixes 1: the sentence tools sit beside the sentence", () => {
 
   it("goes in the left gutter when it is wide enough, else under the sentence's last line", () => {
     const rects = [{ left: 200, top: 40, width: 300, height: 20 }, { left: 200, top: 62, width: 120, height: 20 }];
-    expect(toolsAt(rects, 200, 880)).toEqual({ x: 60, y: 40, side: "gutter" });
+    expect(toolsAt(rects, 200, 880)).toEqual({ x: 80, y: 40, side: "gutter" });
     expect(toolsAt(rects, 80, 640)).toEqual({ x: 200, y: 86, side: "below" });
   });
 });
