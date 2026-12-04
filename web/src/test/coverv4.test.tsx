@@ -221,3 +221,37 @@ describe("the bar #2: Aim", () => {
     await waitFor(() => expect(kept.at(-1)).toBe(LETTER));
   }, 20000);
 });
+
+describe("cover v4 D2: requirement cards", () => {
+  it("Swap evidence rewrites the requirement's paragraph with the chosen CV line, the rest unchanged", async () => {
+    const LETTER = "The Platform role at Example Co matches my work.\n\nIn my last role I ran a fleet of Go services.\n\nI would like to talk.";
+    const axes = vi.fn(async (): Promise<CoverAxes> => ({ axes: [{ id: 0, label: "Go services", source: "requirement", value: 0.2, headroom: 0.8, para: 1, para_value: 0.3,
+      evidence: [{ bullet_id: "b1", text: "Built a Go job scheduler." }, { bullet_id: "b2", text: "Ran 40 Go services on Kubernetes." }] }], gaps: [], dead_band: 0.05 }));
+    const sent: { span: string; evidence: string }[] = [];
+    const aim = vi.fn(async (_d: Dials, _b: string, span: string, _a: string, evidence: string) => {
+      sent.push({ span, evidence });
+      return { text: "In my last role I ran 40 Go services on Kubernetes." };
+    });
+    const kept: string[] = [];
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} axes={axes} aim={aim} lean={async () => ({})} keep={async (t) => { kept.push(t); }} filename="swap-test" />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const card = await screen.findByRole("article", { name: "Go services" });
+    await u.click(within(card).getByRole("button", { name: "Swap evidence" }));
+    await u.click(within(card).getByRole("button", { name: "Ran 40 Go services on Kubernetes." }));
+    await waitFor(() => expect(kept).toHaveLength(1));
+    expect(sent[0]).toEqual({ span: "In my last role I ran a fleet of Go services.", evidence: "bullet:b2" });
+    expect(kept[0]).toBe("The Platform role at Example Co matches my work.\n\nIn my last role I ran 40 Go services on Kubernetes.\n\nI would like to talk.");
+    expect(within(screen.getByRole("region", { name: "Swapped" })).getByText("In my last role I ran a fleet of Go services.")).toBeInTheDocument();
+  });
+});
+
+describe("cover v4 D3: grounding on hover", () => {
+  it("names the flag first, else the CV line and requirement, else the fact and its source", async () => {
+    const { groundOf } = await import("../components/cover/SpaceshipWriter");
+    const facts = [{ text: "Fernhill serves 4 billion lookups a day.", sources: [{ title: "example.com", url: "https://example.com/a" }] }];
+    expect(groundOf(0, [[0, 'Not in your CV or the ad: "Rust"']], { bullet: "Built X." }, facts, "s")).toMatch(/Rust/);
+    expect(groundOf(1, [], { bullet: "Built a Go job scheduler.", req: "Go services" }, facts, "I built a scheduler.")).toBe("From your CV: Built a Go job scheduler.\nAnswers: Go services");
+    expect(groundOf(2, [], undefined, facts, "Fernhill serves 4 billion lookups a day, which I would help scale.")).toMatch(/^Company fact: .*\(example\.com\)$/);
+    expect(groundOf(3, [], { bullet: null }, [], "Hello there.")).toBe("No CV line found close to this sentence.");
+  });
+});

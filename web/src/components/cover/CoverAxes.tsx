@@ -12,7 +12,7 @@ const STYLE: { key: keyof Dials; label: string; hint: string }[] = [
   { key: "length", label: "Length", hint: "shorter to longer" },
 ];
 
-export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, busy, base, onLean, onHover, onBase }: {
+export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, busy, base, onLean, onHover, onBase, onSwap }: {
   data: Axes | null;
   /** The axes could not be read (the embedder or the api failed): said, with Retry, and Style open instead. */
   failed?: boolean;
@@ -26,8 +26,11 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
   onLean: (axis: number, pull: number) => void;
   onHover: (axis: number | null) => void;
   onBase?: (d: Dials) => void;
+  /** Cover v4 D2: rewrite the axis's paragraph with another of its CV lines (an aim over the paragraph). */
+  onSwap?: (axis: number, bulletId: string) => void;
 }) {
   const [style, setStyle] = useState(false);
+  const [swapFor, setSwapFor] = useState<number | null>(null);
   // Without the job's axes, Style is what steers: open it rather than leave a panel that only says "failed".
   useEffect(() => { if (failed && !data) setStyle(true); }, [failed, data]);
   // QA 15:30 D4: two axes drawing on one bullet read as a bug; each row names the first evidence not named above it.
@@ -40,7 +43,7 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
   return (
     <section className="sp-axes" aria-label="Steer this letter">
       <div className="sp-axes-head">
-        <span className="ov-eyebrow">Steer, from this job{writing && data ? <span className="t-meta normal-case"> · reading as it is written; steer once it rests</span> : null}</span>
+        <span className="ov-eyebrow">This job's requirements{writing && data ? <span className="t-meta normal-case"> · reading as it is written; steer once it rests</span> : null}</span>
         {onBase && <button type="button" className="btn ghost t-tab" aria-expanded={style} onClick={() => setStyle((v) => !v)}>Style</button>}
       </div>
       {!data && failed ? (
@@ -48,13 +51,45 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
           {onRetry && <button type="button" className="linkbtn t-meta" onClick={onRetry}>Retry</button>}</p>
       ) : !data ? <p className="t-meta m-0" role="status">Reading the job's themes from the letter as it is written…</p> : !data.axes.length && !data.gaps.length
         ? <p className="t-meta m-0">No themes to steer on for this job.</p> : null}
-      {data?.axes.map((a) => (
-        <PullBar key={a.id} label={a.label} requested={requested[a.id] ?? 0} measured={a.para_value} delta={deltas[a.id] ?? null}
-          deadBand={data.dead_band} busy={busy === a.id} disabled={!!writing || (busy !== null && busy !== a.id)}
-          hint={hintOf(a)}
-          stops={canLeanAway(a, data.dead_band) ? [-1, -0.5, 0, 0.5, 1] : [0, 0.5, 1]} onCommit={(v) => onLean(a.id, v)} onHover={(on) => onHover(on ? a.id : null)} />
+      {/* Cover v4 D2: requirement cards are the control. Each says whether the letter uses the requirement, which CV
+          line it draws on, and offers Add (or More), Less and Swap evidence; the bar under it only reads the
+          paragraph's measure and the last steer's change. Gaps are named, never steered. */}
+      {data?.axes.map((a) => {
+        const used = a.para_value > data.dead_band;
+        const off = !!writing || (busy !== null && busy !== a.id);
+        return (
+          <article key={a.id} className="ov sp-req" aria-label={a.label} onPointerEnter={() => onHover(a.id)} onPointerLeave={() => onHover(null)}>
+            <div className="ov-head">
+              <span className="t-body m-0 font-semibold">{a.label}</span>
+              <span className={`pill ${used ? "match" : "warn"}`}>{used ? "In letter" : "Evidence unused"}</span>
+            </div>
+            {hintOf(a) && <p className="t-meta m-0">{hintOf(a)}</p>}
+            <PullBar label={a.label} requested={requested[a.id] ?? 0} measured={a.para_value} delta={deltas[a.id] ?? null}
+              deadBand={data.dead_band} busy={busy === a.id} disabled stops={[0]} />
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn t-tab" disabled={off} onClick={() => onLean(a.id, used ? 0.5 : 1)}>{used ? "More" : "Add"}</button>
+              {canLeanAway(a, data.dead_band) && <button type="button" className="btn ghost t-tab" disabled={off} onClick={() => onLean(a.id, -0.5)}>Less</button>}
+              {onSwap && a.evidence.length > 1 && (
+                <button type="button" className="btn ghost t-tab" disabled={off} aria-expanded={swapFor === a.id} onClick={() => setSwapFor((v) => (v === a.id ? null : a.id))}>Swap evidence</button>
+              )}
+            </div>
+            {swapFor === a.id && onSwap && (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Evidence for ${a.label}`}>
+                {a.evidence.map((e) => (
+                  <li key={e.bullet_id}><button type="button" className="linkbtn t-meta text-left" disabled={off}
+                    onClick={() => { setSwapFor(null); onSwap(a.id, e.bullet_id); }}>{e.text}</button></li>
+                ))}
+              </ul>
+            )}
+          </article>
+        );
+      })}
+      {data?.gaps.map((g) => (
+        <article key={`gap-${g.id}`} className="ov sp-req" aria-label={g.label}>
+          <div className="ov-head"><span className="t-body m-0 font-semibold">{g.label}</span><span className="pill miss">gap</span></div>
+          <p className="t-meta m-0">No CV evidence, so the letter does not claim it.</p>
+        </article>
       ))}
-      {data?.gaps.map((g) => <PullBar key={`gap-${g.id}`} gap label={g.label} requested={0} hint="No CV evidence: not steered" />)}
       {onBase && (
         // Closed, the Style bars stay in the page for the expand animation but out of reach (inert).
         <div className="expand" data-open={style ? "true" : "false"} inert={!style || undefined}>
