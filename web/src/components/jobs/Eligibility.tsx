@@ -111,14 +111,14 @@ export function payText(p: Pay | undefined): string | null {
 }
 
 /** Pay as stated, else "pay not stated" (only when the api says it checked: pay_stated false). Skills you want to learn that the job uses. */
-export function VerdictNotes({ verdict, pay }: { verdict?: Verdict; pay?: Pay }) {
+export function VerdictNotes({ verdict, pay, clip }: { verdict?: Verdict; pay?: Pay; clip?: boolean }) {
   const stated = payText(pay);
   const learn = verdict?.learn ?? [];
   if (!stated && verdict?.pay_stated !== false && !learn.length) return null;
   return (
-    <span className="t-meta flex flex-wrap items-center gap-x-3 gap-y-1">
-      {stated ? <span>{stated}</span> : verdict?.pay_stated === false ? <span>pay not stated</span> : null}
-      {learn.length > 0 && <span>uses {learn.join(", ")}, which you want to learn</span>}
+    <span className={`t-meta flex items-center gap-x-3 gap-y-1 ${clip ? "min-w-0 max-w-full flex-nowrap" : "flex-wrap"}`}>
+      {stated ? <span className="flex-none">{stated}</span> : verdict?.pay_stated === false ? <span className="flex-none">pay not stated</span> : null}
+      {learn.length > 0 && <span className={clip ? "min-w-0 truncate" : undefined} title={clip ? `uses ${learn.join(", ")}, which you want to learn` : undefined}>uses {learn.join(", ")}, which you want to learn</span>}
     </span>
   );
 }

@@ -319,7 +319,7 @@ function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No pos
                     <CompanyChip id={h.company.id} />
                     <SourceMark source={h.source} />
                     <BandBadge e={h.eligibility} />
-                    <VerdictNotes verdict={h.verdict} pay={h.pay} />
+                    <VerdictNotes verdict={h.verdict} pay={h.pay} clip />
                   </span>
                 </span>
               </span>
