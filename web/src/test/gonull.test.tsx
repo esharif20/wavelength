@@ -126,10 +126,10 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
   it("Jobs with a job selected, its Why panel, trip dock and stage tabs", async () => {
     await at(`#/jobs/${await firstTop()}`, mode, { keep: { inbox: selectable } });
     await heading("Today");
-    await heading("Why");
+    await heading("Job overview");
     await heading("Live");
     await asked("GET /inbox", "GET /activity", "GET /market", "GET /profile");
-    await waitFor(() => expect(screen.getByRole("list", { name: "Why this score" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("match-label")).toBeInTheDocument());
     await click(screen.getByRole("button", { name: /^The maths/ }));
     expect(screen.getByRole("list", { name: "Score parts" })).toBeInTheDocument();
     for (const name of [/Below the line/, /Older, still open/, /^\+\d+ more/]) await click(screen.queryByRole("button", { name }));
@@ -143,7 +143,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
   it("Jobs with no job to select (an empty inbox)", async () => {
     await at("#/jobs", mode, { prep: (s) => { s.inbox = async () => ({ top: [], below: { count: 0, items: [] }, older: { count: 0, items: [] } }); } });
     await heading("Today");
-    await heading("Why");
+    await heading("Job overview");
     await asked("GET /inbox", "GET /activity");
     expect(await screen.findByText("Pick a job to see why it scored what it did.")).toBeInTheDocument();
     await click(screen.queryByRole("radio", { name: "Pipeline" }));
@@ -167,8 +167,8 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await at("#/jobs", mode, { keep: { inbox: mode === "leaves" ? "leaves" : "empty" } });
     await heading("Today");
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("button", { name: "Cover note" })).toBeEnabled());
-    await click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await waitFor(() => expect(within(stage).getByRole("button", { name: "Write note" })).toBeEnabled());
+    await click(await within(stage).findByRole("button", { name: "Write note" }));
     await heading("Cover note");
     // Cover v2: the letter shows up to the knob; End on the knob shows all of it.
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 8000 });
