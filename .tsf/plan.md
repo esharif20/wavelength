@@ -399,3 +399,10 @@ Every ranking/rule/prompt change: replay diff in the ready line. Every lane hand
 - Bake-off 2026-12-03: fast writer = Cerebras qwen-3.8-27b (reasoning none); fallback gemini-3.1-flash-lite eu; gpt-oss-120b rejected (em dashes, more invented facts). Claim check covers skills (all models invented Linux).
 - Owner 2026-12-04 01:45: identity layout (brief .tsf/briefs/identity-layout.md): lane jobs owns web/src/components/shell/**, the Jobs page layout and the dock placement; lane mail keeps cover internals; cover budget brief .tsf/briefs/cover-budget.md (lane mail).
 - 2026-12-04 identity layout landed: lane jobs now also owns web/src/components/**/LiveDock* (editor lane closed).
+
+## 2026-12-04 final-3 review (25/40), .tsf/review/final-3.md
+lane mail (t1g6): F1 F5 F6 F7 + quick wins 3 4 6 8 (cover internals), after the cover first-screen brief.
+lane jobs (t1fq): after hop stamping: F2 F3 F4 F8 F9 F14 + quick wins 1 2 5 7 10 (InboxView, IdleStage, JobsTour, LiveDock, shell/header, job cards).
+lane screens: F10 F11 F12 F15 + quick win 9. Owns web/src/components/jobs/{QueueView,ProfileView,SearchView,SearchProgress,WhyJob,AboutYou,WhatYouWant}.tsx and their tests.
+skills screens: frontend
+Acceptance for every review item: before/after shots at 1024x768, 1512x982, 1920x1080, 2560x1440 in .tsf/review/final-3/after/ (sample data only), labels <=3 words, no new text, 60 FPS rule from plan.md, then a re-review.
