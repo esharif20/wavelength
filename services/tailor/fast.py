@@ -10,9 +10,9 @@ nothing needs putting back.
 
 Limits, all fail closed to Gemini Flash-Lite. Money binds, not rate (the owner's Cerebras console and the response
 headers, 2026-12-04: 450 requests and 150k uncached tokens a minute; about USD 0.002 a call, prepaid, no auto-recharge):
-- FAST_MONTHLY_MICRO_USD (the one cap: USD 2.20 by default, the owner's ~30 letters a month at ~USD 0.07) counted as the response's token usage x price, through the
+- FAST_MONTHLY_MICRO_USD (the one cap: USD 1.00 by default, set by the owner on 2026-12-04; Cerebras is ~USD 0.006 of a letter) counted as the response's token usage x price, through the
   same reserve and settle transaction as the Gemini budget (usage/cerebras_month_*);
-- each user's day may spend FAST_USER_DAILY_SHARE of it (0.115: about USD 0.25, ~3 letters; usage/cerebras_user_*), so one user cannot drain it;
+- each user's day may spend FAST_USER_DAILY_SHARE of it (0.115: about USD 0.12; usage/cerebras_user_*), so one user cannot drain it;
 - priority: a live rewrite may spend to the cap, the scrubber to 85% of it and a pre-write to 60%, so speculative
   calls stop first;
 - rate: the x-ratelimit-* headers of the last response (remaining requests and tokens this minute), CEREBRAS_RPM
@@ -201,7 +201,7 @@ PRIORITY = {"live": 1.0, "scrub": 0.85, "pre": 0.6}  # the share of each cap a c
 class Gate:
     """The fast model behind its limits. stream() raises Fallback when it must not be used."""
 
-    def __init__(self, llm, store, daily: int = 2000, monthly_micro_usd: int = 2_200_000, rpm: int = 60,
+    def __init__(self, llm, store, daily: int = 2000, monthly_micro_usd: int = 1_000_000, rpm: int = 60,
                  per_second: int = 5, user_share: float = 0.115, now=lambda: dt.datetime.now(dt.UTC), clock=time.monotonic):
         self.llm, self.store, self.daily, self.monthly, self.rpm, self.now = llm, store, daily, monthly_micro_usd, rpm, now
         self.per_second, self.user_share, self.clock = per_second, user_share, clock
@@ -357,7 +357,7 @@ def from_env(store, environ=os.environ) -> Gate | None:
         return None
     return Gate(Cerebras(environ=environ), store,
                 daily=int(environ.get("FAST_DAILY_CALLS", "2000")),
-                monthly_micro_usd=int(environ.get("FAST_MONTHLY_MICRO_USD", "2200000")),
+                monthly_micro_usd=int(environ.get("FAST_MONTHLY_MICRO_USD", "1000000")),
                 rpm=int(environ.get("CEREBRAS_RPM", "60")),
                 per_second=int(environ.get("CEREBRAS_PER_SECOND", "5")),
                 user_share=float(environ.get("FAST_USER_DAILY_SHARE", "0.115")))

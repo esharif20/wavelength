@@ -119,9 +119,9 @@ def test_prefetch_goes_fast_at_the_lowest_priority(env):
 def test_from_env_needs_the_key():
     assert fast.from_env(None, environ={}) is None
     g = fast.from_env(None, environ={"CEREBRAS_API_KEY": "k", "CEREBRAS_MODEL": "gpt-oss-120b"})
-    # Money binds, not rate: USD 2.20 a month (about 30 letters), 60 a minute, 5 a second, a user's day 11.5% of it.
-    assert g.llm.model == "gpt-oss-120b" and g.monthly == 2_200_000 and g.rpm == 60 and g.per_second == 5
-    assert round(g.monthly * g.user_share) == 253_000 and g.daily == 2000
+    # Money binds, not rate: USD 1.00 a month, 60 a minute, 5 a second, a user's day 11.5% of it.
+    assert g.llm.model == "gpt-oss-120b" and g.monthly == 1_000_000 and g.rpm == 60 and g.per_second == 5
+    assert round(g.monthly * g.user_share) == 115_000 and g.daily == 2000
 
 
 @pytest.mark.live
