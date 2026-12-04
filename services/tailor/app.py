@@ -235,8 +235,9 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
     if (body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or len(body.para) > cover.MAX_PREFIX
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
-            or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))):
-        return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite, lean or aim "
+            or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))
+            or (body.mode == "alts" and not body.para.strip())):
+        return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite, lean, aim or alts "
                      "(restore needs the text; pull is -1 to 1; aim needs the span and the evidence)")
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,

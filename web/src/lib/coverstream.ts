@@ -103,6 +103,7 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         ...(typeof d.prewritten === "boolean" ? { prewritten: d.prewritten } : {}),
         ...(typeof d.reason === "string" ? { reason: d.reason.slice(0, 40) } : {}),
         ...(typeof d.refused === "string" ? { refused: d.refused.slice(0, 60) } : {}),
+        ...(Array.isArray(d.alts) ? { alts: (d.alts as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 2000).slice(0, 3) } : {}),
         ...(Array.isArray(d.checks) ? { checks: (d.checks as { supported?: unknown; unsupported?: unknown }[]).slice(0, 8).map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })) } : {}) };
       return;
     } else if (kind === "error") {
@@ -129,7 +130,7 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
 /** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
  *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
 export interface CoverEdit {
-  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim"; from: string; after?: string;
+  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts"; from: string; after?: string;
   /** aim (cover v4, the bar #2): the span is `para`; the evidence to use instead ("bullet:<id>" or "fact:<n>"). */
   evidence?: string;
   /** lean (cover v3 C2+C3): the paragraph between `from` and `after`, the job axis and the pull (-1 to 1). */
@@ -146,7 +147,8 @@ export async function* coverEditSource(open: OpenStream, eventId: string, dials:
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), mode: edit.mode, from: edit.from, ...(edit.after ? { after: edit.after } : {}),
       ...(edit.mode === "lean" ? { para: edit.para ?? "", axis: edit.axis ?? -1, pull: edit.pull ?? 0 } : {}),
-      ...(edit.mode === "aim" ? { para: edit.para ?? "", evidence: edit.evidence ?? "" } : {}) });
+      ...(edit.mode === "aim" ? { para: edit.para ?? "", evidence: edit.evidence ?? "" } : {}),
+      ...(edit.mode === "alts" ? { para: edit.para ?? "" } : {}) });
   yield* coverEvents(sseFrames(body, signal), edit.mode === "prefetch" ? edit.from : "");
 }
 
@@ -157,6 +159,7 @@ export function letterOf(v: unknown): CoverLetterFrame | null {
   const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
   return { header: strs(l.header), salutation: l.salutation, sign_off: strs(l.sign_off), words: Number(l.words ?? 0), lint: strs(l.lint),
     ...(Array.isArray(l.facts) ? { facts: factsOf(l.facts) } : {}),
+    ...(l.style === "example" || l.style === "prompt" || l.style === "default" ? { style: l.style } : {}),
     ...(Array.isArray(l.lengths) ? { lengths: l.lengths.map((x) => ({ para: Number(x.para), name: String(x.name), words: Number(x.words), min: Number(x.min), max: Number(x.max), ok: !!x.ok })) } : {}) };
 }
 

@@ -1,0 +1,29 @@
+spokes 7
+pullbars 3
+tailor sliders 1
+{
+ "Steer spoke": {
+  "n": 251,
+  "p50": "16.7",
+  "p95": "16.7",
+  "max": "16.8",
+  "over33": 0,
+  "model": 0
+ },
+ "Cover PullBar": {
+  "n": 270,
+  "p50": "16.7",
+  "p95": "16.8",
+  "max": "33.4",
+  "over33": 2,
+  "model": 0
+ },
+ "Tailor Me-Job": {
+  "n": 244,
+  "p50": "16.7",
+  "p95": "16.7",
+  "max": "33.4",
+  "over33": 1,
+  "model": 0
+ }
+}

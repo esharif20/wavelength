@@ -140,3 +140,18 @@ def test_f_a_retry_that_is_no_better_keeps_the_sentence(env):
     llm = SeqLLM([s + "\n"], ["I really truly moved billing to queues."])
     ev = run(env, llm)
     assert s in "".join(d["text"] for n, d in ev if n == "chunk")
+
+
+def test_bar6_the_letter_says_whose_style_it_is_in(env):
+    assert run(env, StreamLLM(["I moved billing to queues.\n"]))[-1][1]["letter"]["style"] == "default"
+    env.store.docs["profiles/" + UID]["cover"] = {"example": "Dear team, I ship things."}
+    assert run(env, StreamLLM(["I moved billing to queues.\n"]))[-1][1]["letter"]["style"] == "example"
+
+
+def test_bar5_alts_are_three_versions_of_one_paragraph_in_one_call(env):
+    llm = SeqLLM(["I built Go services at Kestrel.\n---\nAt Kestrel I built Go services.\n---\nGo services at Kestrel were mine to build.\n"])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    out = [r for r in cover.stream(cover.Note(env, UID, EID, {}, "Opening.\n\n", mode="alts", after="\n\nClose.", para="I built Go services."))]
+    done = json.loads(out[-1].split("data: ", 1)[1])
+    assert len(llm.prompts) == 1 and done["alts"][:2] == ["I built Go services at Kestrel.", "At Kestrel I built Go services."]
+    assert len(done["alts"]) == 3

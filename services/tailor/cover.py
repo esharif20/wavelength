@@ -85,7 +85,9 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # lean (Cover v3 C2+C3): the fast model rewrites one paragraph to lean toward or away from one of the job's axes
 # (axes.py), with that axis's evidence; the paragraph comes back in done, never stored by the api (the web keeps it
 # with restore once shown). Fast model only: a refusal is a reason, never a Gemini call.
-MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim")
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts")
+ALTS = 3  # the bar #5: versions of one paragraph, in one call, only when the owner asks
+ALTS_TOKENS = 3 * 300
 AIM_TOKENS = 200  # one span of a sentence, with room
 LEAN_TOKENS = 600  # one paragraph of up to ~200 words, with room
 # The pull is snapped to these, so equal asks make equal prompts (the fast model's prompt cache, as snap() does).
@@ -335,7 +337,7 @@ class Note:
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
-        if self.mode in ("sentence", "variants", "lean", "aim"):
+        if self.mode in ("sentence", "variants", "lean", "aim", "alts"):
             p += "\n\n" + _tone(self.dials)
         elif self.owner_prompt.strip():
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
@@ -369,6 +371,12 @@ class Note:
                   "other points and about its length, and say nothing the bullets or the ad do not state. Output only "
                   "the paragraph:\n" + json.dumps({"before": self.before, "paragraph": self.para, "after": self.after},
                                                    ensure_ascii=False))
+        elif self.mode == "alts":
+            p += (f"\n\nWrite {ALTS} different versions of one paragraph of the note (JSON: the text before it, the "
+                  "paragraph, the text after it). Each keeps the paragraph's facts and about its length, and differs in "
+                  "order, emphasis or which of its CV facts leads; say nothing the bullets or the ad do not state. "
+                  "Separate the versions with a line that holds only ---. Nothing else:\n"
+                  + json.dumps({"before": self.before[-600:], "paragraph": self.para, "after": self.after[:300]}, ensure_ascii=False))
         elif self.mode == "aim" and self.aim:
             kind, text = self.aim
             p += (f"\n\nRewrite one span of the note (JSON: the text just before it, the span, the text just after it) so "
@@ -586,7 +594,7 @@ def _write(note: Note, prompt: str, max_output: int):
             note.provider = "cache"
             note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
             return (p for p in ()), got  # a generator: the stream closes it like any model's
-    live = note.mode in ("sentence", "prefetch", "aim") or (note.mode == "note" and bool(note.prefix.strip()))
+    live = note.mode in ("sentence", "prefetch", "aim", "alts") or (note.mode == "note" and bool(note.prefix.strip()))
     gate = getattr(note.d, "fast", None)
     if live and gate is not None:
         try:
@@ -773,6 +781,30 @@ def _aim(note: Note) -> Iterator[str]:
                         "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
 
 
+def _alts(note: Note) -> Iterator[str]:
+    """The bar #5: up to ALTS versions of one paragraph in one call (the owner asked; never speculative). Not checked
+    here: the web puts one in only when the owner takes it, and the settle check then checks it."""
+    try:
+        pieces, first = _write(note, note.prompt(), ALTS_TOKENS)
+        raw = first + "".join(pieces)
+    except BudgetExceeded:
+        yield _sse("done", {"refused": "cap"})
+        return
+    except LLMError as e:
+        log.warning("cover alts %s__%s: %s", note.uid, note.event_id, e)
+        yield _sse("done", {"refused": "error"})
+        return
+    current = re.sub(r"\s+", " ", note.para).strip()
+    out: list[str] = []
+    for part in re.split(r"(?m)^\s*-{3,}\s*$", raw):
+        t = " ".join(_unslop(note, letter.clean(s)) for p in sentences(part.strip()) for s in p).strip()
+        if t and t != current and t not in out and len(t) <= 3 * len(note.para) + 200:
+            out.append(t)
+        if len(out) == ALTS:
+            break
+    yield _sse("done", {"alts": out, "provider": note.provider, **({} if out else {"refused": "empty"})})
+
+
 def _finish_timing(note: Note):
     note.mark("done")
     if note.timing and "t0" in note.timing:
@@ -783,7 +815,9 @@ def _finish_timing(note: Note):
 def _letter(note: Note, text: str) -> dict:
     """Cover v2: the header, greeting and sign-off around the body, its word count, and (for the built-in
     structure) each paragraph's length against its range."""
-    out = {**letter.frame(note._cv_tex, note.job, dt.date.today()), "words": letter.words(text), "lint": letter.lint(text)}
+    out = {**letter.frame(note._cv_tex, note.job, dt.date.today()), "words": letter.words(text), "lint": letter.lint(text),
+           # Cover v4, the bar #6: the owner's example letter set the voice (the web says "In your style").
+           "style": "example" if note.example.strip() else "prompt" if note.owner_prompt.strip() else "default"}
     if not note.owner_prompt.strip() and note.mode != "sentence":
         out["lengths"] = letter.lengths(text, note.dials["length"])
     if note.facts is not None:
@@ -931,6 +965,9 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "aim":
         yield from _aim(note)
+        return
+    if note.mode == "alts":
+        yield from _alts(note)
         return
     if note.mode == "note" and not note.prefix.strip():
         if not note.fresh and str(note.saved.get("text") or "").strip():

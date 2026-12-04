@@ -5,7 +5,7 @@ import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, 
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
-import { MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
+import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
@@ -56,7 +56,7 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
@@ -72,6 +72,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   lean?: (dials: Dials, before: string, para: string, after: string, axis: number, pull: number, signal: AbortSignal) => Promise<{ text?: string; refused?: string }>;
   /** The bar #2, Aim: one span rewritten with the evidence the owner chose ("bullet:<id>" or "fact:<n>"). */
   aim?: (dials: Dials, before: string, span: string, after: string, evidence: string, signal: AbortSignal) => Promise<{ text?: string; refused?: string; checks?: { supported: boolean; unsupported: string[] }[] }>;
+  /** The bar #5: up to three versions of one paragraph (one call, only when the owner asks). */
+  alts?: (dials: Dials, before: string, para: string, after: string, signal: AbortSignal) => Promise<{ alts: string[]; refused?: string }>;
   /** Style: the tone and length dials changed (the base the writer writes from). */
   onBase?: (d: Dials) => void;
   /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
@@ -173,6 +175,65 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       if (aimCtl.current === ac) { aimCtl.current = null; setAiming(null); }
     }
   };
+  // The bar #5: versions of the picked sentence's paragraph, shown in the letter itself; ← and → flip, Use keeps one,
+  // Keep original (or Esc) puts the paragraph back. Nothing is kept until Use.
+  const [alt, setAlt] = useState<{ start: number; original: string; list: string[]; k: number; busy?: boolean; refused?: string } | null>(null);
+  const altNow = useRef(alt);
+  altNow.current = alt;
+  const askAlts = async (i: number) => {
+    const w = writer.current;
+    if (!w || !alts) return;
+    const full = w.text();
+    const sentStart = sentenceSpans(full)[i]?.start ?? -1;
+    const sp = spansOf(full).find((p) => sentStart >= p.start && sentStart < p.end);
+    if (!sp) return;
+    if (sentences(sp.text).every((x) => locks.current.has(x.trim()))) { setAlt({ start: sp.start, original: sp.text, list: [], k: 0, refused: "every sentence in it is locked" }); return; }
+    setAlt({ start: sp.start, original: sp.text, list: [], k: 0, busy: true });
+    try {
+      const got = await alts(dialsOf(baseRef.current, []), full.slice(0, sp.start), sp.text, full.slice(sp.end), new AbortController().signal);
+      if (w.text() !== full) { setAlt(null); return; }
+      const list = got.alts.map((t) => keepLocked(sp.text, t, locks.current)).filter((t) => t !== sp.text);
+      if (!list.length) { setAlt({ start: sp.start, original: sp.text, list: [], k: 0, refused: got.refused === "cap" ? PAUSED : "no other versions this time" }); cues.reject(xOfEl(root.current)); return; }
+      w.replaceParagraph(sp.start, sp.start + sp.text.length, list[0]);
+      setAlt({ start: sp.start, original: sp.text, list, k: 0 });
+      cues.variantFlip(1, xOfEl(root.current));
+      w.mark();
+    } catch { setAlt({ start: sp.start, original: sp.text, list: [], k: 0, refused: "the versions failed" }); cues.reject(xOfEl(root.current)); }
+  };
+  /** Shows version `k` (-1: the original) in place of the one shown now. */
+  const flipAlt = (k: number) => {
+    const w = writer.current, a = altNow.current;
+    if (!w || !a || !a.list.length) return;
+    const shown = a.k < 0 ? a.original : a.list[a.k];
+    const n = a.list.length + 1;
+    const next = ((((k + 1) % n) + n) % n) - 1; // cycles original, 1, 2, 3
+    const text = next < 0 ? a.original : a.list[next];
+    if (w.text().slice(a.start, a.start + shown.length) !== shown) { setAlt(null); return; }
+    w.replaceParagraph(a.start, a.start + shown.length, text);
+    setAlt({ ...a, k: next });
+    cues.variantFlip(next + 1, xOfEl(root.current));
+    w.mark();
+  };
+  const endAlt = (use: boolean) => {
+    const w = writer.current, a = altNow.current;
+    if (!w || !a) return;
+    if (!a.list.length) { setAlt(null); return; }
+    if (!use && a.k >= 0) flipAlt(-1); // back to the original
+    const full = w.text();
+    if (use && a.k >= 0) { void keep?.(full).catch(() => {}); settleRef.current(); measureAxes(); cues.accept(xOfEl(root.current)); }
+    else cues.reject(xOfEl(root.current));
+    setAlt(null);
+  };
+  useEffect(() => {
+    if (!alt?.list.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); flipAlt((altNow.current?.k ?? -1) + (e.key === "ArrowRight" ? 1 : -1)); }
+      else if (e.key === "Enter") { e.preventDefault(); endAlt(true); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endAlt(false); }
+    };
+    addEventListener("keydown", onKey, true);
+    return () => removeEventListener("keydown", onKey, true);
+  }, [alt?.list.length]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Cover v4 D2: a requirement card's Swap evidence, an aim over its paragraph. */
   const swapPara = (axis: number, bullet: string) => {
     const w = writer.current, ax = axesData?.axes.find((x) => x.id === axis);
@@ -636,7 +697,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   return (
     <section ref={frame} className={`sp${focus ? " sp-focus" : ""}`} aria-label="Cover note">
       <div className="sp-head">
-        <h2 className="t-panel m-0">Cover note</h2>
+        <h2 className="t-panel m-0">Cover note{(frameOf?.style === "example" || frameOf?.style === "prompt") && (
+          <span className="pill match ml-2" title={frameOf.style === "example" ? "Your example letter sets the voice and structure; none of its facts are used." : "Your own instructions set the structure and style."}>In your style</span>)}</h2>
         <div className="relative flex gap-1">
           {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
           {menu && <MenuButton label={menu.label} open={menuOpen} onOpen={setMenuOpen}>{menu.body}</MenuButton>}
@@ -683,7 +745,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
               away={(i) => { const t = axesData?.axes[0]; return !!t && t.para === i && canLeanAway(t, axesData!.dead_band); }}
               ghost={ghost} ruleFor={ruleFor}
               onLean={(i, pull, preview) => { const top = axesData?.axes[0]; if (top) void leanPara(i, top.id, pull, preview); }}
-              onUse={() => { if (ghost?.state === "preview" && ghost.next) void putIn(ghost.i, ghost.old, ghost.next, ghost.axis, ghost.pull); }}
               onUndo={() => void undoLean()} onClose={() => setGhost(null)} />
           )}
           <button type="button" className="knob sp-main"
@@ -747,8 +808,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <PickPanel text={picked !== null ? sentences(text())[picked]?.trim() ?? null : null}
           locked={picked !== null && locks.current.has(sentences(text())[picked]?.trim() ?? "")} lockCount={lockCount}
           onLock={() => picked !== null && toggleLock(picked)} onClose={() => { setPicked(null); setAimed(null); }}
+          onAlts={alts ? () => picked !== null && void askAlts(picked) : undefined} alt={alt} onFlip={(d) => flipAlt((alt?.k ?? -1) + d)} onEndAlt={endAlt}
           span={selText.trim()} options={aim ? evidenceOptions(axesData, facts?.facts ?? []) : []} aiming={aiming} aimed={aimed}
           onAim={(ev) => picked !== null && void runAim(picked, ev)} onUndoAim={undoAim} />
+      )}
+      {ghost && (
+        <GhostPanel ghost={ghost} onClose={() => setGhost(null)} onUndo={() => void undoLean()}
+          onUse={() => { if (ghost.state === "preview" && ghost.next) void putIn(ghost.i, ghost.old, ghost.next, ghost.axis, ghost.pull); }} />
       )}
       {aimed && picked === null && (
         <section className="ov sp-aimed" aria-label="Swapped">
@@ -770,19 +836,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {(checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
         onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
       {facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
-      {axesData && axesData.axes.length > 0 && (
-        <section className="ov sp-leans" aria-label="What the axes lean on">
-          <h3 className="ov-eyebrow m-0">Axes</h3>
-          <dl className="kv">
-            {axesData.axes.map((a) => (
-              <div key={a.id} className="contents">
-                <dt>{a.label}</dt>
-                <dd>{a.evidence[0] ? a.evidence[0].text : "No CV line yet"}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
       </div>
     </section>
   );
@@ -912,7 +965,8 @@ function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; 
         : (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {used.map(({ f, at }, i) => (
-              <li key={i}><button type="button" className="linkbtn t-meta text-left" onClick={() => onShow(at)}>{f.text}</button></li>
+              <li key={i} className="t-meta">{f.text}{" "}
+                <button type="button" className="linkbtn t-meta" onClick={() => onShow(at)} aria-label={`Show where the letter uses: ${f.text}`}>in letter</button></li>
             ))}
           </ul>
         )}
@@ -965,8 +1019,9 @@ export function evidenceOptions(data: CoverAxesData | null, facts: CompanyFact[]
 type Aimed = { at: number; old: string; next: string; refused?: string };
 
 /** The bar #1 and #2: the picked sentence, with Lock or Unlock, and the evidence its span could use instead. */
-function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, aiming, aimed, onAim, onUndoAim }: {
+function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, aiming, aimed, onAim, onUndoAim, onAlts, alt, onFlip, onEndAlt }: {
   text: string | null; locked: boolean; lockCount: number; onLock(): void; onClose(): void;
+  onAlts?: () => void; alt: { list: string[]; k: number; busy?: boolean; refused?: string } | null; onFlip(d: number): void; onEndAlt(use: boolean): void;
   span: string; options: { ref: string; label: string; kind: "CV" | "Fact" }[]; aiming: string | null; aimed: Aimed | null; onAim(ref: string): void; onUndoAim(): void;
 }) {
   return (
@@ -978,7 +1033,20 @@ function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, ai
       {text ? (
         <>
           <p className="ov-text m-0">{text}</p>
-          <button type="button" className="btn t-tab self-start" aria-pressed={locked} onClick={onLock}>{locked ? "Unlock" : "Lock"}</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn t-tab" aria-pressed={locked} onClick={onLock}>{locked ? "Unlock" : "Lock"}</button>
+            {onAlts && !alt && <button type="button" className="btn ghost t-tab" onClick={onAlts}>Other versions of this paragraph</button>}
+          </div>
+          {alt && (alt.busy ? <p className="t-meta m-0" role="status">Writing three versions…</p>
+            : alt.refused ? <p className="t-meta m-0" role="status">{alt.refused}</p> : (
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Paragraph versions">
+                <button type="button" className="btn ghost t-tab" aria-label="Previous version" onClick={() => onFlip(-1)}>←</button>
+                <span className="t-meta tabular-nums" aria-live="polite">{alt.k < 0 ? "Original" : `Version ${alt.k + 1} of ${alt.list.length}`}</span>
+                <button type="button" className="btn ghost t-tab" aria-label="Next version" onClick={() => onFlip(1)}>→</button>
+                <button type="button" className="btn t-tab" onClick={() => onEndAlt(true)} disabled={alt.k < 0}>Use</button>
+                <button type="button" className="btn ghost t-tab" onClick={() => onEndAlt(false)}>Keep original</button>
+              </div>
+            ))}
           {locked && <p className="t-meta m-0">No rewrite will change this sentence.</p>}
           {aimed && (aimed.refused ? <p className="t-meta m-0" role="status">{aimed.refused}</p> : (
             <div className="sp-aimed" role="status" aria-label="Swapped">

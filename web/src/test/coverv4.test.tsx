@@ -321,3 +321,35 @@ describe("cover v4 Sound: each cover action calls cue()", () => {
     expect(heard.filter((n) => n === "lock" || n === "unlock")).toEqual(["lock"]);
   });
 });
+
+describe("the bar #5: paragraph versions in place", () => {
+  it("asks once, shows version 1 in the letter, flips with arrows, Keep original restores, Use keeps", async () => {
+    const LETTER = "Opening line here.\n\nI built Go services. I ran billing.\n\nClosing line.";
+    const alts = vi.fn(async () => ({ alts: ["I ran billing. I built Go services.", "Billing was mine. I built Go services."] }));
+    const kept: string[] = [];
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} alts={alts} keep={async (t) => { kept.push(t); }} filename="alts-test" />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    knob.focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}l");
+    await u.keyboard("l");
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    await u.click(within(pick).getByRole("button", { name: "Other versions of this paragraph" }));
+    const group = await within(pick).findByRole("group", { name: "Paragraph versions" });
+    // The whole letter shown (End on the knob), so the paragraph in place can be read.
+    const text = () => { knob.focus(); return u.keyboard("{End}").then(() => screen.getByTestId("cover-text").textContent!.replace(/\s+/g, " ")); };
+    expect(await within(group).findByText("Version 1 of 2")).toBeInTheDocument();
+    expect(await text()).toContain("Opening line here. I ran billing. I built Go services. Closing line.");
+    expect(within(group).getByText("Version 1 of 2")).toBeInTheDocument();
+    await u.keyboard("{ArrowRight}");
+    expect(await text()).toContain("Billing was mine. I built Go services.");
+    await u.keyboard("{ArrowRight}");
+    expect(within(group).getByText("Original")).toBeInTheDocument();
+    expect(await text()).toContain("I built Go services. I ran billing.");
+    await u.keyboard("{ArrowRight}");
+    await u.click(within(group).getByRole("button", { name: "Use" }));
+    await waitFor(() => expect(kept).toHaveLength(1));
+    expect(kept[0]).toBe("Opening line here.\n\nI ran billing. I built Go services.\n\nClosing line.");
+    expect(alts).toHaveBeenCalledTimes(1);
+  }, 20000);
+});

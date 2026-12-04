@@ -78,6 +78,12 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             }
             return { refused: "no answer" };
           }}
+          alts={async (d, before, para, after, signal) => {
+            for await (const e of api.coverEdit(eventId, d, { mode: "alts", from: before, after, para }, signal)) {
+              if (e.type === "done") return { alts: e.alts ?? [], ...(e.refused ? { refused: e.refused } : {}) };
+            }
+            return { alts: [], refused: "no answer" };
+          }}
           aim={async (d, before, span, after, evidence, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "aim", from: before, after, para: span, evidence }, signal)) {
               if (e.type === "done") return { ...(e.text ? { text: e.text } : {}), ...(e.refused ? { refused: e.refused } : {}), ...(e.checks ? { checks: e.checks } : {}) };
