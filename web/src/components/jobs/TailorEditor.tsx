@@ -11,7 +11,8 @@ import { wordDiff } from "./BulletDiff";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { altsFor, cycleAlt, refusedWhy, rungAt, shownRung, type Alts } from "../../lib/spider";
-import { coverage, loadChoices, matchOf, paperOf, pullOf, saveChoices, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { coverage, LIVE, loadChoices, matchOf, paperOf, pullOf, saveChoices, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { LiveRow } from "./LiveRow";
 
 const STOPS = [0, 0.25, 0.5, 0.75, 1];
 const STEP_NAMES = ["your wording", "mostly you", "halfway", "mostly the job", "closest to the job"];
@@ -60,7 +61,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [at, setAt] = useState(saved?.at ?? 0);
   const [pos, setPos] = useState<Record<string, number>>(saved?.pos ?? {});
   const [alts, setAlts] = useState<Alts>(saved?.alts ?? {});
-  useEffect(() => saveChoices(eventId, { choice, at, pos, alts }), [eventId, choice, at, pos, alts]);
+  // Accepted live drafts' text per bullet (choice LIVE); the tailor kept the same checked text for the PDF.
+  const [live, setLive] = useState<Record<string, string>>(saved?.live ?? {});
+  useEffect(() => saveChoices(eventId, { choice, at, pos, alts, live }), [eventId, choice, at, pos, alts, live]);
   // The requirement whose meter was pressed: its bullets are lit.
   const [lit, setLit] = useState<number | null>(null);
   const [fold, setFold] = useState<{ how: boolean; reqs: boolean; tex: boolean }>({ how: false, reqs: false, tex: false });
@@ -99,14 +102,14 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   // What each row shows: an accepted step, the original, or (undecided) its own step or the Me ↔ Job step.
   const rows = useMemo(() => tb.map((b) => {
     const c = choice[b.bullet_id];
-    const want = c === null ? 0 : typeof c === "number" ? c : pos[b.bullet_id] ?? at;
-    const { rung, text } = textOf(b, c, want, alts);
+    const want = c === null || c === LIVE ? 0 : typeof c === "number" ? c : pos[b.bullet_id] ?? at;
+    const { rung, text } = textOf(b, c, want, alts, live);
     const refused = c === undefined || typeof c === "number" ? shownRung(b, want).refused : null;
     return { b, c, want, rung, text, refused, pull: pullOf(b, rung, alts) };
-  }), [tb, choice, pos, at, alts]);
+  }), [tb, choice, pos, at, alts, live]);
   // The .tex and the PDF carry accepted steps only; the paper shows what each row shows now.
   const chosen = useMemo(() => Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number")), [choice]);
-  const shownTex = useMemo(() => Object.fromEntries(tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => [b.bullet_id, rungAt(b, choice[b.bullet_id] as number, alts).text])), [tb, choice, alts]);
+  const shownTex = useMemo(() => Object.fromEntries(tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => [b.bullet_id, choice[b.bullet_id] === LIVE ? live[b.bullet_id] ?? b.original : rungAt(b, choice[b.bullet_id] as number, alts).text])), [tb, choice, alts, live]);
   const cov = useMemo(() => (ready ? coverage(t!, chosen, alts) : null), [ready, t, chosen, alts]);
   const preview = useMemo(() => (ready ? coverage(t!, Object.fromEntries(rows.map((r) => [r.b.bullet_id, r.rung])), alts) : null), [ready, t, rows, alts]);
   const source = useMemo(() => (tex && fold.tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shownTex) : []), [tex, fold.tex, tb, shownTex]);
@@ -236,7 +239,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                           </span>
                         ) : (
                           <span className="tv3-ctl-acts">
-                            <span className={`pill t-meta ${c === null ? "" : "match"}`}>{c === null ? "Yours kept" : "Accepted"}</span>
+                            <span className={`pill t-meta ${c === null ? "" : "match"}`}>{c === null ? "Yours kept" : c === LIVE ? "Accepted (fast draft)" : "Accepted"}</span>
                             <button type="button" className="linkbtn t-meta" onClick={() => { snd(sounds.unlock); const n = { ...choice }; delete n[b.bullet_id]; setChoice(n); }}
                               aria-label={`Undo bullet ${i + 1}`}>Undo</button>
                           </span>
@@ -244,6 +247,12 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                       </div>
                       {refused && (
                         <p className="tv3-ghost t-meta m-0" role="status" title={`Closer version not used: ${refusedWhy(refused.guard)}.`}>Closer version not used: {refusedWhy(refused.guard)}. {rung === 0 ? "Showing your wording." : "Showing the nearest safe one."}</p>
+                      )}
+                      {c === undefined && (
+                        <LiveRow api={api} eventId={eventId} bulletId={b.bullet_id} n={i + 1} snd={snd}
+                          requirement={lit ?? b.ladder.find((l) => l.addresses?.length)?.addresses?.[0] ?? (reqs.length ? 0 : null)}
+                          reqLabel={reqs[lit ?? b.ladder.find((l) => l.addresses?.length)?.addresses?.[0] ?? 0] ?? ""}
+                          onAccept={(text) => { setLive((q) => ({ ...q, [b.bullet_id]: text })); setChoice({ ...choice, [b.bullet_id]: LIVE }); }} />
                       )}
                       {nAlts > 1 && c === undefined && (
                         <button type="button" className="linkbtn t-meta tv3-alt" onClick={() => { snd(sounds.variant); setAlts(cycleAlt(b, rung, alts, 1)); }}>

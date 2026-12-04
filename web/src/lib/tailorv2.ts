@@ -3,8 +3,11 @@
 import type { TailoredBullet, Tailoring } from "./jobtypes";
 import { rungAt, shownRung, type Alts } from "./spider";
 
-/** A choice per bullet: a ladder step, or null for "keep my original". Undefined = not decided yet. */
+/** A choice per bullet: a ladder step, LIVE, or null for "keep my original". Undefined = not decided yet. */
 export type Choice = number | null | undefined;
+
+/** The choice for an accepted live draft (POST /steer): the tailor kept the checked text and prints it as -1. */
+export const LIVE = -1;
 
 /**
  * One scale for every number the owner sees, 0 to 100. It maps the embedder's cosine (bge-small-en-v1.5) between a
@@ -15,8 +18,10 @@ export const SCALE = { lo: 0.5, hi: 0.9 } as const;
 export const toScore = (cos: number) => Math.round(Math.max(0, Math.min(1, (cos - SCALE.lo) / (SCALE.hi - SCALE.lo))) * 100);
 
 /** The text a bullet shows for a choice (an undecided bullet follows the Me ↔ Job position, `at`). */
-export function textOf(b: TailoredBullet, c: Choice, at: number, alts: Alts): { rung: number; text: string } {
+export function textOf(b: TailoredBullet, c: Choice, at: number, alts: Alts, live: Record<string, string> = {}): { rung: number; text: string } {
   if (c === null) return { rung: 0, text: b.original };
+  // A live draft has no cosine yet: it counts as rung 0 for the meters and shows its own text.
+  if (c === LIVE) return { rung: 0, text: live[b.bullet_id] ?? b.original };
   const want = typeof c === "number" ? c : at;
   const q = shownRung(b, Math.min(want, b.ladder.length - 1)).at;
   return { rung: q, text: rungAt(b, q, alts).text };
@@ -37,7 +42,7 @@ export function coverage(t: Tailoring, shown: Record<string, number>, alts: Alts
   const before = Array.from({ length: n }, (_, r) => t.coverage_base?.[r] ?? Math.max(-1, ...t.bullets.map((b) => b.ladder[0]?.cover?.[r] ?? -1)));
   const now = before.slice();
   for (const b of t.bullets) {
-    const c = coverOf(b, shown[b.bullet_id] ?? 0, alts);
+    const c = coverOf(b, Math.max(0, shown[b.bullet_id] ?? 0), alts);
     for (let r = 0; r < n; r++) if ((c[r] ?? -1) > now[r]!) now[r] = c[r]!;
   }
   return { before, now };
@@ -53,14 +58,14 @@ export function pullOf(b: TailoredBullet, rung: number, alts: Alts): { before: n
 }
 
 /** Choices kept per job (closing the editor never loses them). Local: no request, no server state to migrate. */
-export type Saved = { choice: Record<string, Choice>; at: number; pos: Record<string, number>; alts: Alts };
+export type Saved = { choice: Record<string, Choice>; at: number; pos: Record<string, number>; alts: Alts; live?: Record<string, string> };
 const key = (eventId: string) => `wl.tailor.v2.${eventId}`;
 export function loadChoices(eventId: string): Saved | null {
   try {
     const raw = localStorage.getItem(key(eventId));
     const s = raw ? JSON.parse(raw) as Partial<Saved> : null;
     if (!s || typeof s !== "object") return null;
-    return { choice: s.choice ?? {}, at: Number(s.at) || 0, pos: s.pos ?? {}, alts: s.alts ?? {} };
+    return { choice: s.choice ?? {}, at: Number(s.at) || 0, pos: s.pos ?? {}, alts: s.alts ?? {}, live: s.live ?? {} };
   } catch { return null; }
 }
 export function saveChoices(eventId: string, s: Saved) {
@@ -83,4 +88,24 @@ export function paperOf(bullets: { id: string; section: string; text: string }[]
   for (const b of bullets) { seen.add(b.id); add(b.section || "Experience", b.id, b.text); }
   for (const b of tailored) if (!seen.has(b.bullet_id)) add(bullets.length ? "Also tailored" : "Experience", b.bullet_id, b.original);
   return out;
+}
+
+/** Why a live rewrite did not come back, in plain words; Gemini's written versions still work in every case. */
+export function steerWhy(code: string): string {
+  switch (code) {
+    case "fast_spent": return "The fast model's share is spent for today. The written versions (Gemini) still work; live rewrites are back at 00:00.";
+    case "steer_off": return "Live rewrites are off here. The written versions still work.";
+    case "budget_exhausted": return "Today's claim checks are spent, so a live rewrite cannot be checked. Back at 00:00.";
+    case "rate_limited": return "At most 30 live rewrites a minute. Try again shortly.";
+    case "not_found": return "This bullet is no longer in the tailoring. Tailor again.";
+    default: return "The fast model did not answer. Try again in a minute.";
+  }
+}
+
+/** Why a live draft cannot be accepted, or null when both checks cleared. */
+export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; unsupported?: string[] }): string | null {
+  if (!g.ok && g.new_tokens?.length) return `adds ${g.new_tokens.slice(0, 3).join(", ")}, which your bullet does not say`;
+  if (!g.ok) return "it did not pass the local check";
+  if (g.claim_ok !== true) return g.unsupported?.length ? `the claim check could not back "${g.unsupported[0]}"` : "the claim check did not clear it";
+  return null;
 }

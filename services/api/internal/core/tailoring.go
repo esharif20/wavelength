@@ -112,12 +112,13 @@ func (s *Service) RenderTailoring(ctx context.Context, uid, eventID string, choi
 		if !known[id] {
 			return res, errf("invalid", "choice for unknown bullet %s", id)
 		}
-		if n < 0 || n > 4 {
-			return res, errf("invalid", "choice for bullet %s must be 0 to 4", id)
+		// -1 is the live draft tailor kept for this bullet (SteerBullet); tailor refuses it when there is none.
+		if n < -1 || n > 4 {
+			return res, errf("invalid", "choice for bullet %s must be -1 to 4", id)
 		}
 	}
 	for id, j := range alts {
-		if _, ok := choices[id]; !ok || j < 0 || j > 2 {
+		if n, ok := choices[id]; !ok || n < 0 || j < 0 || j > 2 {
 			return res, errf("invalid", "alternative for bullet %s must be 0 to 2 with a choice", id)
 		}
 	}
@@ -152,4 +153,55 @@ func (s *Service) RenderTailoring(ctx context.Context, uid, eventID string, choi
 		return res, err
 	}
 	return RenderResult{PDFURL: url, Pages: pages, OverflowLines: over}, nil
+}
+
+// BulletSteerer rewrites one bullet live on the fast model (tailor /tailor/steer).
+type BulletSteerer interface {
+	Steer(ctx context.Context, uid, eventID, bulletID string, requirement int, mode string) (json.RawMessage, error)
+}
+
+// SteerBullet is tailor v2's live row: one bullet toward one requirement ("steer") or shorter ("shorten"), on
+// Cerebras inside its money share, with the claim check on Gemini. It never counts as a letter. A draft that
+// passed both checks is kept by tailor and printed by RenderTailoring as choice -1.
+func (s *Service) SteerBullet(ctx context.Context, uid, eventID, bulletID string, requirement int, mode string) (json.RawMessage, error) {
+	if mode != "steer" && mode != "shorten" {
+		return nil, errf("invalid", "mode is steer or shorten")
+	}
+	if requirement < 0 || requirement > 64 {
+		return nil, errf("invalid", "requirement must be 0 to 64")
+	}
+	t, err := s.GetTailoring(ctx, uid, eventID)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status != "ready" {
+		return nil, errf("invalid", "tailoring is not ready")
+	}
+	known := false
+	for _, b := range t.Bullets {
+		known = known || b.BulletID == bulletID
+	}
+	if !known {
+		return nil, errf("not_found", "no bullet %s", bulletID)
+	}
+	c, ok := s.Cover.(BulletSteerer)
+	if !ok {
+		return nil, errf("steer_off", "live bullet steering is off")
+	}
+	raw, err := c.Steer(ctx, uid, eventID, bulletID, requirement, mode)
+	switch {
+	case errors.Is(err, tailor.ErrSteerOff):
+		return nil, errf("steer_off", "live bullet steering is off")
+	case errors.Is(err, tailor.ErrFastSpent):
+		return nil, errf("fast_spent", "the fast model's share is spent for today; the written versions (Gemini) still work")
+	case errors.Is(err, tailor.ErrNotFound):
+		return nil, errf("not_found", "no such bullet or requirement")
+	case errors.Is(err, tailor.ErrBudget):
+		return nil, errf("budget_exhausted", "today's claim checks are spent; try again after 00:00")
+	case errors.Is(err, tailor.ErrInvalid):
+		return nil, errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrUnavailable):
+		return nil, errf("model_unavailable", "the model is unavailable; try again in a minute")
+	}
+	return raw, err
 }

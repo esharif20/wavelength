@@ -518,6 +518,8 @@ export function createSampleStore(): JobsApi {
       out.coverage_base ??= reqs.map((_, r) => Math.max(0.55, ...all.map((c) => c[r] ?? 0), ...out.bullets.map((b) => b.ladder[0]?.cover?.[r] ?? 0)));
       return delay(out);
     },
+    // The sample makes no model calls: live rewrites say they are off, as a tailor without TAILOR_FAST does.
+    async steer() { throw new ApiRequestError(404, "steer_off", "Live rewrites are off in the sample."); },
     async render(id, choices) {
       const t = tailorings[id];
       if (!t) throw notFound("Tailoring");

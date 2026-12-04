@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -107,7 +108,7 @@ func TestRenderTailoringValidation(t *testing.T) {
 	}
 	e = testutil.New()
 	readyTailoring(t, e, "ready")
-	for _, c := range []map[string]int{{"nope": 1}, {"b1": 5}, {"b1": -1}} {
+	for _, c := range []map[string]int{{"nope": 1}, {"b1": 5}, {"b1": -2}} {
 		if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", c, nil); code(err) != "invalid" {
 			t.Fatalf("%v: %v", c, err)
 		}
@@ -218,5 +219,73 @@ func TestRenderTailoringDuringDeletingDropsPDF(t *testing.T) {
 	}
 	if ks := e.Blob.Keys("private/alice/"); len(ks) != 0 {
 		t.Fatalf("left behind: %v", ks)
+	}
+}
+
+// steerFake is tailor's /tailor/steer on top of the cover fake.
+type steerFake struct {
+	*testutil.CoverFake
+	err   error
+	calls []string
+}
+
+func (f *steerFake) Steer(_ context.Context, uid, eventID, bulletID string, req int, mode string) (json.RawMessage, error) {
+	f.calls = append(f.calls, uid+"/"+eventID+"/"+bulletID+"/"+mode)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return json.RawMessage(`{"draft":"x","guard":{"ok":true,"claim_ok":true}}`), nil
+}
+
+func TestSteerBulletChecksThenAsksTailorAndMapsItsAnswers(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", "b1", 0, "steer"); code(err) != "steer_off" && code(err) != "not_found" {
+		t.Fatalf("no tailoring: %v", err)
+	}
+	readyTailoring(t, e, "ready")
+	if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", "b1", 0, "steer"); code(err) != "steer_off" {
+		t.Fatalf("no steerer wired: %v", err)
+	}
+	f := &steerFake{CoverFake: e.Cover}
+	e.Core.Cover = f
+	for _, bad := range []struct {
+		bid, mode string
+		want      string
+	}{{"b1", "longer", "invalid"}, {"nope", "steer", "not_found"}} {
+		if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", bad.bid, 0, bad.mode); code(err) != bad.want {
+			t.Fatalf("%v: %v", bad, err)
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Fatal("tailor called for a bad request")
+	}
+	raw, err := e.Core.SteerBullet(ctx, "alice", "ev1", "b1", 0, "shorten")
+	if err != nil || !strings.Contains(string(raw), "claim_ok") || f.calls[0] != "alice/ev1/b1/shorten" {
+		t.Fatalf("%s %v %v", raw, err, f.calls)
+	}
+	for want, e2 := range map[string]error{"fast_spent": tailor.ErrFastSpent, "steer_off": tailor.ErrSteerOff,
+		"budget_exhausted": tailor.ErrBudget, "model_unavailable": tailor.ErrUnavailable} {
+		f.err = e2
+		if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", "b1", 0, "steer"); code(err) != want {
+			t.Fatalf("%s: %v", want, err)
+		}
+	}
+}
+
+func TestRenderTailoringPassesTheLiveDraftAsMinusOne(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	readyTailoring(t, e, "ready")
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", map[string]int{"b1": -1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Render.Calls[0]; c.Choices["b1"] != -1 {
+		t.Fatalf("call %+v", c)
+	}
+	// A live draft has no alternatives.
+	if _, err := e.Core.RenderTailoring(ctx, "alice", "ev1", map[string]int{"b1": -1}, map[string]int{"b1": 1}); code(err) != "invalid" {
+		t.Fatalf("alt on live: %v", err)
 	}
 }

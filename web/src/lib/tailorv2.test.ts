@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tailoring } from "./jobtypes";
-import { coverage, loadChoices, matchOf, saveChoices, toScore } from "./tailorv2";
+import { coverage, draftBlocked, LIVE, loadChoices, matchOf, saveChoices, steerWhy, textOf, toScore } from "./tailorv2";
 
 const rung = (text: string, cover: number[], ok = true) => ({ text, why: "", adds_facts: false, fit: Math.max(...cover), cover,
   guard: { ok, new_tokens: [], claim_ok: ok } });
@@ -23,7 +23,21 @@ describe("tailor v2 numbers", () => {
     localStorage.clear();
     expect(loadChoices("e1")).toBeNull();
     saveChoices("e1", { choice: { b1: 1 }, at: 2, pos: {}, alts: {} });
-    expect(loadChoices("e1")).toEqual({ choice: { b1: 1 }, at: 2, pos: {}, alts: {} });
+    expect(loadChoices("e1")).toEqual({ choice: { b1: 1 }, at: 2, pos: {}, alts: {}, live: {} });
     expect(loadChoices("e2")).toBeNull();
+  });
+
+  it("an accepted live draft shows its own text and counts as the original for the meters", () => {
+    const b = { bullet_id: "b1", original: "Wrote Go.", lines_budget: 1, ladder: [{ text: "Wrote Go.", fit: 0.6, cover: [0.6], guard: { ok: true, claim_ok: true, new_tokens: [] } }] } as never;
+    expect(textOf(b, LIVE, 0, {}, { b1: "Built Go services." })).toEqual({ rung: 0, text: "Built Go services." });
+    expect(textOf(b, LIVE, 0, {}, {})).toEqual({ rung: 0, text: "Wrote Go." });
+    expect(coverage({ requirements: ["Go"], bullets: [b] } as never, { b1: LIVE }, {}).now).toEqual([0.6]);
+  });
+
+  it("says plainly why a live rewrite did not come back, and why a draft is blocked", () => {
+    expect(steerWhy("fast_spent")).toMatch(/written versions \(Gemini\) still work/);
+    expect(draftBlocked({ ok: false, claim_ok: null, new_tokens: ["k8s"] })).toMatch(/^adds k8s/);
+    expect(draftBlocked({ ok: true, claim_ok: false, unsupported: ["led a team"] })).toMatch(/led a team/);
+    expect(draftBlocked({ ok: true, claim_ok: true })).toBeNull();
   });
 });
