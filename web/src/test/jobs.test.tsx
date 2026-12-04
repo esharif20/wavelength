@@ -1068,6 +1068,20 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing"); // Esc closed the menu, not the writer
   }, 20000);
 
+  it("final-4 N2: the letter's frame is there at open with the stream's line count, so the body never jumps", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const header = await within(stage).findByTestId("cover-header");
+    expect(header).toHaveAttribute("data-draft");
+    expect(header).toHaveTextContent(/Subject: Application for /);
+    const lines = () => header.querySelector("pre")!.textContent!.split("\n").length;
+    const before = lines();
+    await waitFor(() => expect(within(stage).getByTestId("cover-header")).not.toHaveAttribute("data-draft"), { timeout: 6000 });
+    expect(within(stage).getByTestId("cover-header").querySelector("pre")!.textContent!.split("\n").length).toBe(before);
+  }, 15000);
+
   it("Cover budget: opening Cover warms the tailor; moving a future knob pre-writes its stop and the rest serves it", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
