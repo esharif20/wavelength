@@ -397,3 +397,22 @@ func TestCoverAxesPassesTailorsJSONAndChecksTheText(t *testing.T) {
 		t.Fatalf("down: %v", err)
 	}
 }
+
+// Live 2026-12-04: a 4.2 KB letter could not be kept (restore shared the 4000-byte rewrite prefix cap).
+func TestStreamCoverRestoreTakesAWholeLetter(t *testing.T) {
+	e := coverEnv(t)
+	letter := strings.Repeat("I built a Go service that reconciled card payments with exactly-once writes. ", 55)
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "restore", Prefix: letter},
+		func(string, []byte) error { return nil }); err != nil {
+		t.Fatalf("restore of %d bytes: %v", len(letter), err)
+	}
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "sentence", Prefix: letter},
+		func(string, []byte) error { return nil }); code(err) != "invalid" {
+		t.Fatalf("a rewrite prefix over 4000 bytes: %v", err)
+	}
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "restore", Prefix: strings.Repeat("x", 8001)},
+		func(string, []byte) error { return nil }); code(err) != "invalid" {
+		t.Fatalf("a letter over 8000 bytes: %v", err)
+	}
+}
+

@@ -143,8 +143,14 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "dials must each be between 0 and 1")
 		}
 	}
-	if len(prefix) > maxCoverPrefix {
-		return errf("invalid", "prefix is longer than %d bytes", maxCoverPrefix)
+	// Live 2026-12-04: restore keeps the whole letter, and meter reads it, so they take a letter's size, not a
+	// rewrite prefix's: a 4.2 KB letter answered 400 and the web lost the owner's edits without a word.
+	limit := maxCoverPrefix
+	if ed.Mode == "restore" || ed.Mode == "meter" {
+		limit = maxPastedLetter
+	}
+	if len(prefix) > limit {
+		return errf("invalid", "the text is longer than %d bytes", limit)
 	}
 	if err := s.coverProfileOK(ctx, uid); err != nil {
 		return err

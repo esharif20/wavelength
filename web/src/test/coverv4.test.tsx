@@ -481,3 +481,22 @@ describe("live 2026-12-04: model text that echoes the prompt never goes into the
     expect(echoesPrompt("Pytest suites for the fraud engine were mine.", after)).toBe(false);
   });
 });
+
+describe("live 2026-12-04: a refused save is said, not dropped", () => {
+  it("shows Not saved with the api's reason when keep fails", async () => {
+    const LETTER = "Opening line here.\n\nI built Go services. I ran billing.\n\nClosing line.";
+    const alts = vi.fn(async () => ({ alts: ["I ran billing. I built Go services."] }));
+    const keep = vi.fn(async () => { throw new ApiRequestError(400, "invalid", "the text is longer than 8000 bytes"); });
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} alts={alts} keep={keep} filename="unsaved-test" />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    knob.focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}l");
+    await u.keyboard("l");
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    await u.click(within(pick).getByRole("button", { name: "Other versions of this paragraph" }));
+    const group = await within(pick).findByRole("group", { name: "Paragraph versions" });
+    await u.click(within(group).getByRole("button", { name: "Use" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: the text is longer than 8000 bytes.");
+  }, 20000);
+});

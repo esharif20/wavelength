@@ -123,6 +123,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // The bar #2, Aim: the words selected inside the picked sentence (the span), the swap in flight, and the last one
   // (its before and after, shown in place in the panel, with Undo).
   const [selText, setSelText] = useState("");
+  // Live 2026-12-04: a keep that the api refused (a letter over its size cap) was dropped without a word, and the
+  // owner's change was lost on reopen. A failed keep now says so; the letter on screen is untouched.
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  const saveLetter = (text: string) => {
+    if (!keep) return;
+    keep(text).then(() => setUnsaved(null), (e: unknown) => setUnsaved(e instanceof Error && e.message ? e.message : "the save failed"));
+  };
   // F emphasis: the owner's highlighted spans for this letter (kept on the device, by filename), and their meters.
   const [emph, setEmph] = useState<Emphasis[]>(() => loadEmphases(filename));
   const [emphMeters, setEmphMeters] = useState<number[][] | null>(null);
@@ -193,7 +200,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       // paragraph-wide swap is put back word for word).
       const put = i < 0 ? keepLocked(full.slice(a, b), got.text, locks.current) : got.text;
       const next = w.replaceParagraph(a, b, put);
-      void keep?.(next).catch(() => {});
+      saveLetter(next);
       remember(evidence);
       setAimed({ at: a, old: full.slice(a, b), next: put, evidence });
       setSelText("");
@@ -260,7 +267,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     if (!a.list.length) { setAlt(null); return; }
     if (!use && a.k >= 0) flipAlt(-1); // back to the original
     const full = w.text();
-    if (use && a.k >= 0) { void keep?.(full).catch(() => {}); settleRef.current(); measureAxes(); cues.accept(xOfEl(root.current)); }
+    if (use && a.k >= 0) { saveLetter(full); settleRef.current(); measureAxes(); cues.accept(xOfEl(root.current)); }
     else cues.reject(xOfEl(root.current));
     setAlt(null);
   };
@@ -290,7 +297,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const full = w.text();
     if (full.slice(g.at, g.at + g.next.length) !== g.next) { setAimed(null); return; }
     const next = w.replaceParagraph(g.at, g.at + g.next.length, g.old);
-    void keep?.(next).catch(() => {});
+    saveLetter(next);
     if (g.evidence) forget(g.evidence);
     setAimed(null);
     cues.reject(xOfEl(root.current));
@@ -460,7 +467,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     if (!sp || sp.text !== from) return;
     const before = axesNow.current?.axes.find((a) => a.id === id);
     const full = w.replaceParagraph(sp.start, sp.end, to);
-    void keep?.(full).catch(() => {});
+    saveLetter(full);
     settleRef.current();
     measureMargin();
     setGhost({ i, state: "applied", old: from, next: to, axis: id, pull });
@@ -481,7 +488,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const sp = spansOf(w.text())[g.i];
     if (!sp || sp.text !== g.next.trim()) { setGhost(null); return; }
     const full = w.replaceParagraph(sp.start, sp.end, g.old);
-    void keep?.(full).catch(() => {});
+    saveLetter(full);
     settleRef.current();
     measureMargin();
     setGhost(null);
@@ -871,6 +878,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         </section>
       )}
       {fastSpent && <p className="t-meta m-0 px-4" role="status">{PAUSED}</p>}
+      {unsaved && <p className="t-meta m-0 px-4 text-fault" role="alert">Not saved: {unsaved}. The letter here is unchanged; Export keeps a copy.</p>}
       {stopped && !writing && (
         <p className="t-meta m-0 px-4" role="status">
           {stopped === "stalled" ? "The writer went quiet and stopped mid-sentence" : "The writer stopped mid-sentence"}; the half sentence was taken out.{" "}
