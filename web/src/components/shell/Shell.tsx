@@ -25,10 +25,6 @@ const VIEW_ICON: Record<View, (p: { size?: number }) => ReactNode> = {
   steer: SteerIcon, inspect: InspectIcon, lab: LabIcon, briefing: BriefIcon,
   jobs: InboxIcon, search: SearchIcon, queue: QueueIcon, tailor: TailorIcon, capture: QueueIcon, profile: ProfileIcon,
 };
-const SUBTITLE: Record<Radar, string> = {
-  research: "Subscribe to meaning. Steer it. See why it reached you.",
-  job: "Jobs matched to your CV. See why each one fits, then tailor and apply.",
-};
 
 /** Which Radar the shell shows. A radio choice, so a segment; each Radar opens on its first view. */
 export function RadarSwitch({ view }: { view: View }) {
@@ -51,8 +47,6 @@ export function TopBar({ view }: { view: View }) {
           <h1 className="t-brand m-0 brand-size">Wavelength</h1>
         </div>
         <RadarSwitch view={view} />
-        {/* Only where the whole bar fits on one line beside it: at 1920 it wrapped to two (final-live). */}
-        <p className="t-meta m-0 hidden whitespace-nowrap min-[2200px]:block">{SUBTITLE[radarOf(view)]}</p>
       </div>
       <nav aria-label="Views" className="viewnav">
         {RADAR_VIEWS[radarOf(view)].map((v) => (

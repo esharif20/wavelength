@@ -1177,3 +1177,9 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Profile's "What we read": each bullet beside the dial it feeds (final-4 F15). */
 .cv-read .cv-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .cv-read .cv-row > .pill { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The account menu (final-4 N9): one round initial in the header; address, access and build behind it. */
+.acct-btn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-mid); background: var(--panel); color: var(--ink-strong); cursor: pointer; }
+@media (hover: hover) { .acct-btn:hover { background: var(--tint); } }
+.acct-btn:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.acct-pop { position: absolute; top: calc(100% + 8px); right: 0; width: max-content; max-width: min(420px, 90vw); z-index: var(--z-popover); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; white-space: nowrap; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
+.acct-pop[hidden] { display: none; }

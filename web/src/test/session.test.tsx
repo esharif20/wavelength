@@ -79,4 +79,20 @@ describe("sign-in and sandbox", () => {
     expect(screen.getByText(/dev-user@dev.local · allowlisted/)).toBeInTheDocument();
     expect(calls[0]).toEqual({ ownerUid: "dev-user" });
   });
+
+  // final-4 N9: the address, access and build sit behind one account button, not inline in the header.
+  it("folds the account, its access and the build into one menu", async () => {
+    location.hash = "#/jobs";
+    render(<SessionProvider auth={devAuth} live={live}><App /></SessionProvider>);
+    const btn = await screen.findByRole("button", { name: "Account: dev-user@dev.local" });
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(/dev-user@dev.local · allowlisted/).closest("#acct-menu")).not.toBeVisible();
+    await userEvent.setup().click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/dev-user@dev.local · allowlisted/)).toBeVisible();
+    expect(screen.getByText(/^Build/)).toBeVisible();
+    await userEvent.setup().keyboard("{Escape}");
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/See why each one fits/)).toBeNull();
+  });
 });

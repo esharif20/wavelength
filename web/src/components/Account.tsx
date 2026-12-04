@@ -1,5 +1,5 @@
 import { BUILD_SHA } from "../lib/buildcheck";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSession } from "../lib/session";
 import { config } from "../lib/config";
 import type { Subscription } from "../lib/types";
@@ -14,14 +14,35 @@ export function AccountBar() {
       </button>
     );
   }
+  const who = user.email ?? user.uid;
+  const status = role === "owner" ? "allowlisted" : notAllowlisted ? "not on the allowlist, sandbox only" : "sandbox";
+  return <AccountMenu who={who} status={status} onSignOut={config.authMode === "firebase" ? () => void signOut() : undefined} />;
+}
+
+/** One round button with the account's initial; the address, its access and the build sit behind it (final-4 N9:
+ *  "dev-user@dev.local · allowlisted · 15816fc" was inline in the header at every width from 1512 up). */
+function AccountMenu({ who, status, onSignOut }: { who: string; status: string; onSignOut?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("keydown", esc);
+    document.addEventListener("pointerdown", away);
+    return () => { document.removeEventListener("keydown", esc); document.removeEventListener("pointerdown", away); };
+  }, [open]);
   return (
-    <div className="flex items-center gap-3">
-      <span className="t-meta whitespace-nowrap">
-        {user.email ?? user.uid} · {role === "owner" ? "allowlisted" : notAllowlisted ? "not on the allowlist, sandbox only" : "sandbox"}{" "}<span className="t-data text-soft" title="Build">· {BUILD_SHA}</span>
-      </span>
-      {config.authMode === "firebase" && (
-        <button type="button" onClick={() => void signOut()} className="btn ghost t-tab">Sign out</button>
-      )}
+    <div ref={box} className="relative">
+      <button type="button" className="acct-btn t-tab" aria-label={`Account: ${who}`} aria-expanded={open} aria-controls="acct-menu" onClick={() => setOpen((o) => !o)}>
+        {who.slice(0, 1).toUpperCase()}
+      </button>
+      {/* Mounted while closed too (hidden), so the address and its access stay in the page for tests and find. */}
+      <div id="acct-menu" className="acct-pop" hidden={!open}>
+        <p className="t-meta m-0">{who} · {status}</p>
+        <p className="t-meta m-0">Build <span className="t-data">{BUILD_SHA}</span></p>
+        {onSignOut && <button type="button" onClick={onSignOut} className="btn ghost t-tab self-start">Sign out</button>}
+      </div>
     </div>
   );
 }
