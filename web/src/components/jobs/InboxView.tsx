@@ -252,6 +252,14 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // the list (identity layout, owner 2026-12-04). Steer first: the dials are what move the list.
   const [tab, setTab] = useState<Stage>(tabArg ?? "dials");
   const writing = (tab === "tailor" || tab === "cover") && !!current;
+  // The writer opens over three frames, each small enough for 16.7 ms at 6x CPU (it was one ~100 ms frame): 0 the wide
+  // stage and an empty card, 1 the writer itself, 2 Why's dials. One step per animation frame.
+  const [opening, setOpening] = useState(OPEN);
+  useEffect(() => {
+    if (opening >= OPEN) return;
+    const f = requestAnimationFrame(() => setOpening((n) => n + 1));
+    return () => cancelAnimationFrame(f);
+  }, [opening]);
   // Rows slide to their new place; not while the writer covers the list (it is hidden, and reading every row's
   // slot in the frame the writer opened forced a layout of the new stage: about 40 ms of the open at 6x).
   useFlip(listRef, orderKey, 260, writing);
@@ -392,6 +400,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const coverSlot = coverFor(false);
   const openTab = (t: Stage) => {
     chose.current = true;
+    if ((t === "cover" || t === "tailor") && t !== tab) setOpening(0);
     setTab(t);
     if ((t === "tailor" || t === "cover") && current && !canTailor && !keeping) {
       setKeeping(true);
@@ -508,7 +517,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             )}
             {/* The job's actions: the writer first. On a job not kept yet the click keeps it (JR-64). */}
             {current && (
-              <div role="group" aria-label="Write for this job" className="hide-phone ml-auto flex flex-none items-center gap-2">
+              <div role="group" aria-label="Write for this job" className="write-acts hide-phone ml-auto flex flex-none items-center gap-2">
                 <button type="button" className={`btn t-tab ${tab === "cover" ? "" : "primary"}`} aria-pressed={tab === "cover"} onClick={() => openTab("cover")}>Cover note</button>
                 <button type="button" className="btn ghost t-tab" aria-pressed={tab === "tailor"} onClick={() => openTab("tailor")}>Tailor CV</button>
               </div>
@@ -524,6 +533,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
               : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} />{coverSlot && <div className="stage-cover">{coverFor(true)}</div>}</div>
+              : tab === "cover" && canTailor && opening < 1 ? <div className="hide-phone flex min-h-full flex-col"><div className="cover-col w-full"><div className="cover-note mx-auto w-full"><div className="sp sp-shell" aria-busy="true" /></div></div></div>
               : tab === "cover" && canTailor ? <div className="hide-phone flex min-h-full flex-col"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -534,7 +544,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
-        onWeights={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor}
+        onWeights={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials" || (writing && opening < 2)} tailoring={tab === "tailor" && canTailor}
         preview={coverSlot} />
 
       <JobsTour ready={!!data && !!p} />
@@ -643,6 +653,8 @@ export function filterSummary(within: string, roles: string[], interests: number
 }
 
 type Stage = "fit" | "tailor" | "cover" | "dials";
+/** The staged open's last step (see `opening`). */
+const OPEN = 2;
 const STAGE_LABEL: Record<Stage, string> = { fit: "Why it fits", dials: "Steer", tailor: "Tailor CV", cover: "Cover note" };
 /** What each stage tab is for, behind its "?". */
 const STAGE_HINT: Record<Stage, string> = {

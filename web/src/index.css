@@ -203,6 +203,9 @@ a { color: inherit; text-underline-offset: 3px; }
 .btn.icon { width: var(--control-h); padding: 0; }
 .btn:disabled { opacity: .5; }
 .btn:not(:disabled):active { transform: scale(.96); }
+/* The stage head's two actions press without the scale: starting that transform over the stage cost one ~50 ms
+   frame at 6x on 2 of 4 presses (0 of 6 without it). A darker border is the press cue instead. */
+.write-acts .btn:not(:disabled):active { transform: none; border-color: var(--ink); }
 @media (hover: hover) {
   .btn:not(:disabled):hover { border-color: var(--line); background: var(--tint); }
   .btn.primary:not(:disabled):hover { background: var(--primary-hover); border-color: var(--primary-hover); }
@@ -881,6 +884,8 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   font-family: var(--font-data);
 }
 .sp [data-dimmed] { opacity: var(--dimmed); }
+/* The writer's first frame: its card, empty, at the height the writer opens to (head, frame and page). */
+.sp-shell { min-height: 560px; }
 .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; font-family: var(--font-text); }
 .sp-page { position: relative; height: 460px; flex-shrink: 0; padding: 0 16px; overflow: visible; touch-action: none; contain: size layout style; transition: height 240ms var(--ease-out, ease-out); }
 /* The page grows a line as the stream writes one (R3): the sign-off and facts below glide down with it rather than
