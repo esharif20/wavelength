@@ -241,6 +241,11 @@ func judgeWith(j Job, q []float64, bar float64, v verdict.Verdict) Result {
 	}
 	r.Gap = round(r.Score - bar)
 	r.Pay = j.Pay
+	if r.Pay == nil && j.PayEstimate != nil {
+		e := *j.PayEstimate
+		e.Layer = "estimated" // whatever ingest wrote, it is not stated
+		r.Pay = &e
+	}
 	r.Verdict, r.Eligibility = &v, &v.Eligibility
 	switch {
 	case j.Lifecycle == "closed":
@@ -729,7 +734,7 @@ var perYear = map[string]float64{"": 1, "year": 1, "month": 12, "week": 52, "day
 
 // yearly is a stated pay's top yearly amount (max, else min), or -1.
 func yearly(p *Pay) float64 {
-	if p == nil {
+	if p == nil || p.Layer == "estimated" { // sorts on stated pay only
 		return -1
 	}
 	x := p.Max
