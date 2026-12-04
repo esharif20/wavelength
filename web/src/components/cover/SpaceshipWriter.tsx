@@ -124,22 +124,22 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
         const pw = pre.current;
         if (pw.off) return;
         const now = dialsOf(baseRef.current, controls);
-        const stop = snapDials(now);
-        const at = `${stop.warmth}|${stop.technical}|${stop.length}`;
+        const stops = [snapDials(now)];
         const prev = pw.last;
         pw.last = now;
-        if (at === pw.at) return;
-        pw.at = at;
-        const kept = keptOf();
-        if (!kept.trim()) return;
-        const stops = [stop];
         if (prev) {
+          // The next stop along the way the knob is moving, by the dial that moved most.
           const keys = ["warmth", "technical", "length"] as const;
           const k = keys.reduce((a, b) => (Math.abs(now[b] - prev[b]) > Math.abs(now[a] - prev[a]) ? b : a));
           const dir = Math.sign(now[k] - prev[k]);
           const n = dir ? nextStop(now, k, dir) : null;
           if (n) stops.push(n);
         }
+        const at = stops.map((d) => `${d.warmth}|${d.technical}|${d.length}`).join(" ");
+        if (at === pw.at) return;
+        pw.at = at;
+        const kept = keptOf();
+        if (!kept.trim()) return;
         const keyOf = (d: Dials) => `${d.warmth}|${d.technical}|${d.length}|${kept}`;
         const wanted = new Set(stops.map(keyOf));
         for (const [key, ac] of pw.flying) if (!wanted.has(key)) { ac.abort(); pw.flying.delete(key); }
@@ -179,7 +179,9 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
           setError(null);
           setChecked(null);
           showSource(null);
-          pre.current.at = undefined; // new text: the next steer may pre-write the same stop again
+          // A write may take a pre-written stop (single use), and moves the kept text: forget what was asked for.
+          pre.current.at = undefined;
+          pre.current.done.clear();
           let first = true;
           try {
             for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal)) {
