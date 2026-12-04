@@ -216,6 +216,15 @@ export interface SavedCover {
 }
 
 export interface RenderResult { pdf_url: string | null; pages: number; overflow_lines: number }
+/** Tailor v2's live row (POST /tailorings/{id}/steer): one bullet toward one requirement, or shorter, on Cerebras. */
+export interface SteerResult {
+  /** The draft if it passed both checks, else the original. */
+  text: string;
+  draft: string;
+  mode: "steer" | "shorten";
+  provider: string;
+  guard: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; reasons: string[]; unsupported?: string[] };
+}
 
 export const APP_STATES: AppState[] = ["new", "shortlist", "tailoring", "ready", "applied", "assessment", "interview", "skipped"];
 export const STATE_LABEL: Record<AppState, string> = {

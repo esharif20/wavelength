@@ -311,14 +311,15 @@ class SteerIn(BaseModel):
     uid: str = Field(min_length=1, max_length=128)
     event_id: str = Field(min_length=1, max_length=128)
     bullet_id: str = Field(min_length=1, max_length=128)
-    requirement: int = Field(ge=0, le=64)
+    requirement: int = Field(default=0, ge=0, le=64)
+    mode: str = Field(default="steer", pattern="^(steer|shorten)$")
 
 
 @app.post("/tailor/steer")
 def tailor_steer(body: SteerIn, d: tailoring.Deps = Depends(get_deps)):
-    """Tailor v2: one bullet toward one requirement on the fast model, checked. Off unless TAILOR_FAST=1."""
+    """Tailor v2: one bullet toward one requirement, or shorter, on the fast model, checked. Off unless TAILOR_FAST=1."""
     try:
-        return steer_mod.steer(d, body.uid, body.event_id, body.bullet_id, body.requirement)
+        return steer_mod.steer(d, body.uid, body.event_id, body.bullet_id, body.requirement, body.mode)
     except steer_mod.Off:
         return error(404, "off", "live bullet steering is off")
     except LookupError:

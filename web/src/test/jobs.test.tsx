@@ -663,6 +663,44 @@ describe("Tailor editor", () => {
     expect(log.filter((c) => c.path.includes("/tailor") && c.m !== "GET" && !c.path.endsWith("/render"))).toHaveLength(0);
   });
 
+  it("Tailor v2 live row: Aim at / Shorter go to /steer; Accept waits for both checks; an accepted draft prints as -1", async () => {
+    localStorage.clear();
+    const b0 = t.bullets[0]!;
+    const asked: string[] = [];
+    let next: "blocked" | "ok" | "spent" = "blocked";
+    await at(`#/tailor/${id}`, async (s) => {
+      s.steer = async (_e, bid, _r, mode) => {
+        asked.push(`${bid}:${mode}`);
+        if (next === "spent") throw new ApiRequestError(429, "fast_spent", "spent");
+        const blocked = next === "blocked";
+        return { text: b0.original, draft: blocked ? "Ran Kubernetes everywhere." : "Shorter, same facts.", mode, provider: "cerebras",
+          guard: { ok: !blocked, claim_ok: blocked ? null : true, new_tokens: blocked ? ["kubernetes"] : [], reasons: blocked ? ["new_tokens"] : [] } };
+      };
+    });
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await within(stage).findByRole("button", { name: "Export PDF" });
+    const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+    const row = within(sheet).getByRole("group", { name: "Bullet 1" });
+    await u.click(await within(row).findByRole("button", { name: "Shorten bullet 1" }));
+    expect(await within(row).findByText(/^Not offered: adds kubernetes/)).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Accept live draft for bullet 1" })).toBeDisabled();
+    next = "ok";
+    await u.click(within(row).getByRole("button", { name: "Shorten bullet 1" }));
+    expect(await within(row).findByText(/^Checked: no new facts/)).toBeInTheDocument();
+    await u.click(within(row).getByRole("button", { name: "Accept live draft for bullet 1" }));
+    expect(within(row).getByText("Accepted (fast draft)")).toBeInTheDocument();
+    expect(row.querySelector(".tv3-b")).toHaveTextContent("Shorter, same facts.");
+    expect(asked).toEqual([`${b0.bullet_id}:shorten`, `${b0.bullet_id}:shorten`]);
+    await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: -1 } }));
+    // A spent share says so plainly and points at the written versions.
+    next = "spent";
+    const row2 = within(sheet).getByRole("group", { name: "Bullet 2" });
+    await u.click(within(row2).getByRole("button", { name: "Shorten bullet 2" }));
+    expect(await within(row2).findByText(/fast model's share is spent for today\. The written versions \(Gemini\) still work/)).toBeInTheDocument();
+  });
+
   it("Tailor v3: while the ladder is written the paper shows at once and each bullet's state fills beside it", async () => {
     await at(`#/tailor/${id}`, async (s) => {
       const get = s.tailoring.bind(s);

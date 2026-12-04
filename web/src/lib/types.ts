@@ -101,6 +101,6 @@ export interface Run {
 }
 
 export interface ApiError {
-  code: "not_found" | "forbidden" | "unauthenticated" | "invalid" | "rate_limited" | "stale_index" | "bad_label" | "too_many_spokes" | "letters";
+  code: "not_found" | "forbidden" | "unauthenticated" | "invalid" | "rate_limited" | "stale_index" | "bad_label" | "too_many_spokes" | "letters" | "steer_off" | "fast_spent" | "budget_exhausted" | "model_unavailable";
   message: string;
 }

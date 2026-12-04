@@ -35,6 +35,10 @@ Environment variables:
 6. **Skip repeats.** A request is skipped when a ready tailoring already exists for the same CV hash and job content hash.
 7. **Retry or fail.** Errors are retried by Pub/Sub. On the 5th attempt the tailoring is marked `failed`.
 
+## Live rows (tailor v2)
+
+`POST /tailor/steer` rewrites one bullet toward one requirement (`mode: "steer"`) or to about 85% of its length (`mode: "shorten"`) on Cerebras, behind `TAILOR_FAST=1` (deploy sets it; the owner said yes on 2026-12-04). The CV text is redacted (name, email, phone, links, address) before it leaves, and the call goes through `fast.Gate` inside the user's day share of the Cerebras money cap. The local guard runs at once and the claim check runs on Gemini. A draft that passes both is kept in the tailoring's `live` map and `/render` prints it as choice `-1`; anything else is shown but cannot be accepted. A live row never takes a letter. When the fast share is spent the answer is 429 `fast_unavailable` and the editor says the written versions (Gemini) still work. Cost per live row: not measured.
+
 ## Cover notes
 
 Gemini streams a note in the owner's voice, built from their CV bullets and the job ad (the posting guard runs on the ad first).

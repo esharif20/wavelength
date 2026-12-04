@@ -641,9 +641,15 @@ def render(d: Deps, uid: str, event_id: str, choices: dict[str, int],
         raise ValueError("the CV changed since this tailoring; tailor again")
     spans = texedit.locate(tex)
     by_id = {b["bullet_id"]: b for b in t.get("bullets") or []}
+    live = t.get("live") or {}
     texts, budgets = {}, {}
     for bid, k in choices.items():
         b = by_id.get(bid)
+        # -1 is the live draft steer.py kept: it passed the guard and the claim check when it was written.
+        if b is not None and k == -1 and isinstance((live.get(bid) or {}).get("text"), str):
+            texts[bid] = live[bid]["text"]
+            budgets[bid] = int(b.get("lines_budget") or 0)
+            continue
         if b is None or not isinstance(k, int) or not 0 <= k < len(b["ladder"]):
             raise ValueError(f"bad choice for bullet {bid}")
         text = b["ladder"][k]["text"]
