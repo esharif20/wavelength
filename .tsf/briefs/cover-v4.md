@@ -90,3 +90,6 @@ Acceptance adds: lock survives 5 steers (test); a span edit changes only that sp
   - Every control comes from the user's own text or the job: their highlights, evidence, requirements and research.
   - Emphasis (Spaceship's highlight, done better): the user highlights any span in the letter, CV, job ad or research, and it becomes an emphasis chip with a strength. Later rewrites allude to it, without copying it and within the claim checker. A live embedding meter shows how much each paragraph reflects it.
   - .tsf/research/emphasis-steering.md is coming with the mechanism; build it after lock and aim.
+
+## Sound (owner 19:20Z: "the sound effects… we're still not using them when we need to")
+Every interaction you add or touch plays a sound through the existing engine (cue() in web/src/lib/sound/engine.ts and sounds.ts; useSteerSound in jobs). Covered: drag tick and release, lock and unlock, accept and reject, a variant flip, an evidence swap, a claim flagged and cleared, a rewrite landing, and a limit reached. All gated by the header toggle, nothing on page load, at most one sound per 60 ms. Add a test that each of these handlers calls cue(). If a needed sound doesn't exist, add it to sounds.ts by synthesis, with no new audio files.
