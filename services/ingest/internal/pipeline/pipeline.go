@@ -111,7 +111,7 @@ var engFields = map[string]bool{jobs.FieldSoftware: true, jobs.FieldData: true, 
 	jobs.FieldSecurity: true, jobs.FieldInfra: true}
 
 func isBoard(kind string) bool {
-	return kind == sources.Greenhouse || kind == sources.Lever || kind == sources.Ashby || kind == sources.WorkableBoard
+	return kind == sources.Greenhouse || kind == sources.Lever || kind == sources.Ashby || kind == sources.WorkableBoard || kind == sources.Workday
 }
 
 type built struct {

@@ -4,12 +4,14 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -102,6 +104,10 @@ func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Respons
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
+	// Workday answers its cxs JSON endpoints with an HTML error page unless the request asks for JSON.
+	if strings.Contains(u.Path, "/wday/cxs/") {
+		req.Header.Set("Accept", "application/json")
+	}
 	if v.ETag != "" {
 		req.Header.Set("If-None-Match", v.ETag)
 	}
@@ -121,9 +127,50 @@ func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Respons
 	case http.StatusNotModified:
 		resp.Body.Close()
 		return nil, ErrNotModified
+	case http.StatusTooManyRequests:
+		resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: %w", rawURL, ErrRateLimited)
 	default:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
 		return nil, fmt.Errorf("GET %s: %d %s", rawURL, resp.StatusCode, b)
 	}
 }
+
+// Post sends a JSON body, spaced per host like Get. There are no validators:
+// the APIs that need a POST (Workday's list) answer no 304. It returns an
+// error for any non-200 status; a 429 is named so callers can stop early.
+func (c *Client) Post(ctx context.Context, rawURL string, body []byte) (*Response, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.wait(ctx, u.Host); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return nil, fmt.Errorf("POST %s: %w", rawURL, ErrRateLimited)
+		}
+		return nil, fmt.Errorf("POST %s: %d %s", rawURL, resp.StatusCode, b)
+	}
+	return &Response{Body: resp.Body}, nil
+}
+
+// ErrRateLimited marks a 429 from the host: stop calling it for this poll.
+var ErrRateLimited = errors.New("rate limited")

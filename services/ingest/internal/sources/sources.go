@@ -30,7 +30,9 @@ const (
 	// WorkableBoard is one company's own Workable account (the public widget
 	// API), as opposed to Workable, the shared UK feed.
 	WorkableBoard = "workable_board"
-	HNHiring      = "hn_hiring"
+	// Workday is one employer's Workday career site (public cxs JSON).
+	Workday  = "workday"
+	HNHiring = "hn_hiring"
 )
 
 // Source is one pollable listing: a company's board, the Workable feed or the
@@ -97,6 +99,10 @@ func Board(kind, slug string, company jobs.Company) Source {
 		u = "https://api.lever.co/v0/postings/" + slug + "?mode=json"
 	case Ashby:
 		u = "https://api.ashbyhq.com/posting-api/job-board/" + slug + "?includeCompensation=true"
+	case Workday:
+		if h, t, site, ok := workdayURLs(slug); ok {
+			u = "https://" + h + "/wday/cxs/" + t + "/" + site + "/jobs"
+		}
 	case WorkableBoard:
 		u = "https://apply.workable.com/api/v1/widget/accounts/" + slug + "?details=true"
 	}
@@ -117,6 +123,9 @@ func HNThread() Source {
 func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time.Time) (Result, error) {
 	if s.Kind == HNHiring {
 		return fetchHN(ctx, g, s, v, now)
+	}
+	if s.Kind == Workday {
+		return fetchWorkday(ctx, g, s)
 	}
 	resp, err := g.Get(ctx, s.URL, v)
 	if err != nil {

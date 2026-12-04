@@ -71,3 +71,33 @@ func TestPerHostSpacing(t *testing.T) {
 		t.Fatalf("slept %v, want %v", slept, want)
 	}
 }
+
+func TestPostSendsBodyAndNamesRateLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || string(b) != `{"a":1}` {
+			w.WriteHeader(400)
+			return
+		}
+		if r.URL.Path == "/limited" {
+			w.WriteHeader(429)
+			return
+		}
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	c := New("test")
+	c.Interval = 0
+	resp, err := c.Post(context.Background(), srv.URL+"/x", []byte(`{"a":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "ok" {
+		t.Fatalf("got %q", b)
+	}
+	if _, err := c.Post(context.Background(), srv.URL+"/limited", []byte(`{"a":1}`)); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("want ErrRateLimited, got %v", err)
+	}
+}
