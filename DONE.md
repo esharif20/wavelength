@@ -130,3 +130,35 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - Google Connect configured (consent screen, scopes, client, Picker key, secrets); privacy page at /privacy.html.
 - Pending: live Cerebras rewrite/V/Focus re-check after the e2e account's daily cover cap resets (00:00Z); Workable proof poll 15:30Z; Gmail script link (owner).
 - 05:30Z: final-5 review 29/40 (no regressions; writer at 6x: 0 errors, worst frame 33 ms); its last items fixed after: hold/V at the letter's end, Esc keeps the writer open from its knobs, plain status row ('76 words | 14 of 16 left today | ?'), no clipped labels, sign-off follows the body.
+
+## 2026-12-04 day: owner's polish round (cover spend, dials from the job, search, ingest v2, one design language)
+- **Cover limit fixed (cover-v3).** Metered in letters (COVER_DAILY_LETTERS, default 15). Steering never counts. Checks run once after a 3 s settle. A reopen serves the stored letter. Retries max 2, and counter contention never kills a stream. A review found that one open could cost 2 letters; fixed with tests (refund on early failure, writer retry not fresh, partial letters stored). The limit state shows a centred card with a countdown, the last draft, and own-model / write-it-myself.
+- **Dials from the job (C2+C3).**
+  - Axes: 3-5 per job from its requirements, research and CV evidence. Greyed gap if there's no evidence.
+  - Steering: fixed centre; PullBar shows the measured move against the one asked for, plus a word-diff ghost with Undo; tone and length sit under Style.
+  - Signal check: toward +0.034, away -0.016, no-op +0.006 (sd 0.007); 14/16 right direction.
+  - Claim check: 20/20 against the old dials' 20/33.
+  - Cost: about 11 Cerebras calls a letter. Cerebras cap USD 1/month.
+- **Tailor v2.** One page: match ring on one 0-100 scale; every bullet a row with PullBar, diff, Accept/Reject; Me<->Job slider; requirement meters; refusals shown as ghosts; honest progress; choices kept per job. The Cerebras steer route is built but OFF (TAILOR_FAST=0) until the owner says yes.
+- **Search.**
+  - Read: a city that titles use more than locations is not a place. Inferred filters become removable chips; BM25+vector RRF; GET /search/read suggestions.
+  - Hot stages: lexicon extends instead of rebuilding (1.8 vs 91 ms), memoised verdicts, Results only for shown jobs (judge+dedupe 80 -> 41 ms cold, 20 warm).
+  - Live before: p50 551 / p95 654 ms. Rust ruled out: the dot products are about 4 ms.
+- **Ingest v2.**
+  - Pay: stated pay from structured ATS fields, 47-49% -> 55.7% of jobs. Estimates (kNN n>=8 p20-p80, then ONS ASHE, OGL) bring stated-or-estimated to 66.5%; leave-one-out 72% in interval. Kept apart from stated pay; 'Include estimates' on pay sort.
+  - Pipeline: job.upserted/closed contract, DLQ + replay, raw postings in GCS, source health + breaker, mass-vanish guard, close only after 2 missed full runs.
+  - New sources: JSON-LD (BT, Just Eat Takeaway), Oracle (JPMorgan), Amazon UK. Paddle, Octopus Energy and Checkout.com seeded; Workday tenants now polled.
+- **Embedder backlog fixed.** Ingest to embedder was 106-489 s every hour. Causes: a refresh loop republished every job on every poll (11,956 of 12,056), and the embedder was capped at 2 instances. Store fix plus max 6; backlog 0/0 s since 15:58Z.
+- **Workable fixes.**
+  - The 60 s client timeout cut the feed; it now has a 10 min budget.
+  - A failed poll waited 24 h; it now retries after 1 h, doubling.
+  - The due check ignored next_due_at.
+- **One design language.** Scaffold in web/src/index.css: overview, pill, key/value rows, numbered steps, expand, motion tokens; patterns studied from Protocol Explorer, nothing copied. The Jobs page is rebuilt on it:
+  - Job overview panel; Why it fits as numbered Met/Partial/Missing rows;
+  - Steer rail with rank moves; a Cover card that grows into the writer;
+  - J/K, 1/2/3 and ? keys; sounds on steer, tabs and Keep/Skip; MIT fx ports.
+  - Prod build at 6x CPU: frame p95 16.7 ms.
+- **Also:** resizable panes; Gmail mail-only script, second account, clearer connect; the owner stuck on Sample after sign-in (fixed).
+- **Owner to do / decide:**
+  - Run `bash deploy/bootstrap.sh` (new Pub/Sub topics; the agent was not permitted).
+  - Decide: Cerebras first drafts when the letters run out; Cerebras for tailoring (TAILOR_FAST); letters per day.
