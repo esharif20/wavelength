@@ -49,6 +49,8 @@ type CoverEdit struct {
 	// Aim (cover v4, the bar #2): Para is the span between Prefix and After to rewrite with Evidence, the owner's pick
 	// ("bullet:<id>" or "fact:<n>"); the rest of the letter is untouched. Never stored, like a lean.
 	Evidence string
+	// Prefer (cover v4, the bar #7): bullet ids the owner swapped into earlier letters; a first draft leads with them.
+	Prefer []string
 }
 
 // StreamCoverEdit is StreamCover for any CoverEdit.
@@ -75,6 +77,14 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	default:
 		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts or restore")
 	}
+	if len(ed.Prefer) > 5 {
+		return errf("invalid", "prefer names at most 5 bullets")
+	}
+	for _, p := range ed.Prefer {
+		if p == "" || len(p) > 64 {
+			return errf("invalid", "each prefer entry is a bullet id of 1 to 64 bytes")
+		}
+	}
 	if len(ed.After) > maxCoverPrefix {
 		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
 	}
@@ -92,7 +102,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)

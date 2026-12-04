@@ -353,3 +353,29 @@ describe("the bar #5: paragraph versions in place", () => {
     expect(alts).toHaveBeenCalledTimes(1);
   }, 20000);
 });
+
+describe("the bar #7: memory of chosen evidence", () => {
+  it("remembers a bullet swap, forgets it on undo, and ranks by how often it was chosen", async () => {
+    const m = await import("../lib/covermemory");
+    localStorage.removeItem("wl.cover.memory");
+    m.remember("bullet:b7"); m.remember("bullet:b2"); m.remember("bullet:b2"); m.remember("fact:0");
+    expect(m.preferred()).toEqual(["b2", "b7"]);
+    m.forget("bullet:b2"); m.forget("bullet:b2");
+    expect(m.preferred()).toEqual(["b7"]);
+  });
+
+  it("a first draft sends them; a rewrite past the knob does not", async () => {
+    const m = await import("../lib/covermemory");
+    const { coverSource } = await import("../lib/coverstream");
+    localStorage.removeItem("wl.cover.memory");
+    m.remember("bullet:b7");
+    const bodies: unknown[] = [];
+    const open = async (_p: string, _s: AbortSignal, body: unknown) => { bodies.push(body); return new ReadableStream<Uint8Array>({ start: (c) => c.close() }); };
+    const ac = new AbortController();
+    for await (const _ of coverSource(open as never, "ev1", BASE, "", 0, ac.signal)) { /* drain */ }
+    for await (const _ of coverSource(open as never, "ev1", BASE, "One. Two.", 1, ac.signal)) { /* drain */ }
+    expect((bodies[0] as { prefer?: string[] }).prefer).toEqual(["b7"]);
+    expect((bodies[1] as { prefer?: string[] }).prefer).toBeUndefined();
+    localStorage.removeItem("wl.cover.memory");
+  });
+});

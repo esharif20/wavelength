@@ -340,7 +340,16 @@ func TestStreamCoverAimForwardsAndIsNeverStored(t *testing.T) {
 	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
 		t.Fatalf("alts were stored: %+v", tl.Cover)
 	}
-	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}, {Mode: "alts"}} {
+	// The bar #7: a first draft forwards the bullets the owner chose before.
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "note", Fresh: true, Prefer: []string{"b3", "b7"}},
+		func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Cover.Calls[len(e.Cover.Calls)-1].Prefer; len(got) != 2 || got[0] != "b3" {
+		t.Fatalf("prefer %v", got)
+	}
+	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}, {Mode: "alts"},
+		{Prefer: []string{"a", "b", "c", "d", "e", "f"}}, {Prefer: []string{""}}} {
 		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
 			t.Fatalf("%+v: %v", bad, err)
 		}

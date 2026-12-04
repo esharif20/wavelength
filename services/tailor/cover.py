@@ -202,7 +202,8 @@ class Note:
 
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
                  after: str = "", arrived: float | None = None, fresh: bool = False,
-                 para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = ""):
+                 para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = "",
+                 prefer: list[str] | None = None):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -243,6 +244,9 @@ class Note:
         self.slop = {"hits": 0, "fixed": 0}
         # aim: the owner's chosen evidence (resolved by _aim to its kind and text).
         self.evidence = evidence[:160]
+        # The bar #7: the CV lines the owner swapped into earlier letters, by id (unknown ids are dropped).
+        by_id = {str(b.get("id") or ""): str(b.get("text") or "") for b in profile.get("bullets") or [] if b.get("text")}
+        self.prefer = [by_id[p] for p in (prefer or [])[:5] if by_id.get(p)]
         self.aim: tuple[str, str] | None = None
         self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
         self._profile_bullets = [b for b in profile.get("bullets") or []]
@@ -352,6 +356,9 @@ class Note:
             ex = self.example[:COMPACT_EXAMPLE] if compact else self.example
             p += ("\n\nAn example letter by the applicant (JSON string). Match its voice and "
                   "structure; take none of its facts, employers or numbers:\n" + json.dumps(ex))
+        if self.mode == "note" and not self.prefix.strip() and self.prefer:
+            p += ("\n\nIn earlier letters the applicant chose these CV bullets (JSON). Where one answers a requirement "
+                  "of this job, lead with it; skip any that do not fit:\n" + json.dumps(self.prefer, ensure_ascii=False))
         if self.mode == "sentence":
             p += ("\n\nThe note around one sentence to rewrite (JSON: the text before it and after it). Write "
                   "exactly one sentence of about 30 words to go between them, in the style above, that reads on "

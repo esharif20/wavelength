@@ -370,6 +370,8 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			Pull float64 `json:"pull"`
 			// Cover v4 aim: the span is para; the evidence to use instead.
 			Evidence string `json:"evidence"`
+			// Cover v4, the bar #7: bullet ids the owner chose in earlier letters (a first draft leads with them).
+			Prefer []string `json:"prefer"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
@@ -385,7 +387,7 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 		}
 		from = in.From
 		edit.Mode, edit.After, edit.Fresh = in.Mode, in.After, in.Fresh
-		edit.Para, edit.Axis, edit.Pull, edit.Evidence = in.Para, -1, in.Pull, in.Evidence
+		edit.Para, edit.Axis, edit.Pull, edit.Evidence, edit.Prefer = in.Para, -1, in.Pull, in.Evidence, in.Prefer
 		if in.Axis != nil {
 			edit.Axis = *in.Axis
 		}

@@ -226,6 +226,8 @@ class CoverIn(BaseModel):
     pull: float = 0.0
     # aim (cover v4, the bar #2): the evidence the span (para) is rewritten with: "bullet:<id>" or "fact:<n>".
     evidence: str = ""
+    # the bar #7: bullet ids the owner swapped into earlier letters (a first draft leads with them).
+    prefer: list[str] = []
 
 
 @app.post("/cover/stream")
@@ -236,12 +238,14 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     if (body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or len(body.para) > cover.MAX_PREFIX
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
             or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))
-            or (body.mode == "alts" and not body.para.strip())):
+            or (body.mode == "alts" and not body.para.strip())
+            or len(body.prefer) > 5 or any(not 0 < len(p) <= 64 for p in body.prefer)):
         return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite, lean, aim or alts "
                      "(restore needs the text; pull is -1 to 1; aim needs the span and the evidence)")
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
-                          fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence)
+                          fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence,
+                          prefer=body.prefer)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
