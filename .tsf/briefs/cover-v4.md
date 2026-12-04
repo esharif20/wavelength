@@ -58,3 +58,12 @@ A cover letter has a known target (the job's requirements), known material (CV b
 
 ## Gate (replaces sample-only acceptance)
 Sample shots, plus one full live run on the e2e account (password only from Secret Manager wl-e2e-password, never printed): open, plan, write, steer twice, reopen. That costs one letter. Report what the live run showed, with shots that show no owner data.
+
+## E. Cerebras burn (owner 18:50Z: "how is it already spent?")
+Today's counters (read-only): 40 fast calls for the owner = USD 0.104 of the 0.115 user-day share, so about USD 0.0026 a call. At the USD 1/month cap that leaves roughly 13 calls a day on average.
+1. **Cut tokens per call.** Log input and output tokens per mode. A rewrite should send only the affected paragraph, its evidence bullet(s), the requirement and one fact, not the whole letter, CV and research. Keep the prefix stable so Cerebras prompt caching hits. Target at least 3x cheaper, and report before/after micro-USD per call.
+2. **No speculative spend when the share is low.** Endings and hover previews run only while more than 50% of the user-day share is left, and the margin preview only on explicit hover dwell (≥400 ms), never on pass-over.
+3. **Honest, plain messaging.**
+   - When the fast share is spent, the status row says "Live rewrites paused until 00:00 · drafts still work". Never "Daily limit reached" while letters remain.
+   - The endings chip hides rather than showing "no endings now: today's fast budget is spent".
+4. **Plain claim flags.** A flagged sentence gets one quiet underline, with "Not in your CV: evaluating business requirements" on hover. There is no red "Sentence 7: No CV bullet or line in the ad shows Applicant's…" list in the panel; the panel shows just "1 claim to check" and links to it.
