@@ -36,3 +36,32 @@ The restore 400 is not explained yet (restore needs non-empty text).
 Not available: the tailor's "cover fast call mode=… kind=…" lines are INFO, and Cloud Logging received only
 warnings (the root logger had no handler, so Python's last resort, at WARNING, printed them). Fixed in `app.py`;
 the split can be read after the next tailor deploy. The client-side split above is what this run measured.
+
+## Rerun on 307e4c3 (21:24 to 21:27 UTC, same account and job, no new letter: the saved one was served)
+
+| Step | Result |
+|---|---|
+| Aim | 3 evidence options offered for the picked sentence ("Thank you for your time…"). The aim call answered 200, and the web refused it: "the rewrite repeated the prompt" (`06-aimed.png`). |
+| Version flip | "Version 1 of 3", flipped to "Version 2 of 3", Use. No JSON in the letter this time. |
+| Steer x2 | Both refused by the same guard (the panel's reason was out of view; the raw replies below show why). |
+| Reopen | The saved letter was served with no stream call; the lock was kept. |
+| Research | No "daily cover call budget spent" in the tailor log for this run. |
+
+Cause, from the raw replies (`/cover/{id}/stream` called directly, same letter): the fast model answered aim with
+`{"before": "…", "span": "I want to connect with the team…` and lean with `{"paragraph": "Speechmatics offers…`,
+mirroring the JSON the prompt gave it, sometimes cut off mid-object. Before the guard from e6cc334 this JSON would
+have gone into the letter; with it, every such reply is refused. Fix (this commit): aim, lean, one-sentence and
+endings prompts give the note as labelled plain text (BEFORE, SPAN or PARAGRAPH, AFTER), as versions already do, and
+the tailor keeps only the asked field from a JSON-shaped reply (`cover.unwrap`, tested on a whole and a cut-off
+reply). Aim live after this deploy: not measured yet.
+
+## Fast-call split from the tailor logs (21:00 to 21:27 UTC, all users; INFO now reaches Cloud Logging)
+
+| Mode | Kind | Calls | Mean in bytes | Mean out bytes |
+|---|---|---|---|---|
+| lean | lean | 3 | 6,936 | 617 |
+| aim | steer | 2 | 4,472 | 512 |
+| alts | steer | 2 | 2,936 | 573 |
+
+All 7 are from this rerun and the two direct calls above; no first draft ran on the fast model in the window. A
+lean prompt (6.9 KB) is the largest: it carries the whole letter before and after the paragraph.

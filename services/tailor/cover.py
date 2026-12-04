@@ -388,24 +388,22 @@ class Note:
         if self.themes and self.mode not in ("gist", "meter"):
             p += "\n\n" + themes_block(self.themes)
         if self.mode == "sentence":
-            p += ("\n\nThe note around one sentence to rewrite (JSON: the text before it and after it). Write "
-                  "exactly one sentence of about 30 words to go between them, in the style above, that reads on "
-                  "from before and into after without repeating them. Output only that sentence:\n"
-                  + json.dumps({"before": self.before, "after": self.after}, ensure_ascii=False))
+            p += ("\n\nWrite exactly one sentence of about 30 words to go between BEFORE and AFTER in the note, in the style "
+                  "above, that reads on from BEFORE into AFTER without repeating them. Output only that sentence, as "
+                  "plain prose.\n\n" + _labelled(BEFORE=self.before, AFTER=self.after))
         elif self.mode == "variants":
-            p += (f"\n\nThe note up to the reader's knob, and how its sentence ends now (JSON). Write {VARIANTS} "
-                  "different endings for that sentence, each continuing from exactly where before stops and ending "
+            p += (f"\n\nBEFORE is the note up to the reader's knob and ENDING is how its sentence ends now. Write {VARIANTS} "
+                  "different endings for that sentence, each continuing from exactly where BEFORE stops and ending "
                   "the sentence, in the style above. Vary the wording, the emphasis or which CV fact it uses; do "
-                  "not repeat the current ending. One ending per line, nothing else:\n"
-                  + json.dumps({"before": self.before, "ending": self.after}, ensure_ascii=False))
+                  "not repeat the current ending. One ending per line, as plain prose, nothing else.\n\n"
+                  + _labelled(BEFORE=self.before, ENDING=self.after))
         elif self.mode == "lean" and self.lean:
-            p += (f"\n\nRewrite one paragraph of the note (JSON: the text before it, the paragraph, the text after it). "
+            p += (f"\n\nRewrite the PARAGRAPH below, which sits between BEFORE and AFTER in the note. "
                   f"{PULLS[self.pull]} the theme {json.dumps(self.lean['label'])} (from the job: "
                   f"{json.dumps(self.lean['text'])}). Its evidence is only these CV bullets: "
                   f"{json.dumps([e['text'] for e in self.lean['evidence']], ensure_ascii=False)}. Keep the paragraph's "
                   "other points and about its length, and say nothing the bullets or the ad do not state. Output only "
-                  "the paragraph:\n" + json.dumps({"before": self.before, "paragraph": self.para, "after": self.after},
-                                                   ensure_ascii=False))
+                  "the new paragraph, as plain prose.\n\n" + _labelled(BEFORE=self.before, PARAGRAPH=self.para, AFTER=self.after))
         elif self.mode == "gist":
             p = ("A span the applicant highlighted (JSON string). Line 1: the idea it carries, in new words, with no names "
                  "or numbers, at most 12 words. Lines 2 to 4: three different sentences a cover letter could use to "
@@ -419,12 +417,11 @@ class Note:
                   f"BEFORE:\n{self.before[-600:]}\n\nPARAGRAPH:\n{self.para}\n\nAFTER:\n{self.after[:300]}")
         elif self.mode == "aim" and self.aim:
             kind, text = self.aim
-            p += (f"\n\nRewrite one span of the note (JSON: the text just before it, the span, the text just after it) so "
+            p += (f"\n\nRewrite the SPAN below, which sits between BEFORE and AFTER in the note, so "
                   f"it uses this {kind} instead of what it says now: {json.dumps(text, ensure_ascii=False)}. Keep the "
                   "span's grammatical role and about its length, so the sentence reads on from before into after; change "
                   "nothing outside the span, and say nothing the evidence, the bullets or the ad do not state. Output only "
-                  "the new span:\n" + json.dumps({"before": self.before[-600:], "span": self.para, "after": self.after[:300]},
-                                                 ensure_ascii=False))
+                  "the new span, as plain prose.\n\n" + _labelled(BEFORE=self.before[-600:], SPAN=self.para, AFTER=self.after[:300]))
         elif self.prefix.strip():
             p += ("\n\nThe note so far (JSON string). Continue it from exactly where it stops, in "
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
@@ -731,6 +728,7 @@ def _lean(note: Note) -> Iterator[str]:
         log.warning("cover lean fast: %s", e)
         yield refuse("error")
         return
+    text = unwrap(text, "paragraph")
     para = next((p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()), "")
     if not para:
         yield refuse("empty")
@@ -914,6 +912,7 @@ def _aim(note: Note) -> Iterator[str]:
         log.warning("cover aim %s__%s: %s", note.uid, note.event_id, e)
         yield refuse("error")
         return
+    raw = unwrap(raw, "span")
     span = letter.clean(next((ln for ln in raw.strip().splitlines() if ln.strip()), "")).strip().strip('"')
     if not span or len(span) > max(400, 3 * len(note.para)):
         yield refuse("empty")
@@ -954,6 +953,33 @@ def _alts(note: Note) -> Iterator[str]:
         if len(out) == ALTS:
             break
     yield _sse("done", {"alts": out, "provider": note.provider, **({} if out else {"refused": "empty"})})
+
+
+def _labelled(**parts: str) -> str:
+    """The note's pieces as labelled plain text. Live 2026-12-04: given them as JSON, the fast model answered aim, lean
+    and versions with JSON shaped like the prompt ({"before": …, "span": …})."""
+    return "\n\n".join(f"{k}:\n{v}" for k, v in parts.items())
+
+
+def unwrap(raw: str, key: str) -> str:
+    """A reply shaped like the prompt's JSON gives back only the field that was asked for (`span`, `paragraph`), even
+    when the reply was cut off mid-object; any other reply is returned as it is."""
+    t = raw.strip()
+    if not t.startswith("{"):
+        return raw
+    try:
+        got = json.loads(t)
+        if isinstance(got, dict) and isinstance(got.get(key), str):
+            return got[key]
+    except ValueError:
+        pass
+    m = re.search(r'"%s"\s*:\s*"((?:[^"\\]|\\.)*)"?' % re.escape(key), t, re.S)
+    if not m:
+        return ""
+    try:
+        return json.loads(f'"{m.group(1)}"')
+    except ValueError:
+        return m.group(1).replace("\\n", "\n").replace('\\"', '"')
 
 
 def _echoes(part: str, note: Note) -> bool:

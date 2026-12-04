@@ -403,7 +403,7 @@ def test_sentence_rewrite_writes_one_sentence_between_its_neighbours_and_checks_
     ev = run_mode(env, llm, "sentence", prefix=before, after=after, dials={"warmth": 0.9})
     assert len(llm.prompts) == 1 and llm.closed and llm.pulled < 4
     p = llm.prompts[0]
-    assert json.dumps({"before": before, "after": after}) in p and "exactly one sentence" in p and "warm and personal" in p
+    assert f"BEFORE:\n{before}\n\nAFTER:\n{after}" in p and "exactly one sentence" in p and "warm and personal" in p
     assert "paragraph(s)" not in p  # the note's length dial does not apply to one sentence
     new = "My service reconciled 2k card payments per second at Google."
     assert "".join(d["text"] for n, d in ev if n == "chunk") == new
