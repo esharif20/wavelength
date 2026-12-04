@@ -288,6 +288,8 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
         </span>
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
+      {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
+      <div className="sp-aside">
       {error && <p className="t-meta m-0 text-fault" role="alert">{error}</p>}
       {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
       {frameOf && (
@@ -318,10 +320,11 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
         </section>
       )}
       {flagged.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">
+        <ul className="m-0 flex list-none flex-col gap-1 px-4 pb-3" aria-label="Claims the check couldn't find">
           {flagged.map(([i, why]) => <li key={i} className="t-meta"><span className="text-fault">Sentence {i + 1}:</span> {why}</li>)}
         </ul>
       )}
+      </div>
     </section>
   );
 }
