@@ -29,6 +29,7 @@ type Lexicon struct {
 	companies map[string]string // collapsed name -> name as archived
 	cities    map[string]string // collapsed city names from archived locations -> name as archived
 	countries map[string]bool   // country codes present in the archive
+	grams     []gram            // completions (suggest.go)
 }
 
 type lexDoc struct {
@@ -133,6 +134,7 @@ func NewLexicon(jobs []Job) *Lexicon {
 			delete(lx.cities, c)
 		}
 	}
+	lx.grams = buildGrams(jobs, lx)
 	return lx
 }
 

@@ -151,6 +151,15 @@ func TestJobsRoutesEndToEnd(t *testing.T) {
 	if w := h.do("POST", "/search", map[string]any{"text": "x", "days": 99}, creds{user: "alice"}); w.Code != 400 {
 		t.Fatalf("bad days: %d", w.Code)
 	}
+	// The search box's reading: the archive is warm after the search.
+	var rd search.ReadAnswer
+	h.mustJSON(h.do("GET", "/search/read?q=compilers+in+lon", nil, creds{user: "alice"}), 200, &rd)
+	if rd.Read == nil || rd.Suggestions == nil {
+		t.Fatalf("read %+v", rd)
+	}
+	if w := h.do("GET", "/search/read?q=x", nil, creds{}); w.Code != 401 {
+		t.Fatalf("read signed out: %d", w.Code)
+	}
 
 	var ar activity.Response
 	h.mustJSON(h.do("GET", "/activity", nil, creds{user: "alice"}), 200, &ar)
