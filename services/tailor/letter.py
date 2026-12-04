@@ -27,6 +27,17 @@ STOCK = ("delve", "tapestry", "passionate about leveraging", "fast-paced world",
 _NOT_JUST = re.compile(r"\bnot (?:just|only|merely) [^.,]{1,60}[,;]? (?:it'?s|it is|but)\b", re.I)
 
 
+_MODE_WORDS = re.compile(
+    r"\b(fully[- ]remote|remote[- ]friendly|remote|hybrid|on[- ]?site|in[- ]office|office|distributed|global|anywhere|worldwide|travel[- ]required|n/a)\b",
+    re.I,
+)
+
+
+def _place_of(raw: str) -> str:
+    """A location line with its work-mode words taken out: "Hybrid" is never printed as a place."""
+    return re.sub(r"\s+", " ", re.sub(r"^[\s,;|/()\-]+|[\s,;|/()\-]+$", "", _MODE_WORDS.sub(" ", raw))).strip()
+
+
 def scale(length: float) -> float:
     """0.75 at length 0, 1 at 0.5, 1.25 at 1."""
     return 0.75 + 0.5 * min(1.0, max(0.0, length))
@@ -155,7 +166,7 @@ def company_of(job: dict) -> str:
 
 def place_of(job: dict) -> str:
     loc = job.get("location") if isinstance(job.get("location"), dict) else {}
-    place = ", ".join(_one_line(x) for x in (loc.get("city"), loc.get("country")) if _one_line(x)) or _one_line(loc.get("raw"))
+    place = ", ".join(_one_line(x) for x in (loc.get("city"), loc.get("country")) if _one_line(x)) or _place_of(_one_line(loc.get("raw")))
     remote = str(job.get("remote") or "")
     if remote in ("remote", "hybrid"):
         place = f"{place} ({remote})" if place else remote.capitalize()

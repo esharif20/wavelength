@@ -71,7 +71,9 @@ func ParseWorkable(r io.Reader, s Source) ([]jobs.Posting, error) {
 			continue
 		}
 		seen[j.URL] = true
-		loc := jobs.Location{Raw: strings.Trim(j.City+", "+j.Country, ", "), Country: jobs.Str("GB"), City: jobs.Str(j.City)}
+		// The feed's city is free text ("Hybrid", "Remote", a postcode): only a gazetteer place becomes a city.
+		loc := jobs.ParseLocation(strings.Trim(j.City+", "+j.Country, ", "))
+		loc.Country = jobs.Str("GB")
 		slug := Slug(rawCompany)
 		out = append(out, jobs.Posting{
 			Source: Workable, SourceID: rawRef, Scope: s.ID,
@@ -168,7 +170,7 @@ func ParseHN(r io.Reader, storyID string, s Source) ([]jobs.Posting, error) {
 		// Some posters lead with the role ("Full Stack Engineer | Ajax |
 		// London"): a first field that reads as a role, then one that does
 		// not and is no place, is role then company (e2e-live #17).
-		if hnRole.MatchString(parts[0]) && hnCompanyLike(parts[1]) {
+		if hnRole.MatchString(parts[0]) && (hnCompanyLike(parts[1]) || (!hnRole.MatchString(parts[1]) && hnPlaceAfter(parts[2:]))) {
 			parts[0], parts[1] = parts[1], parts[0]
 		}
 		company := parts[0]
@@ -218,6 +220,17 @@ var hnEmployment = regexp.MustCompile(`(?i)\b(full[- ]?time|part[- ]?time|contra
 func hnCompanyLike(p string) bool {
 	return p != "" && !hnRole.MatchString(p) && jobs.ParseLocation(p).Country == nil &&
 		jobs.Remote(p) == "unknown" && !hnEmployment.MatchString(p)
+}
+
+// hnPlaceAfter reports a later field that is a place: then an earlier field
+// that also reads as a place ("Ajax", a city in Ontario) is the employer.
+func hnPlaceAfter(rest []string) bool {
+	for _, p := range rest {
+		if jobs.ParseLocation(p).Country != nil {
+			return true
+		}
+	}
+	return false
 }
 
 var tagRe = regexp.MustCompile(`<[^>]*>`)
