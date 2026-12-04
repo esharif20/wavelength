@@ -4,6 +4,7 @@ package testutil
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"hash/fnv"
 	"io"
@@ -317,6 +318,8 @@ type CoverFake struct {
 	Err  error
 	// Last is the most recent body handed out, to check it was closed.
 	Last *CoverReader
+	// AxesAsked is each text CoverAxes measured.
+	AxesAsked []string
 }
 
 // CoverReader is a response body that records Close.
@@ -355,6 +358,17 @@ func repoSkills() *skills.Taxonomy {
 		panic(err)
 	}
 	return t
+}
+
+// CoverAxes returns one canned axis and one gap, and records the text it was asked about.
+func (c *CoverFake) CoverAxes(_ context.Context, uid, eventID, text string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Err != nil {
+		return nil, c.Err
+	}
+	c.AxesAsked = append(c.AxesAsked, text)
+	return json.RawMessage(`{"axes":[{"id":0,"label":"Go services","value":0.2,"headroom":0.8,"para":1,"evidence":[{"bullet_id":"b1","text":"Built a Go service."}]}],"gaps":[{"id":3,"label":"Japanese"}],"dead_band":0.05}`), nil
 }
 
 // CoverCheck marks a sentence unsupported when it names "Google" (JR-52

@@ -68,6 +68,10 @@ type CoverRequest struct {
 	Mode  string `json:"mode,omitempty"`
 	After string `json:"after,omitempty"`
 	Fresh bool   `json:"fresh,omitempty"`
+	// Lean (cover v3 C2+C3): the paragraph to rewrite, the job axis and the pull (-1 to 1).
+	Para string  `json:"para,omitempty"`
+	Axis int     `json:"axis"`
+	Pull float64 `json:"pull,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
@@ -195,6 +199,37 @@ func (c *Client) CoverCheck(ctx context.Context, uid, eventID, text string) ([]s
 		return nil, fmt.Errorf("%w: the letter is 1 to 8000 characters", ErrInvalid)
 	}
 	return nil, fmt.Errorf("tailor /cover/check: HTTP %d", resp.StatusCode)
+}
+
+// CoverAxes is the job's steering axes and where `text` sits on each (cover v3 C2+C3): tailor's JSON as it is.
+// The embedder only, no model call.
+func (c *Client) CoverAxes(ctx context.Context, uid, eventID, text string) (json.RawMessage, error) {
+	body, _ := json.Marshal(map[string]string{"uid": uid, "event_id": eventID, "text": text})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/cover/axes", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 200:
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil || !json.Valid(raw) {
+			return nil, fmt.Errorf("tailor /cover/axes: bad body")
+		}
+		return raw, nil
+	case 404:
+		return nil, ErrNotFound
+	case 502, 503:
+		return nil, ErrUnavailable
+	case 400, 422:
+		return nil, fmt.Errorf("%w: the letter is 1 to 8000 characters", ErrInvalid)
+	}
+	return nil, fmt.Errorf("tailor /cover/axes: HTTP %d", resp.StatusCode)
 }
 
 func (c *Client) Parse(ctx context.Context, tex string) (Parsed, error) {

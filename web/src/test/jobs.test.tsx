@@ -1058,6 +1058,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await writeNote(stage, u);
     const checks = () => log.filter((c) => c.m === "POST" && /^\/cover\/[^/]+\/check$/.test(c.path));
+    await u.click(within(stage).getByRole("button", { name: "Style" }));
     await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
     knobOf(stage).focus();
@@ -1150,6 +1151,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await writeNote(stage, u);
     const clear = stage.querySelector<HTMLButtonElement>('[data-chip="clear"]')!;
     expect(clear).not.toBeVisible();
+    await u.click(within(stage).getByRole("button", { name: "Style" }));
     await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
     knobOf(stage).focus();
     await waitFor(() => expect(clear).toBeVisible());
@@ -1214,6 +1216,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
     expect(coverStreams()).toHaveLength(1);
     // Steering with the knob at the end of a finished letter has nothing past it to change: no call.
+    await u.click(within(stage).getByRole("button", { name: "Style" }));
     await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
     await new Promise((r) => setTimeout(r, 300));
@@ -1422,6 +1425,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(knob.dataset.source).toBe("gemini");
     knob.focus();
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    await u.click(within(stage).getByRole("button", { name: "Style" }));
     await u.click(within(stage).getByRole("button", { name: "Add a warmth knob" }));
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
     await waitFor(() => expect(log.some((c) => (c.body as { mode?: string })?.mode === "prewrite")).toBe(true));
