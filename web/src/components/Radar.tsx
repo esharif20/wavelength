@@ -134,7 +134,7 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
     return [g.cx + r * Math.cos(a), g.cy + r * Math.sin(a)] as const;
   });
   const k = 1 / Math.max(0.3, Math.min(scale || 1, 1.4));
-  const fs = (compact ? 13 : 12) * k;
+  const fs = (compact ? 14 : 13.5) * k;
   const chips = placeChips(concepts, fs, k, g);
 
   return (
@@ -228,7 +228,7 @@ export function placeChips(concepts: Concept[], fs: number, k: number, g: Geom =
   concepts.forEach((c, i) => {
     const a = spokeAngle(i, n);
     const cos = Math.cos(a), sin = Math.sin(a);
-    const lines = splitLabel(shortLabel(poles(c).pos));
+    const lines = [shortLabel(poles(c).pos)]; // one line: a derived label is at most three words, so it never needs to wrap
     const w = Math.max(...lines.map((l) => l.length)) * CHAR_W * (fs / 12) + 16 * k;
     const h = lines.length * (fs + 4 * k) + 8 * k;
     // Pushed out along the spoke by half its own extent, so the chip's near edge sits 12 units off the ring.

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useClickCue } from "../../lib/sound/useClickCue";
 import { aimOf, stretchText } from "../../lib/aim";
 import { dialConcepts } from "../../lib/live";
 import type { Profile } from "../../lib/jobtypes";
@@ -23,6 +24,7 @@ import { isIos, isStandalone, pushPlatform, savedToken, saveToken } from "../../
 
 export function ProfileView() {
   const { profile, sample } = useJobs();
+  const cue = useClickCue();
   if (profile.state === "error" && !noProfile(profile)) return <ProfileError load={profile} />;
   const p = profile.state === "ready" ? profile.data : null;
   // The stage beside the upload says what the upload is doing, not "No CV yet" (e2e-live #5).
@@ -37,7 +39,7 @@ export function ProfileView() {
     ? <button type="button" className="btn ghost t-tab" onClick={() => setUnfold({ ...unfold, [side]: false })}>Fold</button>
     : undefined;
   return (
-    <div className="bench no-dock jobs"
+    <div className="bench no-dock jobs" {...cue}
       style={editing ? { gridTemplateColumns: `${foldCv ? "2.75rem" : "var(--list-w)"} minmax(0, 1fr) ${foldAim ? "2.75rem" : "var(--details-w)"}` } : undefined}>
       {foldCv && <RailTab area="a-list" label="Your CV" onOpen={() => setUnfold({ ...unfold, cv: true })} />}
       <Panel area="a-list" title="Your CV" titleId="cv-title" className={foldCv ? "hidden!" : ""} actions={foldBtn("cv")}>
