@@ -515,9 +515,12 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		d := set.SubDots(base)
 		res.Dots = &d
 	}
-	for _, j := range jobs {
+	byID := make(map[string]int, len(jobs))
+	for i, j := range jobs {
 		vecs[j.EventID] = j.Vector
+		byID[j.EventID] = i
 	}
+	spokeFields := core.SpokeFields(v.Sub.Spokes)
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
 		return Response{}, err
@@ -578,7 +581,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 				d := set.EventDots(e, base)
 				r.Dots = &d
-				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
+				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, RetagJob(jobs[byID[r.EventID]])["field"])
 			}
 			if e := vecs[r.EventID]; len(e) == len(base) {
 				r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)

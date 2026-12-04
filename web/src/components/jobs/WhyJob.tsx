@@ -50,7 +50,9 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const max = Math.max(0.05, ...parts.map(([, v]) => Math.abs(v)));
   const own = profile?.own_spokes ?? [];
   const topOwn = own.map((s) => [s, it?.contributions[s.id] ?? 0] as const).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0]?.[0].label;
-  const matched = own.find((s) => s.id === it?.matched_spoke)?.label ?? it?.matched_interest ?? topOwn;
+  // With dots the api has judged the label, field agreement included (core.MatchedSpoke): none means none. The
+  // contributions guess is only for an item the api could not dot, or it put ROBOTICS back on a QA role.
+  const matched = own.find((s) => s.id === it?.matched_spoke)?.label ?? it?.matched_interest ?? (it?.dots ? undefined : topOwn);
   // The requirement lines nearest the phrase, by shared words (the api sends no per-line distance yet).
   const nearest = (() => {
     if (!matched) return [] as string[];
