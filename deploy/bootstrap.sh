@@ -50,7 +50,7 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq job.upserted job.upserted.dlq job.closed job.closed.dlq ingest.dlq; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 
@@ -84,6 +84,15 @@ bucket_role "$(sa ingest)" roles/storage.objectViewer
 topic_pub events.raw "$(sa ingest)"
 # ingest publishes company signals and hiring_soon Events (JR-22).
 topic_pub signals "$(sa ingest)"
+# Ingest v2: the search index topics, failed sources to ingest.dlq (pulled
+# back by POST /dlq/replay), and raw postings written to raw/ingest/ in the
+# bucket for backfill.
+for t in job.upserted job.closed ingest.dlq; do topic_pub "$t" "$(sa ingest)"; done
+g pubsub subscriptions describe ingest.dlq-pull >/dev/null 2>&1 ||
+  g pubsub subscriptions create ingest.dlq-pull --topic ingest.dlq --message-retention-duration 7d >/dev/null
+g pubsub subscriptions add-iam-policy-binding ingest.dlq-pull --member "serviceAccount:$(sa ingest)" \
+  --role roles/pubsub.subscriber >/dev/null
+bucket_role "$(sa ingest)" roles/storage.objectCreator
 project_role "$(sa ingest)" roles/datastore.user
 # api publishes a shortlisted job for tailoring and a pasted job onto
 # events.raw, and POST /check-now runs the ingest-tick Scheduler job.

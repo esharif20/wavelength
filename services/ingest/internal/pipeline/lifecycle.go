@@ -50,6 +50,9 @@ type Stored struct {
 	// feed, set once. A LinkedIn alert or a capture never sets it: those are
 	// the baselines Wavelength is measured against (baseline_sightings).
 	FirstSeen time.Time `firestore:"first_seen"`
+	// Missed counts complete polls in a row that did not list this open
+	// job; it closes at CloseAfterMisses, so one bad listing closes nothing.
+	Missed int `firestore:"missed"`
 }
 
 // baselineSources are Event sources written by the api, not by a sweep.
@@ -125,8 +128,8 @@ const statedVersion = 1
 // closedEvent is the Event for a job gone from its listing. The text is the
 // title only: the ad body is gone, and a closed Event exists to retire the
 // job's deliveries, not to be matched afresh.
-func closedEvent(s Stored) jobs.Event {
-	return jobs.Event{
+func closedEvent(s Stored, reason string) jobs.Event {
+	return jobs.Event{CloseReason: reason,
 		EventID: s.EventID, Kind: "job", Source: s.Source, SourceID: s.SourceID, URL: s.URL,
 		Title: s.Title, Text: s.Title, PublishedAt: s.PublishedAt,
 		ContentHash: jobs.ContentHash(s.Title, s.Title),
@@ -150,8 +153,15 @@ const alertSource = "linkedin_alert"
 // takesOver reports whether e should be published under other's event_id:
 // other is an alert e upgrades, or e's own job already stored under one.
 func takesOver(other Stored, e jobs.Event) bool {
-	return other.CanonicalKey == e.CanonicalKey || other.Source == alertSource
+	return other.CanonicalKey == e.CanonicalKey || other.Source == alertSource ||
+		// The company's own ATS board beats a copy of the same job read from
+		// its careers site, a shared feed or a forum post: it carries the
+		// structured fields and the apply link.
+		secondHand[other.Source] && isBoard(e.Source)
 }
+
+// secondHand are sources that list jobs whose ATS board may also be polled.
+var secondHand = map[string]bool{"jsonld": true, "workable": true, "hn_hiring": true}
 
 // dedupe finds an open stored job from another listing that this posting
 // duplicates. ok is false when the posting is a job of its own.

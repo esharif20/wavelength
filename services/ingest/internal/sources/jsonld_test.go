@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
+
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
 )
 
@@ -67,8 +69,8 @@ func TestJSONLDSource(t *testing.T) {
 	if len(res.Postings) != 2 {
 		t.Fatalf("want 2 postings, got %d", len(res.Postings))
 	}
-	if res.Complete {
-		t.Errorf("a listed page that 404s leaves the poll incomplete")
+	if !res.Complete || len(res.Gone) != 0 {
+		t.Errorf("a listed page that 404s and was never a job: complete=%v gone=%v", res.Complete, res.Gone)
 	}
 	if calls["/private/job/secret"] != 0 {
 		t.Errorf("fetched a path robots.txt disallows")
@@ -154,5 +156,20 @@ func TestRobots(t *testing.T) {
 	}
 	if len(rb.sitemaps) != 1 {
 		t.Errorf("sitemaps %v", rb.sitemaps)
+	}
+}
+
+// A job page seen before that now answers 404 is reported Gone.
+func TestJSONLDGonePage(t *testing.T) {
+	srv, _ := jsonldSite(t)
+	s := Source{ID: "jsonld:test-c", Kind: JSONLD, Slug: "test-c", URL: srv.URL + "/robots.txt"}
+	gonePage := srv.URL + "/global/en/job/GONE/Closed-Role"
+	jsonldSeen.Store(s.ID+"|"+gonePage, jsonldPage{lastmod: "2026-10-01", job: true, p: jobs.Posting{SourceID: "R_GONE"}})
+	res, err := Fetch(context.Background(), client(), s, fetch.Validators{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Gone) != 1 || res.Gone[0] != "R_GONE" || !res.Complete {
+		t.Fatalf("gone %v complete %v", res.Gone, res.Complete)
 	}
 }
