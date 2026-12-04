@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
@@ -38,12 +38,14 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, variants, prewrite, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
   prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string }>;
+  /** One quiet secondary menu in the head (final-3 F5: the own-model tools), opened over the letter. */
+  menu?: { label: string; body: ReactNode };
   /** The saved letter's header, greeting, sign-off and length checks. */
   initialLetter?: CoverLetterFrame | null;
   /** The saved letter's claim check, sentence by sentence. */
@@ -73,8 +75,7 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
   const [copied, setCopied] = useState(false);
   const [sound, setSound] = useState(isSoundOn());
   const [empty, setEmpty] = useState(!initial);
-  const [unread, setUnread] = useState(!initial);
-  const emptyNow = useRef(!initial), unreadNow = useRef(!initial);
+  const emptyNow = useRef(!initial);
   /** Set when a pass ends: how its claim check came out. */
   const [frameOf, setFrameOf] = useState<CoverLetterFrame | null>(initialLetter ?? null);
   const [facts, setFacts] = useState<{ facts: CompanyFact[]; unverified: string[]; error?: string } | null>(
@@ -169,10 +170,10 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...backed.current].flatMap((i) => (spans[i] && !claims.current.has(i) ? [spans[i]] : []));
       },
+      autoplay: !initial,
       // Called on every word the knob crosses: React hears only when one of these flips.
-      onText: (full, shown) => {
+      onText: (full) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
-        if ((shown === 0) !== unreadNow.current) { unreadNow.current = shown === 0; setUnread(shown === 0); }
       },
       source: {
         async *complete(prefix, steering, signal) {
@@ -244,7 +245,8 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
     <section ref={frame} className={`sp${focus ? " sp-focus" : ""}`} aria-label="Cover note">
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note</h2>
-        <div className="flex gap-1">
+        <div className="relative flex gap-1">
+          {menu && <MenuButton label={menu.label}>{menu.body}</MenuButton>}
           <button type="button" className="btn ghost t-tab" aria-pressed={focus} onClick={() => setFocus((v) => !v)}
             title={focus ? "Leave focus (Esc)" : "Full screen, dark"}>{focus ? "Leave focus" : "Focus"}</button>
           <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
@@ -269,13 +271,12 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
           </svg>
           <div className="sp-scrub" hidden aria-live="polite" />
           <button type="button" className="knob sp-main"
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs. Hold still, or press V, for other endings of this sentence." />
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs. Hold still, or press V, for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
         </template>
         <div className="sp-cursor" aria-hidden="true" />
-        {unread && <p className="sp-hint" aria-live="polite">{empty ? "writing…" : "press below the knob and hold, or drag it, to read"}</p>}
       </div>
       {frameOf && <pre className="sp-frame sp-signoff">{frameOf.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
@@ -320,5 +321,28 @@ export function SpaceshipWriter({ write, variants, prewrite, base, initial, init
         </ul>
       )}
     </section>
+  );
+}
+
+/** A ghost button that opens one panel under it; Esc or a press outside closes it. The panel stays mounted when
+ *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
+function MenuButton({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!box.current?.parentElement?.contains(e.target as Node)) setOpen(false); };
+    // Esc closes the menu only: taken in the capture phase, so the stage's Esc (close the writer) never hears it.
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    addEventListener("pointerdown", away);
+    addEventListener("keydown", esc, true);
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", esc, true); };
+  }, [open]);
+  return (
+    <>
+      <button type="button" className="btn ghost t-tab" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{label}</button>
+      <div ref={box} id={id} className="sp-menu" role="dialog" aria-label={label} hidden={!open}>{children}</div>
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { Help } from "../bits/Help";
 import { useEffect, useId, useRef, useState } from "react";
 import type { JobsApi, CoverKit, SentenceCheck } from "../../lib/jobsapi";
 import type { JobEvent } from "../../lib/jobtypes";
@@ -71,37 +72,36 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
   const flagged = checks?.filter((c) => !c.supported) ?? [];
 
   return (
-    <section aria-label="Write it with your own model" className="flex flex-col gap-3">
+    <section aria-label="Own model" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="t-label">Write it with your own model</span>
+        <Help label="About the copy">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only. Paste the letter your model writes below to check its claims.</Help>
         {MODELS.map((m) => (
           <button key={m.name} type="button" className="btn t-tab" onClick={() => void handOff(m.url, m.name)}>Copy for {m.name}</button>
         ))}
         <button type="button" className="btn t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
           {kit.prompt ? "Edit prompt" : "Set your prompt"}
         </button>
-        <button type="button" className="btn t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Steer with the spider"}</button>
+        <button type="button" className="btn t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Tone spider"}</button>
       </div>
       {spider && (
         <div className="flex flex-col gap-2">
           <FitRadar concepts={coverSpokes(job)} weights={weights} room={110}
             onChange={(w) => { wRef.current = w; setWeights(w); }}
             onDragEnd={() => onRelease?.(wRef.current)} />
-          <p className="t-label m-0">Instructions in the copy</p>
+          <p className="t-label m-0">Copied instructions</p>
           <pre className="t-meta m-0 whitespace-pre-wrap" aria-live="polite" data-testid="instruction-block">{instructionBlock(kit.prompt, weights, job)}</pre>
           <div><button type="button" className="btn ghost t-tab" onClick={() => { wRef.current = {}; setWeights({}); onRelease?.({}); }}>Reset spider</button></div>
         </div>
       )}
-      <p className="t-meta m-0">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only.</p>
       {draft && (
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <label htmlFor={ids.prompt} className="t-label">Your prompt</label>
           <textarea id={ids.prompt} className="field t-body" rows={4} value={draft.prompt} aria-describedby={`${ids.prompt}-hint`} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
-          <p id={`${ids.prompt}-hint`} className="t-meta m-0">Private. Replaces the built-in letter structure; the claim check still holds.</p>
-          <label htmlFor={ids.example} className="t-label">Example letter (style only)</label>
+          <p id={`${ids.prompt}-hint`} className="t-meta m-0">Private. The claim check still holds.</p>
+          <label htmlFor={ids.example} className="t-label">Example letter</label>
           <textarea id={ids.example} className="field t-body" rows={5} value={draft.example} onChange={(e) => setDraft({ ...draft, example: e.target.value })} />
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={ids.file} className="btn ghost t-tab">Upload example (.txt, .md, .docx)</label>
+            <label htmlFor={ids.file} className="btn ghost t-tab" title=".txt, .md or .docx">Upload example</label>
             <input id={ids.file} type="file" className="sr-only" accept=".txt,.md,.docx,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
             {kit.example_file && kit.example === draft.example && (
@@ -111,16 +111,16 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
               </>
             )}
           </div>
-          <label htmlFor={ids.doc} className="t-label">Google Docs template link</label>
+          <label htmlFor={ids.doc} className="t-label">Docs template</label>
           <input id={ids.doc} className="field t-data" value={draft.doc_template} placeholder="https://docs.google.com/document/d/..." onChange={(e) => setDraft({ ...draft, doc_template: e.target.value })} />
           <div><button type="submit" className="btn t-tab">Save</button></div>
         </form>
       )}
-      <label htmlFor={ids.letter} className="t-label">Paste the finished letter</label>
+      <label htmlFor={ids.letter} className="t-label">Paste letter</label>
       <textarea id={ids.letter} className="field t-body" rows={6} value={letter} onChange={(e) => { setLetter(e.target.value); setChecks(null); }} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn t-tab" disabled={busy || !letter.trim()} onClick={() => void check()}>{busy ? "Checking" : "Check claims"}</button>
-        {kit.doc_template && <a className="btn t-tab" href={docCopyUrl(kit.doc_template)} target="_blank" rel="noopener noreferrer">Open a copy of my template</a>}
+        {kit.doc_template && <a className="btn t-tab" href={docCopyUrl(kit.doc_template)} target="_blank" rel="noopener noreferrer">Open template</a>}
         <button type="button" className="btn t-tab" disabled={!letter.trim()}
           onClick={() => copy(letter.trim(), letterHtml(letter)).then(() => setSaid("Copied with paragraphs. Paste it into the Doc."), fail)}>Copy formatted</button>
       </div>

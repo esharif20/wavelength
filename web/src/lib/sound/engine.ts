@@ -82,9 +82,34 @@ let voiceCount = 0
 
 /** Builds the audio graph, suspended until the first pointer or key press, as browsers only let a gesture start audio. */
 export function startSound() {
-  if (graph || typeof AudioContext === "undefined") return
-  graph = createGraph()
+  if (graph || building || typeof AudioContext === "undefined") return
+  building = true
   for (const type of ["pointerdown", "keydown"]) addEventListener(type, unlock, { capture: true })
+  // In idle time, in two steps: making the context and the reverb took about 290 ms at 6x CPU inside the frame that
+  // mounted the Cover writer (cover first-screen trace). No sound can play before a gesture anyway.
+  whenIdle(() => {
+    graph = createGraph()
+    whenIdle(() => { if (graph) graph.reverb.buffer = roomOf(graph.context) })
+    if (wantsUnlock) unlock()
+  })
+}
+let building = false
+// The context itself is the costly part (about 250 ms at 6x CPU, one task): made in idle time after the page's first
+// gesture (picking a job, say), so it is ready before the writer opens rather than built while it plays.
+if (typeof window !== "undefined" && typeof AudioContext !== "undefined") {
+  const early = () => {
+    for (const type of ["pointerdown", "keydown"]) removeEventListener(type, early, true)
+    if (isOn) startSound()
+  }
+  for (const type of ["pointerdown", "keydown"]) addEventListener(type, early, true)
+}
+/** A gesture came before the graph was made: resume it once it is (the page's user activation is sticky). */
+let wantsUnlock = false
+
+function whenIdle(run: () => void) {
+  const idle = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  if (idle) idle(run, { timeout: 1500 })
+  else setTimeout(run, 50)
 }
 
 export const isSoundOn = () => isOn
@@ -167,65 +192,156 @@ function isPlayable() {
 }
 
 function unlock() {
-  if (!graph || !isOn || graph.context.state === "running") return
+  if (!graph) { wantsUnlock = true; return }
+  if (!isOn || graph.context.state === "running") return
   isUnlocking = true
-  graph.context.resume().finally(() => (isUnlocking = false))
+  graph.context.resume().finally(() => { isUnlocking = false; scheduleRefill() })
+}
+
+/** A voice's nodes, made and wired but not yet timed or started: the costly part, done ahead where it can be. */
+type Built = {
+  shape: string
+  nodes: AudioNode[]
+  sources: AudioScheduledSourceNode[]
+  head: AudioNode
+  shaper?: BiquadFilterNode
+  carrier?: OscillatorNode
+  modulator?: OscillatorNode
+  depth?: GainNode
+  lfo?: OscillatorNode
+  lfoGain?: GainNode
+  level: GainNode
+  panner: StereoPannerNode
+  send: GainNode
+}
+
+/** What a voice needs built: noise or a tone, with or without FM and vibrato (its numbers are set when it plays). */
+const shapeOf = (voice: Voice) => (voice.filter ? "noise" : `tone${voice.index ? "+fm" : ""}${voice.lfoRate && voice.lfoDepth ? "+lfo" : ""}`)
+
+function build(voice: Voice): Built {
+  const { context, master, reverb, noise } = graph!
+  const nodes: AudioNode[] = []
+  const sources: AudioScheduledSourceNode[] = []
+  const add = <T extends AudioNode>(node: T) => (nodes.push(node), node)
+  const built: Partial<Built> = { shape: shapeOf(voice), nodes, sources }
+  if (voice.filter) {
+    const source = add(new AudioBufferSourceNode(context, { buffer: noise }))
+    const shaper = add(new BiquadFilterNode(context))
+    source.connect(shaper)
+    sources.push(source)
+    Object.assign(built, { shaper, head: shaper })
+  } else {
+    const carrier = add(new OscillatorNode(context))
+    if (voice.index) {
+      const modulator = add(new OscillatorNode(context))
+      const depth = add(new GainNode(context))
+      modulator.connect(depth).connect(carrier.frequency)
+      sources.push(modulator)
+      Object.assign(built, { modulator, depth })
+    }
+    if (voice.lfoRate && voice.lfoDepth) {
+      const lfo = add(new OscillatorNode(context, { type: "square" }))
+      const lfoGain = add(new GainNode(context))
+      lfo.connect(lfoGain).connect(carrier.frequency)
+      sources.push(lfo)
+      Object.assign(built, { lfo, lfoGain })
+    }
+    sources.push(carrier)
+    Object.assign(built, { carrier, head: carrier })
+  }
+  const level = add(new GainNode(context, { gain: 0 }))
+  const panner = add(new StereoPannerNode(context))
+  const send = add(new GainNode(context, { gain: 0 }))
+  built.head!.connect(level).connect(panner).connect(master)
+  panner.connect(send).connect(reverb)
+  return Object.assign(built, { level, panner, send }) as Built
+}
+
+// Spare voices, by shape (lib/sound owner note: the hold sweep's seven voices were built inside the frame its hold
+// began, about 6 ms of it at 6x CPU). `prewarm` says which a sound needs; they are built after the first gesture and
+// again, in idle time, after each is used.
+const wanted = new Map<string, number>()
+const spares = new Map<string, Built[]>()
+let refilling = 0
+
+/** Keep built voices ready for `voices` (a sound that must start without building, such as the hold sweep). */
+export function prewarm(voices: Voice[]) {
+  const need = new Map<string, number>()
+  for (const v of voices) need.set(shapeOf(v), (need.get(shapeOf(v)) ?? 0) + 1)
+  for (const [shape, n] of need) wanted.set(shape, Math.max(wanted.get(shape) ?? 0, n))
+  scheduleRefill()
+}
+
+function scheduleRefill() {
+  if (refilling || !graph || graph.context.state !== "running") return
+  refilling = 1
+  whenIdle(refill)
+}
+
+function refill() {
+  refilling = 0
+  if (!graph) return
+  for (const [shape, n] of wanted) {
+    const have = spares.get(shape) ?? []
+    spares.set(shape, have)
+    const sample: Voice = shape === "noise" ? { filter: "bandpass", f: 1, decay: 0, gain: 0 }
+      : { f: 1, decay: 0, gain: 0, ...(shape.includes("+fm") ? { index: 1 } : {}), ...(shape.includes("+lfo") ? { lfoRate: 1, lfoDepth: 1 } : {}) }
+    while (have.length < n) {
+      const b = safely(() => build(sample))
+      if (!b) return
+      have.push(b)
+    }
+  }
 }
 
 function start(voice: Voice): Sound | undefined {
   if (voiceCount >= MAX_VOICES) return
-  const { context, master, reverb, noise } = graph!
+  const spare = spares.get(shapeOf(voice))?.pop()
+  if (spare) scheduleRefill()
+  return arm(spare ?? build(voice), voice)
+}
+
+function arm(built: Built, voice: Voice): Sound {
+  const { context } = graph!
   const { f, to, filter, delay = 0, attack = filter ? 0.001 : 0.002, hold = 0, decay, gain, pan = 0, wet = 0 } = voice
   const t0 = context.currentTime + delay
   const end = t0 + attack + hold + decay
-  const nodes: AudioNode[] = []
-  const sources: AudioScheduledSourceNode[] = []
-  const add = <T extends AudioNode>(node: T) => (nodes.push(node), node)
+  const { nodes, sources, level } = built
   /** Where a noise voice starts reading the shared buffer, so repeated clicks do not sound identical. */
   const offset = Math.random() * (NOISE_SECONDS - 0.5)
 
-  let head: AudioNode
-  if (filter) {
-    const source = add(new AudioBufferSourceNode(context, { buffer: noise }))
-    const shaper = add(new BiquadFilterNode(context, { type: filter, Q: voice.q ?? 2 }))
+  if (built.shaper) {
+    const shaper = built.shaper
+    shaper.type = filter!
+    shaper.Q.value = voice.q ?? 2
     shaper.frequency.setValueAtTime(f, t0)
     if (to) shaper.frequency.exponentialRampToValueAtTime(to, t0 + (voice.glide ?? end - t0))
-    source.connect(shaper)
-    sources.push(source)
-    head = shaper
   } else {
-    const carrier = add(new OscillatorNode(context, { type: voice.wave ?? "sine" }))
+    const carrier = built.carrier!
+    carrier.type = voice.wave ?? "sine"
     carrier.frequency.setValueAtTime(f, t0)
     const glideEnd = t0 + (voice.glide ?? end - t0)
     if (to) carrier.frequency.exponentialRampToValueAtTime(to, glideEnd)
-    if (voice.index) {
+    if (built.modulator && built.depth && voice.index) {
       const ratio = voice.ratio ?? 3.01
       const deviation = voice.index * f * ratio
-      const modulator = add(new OscillatorNode(context, { frequency: f * ratio }))
-      const depth = add(new GainNode(context))
-      depth.gain.setValueAtTime(deviation, t0)
-      depth.gain.exponentialRampToValueAtTime(deviation * 0.1 + 1, end)
-      if (to) modulator.frequency.exponentialRampToValueAtTime(to * ratio, glideEnd)
-      modulator.connect(depth).connect(carrier.frequency)
-      sources.push(modulator)
+      built.modulator.frequency.setValueAtTime(f * ratio, t0)
+      built.depth.gain.setValueAtTime(deviation, t0)
+      built.depth.gain.exponentialRampToValueAtTime(deviation * 0.1 + 1, end)
+      if (to) built.modulator.frequency.exponentialRampToValueAtTime(to * ratio, glideEnd)
     }
-    if (voice.lfoRate && voice.lfoDepth) {
-      const lfo = add(new OscillatorNode(context, { type: "square", frequency: voice.lfoRate }))
-      lfo.connect(add(new GainNode(context, { gain: voice.lfoDepth }))).connect(carrier.frequency)
-      sources.push(lfo)
+    if (built.lfo && built.lfoGain && voice.lfoRate && voice.lfoDepth) {
+      built.lfo.frequency.value = voice.lfoRate
+      built.lfoGain.gain.value = voice.lfoDepth
     }
-    sources.push(carrier)
-    head = carrier
   }
 
-  const level = add(new GainNode(context, { gain: 0 }))
   level.gain.setValueAtTime(0, t0)
   level.gain.linearRampToValueAtTime(gain, t0 + attack)
   if (hold) level.gain.setValueAtTime(gain, t0 + attack + hold)
   level.gain.exponentialRampToValueAtTime(SILENCE, end)
-  const panner = add(new StereoPannerNode(context, { pan: Math.max(-1, Math.min(1, pan)) * PAN_WIDTH }))
-  head.connect(level).connect(panner).connect(master)
-  if (wet > 0) panner.connect(add(new GainNode(context, { gain: wet }))).connect(reverb)
+  built.panner.pan.value = Math.max(-1, Math.min(1, pan)) * PAN_WIDTH
+  built.send.gain.value = wet > 0 ? wet : 0
 
   for (const source of sources) {
     if (source instanceof AudioBufferSourceNode) source.start(t0, offset)
@@ -252,7 +368,7 @@ function createGraph(): Graph {
   const context = new AudioContext({ latencyHint: "interactive" })
   const master = new GainNode(context, { gain: MASTER_VOLUME })
   const limiter = new DynamicsCompressorNode(context, { threshold: -14, knee: 6, ratio: 6, attack: 0.001, release: 0.08 })
-  const reverb = new ConvolverNode(context, { buffer: roomOf(context) })
+  const reverb = new ConvolverNode(context) // its room is set in a later idle step (startSound)
   master.connect(limiter).connect(context.destination)
   reverb.connect(master)
   return { context, master, reverb, noise: noiseOf(context) }

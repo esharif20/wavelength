@@ -1,7 +1,7 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/sound/sounds.ts), MIT License,
 // Copyright (c) 2026 Sun. See web/NOTICE. The writer's sounds, every voice as Spaceship chose it. Changes: each sound
 // records its cue name (tests read lib/sound/engine `heard`), and the box sounds wait for the focus boxes.
-import { cue, panAt, play, startBed, type Sound, type Voice } from "../sound/engine"
+import { cue, panAt, play, prewarm, startBed, type Sound, type Voice } from "../sound/engine"
 
 /**
  * The text app's sounds, as chosen on extra/soundboard.html. Every function takes the page x the sound comes from, for stereo pan.
@@ -27,6 +27,21 @@ const PENTATONIC = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3]
 const note = (degree: number) => 329.63 * 2 ** Math.floor(degree / 5) * PENTATONIC[((degree % 5) + 5) % 5]
 const click = (f: number, gain: number, more: Partial<Voice> = {}): Voice => ({ filter: "bandpass", f, q: 3, decay: 0.005, gain, ...more })
 const at = (x: number, voices: Voice[]) => play(voices.map((voice) => ({ pan: panAt(x), ...voice })))
+/** The hold sweep's voices: soft pips climbing over `seconds`, then a thump and a click as the fan menu opens. */
+const holdSweepVoices = (seconds: number): Voice[] => [
+  ...[5, 7, 8, 9, 10].map((degree, i): Voice => ({
+    f: note(degree),
+    attack: 0.003,
+    decay: 0.02,
+    gain: 0.015 + i * 0.008,
+    wet: 0.15,
+    delay: seconds * 0.88 * Math.sqrt(i / 5),
+  })),
+  { f: 110, to: 60, glide: 0.05, attack: 0.003, decay: 0.06, gain: 0.2, wet: 0.2, delay: seconds },
+  click(1800, 0.08, { decay: 0.004, wet: 0.2, delay: seconds }),
+]
+// The hold sweep starts inside a press: its voices are built ahead (after the first gesture), not in that frame.
+prewarm(holdSweepVoices(1))
 const latch = (x: number, first: number, second: number, gains: [number, number]) => at(x, [click(first, gains[0]), click(second, gains[1], { delay: 0.012 })])
 
 /** All 0 to 1, but `x`, the page x. */
@@ -72,19 +87,7 @@ const raw = {
   },
 
   /** The hold sweep, lasting `seconds`: soft pips climbing, then a thump when it completes and the fan menu opens. Stop it if the hold is cancelled. */
-  holdSweep: (x: number, seconds: number): Sound =>
-    at(x, [
-      ...[5, 7, 8, 9, 10].map((degree, i): Voice => ({
-        f: note(degree),
-        attack: 0.003,
-        decay: 0.02,
-        gain: 0.015 + i * 0.008,
-        wet: 0.15,
-        delay: seconds * 0.88 * Math.sqrt(i / 5),
-      })),
-      { f: 110, to: 60, glide: 0.05, attack: 0.003, decay: 0.06, gain: 0.2, wet: 0.2, delay: seconds },
-      click(1800, 0.08, { decay: 0.004, wet: 0.2, delay: seconds }),
-    ]),
+  holdSweep: (x: number, seconds: number): Sound => at(x, holdSweepVoices(seconds)),
 
   /** A dashed future knob appears; `remove` mirrors it. */
   spawn: (x: number) =>

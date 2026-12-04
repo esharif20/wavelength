@@ -12,10 +12,11 @@ import type { CoverLetterFrame, JobEvent } from "../../lib/jobtypes";
  * The cover note for a kept job: Cover v2's Spaceship writer, fed by POST /cover/{id}/stream (JR-24) with the
  * text before its knob as the prefix: every pass continues the letter from exactly where the knob rests.
  */
-export function CoverNote({ eventId, title, job }: { eventId: string; title: string; job?: JobEvent }) {
+export function CoverNote({ eventId, job }: { eventId: string; title: string; job?: JobEvent }) {
   const { api, sample } = useJobs();
   const [dials, setDials] = useState<Dials>(DEFAULT_DIALS);
-  // Cover v2: the Spaceship writer. `started` once the owner asks for a note (or a saved one is found).
+  // The Spaceship writer opens at once (final-3 F1/F5): a saved letter if there is one, else a fresh draft as soon as
+  // the tailoring read answers (the company research was started when the job was opened).
   const [started, setStarted] = useState<{ initial?: string; checks?: { supported: boolean; unsupported: string[] }[]; letter?: CoverLetterFrame | null } | null>(null);
   // e2e-live #10: the api saves each finished note on the tailoring; reopening the tab shows it again
   // (no request, no model call) instead of offering to write it from scratch.
@@ -34,21 +35,23 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
         // Through letterOf: a saved letter's empty lists come back from Firestore as null (final-2: Cover crashed).
         return { initial: saved.text, checks: saved.checks?.map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })), letter: letterOf(saved.letter) };
       });
-    }).catch(() => { /* no tailoring yet, or offline: the Write button stays */ });
+    }).catch(() => undefined).finally(() => { if (live) setStarted((cur) => cur ?? {}); });
     return () => { live = false; };
   }, [api, eventId]);
 
+  const ownModel = job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
+    // Only the tone spokes move the writer's base dials; the writer rewrites past its knob when they change.
+    const next = toneDials(w);
+    if (sameDials(next, dials) || samePrompt(next, dials)) return;
+    setDials(next);
+  }} />;
   return (
-    <div className="flex w-full max-w-[880px] flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
-      {!started ? (
-        <div className="tailor-bar flex flex-wrap items-center gap-3">
-          <p className="t-meta m-0 flex-1">A short note for {title}, written from your CV and the ad. Every sentence is checked against both.</p>
-          <button type="button" className="btn primary t-tab" onClick={() => setStarted({})}>Write a cover note</button>
-        </div>
-      ) : (
+      {started && (
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
+          menu={ownModel ? { label: "Own model", body: ownModel } : undefined}
           write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)}
           prewrite={async (d, kept, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {
@@ -63,12 +66,6 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
             return { variants: [] };
           }} />
       )}
-      {job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
-        // Only the tone spokes move the writer's base dials; the writer rewrites past its knob when they change.
-        const next = toneDials(w);
-        if (sameDials(next, dials) || samePrompt(next, dials)) return;
-        setDials(next);
-      }} />}
     </div>
   );
 }

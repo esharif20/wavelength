@@ -43,6 +43,9 @@ const DRAG_SPEED_FULL = 1.2
 /** Spaceship's knob meter is full at 300 words past the knob; a letter is shorter, so it is full at a letter's length. */
 const BUFFER_WORDS = 300
 
+/** Autoplay's pace: a quick reader's (about 420 words a minute). */
+export const AUTOPLAY_WPS = 7
+
 export type WriterElements = {
   root: HTMLElement
   text: HTMLElement
@@ -65,6 +68,11 @@ export type WriterOptions = {
   dimensions: Dimension[]
   /** Text already written (a saved note): shown in full, with the knob at its end, and complete. */
   initial?: string
+  /**
+   * A new draft plays itself: the knob moves forward at reading speed as the words arrive, until the owner grabs it
+   * or presses a key on it (final-3 F1: a fresh draft looked blank, the knob still at its start).
+   */
+  autoplay?: boolean
   /** The text changed (the whole letter as generated, and how many of its words are shown). */
   onText?(full: string, shown: number): void
   /** Sentence spans (in the full text) to mark as unsupported by the claim check. */
@@ -285,6 +293,35 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
   moveTo(pointAt(caret, metricsOf()))
 
+  // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound.
+  let autoplay = opts.autoplay === true && !opts.initial
+  let autoFrame = 0, autoLast = 0, autoCarry = 0, autoText = "", autoTotal = 0
+  const stopAutoplay = () => { autoplay = false; cancelAnimationFrame(autoFrame); handle.removeAttribute("data-autoplay") }
+  function autoStep(t: number) {
+    autoFrame = 0
+    if (!autoplay || disposed) return
+    autoCarry += autoLast ? Math.min(100, t - autoLast) * AUTOPLAY_WPS / 1000 : 0
+    autoLast = t
+    if (autoText !== stream.text) { autoText = stream.text; autoTotal = countWords(autoText) }
+    const now = shownCount ?? 0
+    if (now >= autoTotal) {
+      autoCarry = 0
+      if (isComplete && autoTotal > 0) return stopAutoplay()
+    } else if (autoCarry >= 1) {
+      const n = Math.min(autoTotal - now, Math.floor(autoCarry))
+      autoCarry -= n
+      const next = caretAfterWords(now + n)
+      if (next) moveTo(pointAt(next, metricsOf()))
+    }
+    autoFrame = requestAnimationFrame(autoStep)
+  }
+  if (autoplay) {
+    handle.setAttribute("data-autoplay", "")
+    root.addEventListener("pointerdown", stopAutoplay, { capture: true, signal: listeners.signal })
+    handle.addEventListener("keydown", stopAutoplay, { capture: true, signal: listeners.signal })
+    autoFrame = requestAnimationFrame(autoStep)
+  }
+
   return {
     /** Something outside the knobs that steers changed (the base dials): the text past the knob is written again. */
     invalidate: invalidateFuture,
@@ -298,6 +335,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     start: () => topUp(),
     dispose() {
       disposed = true
+      cancelAnimationFrame(autoFrame)
       listeners.abort()
       pointer.dispose()
       resize.disconnect()
@@ -489,7 +527,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     for (let cursor: number | undefined, line; (line = layoutNextLine(layout, columnWidth(), cursor)); cursor = line.end) lines++
     if (lines === pageLines) return
     pageLines = lines
-    root.style.height = `${Math.max(460, cssOf().padT * 2 + (lines + 8) * lineHeightOf())}px`
+    // Room for the letter and three lines to pull into (final-3 F7: eight spare lines and a 460 px floor left about
+    // 300 px of blank page between the body and the sign-off).
+    root.style.height = `${Math.max(300, cssOf().padT * 2 + (lines + 3) * lineHeightOf())}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */

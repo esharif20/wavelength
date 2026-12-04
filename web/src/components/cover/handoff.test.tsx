@@ -67,11 +67,11 @@ describe("CoverHandoff (JR-52)", () => {
   it("checks a pasted letter and lists the unsupported sentence", async () => {
     const u = userEvent.setup();
     render(<CoverHandoff api={fakeApi()} eventId="ev1" job={job} />);
-    await u.type(screen.getByLabelText("Paste the finished letter"), "I built a Go service. I led a team at Google.");
+    await u.type(screen.getByLabelText("Paste letter"), "I built a Go service. I led a team at Google.");
     await u.click(screen.getByRole("button", { name: "Check claims" }));
     expect(await screen.findByText("1 of 2 sentences are not backed by your CV or the ad:")).toBeInTheDocument();
     expect(screen.getByText("I led a team at Google.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("link", { name: "Open a copy of my template" })).toHaveAttribute("href", docCopyUrl("1AbCdEfGhIjKlMnOpQrStUvWxYz")));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Open template" })).toHaveAttribute("href", docCopyUrl("1AbCdEfGhIjKlMnOpQrStUvWxYz")));
   });
 
   it("saves the prompt, example and template", async () => {
@@ -79,7 +79,7 @@ describe("CoverHandoff (JR-52)", () => {
     const setCoverKit = vi.fn(async (k: CoverKit) => k);
     render(<CoverHandoff api={fakeApi({ setCoverKit })} eventId="ev1" job={job} />);
     await u.click(await screen.findByRole("button", { name: "Edit prompt" }));
-    await u.type(screen.getByLabelText("Example letter (style only)"), "Dear team,");
+    await u.type(screen.getByLabelText("Example letter"), "Dear team,");
     await u.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     expect(setCoverKit).toHaveBeenCalledWith({ prompt: "Write in my voice.", example: "Dear team,", doc_template: "1AbCdEfGhIjKlMnOpQrStUvWxYz" });
@@ -110,7 +110,7 @@ describe("cover spider (JR-52)", () => {
     const released: unknown[] = [];
     render(<CoverHandoff api={api} eventId="ev1" job={job} onRelease={(w) => released.push(w)} />);
     await screen.findByRole("button", { name: "Edit prompt" });
-    await u.click(screen.getByRole("button", { name: "Steer with the spider" }));
+    await u.click(screen.getByRole("button", { name: "Tone spider" }));
     screen.getByRole("slider", { name: "Kubernetes" }).focus();
     await u.keyboard("{End}");
     expect(screen.getByTestId("instruction-block")).toHaveTextContent("strongly emphasise: Kubernetes");
