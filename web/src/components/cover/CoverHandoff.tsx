@@ -74,7 +74,7 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
   return (
     <section aria-label="Own model" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Help label="About the copy">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only. Paste the letter your model writes below to check its claims.</Help>
+        <Help label="the copy">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only. Paste the letter your model writes below to check its claims.</Help>
         {MODELS.map((m) => (
           <button key={m.name} type="button" className="btn t-tab" onClick={() => void handOff(m.url, m.name)}>Copy for {m.name}</button>
         ))}
