@@ -64,6 +64,7 @@ type SourceState struct {
 	// ReleaseHold, set by hand on a held source, lets its next poll
 	// through the breaker once (a genuine mass close); the tick clears it.
 	ReleaseHold bool `firestore:"release_hold,omitempty"`
+	Health
 }
 
 // Breaker limits (pipeline.HeldError). A poll may close up to 3x the
@@ -164,7 +165,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	var list []due
 	for _, s := range all {
 		st := states[s.ID]
-		if start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) {
+		if start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) && !st.Health.Shut(start) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
@@ -224,13 +225,18 @@ type pollOut struct {
 
 // poll fetches one source and hands it to the pipeline, behind the close
 // breaker, and returns the state to store. It does not store it.
-func (t *Ticker) poll(ctx context.Context, d due, fast bool) (SourceState, pollOut) {
-	var out pollOut
+func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, out pollOut) {
 	polled := t.Now()
-	st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
+	st = SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
 		NextDueAt:   polled.Add(interval(d.src.Kind, fast)),
-		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold}
+		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold, Health: d.state.Health}
 	fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
+	latency := t.Now().Sub(polled)
+	defer func() {
+		// A held poll is the close breaker doing its job, not a failing source.
+		ok := out.err == nil || st.Outcome == "held"
+		st.Health.Record(ok, latency, out.roles, out.notModified, st.Opened, st.Closed, interval(d.src.Kind, fast), t.Now())
+	}()
 	switch {
 	case errors.Is(err, fetch.ErrNotModified):
 		out.notModified = true
