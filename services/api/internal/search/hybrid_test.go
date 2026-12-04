@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
@@ -144,4 +145,41 @@ func ids2(rs []Result) string {
 		s += r.EventID + " "
 	}
 	return s
+}
+
+// Related keeps titles holding the query's head (its role word most titles
+// use) and leaves out ones sharing only a modifier or a level word.
+func TestLexiconRelatedNeedsTheHead(t *testing.T) {
+	jobs := []Job{
+		{EventID: "eng", Title: "AI Engineer"},
+		{EventID: "swe", Title: "Graduate Software Engineer"},
+		{EventID: "expert", Title: "Tax AI Expert"},
+		{EventID: "assoc", Title: "Associate"},
+		{EventID: "intern", Title: "Marketing Intern"},
+	}
+	q := testutil.RandUnit(1)
+	for i := range jobs {
+		jobs[i].Vector = testutil.RandUnit(uint64(10 + i))
+	}
+	// The vector's nearest relatedTop are other jobs, so only titles decide.
+	for i := 0; i < relatedTop; i++ {
+		jobs = append(jobs, Job{EventID: fmt.Sprintf("near%d", i), Title: "Engineer", Vector: testutil.Toward(q, 0.9, uint64(100+i))})
+	}
+	lx := NewLexicon(jobs)
+	rel := lx.Related(lx.Read("ai engineer intern"), q)
+	var got []string
+	for _, j := range jobs[:5] {
+		if _, ok := rel[j.EventID]; ok {
+			got = append(got, j.EventID)
+		}
+	}
+	if join(got) != "eng swe" {
+		t.Fatalf("related %v, want eng swe", got)
+	}
+	if p := lx.Read("ai engineer intern"); p.RoleType != "internship" {
+		t.Fatalf("level read as %q", p.RoleType)
+	}
+	if lx.Related(lx.Read("graduate"), nil) != nil {
+		t.Fatal("a level word alone gated the query")
+	}
 }
