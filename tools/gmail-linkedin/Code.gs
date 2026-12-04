@@ -19,21 +19,9 @@
  *    wavelength/mail-counted so it is counted once. "live" sends for real
  *    and labels wavelength/mail. "off" skips recruiting mail.
  *
- * 3. Calendar: in the one account Job Radar marks as the calendar writer,
- *    assessment deadlines and interviews go into a calendar named
- *    "Wavelength" (made on first use), with popup reminders 1 day and 2 hours
- *    before. Each event carries its Wavelength key as a tag, so a retry
- *    updates it instead of adding another. Other accounts write nothing.
- *    Once you connect a Google account for the calendar in Wavelength
- *    (Profile > Connections > Google accounts), Wavelength writes the
- *    calendar itself and no script writes it: GET /mail/calendar answers
- *    writer false. Keep the calendar scope only while you rely on this
- *    script's writer.
- *
  * Scopes (pinned in appsscript.json): gmail.modify (read, add labels),
  * script.external_request (the POSTs), script.scriptapp (setup makes the
- * trigger), calendar (the Wavelength calendar), openid and userinfo.email
- * (the ID token and the address in it).
+ * trigger), openid and userinfo.email (the ID token and the address in it).
  *
  * Setup: open setup, press Run, then Allow. That is all.
  *
@@ -237,11 +225,10 @@ function pairCode_() {
   return String(parseInt(hex, 16) % 1000000 + 1000000).slice(1);
 }
 
-/** The trigger's entry point: alerts, recruiting mail, then calendar events. */
+/** The trigger's entry point: alerts, then recruiting mail. */
 function run() {
   var cfg = config_();
   var out = { alerts: sendAlerts_(cfg), mail: sendMail_(cfg) };
-  out.calendar = cfg.mailMode === 'off' ? { skipped: true } : syncCalendar_(cfg);
   return out;
 }
 
@@ -536,83 +523,4 @@ function partOf_(part, mime) {
     if (h) return h;
   }
   return '';
-}
-
-// ---- Calendar (JR-70) ----
-
-var CALENDAR_NAME = 'Wavelength';
-var EVENT_TAG = 'wavelength_key';
-var REMINDERS_MIN = [24 * 60, 120];
-
-function syncCalendar_(cfg) {
-  checkConfig_(cfg);
-  var summary = { writer: false, written: 0, deleted: 0, failed: 0 };
-  var res = UrlFetchApp.fetch(cfg.api + '/mail/calendar', {
-    method: 'get', headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
-  });
-  if (res.getResponseCode() !== 200) {
-    Logger.log('calendar: HTTP %s', res.getResponseCode());
-    summary.failed++;
-    return summary;
-  }
-  var view = JSON.parse(res.getContentText());
-  summary.writer = !!view.writer;
-  if (!view.writer || !(view.events || []).length) return summary;
-  var cal = calendar_();
-  view.events.forEach(function (e) {
-    try {
-      var ev = findEvent_(cal, e);
-      if (e.action === 'delete') {
-        if (ev) ev.deleteEvent();
-        ackCalendar_(cfg, { key: e.key, calendar_event_id: e.calendar_event_id || '', version: '', deleted: true });
-        summary.deleted++;
-        return;
-      }
-      var start = new Date(e.start), end = new Date(e.end);
-      if (ev) {
-        ev.setTitle(e.title);
-        ev.setTime(start, end);
-        ev.setDescription(e.description);
-      } else {
-        ev = cal.createEvent(e.title, start, end, { description: e.description });
-        ev.setTag(EVENT_TAG, e.key);
-      }
-      ev.removeAllReminders();
-      REMINDERS_MIN.forEach(function (m) { ev.addPopupReminder(m); });
-      ackCalendar_(cfg, { key: e.key, calendar_event_id: ev.getId(), version: e.version, deleted: false });
-      summary.written++;
-    } catch (err) {
-      // The key and error name only: titles can name the company.
-      Logger.log('calendar %s failed: %s', e.key, err && err.name);
-      summary.failed++;
-    }
-  });
-  Logger.log('wavelength calendar: %s', JSON.stringify(summary));
-  return summary;
-}
-
-/** The Wavelength calendar in this account, made on first use. */
-function calendar_() {
-  var cals = CalendarApp.getCalendarsByName(CALENDAR_NAME);
-  return cals.length ? cals[0] : CalendarApp.createCalendar(CALENDAR_NAME);
-}
-
-/** The event by the id Wavelength stored, else by its tag near its time. */
-function findEvent_(cal, e) {
-  if (e.calendar_event_id) {
-    var byId = cal.getEventById(e.calendar_event_id);
-    if (byId) return byId;
-  }
-  var from = new Date(new Date(e.start || Date.now()).getTime() - 60 * 24 * 3600 * 1000);
-  var to = new Date(new Date(e.end || Date.now()).getTime() + 60 * 24 * 3600 * 1000);
-  var found = cal.getEvents(from, to).filter(function (x) { return x.getTag(EVENT_TAG) === e.key; });
-  return found.length ? found[0] : null;
-}
-
-function ackCalendar_(cfg, body) {
-  var res = UrlFetchApp.fetch(cfg.api + '/mail/calendar/ack', {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
-    headers: headers_(cfg), muteHttpExceptions: true, followRedirects: false,
-  });
-  if (res.getResponseCode() !== 204) throw { name: 'ack HTTP ' + res.getResponseCode() };
 }

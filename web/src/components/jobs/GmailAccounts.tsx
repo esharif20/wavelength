@@ -25,7 +25,7 @@ const ago = (iso: string | null) => {
 
 /**
  * JR-70 "Gmail accounts": up to three, each its own script and token. The token shows once, right after it is made or rotated
- * (the api keeps only a hash). One account can write the calendar. Each shows when it last sent mail and what its dry run counted.
+ * (the api keeps only a hash). Each shows when it last sent mail and what its dry run counted.
  */
 export function GmailAccounts() {
   const { api } = useJobs();
@@ -59,14 +59,13 @@ export function GmailAccounts() {
     <div className="flex flex-col gap-3 border-t pt-3" style={{ borderColor: "var(--line-soft)" }} role="group" aria-labelledby="gm-title">
       <span id="gm-title" className="t-label">Gmail accounts</span>
       <p className="t-meta m-0">Each account runs its own small script that reads recruiting mail (applications, assessments, interviews, offers) and sends only what it finds. Up to {list?.max ?? 3}.</p>
-      <p className="t-meta m-0">One account writes your assessments and interviews to its calendar. Switching the writer does not copy old events, and sharing that calendar with another account is done by hand (see the script's README).</p>
       {list && list.accounts.length === 0 && <p className="t-meta m-0">No accounts yet.</p>}
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Your Gmail accounts">
         {(list?.accounts ?? []).map((a) => (
           <li key={a.id} className="flex flex-col gap-1">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="t-body font-semibold">{a.label}{a.address && a.address !== a.label && <span className="t-meta font-normal"> · {a.address}</span>}</span>
-              <span className="t-meta" role="status">last mail: {ago(a.last_received_at)}{a.calendar ? (a.last_written_at ? `; calendar last written ${ago(a.last_written_at)}` : "; no calendar events written yet") : ""}</span>
+              <span className="t-meta" role="status">last mail: {ago(a.last_received_at)}</span>
             </div>
             {a.address && a.pairing && <PairBox account={a} busy={busy} error={msg && !msg.ok && pairing === a.id ? msg.text : null} onPair={(code) => void run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); }, a.id)} />}
             {a.address && a.paired_at && !a.pairing && a.repair_until && new Date(a.repair_until) > new Date() && <p className="t-meta m-0" role="status">Waiting for a new script until {new Date(a.repair_until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: open the new copy, Run <code>setup</code>, then enter the code it logs here. The connected copy keeps working until you do.</p>}
@@ -75,7 +74,6 @@ export function GmailAccounts() {
               <p className="t-meta m-0" data-testid={`dry-${a.id}`}>Dry run: {a.dry_run.received} found, {a.dry_run.by_rules} read by rules, {a.dry_run.needs_model} need the model{Object.keys(a.dry_run.by_label).length ? ` (${Object.entries(a.dry_run.by_label).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}. Nothing is kept from a dry run.</p>
             ) : <p className="t-meta m-0">No dry run counted yet.</p>}
             <div className="flex flex-wrap items-center gap-2">
-              <label className="t-meta flex items-center gap-2"><input type="checkbox" checked={a.calendar} disabled={busy} onChange={(e) => void run(async () => { await api.editEmailAccount(a.id, { calendar: e.target.checked }); })} />Writes the calendar</label>
               {!a.address && <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(async () => { const r = await api.rotateEmailAccountToken(a.id); setToken({ id: a.id, label: a.label, token: r.token }); })}>New token</button>}
               {a.address && a.paired_at && !a.pairing && !(a.repair_until && new Date(a.repair_until) > new Date()) && <button type="button" className="btn ghost t-tab" disabled={busy} aria-label={`Re-pair ${a.label}`} title="Move this account to another copy of the script" onClick={() => void run(async () => { await api.repairEmailAccount(a.id); })}>Re-pair</button>}
               {a.dry_run && <button type="button" className="btn ghost t-tab" disabled={busy} onClick={() => void run(() => api.resetDryRun(a.id))}>Reset count</button>}

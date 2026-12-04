@@ -170,42 +170,6 @@ test("setup stores the pasted token, sets dry mode, makes one trigger and runs",
   assert.ok(!calls.logs.join("\n").includes(TOKEN));
 });
 
-const upsert = (over = {}) => ({ key: "alice__ev-globex:assessment", application_id: "alice__ev-globex", kind: "assessment", action: "upsert",
-  title: "Assessment due: Globex (HackerRank)", start: "2026-12-10T23:29:00Z", end: "2026-12-10T23:59:00Z", description: "d", version: "v1", ...over });
-
-test("the writer account makes one Wavelength calendar, tags events, sets reminders and acks; retries update", () => {
-  const events = [];
-  const { ctx, calls } = load({ props, calendar: { writer: true, events: [upsert()] }, events });
-  const s = ctx.run().calendar;
-  assert.equal(s.written, 1);
-  assert.deepEqual(calls.calendars, ["Wavelength"]);
-  assert.equal(events.length, 1);
-  assert.equal(events[0].getTag("wavelength_key"), "alice__ev-globex:assessment");
-  assert.deepEqual(events[0].reminders, [1440, 120]);
-  assert.deepEqual(calls.acks, [{ key: "alice__ev-globex:assessment", calendar_event_id: "cal1", version: "v1", deleted: false }]);
-  // The ack was lost: the next run finds the event by its tag and updates it.
-  const again = load({ props, calendar: { writer: true, events: [upsert({ version: "v2", title: "New title" })] }, events });
-  again.calls.calendars.push("Wavelength");
-  again.ctx.run();
-  assert.equal(events.length, 1);
-  assert.equal(events[0].title, "New title");
-  assert.equal(again.calls.calendars.length, 1, "no second calendar");
-  // Delete by stored id.
-  const del = load({ props, calendar: { writer: true, events: [{ key: "alice__ev-globex:assessment", action: "delete", calendar_event_id: "cal1" }] }, events });
-  del.calls.calendars.push("Wavelength");
-  assert.equal(del.ctx.run().calendar.deleted, 1);
-  assert.equal(events.length, 0);
-  assert.equal(del.calls.acks[0].deleted, true);
-});
-
-test("a non-writer account writes nothing to any calendar", () => {
-  const events = [];
-  const { ctx, calls } = load({ props, calendar: { writer: false, events: [] }, events });
-  assert.equal(ctx.run().calendar.writer, false);
-  assert.equal(calls.calendars.length, 0);
-  assert.equal(events.length, 0);
-});
-
 test("pre-filter matches whole words and the address only, like the api", () => {
   const { ctx } = load({ props });
   for (const [from, subject, want] of [
@@ -246,10 +210,11 @@ const ID = "eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6Im93bmVyQGdtYWlsLmNvbSIsImF1ZCI6ImN
 const keyless = { WAVELENGTH_API: "https://api.example.invalid", MAIL_MODE: "live" };
 
 test("keyless: every call sends the Google ID token as Bearer and no token header", () => {
-  const { ctx, calls } = load({ props: keyless, mail: { a: mail.a }, idToken: ID, calendar: { writer: true, events: [upsert()] }, events: [] });
+  const { ctx, calls } = load({ props: keyless, mail: { a: mail.a }, idToken: ID, events: [] });
   ctx.run();
   const urls = calls.all.map((c) => c.url.replace("https://api.example.invalid", ""));
-  for (const want of ["/mail/events", "/mail/retry", "/mail/calendar", "/mail/calendar/ack"]) assert.ok(urls.includes(want), want);
+  for (const want of ["/mail/events", "/mail/retry"]) assert.ok(urls.includes(want), want);
+  assert.ok(!urls.some((u) => u.includes("/mail/calendar")), "the script no longer touches the calendar");
   for (const c of calls.all) {
     assert.equal(c.headers.Authorization, "Bearer " + ID, c.url);
     assert.equal(c.headers["X-Wavelength-Token"], undefined, c.url);

@@ -1838,14 +1838,10 @@ describe("Gmail accounts (JR-70)", () => {
     expect(within(box).queryByRole("button", { name: "Re-pair Personal Gmail" })).toBeNull();
   });
 
-  it("only one account writes the calendar; removing one calls DELETE", async () => {
+  it("shows no calendar writer control; removing one calls DELETE", async () => {
     const { u, box } = await open();
     await within(box).findByText("University");
-    const boxes = within(box).getAllByRole("checkbox", { name: "Writes the calendar" });
-    expect(boxes[0]).toBeChecked();
-    await u.click(boxes[1]);
-    await waitFor(() => expect(sent("PATCH", "/email-ingest/accounts/acc-uni")[0]?.body).toEqual({ calendar: true }));
-    await waitFor(() => expect(within(box).getAllByRole("checkbox", { name: "Writes the calendar" }).map((c) => (c as HTMLInputElement).checked)).toEqual([false, true]));
+    expect(within(box).queryByRole("checkbox", { name: "Writes the calendar" })).toBeNull();
     await u.click(within(box).getByRole("button", { name: "Remove University" }));
     await waitFor(() => expect(sent("DELETE", "/email-ingest/accounts/acc-uni")).toHaveLength(1));
   });
