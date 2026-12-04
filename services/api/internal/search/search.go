@@ -313,8 +313,11 @@ type Query struct {
 	RoleTypes *[]string `json:"role_types"`
 	// Sort is "" (best match first) or "pay": jobs stating pay first,
 	// highest yearly amount first; the rest keep their match order after
-	// them, labelled "pay not stated". Pay is never estimated.
-	Sort string `json:"sort,omitempty"`
+	// them, labelled "pay not stated". Estimates are not sorted on unless
+	// IncludeEstimates is set; then an estimate sorts by its upper bound
+	// beside stated pay and keeps its "estimated" label.
+	Sort             string `json:"sort,omitempty"`
+	IncludeEstimates bool   `json:"include_estimates,omitempty"`
 	// Drop and Confirm are chip kinds (Chip.Kind) the owner removed or
 	// confirmed on the page: a dropped reading is ignored, a confirmed
 	// guess filters hard.
@@ -508,6 +511,9 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	if err != nil {
 		return Response{}, err
 	}
+	// Recent returns a copy, so estimates are set on this search's jobs
+	// only (estimates.go).
+	withEstimates(jobs, s.Archive.estimatesFor(ctx))
 	clock.mark("archive")
 	// The query is read against the archive first (hybrid.go): misspellings
 	// fixed and places out before it is embedded.
@@ -672,8 +678,8 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	byPlace(res.Results)
 	byPlace(res.Older)
 	if q.Sort == SortPay {
-		byPay(res.Results)
-		byPay(res.Older)
+		byPay(res.Results, q.IncludeEstimates)
+		byPay(res.Older, q.IncludeEstimates)
 	}
 	clock.mark("sort")
 	return res, nil
@@ -733,8 +739,12 @@ const SortPay = "pay"
 var perYear = map[string]float64{"": 1, "year": 1, "month": 12, "week": 52, "day": 230, "hour": 1950}
 
 // yearly is a stated pay's top yearly amount (max, else min), or -1.
-func yearly(p *Pay) float64 {
-	if p == nil || p.Layer == "estimated" { // sorts on stated pay only
+func yearly(p *Pay) float64 { return yearlyOf(p, false) }
+
+// yearlyOf is p's yearly figure for sorting; an estimate counts only with
+// est.
+func yearlyOf(p *Pay, est bool) float64 {
+	if p == nil || (p.Layer == "estimated" && !est) {
 		return -1
 	}
 	x := p.Max
@@ -748,8 +758,8 @@ func yearly(p *Pay) float64 {
 	return *x * k
 }
 
-func byPay(rs []Result) {
-	sort.SliceStable(rs, func(i, k int) bool { return yearly(rs[i].Pay) > yearly(rs[k].Pay) })
+func byPay(rs []Result, est bool) {
+	sort.SliceStable(rs, func(i, k int) bool { return yearlyOf(rs[i].Pay, est) > yearlyOf(rs[k].Pay, est) })
 }
 
 // Rank judges every job and orders them by score, highest first; closed
