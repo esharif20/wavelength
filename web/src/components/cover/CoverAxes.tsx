@@ -12,7 +12,9 @@ const STYLE: { key: keyof Dials; label: string; hint: string }[] = [
   { key: "length", label: "Length", hint: "shorter to longer" },
 ];
 
-export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, busy, base, onLean, onHover, onBase, onSwap }: {
+export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, busy, base, onLean, onHover, onBase, onSwap, onEmphasise }: {
+  /** F emphasis: the requirement as a theme (from the ad: an angle the letter shows understanding of, never a claim). */
+  onEmphasise?: (label: string) => void;
   data: Axes | null;
   /** The axes could not be read (the embedder or the api failed): said, with Retry, and Style open instead. */
   failed?: boolean;
@@ -72,6 +74,7 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
               {onSwap && a.evidence.length > 1 && (
                 <button type="button" className="btn ghost t-tab" disabled={off} aria-expanded={swapFor === a.id} onClick={() => setSwapFor((v) => (v === a.id ? null : a.id))}>Swap evidence</button>
               )}
+              {onEmphasise && <button type="button" className="btn ghost t-tab" disabled={off} onClick={() => onEmphasise(a.label)}>Emphasise</button>}
             </div>
             {swapFor === a.id && onSwap && (
               <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Evidence for ${a.label}`}>

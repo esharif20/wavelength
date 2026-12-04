@@ -53,6 +53,20 @@ type CoverEdit struct {
 	Prefer []string
 	// Plan (cover v4 D1): the outline the owner settled on, one entry per body paragraph; a first draft follows it.
 	Plan []PlanPara
+	// Themes (cover v4 F emphasis): spans the owner highlighted, as the letter should allude to them. Gist makes one
+	// from Para; meter measures the letter (Prefix) against them. Neither is stored.
+	Themes []Theme
+}
+
+// Theme is one emphasis: the span, its gist, where it came from (cv, letter, ad, research: the licence), its weight
+// (touch, thread, motif) and the meter's anchors.
+type Theme struct {
+	Span   string   `json:"span"`
+	Gist   string   `json:"gist,omitempty"`
+	Source string   `json:"source"`
+	Weight string   `json:"weight,omitempty"`
+	Low    *float64 `json:"low,omitempty"`
+	High   *float64 `json:"high,omitempty"`
 }
 
 // PlanPara is one paragraph of the outline: the requirement it answers, the CV bullet id it uses and the company fact
@@ -72,6 +86,14 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > maxCoverPrefix || !(ed.Pull >= -1 && ed.Pull <= 1) || ed.Pull == 0 {
 			return errf("invalid", "lean needs the paragraph and a pull between -1 and 1")
 		}
+	case "gist":
+		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > 300 {
+			return errf("invalid", "gist needs the highlighted span (at most 300 bytes)")
+		}
+	case "meter":
+		if strings.TrimSpace(prefix) == "" || len(ed.Themes) == 0 {
+			return errf("invalid", "meter needs the letter and its themes")
+		}
 	case "alts":
 		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > maxCoverPrefix {
 			return errf("invalid", "alts needs the paragraph")
@@ -85,7 +107,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts, gist, meter or restore")
 	}
 	if len(ed.Prefer) > 5 {
 		return errf("invalid", "prefer names at most 5 bullets")
@@ -93,6 +115,16 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	for _, p := range ed.Prefer {
 		if p == "" || len(p) > 64 {
 			return errf("invalid", "each prefer entry is a bullet id of 1 to 64 bytes")
+		}
+	}
+	if len(ed.Themes) > 6 {
+		return errf("invalid", "at most 6 themes")
+	}
+	for _, t := range ed.Themes {
+		if strings.TrimSpace(t.Span) == "" || len(t.Span) > 300 || len(t.Gist) > 200 ||
+			!(t.Source == "cv" || t.Source == "letter" || t.Source == "ad" || t.Source == "research") ||
+			!(t.Weight == "" || t.Weight == "touch" || t.Weight == "thread" || t.Weight == "motif") {
+			return errf("invalid", "a theme is a span of at most 300 bytes, a gist of at most 200, a source and a weight")
 		}
 	}
 	if len(ed.Plan) > 4 {
@@ -120,7 +152,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan)})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes)})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -190,7 +222,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 				sawDone = true
 			}
 			// A lean is one paragraph the owner may never keep: the web stores the letter with restore if they do.
-			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" && ed.Mode != "alts" {
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" && ed.Mode != "alts" && ed.Mode != "gist" && ed.Mode != "meter" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}
@@ -260,6 +292,17 @@ func planOf(ps []PlanPara) []tailor.PlanPara {
 	out := make([]tailor.PlanPara, len(ps))
 	for i, p := range ps {
 		out[i] = tailor.PlanPara{Requirement: p.Requirement, Bullet: p.Bullet, Fact: p.Fact}
+	}
+	return out
+}
+
+func themesOf(ts []Theme) []tailor.Theme {
+	if len(ts) == 0 {
+		return nil
+	}
+	out := make([]tailor.Theme, len(ts))
+	for i, t := range ts {
+		out[i] = tailor.Theme(t)
 	}
 	return out
 }

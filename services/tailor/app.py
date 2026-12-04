@@ -230,6 +230,8 @@ class CoverIn(BaseModel):
     prefer: list[str] = []
     # D1: the outline the owner settled on: one entry per paragraph (requirement, bullet id, fact index or -1).
     plan: list[dict] = []
+    # F emphasis: the owner's themes ({span, gist, source, weight, low, high}), at most 6; gist/meter modes.
+    themes: list[dict] = []
 
 
 @app.post("/cover/stream")
@@ -241,13 +243,16 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
             or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))
             or (body.mode == "alts" and not body.para.strip())
-            or len(body.prefer) > 5 or any(not 0 < len(p) <= 64 for p in body.prefer) or len(body.plan) > 4):
+            or len(body.prefer) > 5 or any(not 0 < len(p) <= 64 for p in body.prefer) or len(body.plan) > 4
+            or len(body.themes) > 6 or any(len(str(t.get("span") or "")) > 300 or len(str(t.get("gist") or "")) > 200
+                                           or t.get("source") not in cover.THEME_SOURCES for t in body.themes)
+            or (body.mode == "gist" and not (body.para.strip() and len(body.para) <= 300))):
         return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite, lean, aim or alts "
                      "(restore needs the text; pull is -1 to 1; aim needs the span and the evidence)")
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
                           fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence,
-                          prefer=body.prefer, plan=body.plan)
+                          prefer=body.prefer, plan=body.plan, themes=body.themes)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)

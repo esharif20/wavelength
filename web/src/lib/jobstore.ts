@@ -805,6 +805,22 @@ export function createSampleStore(): JobsApi {
         yield { type: "done" as const, cap: coverCap() };
         return;
       }
+      if (edit.mode === "gist") {
+        // F emphasis in the sample: the span's longest words stand in for the gist (no model).
+        await new Promise((r) => setTimeout(r, 200));
+        const words = (edit.para ?? "").toLowerCase().match(/[a-z]{5,}/g) ?? [];
+        yield { type: "done" as const, gist: words.length ? `the value of ${[...new Set(words)].slice(0, 3).join(", ")}` : "this idea", low: 0.05, high: 0.6 };
+        return;
+      }
+      if (edit.mode === "meter") {
+        // Word overlap per paragraph, scaled like the tailor's meter.
+        const bag = (t: string) => new Set(t.toLowerCase().match(/[a-z]{4,}/g) ?? []);
+        const paras = edit.from.split(/\n\s*\n/).filter((p) => p.trim());
+        const meters = (edit.themes ?? []).map((t) => { const b = bag(`${t.span} ${t.gist}`); return paras.map((p) => {
+          const w = bag(p); const hit = [...b].filter((x) => w.has(x)).length; return Math.min(1, b.size ? (hit / b.size) * 1.6 : 0); }); });
+        yield { type: "done" as const, meters };
+        return;
+      }
       if (edit.mode === "alts") {
         // The bar #5 in the sample: the paragraph's sentences in other orders (no model).
         await new Promise((r) => setTimeout(r, 250));

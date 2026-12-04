@@ -374,6 +374,8 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			Prefer []string `json:"prefer"`
 			// Cover v4 D1: the outline the owner settled on.
 			Plan []core.PlanPara `json:"plan"`
+			// Cover v4 F emphasis: the owner's themes.
+			Themes []core.Theme `json:"themes"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
@@ -389,7 +391,7 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 		}
 		from = in.From
 		edit.Mode, edit.After, edit.Fresh = in.Mode, in.After, in.Fresh
-		edit.Para, edit.Axis, edit.Pull, edit.Evidence, edit.Prefer, edit.Plan = in.Para, -1, in.Pull, in.Evidence, in.Prefer, in.Plan
+		edit.Para, edit.Axis, edit.Pull, edit.Evidence, edit.Prefer, edit.Plan, edit.Themes = in.Para, -1, in.Pull, in.Evidence, in.Prefer, in.Plan, in.Themes
 		if in.Axis != nil {
 			edit.Axis = *in.Axis
 		}

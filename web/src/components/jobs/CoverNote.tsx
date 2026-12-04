@@ -9,6 +9,7 @@ import { SampleNote } from "../shell/Panel";
 import { useJobs } from "./JobRadar";
 import { CoverHandoff } from "../cover/CoverHandoff";
 import { forgetCoverPreview } from "../cover/CoverPreview";
+import { forgetCoverCard } from "./CoverCard";
 import type { CoverLetterFrame, JobEvent } from "../../lib/jobtypes";
 
 /**
@@ -32,7 +33,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
   // Cover budget: the tailor builds its clients while the owner reads, not on the first rewrite.
   useEffect(() => { void api.coverWarm(); }, [api]);
   // Leaving the writer: the Jobs preview of this letter reads it again (it may have been written or rewritten here).
-  useEffect(() => () => forgetCoverPreview(eventId), [eventId]);
+  useEffect(() => () => { forgetCoverPreview(eventId); forgetCoverCard(eventId); }, [eventId]);
   useEffect(() => {
     let live = true;
     let hadSaved = false;
@@ -95,6 +96,18 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
               if (e.type === "done") return { ...(e.text ? { text: e.text } : {}), ...(e.refused ? { refused: e.refused } : {}) };
             }
             return { refused: "no answer" };
+          }}
+          gist={async (span, letterText) => {
+            for await (const e of api.coverEdit(eventId, dials, { mode: "gist", from: letterText, para: span }, new AbortController().signal)) {
+              if (e.type === "done") return e.gist ? { gist: e.gist, ...(e.low !== undefined && e.high !== undefined ? { low: e.low, high: e.high } : {}) } : { refused: e.refused ?? "no answer" };
+            }
+            return { refused: "no answer" };
+          }}
+          meter={async (letterText, themes) => {
+            for await (const e of api.coverEdit(eventId, dials, { mode: "meter", from: letterText, themes }, new AbortController().signal)) {
+              if (e.type === "done") return e.meters ?? [];
+            }
+            return [];
           }}
           alts={async (d, before, para, after, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "alts", from: before, after, para }, signal)) {

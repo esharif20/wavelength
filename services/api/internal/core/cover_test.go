@@ -356,8 +356,23 @@ func TestStreamCoverAimForwardsAndIsNeverStored(t *testing.T) {
 	if got := e.Cover.Calls[len(e.Cover.Calls)-1].Plan; len(got) != 1 || got[0].Bullet != "b3" || got[0].Fact != -1 {
 		t.Fatalf("plan %v", got)
 	}
+	// F emphasis: gist and meter go to tailor with the themes and are never stored.
+	low, high := 0.1, 0.5
+	th := []core.Theme{{Span: "moved billing to queues", Gist: "reliable payments", Source: "cv", Weight: "thread", Low: &low, High: &high}}
+	for _, ed := range []core.CoverEdit{{Mode: "gist", Para: "moved billing to queues"}, {Mode: "meter", Prefix: "A letter.", Themes: th}} {
+		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, ed, func(string, []byte) error { return nil }); err != nil {
+			t.Fatal(ed.Mode, err)
+		}
+	}
+	if got := e.Cover.Calls[len(e.Cover.Calls)-1]; got.Mode != "meter" || len(got.Themes) != 1 || *got.Themes[0].High != 0.5 {
+		t.Fatalf("meter %+v", got)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil && tl.Cover.Text == "A letter." {
+		t.Fatalf("a meter was stored")
+	}
 	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}, {Mode: "alts"},
-		{Prefer: []string{"a", "b", "c", "d", "e", "f"}}, {Prefer: []string{""}}, {Plan: []core.PlanPara{{Bullet: ""}}}} {
+		{Prefer: []string{"a", "b", "c", "d", "e", "f"}}, {Prefer: []string{""}}, {Plan: []core.PlanPara{{Bullet: ""}}}, {Mode: "gist"}, {Mode: "meter", Prefix: "A."},
+		{Themes: []core.Theme{{Span: "x", Source: "web"}}}} {
 		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
 			t.Fatalf("%+v: %v", bad, err)
 		}

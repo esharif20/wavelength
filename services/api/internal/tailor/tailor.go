@@ -78,6 +78,8 @@ type CoverRequest struct {
 	Prefer []string `json:"prefer,omitempty"`
 	// Plan (cover v4 D1): the owner's outline, one entry per body paragraph.
 	Plan []PlanPara `json:"plan,omitempty"`
+	// Themes (cover v4 F emphasis): the owner's highlighted spans.
+	Themes []Theme `json:"themes,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
@@ -390,4 +392,14 @@ type PlanPara struct {
 	Requirement string `json:"requirement"`
 	Bullet      string `json:"bullet"`
 	Fact        int    `json:"fact"`
+}
+
+// Theme is one emphasis of a cover letter (cover v4 F).
+type Theme struct {
+	Span   string   `json:"span"`
+	Gist   string   `json:"gist,omitempty"`
+	Source string   `json:"source"`
+	Weight string   `json:"weight,omitempty"`
+	Low    *float64 `json:"low,omitempty"`
+	High   *float64 `json:"high,omitempty"`
 }

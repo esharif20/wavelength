@@ -9,6 +9,8 @@ import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHand
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
+import { addWithin, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
+import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
 import type { Span } from "../../lib/spaceship/segments";
@@ -57,7 +59,7 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
@@ -75,6 +77,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   aim?: (dials: Dials, before: string, span: string, after: string, evidence: string, signal: AbortSignal) => Promise<{ text?: string; refused?: string; checks?: { supported: boolean; unsupported: string[] }[] }>;
   /** The bar #5: up to three versions of one paragraph (one call, only when the owner asks). */
   alts?: (dials: Dials, before: string, para: string, after: string, signal: AbortSignal) => Promise<{ alts: string[]; refused?: string }>;
+  /** F emphasis: a highlighted span's gist and meter anchors (one short call), and the meters of a letter (embedder). */
+  gist?: (span: string, letter: string) => Promise<{ gist: string; low?: number; high?: number } | { refused: string }>;
+  meter?: (letter: string, themes: ThemeWire[]) => Promise<number[][]>;
   /** Style: the tone and length dials changed (the base the writer writes from). */
   onBase?: (d: Dials) => void;
   /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
@@ -118,6 +123,38 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // The bar #2, Aim: the words selected inside the picked sentence (the span), the swap in flight, and the last one
   // (its before and after, shown in place in the panel, with Undo).
   const [selText, setSelText] = useState("");
+  // F emphasis: the owner's highlighted spans for this letter (kept on the device, by filename), and their meters.
+  const [emph, setEmph] = useState<Emphasis[]>(() => loadEmphases(filename));
+  const [emphMeters, setEmphMeters] = useState<number[][] | null>(null);
+  const [emphBusy, setEmphBusy] = useState<string | null>(null);
+  const emphNow = useRef(emph);
+  emphNow.current = emph;
+  useEffect(() => { saveEmphases(filename, emph); setLiveEmphases(filename, emph, emphMeters); }, [emph, emphMeters, filename]);
+  useEffect(() => () => setLiveEmphases(filename, [], null), [filename]);
+  const askMeter = (list = emphNow.current) => {
+    const text = writer.current?.text() ?? "";
+    // Every emphasis, faded or on target too, so the meters line up with the list.
+    const wire = list.map((e) => ({ span: e.span, gist: e.gist, source: e.source, weight: weightOf(e), ...(e.low !== undefined && e.high !== undefined ? { low: e.low, high: e.high } : {}) }));
+    if (!meter || !text.trim() || !list.some((e) => e.low !== undefined)) return;
+    meter(text, wire).then(setEmphMeters, () => {});
+  };
+  /** Highlight to emphasise: the span (or the picked sentence), its source, one gist call; then it steers. */
+  const emphasise = async (span: string, source: EmphasisSource) => {
+    const s = span.trim().slice(0, 300);
+    if (!gist || !s || emphBusy) return;
+    setEmphBusy(s);
+    try {
+      const got = await gist(s, writer.current?.text() ?? "");
+      if ("refused" in got) { setError(got.refused === "cap" ? PAUSED : `No emphasis this time: ${got.refused}.`); cues.reject(xOfEl(root.current)); return; }
+      const e: Emphasis = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, span: s, gist: got.gist, source, strength: 2, pinned: false, revs: 0,
+        ...(got.low !== undefined && got.high !== undefined ? { low: got.low, high: got.high } : {}) };
+      const next = addWithin(emphNow.current, e);
+      setEmph(next);
+      cues.accept(xOfEl(root.current));
+      askMeter(next);
+    } catch { cues.reject(xOfEl(root.current)); }
+    finally { setEmphBusy(null); }
+  };
   const [aiming, setAiming] = useState<string | null>(null);
   const [aimed, setAimed] = useState<{ at: number; old: string; next: string; refused?: string; evidence?: string } | null>(null);
   const aimCtl = useRef<AbortController | null>(null);
@@ -355,6 +392,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const text = writer.current?.text() ?? "";
     if (!axes || !text.trim()) return;
     axesBusy.current = true;
+    askMeter();
     readAxes!(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); after?.(got); },
       () => { if (!axesNow.current) setAxesFailed(true); }).finally(() => { axesBusy.current = false; });
   };
@@ -629,7 +667,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 if (rest) { wrote.current = true; yield lead(rest); }
                 if (e.cap) { cap.current = e.cap; setLetters(e.cap); }
                 setLimited(null);
-                if (prefix) cues.rewriteLanded(xOfEl(root.current));
+                if (prefix) { cues.rewriteLanded(xOfEl(root.current)); setEmph((l) => decayed(l)); }
                 // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
                 if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
@@ -789,7 +827,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
       {axes && !empty && (
-        <CoverAxes onSwap={aim ? swapPara : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
+        <CoverAxes onSwap={aim ? swapPara : undefined} onEmphasise={gist ? (label) => void emphasise(label, "ad") : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
           onLean={(id, pull) => {
             const a = axesData?.axes.find((x) => x.id === id);
@@ -813,7 +851,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           onLock={() => picked !== null && toggleLock(picked)} onClose={() => { setPicked(null); setAimed(null); }}
           onAlts={alts ? () => picked !== null && void askAlts(picked) : undefined} alt={alt} onFlip={(d) => flipAlt((alt?.k ?? -1) + d)} onEndAlt={endAlt}
           span={selText.trim()} options={aim ? evidenceOptions(axesData, facts?.facts ?? []) : []} aiming={aiming} aimed={aimed}
-          onAim={(ev) => picked !== null && void runAim(picked, ev)} onUndoAim={undoAim} />
+          onAim={(ev) => picked !== null && void runAim(picked, ev)} onUndoAim={undoAim}
+          onEmphasise={gist ? () => picked !== null && void emphasise(selText.trim() || (sentences(text())[picked] ?? ""), "letter") : undefined} emphBusy={emphBusy !== null} />
       )}
       {ghost && (
         <GhostPanel ghost={ghost} onClose={() => setGhost(null)} onUndo={() => void undoLean()}
@@ -839,6 +878,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {(checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
         onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
       {facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
+      {emph.length > 0 && (
+        <EmphasisPanel list={emph} meters={emphMeters}
+          onStrength={(id, s) => { setEmph((l) => l.map((e) => (e.id === id ? { ...e, strength: s, revs: 0 } : e))); cues.variantFlip(s, xOfEl(root.current)); }}
+          onPin={(id) => { const on = !emph.find((e) => e.id === id)?.pinned; setEmph((l) => l.map((e) => (e.id === id ? { ...e, pinned: on, revs: 0 } : e))); (on ? cues.lock : cues.unlock)(xOfEl(root.current)); }}
+          onRemove={(id) => { const k = emph.findIndex((e) => e.id === id); setEmph((l) => l.filter((e) => e.id !== id)); setEmphMeters((m) => m && k >= 0 ? m.filter((_, j) => j !== k) : m); cues.reject(xOfEl(root.current)); }} />
+      )}
       </div>
     </section>
   );
@@ -1022,7 +1067,8 @@ export function evidenceOptions(data: CoverAxesData | null, facts: CompanyFact[]
 type Aimed = { at: number; old: string; next: string; refused?: string };
 
 /** The bar #1 and #2: the picked sentence, with Lock or Unlock, and the evidence its span could use instead. */
-function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, aiming, aimed, onAim, onUndoAim, onAlts, alt, onFlip, onEndAlt }: {
+function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, aiming, aimed, onAim, onUndoAim, onAlts, alt, onFlip, onEndAlt, onEmphasise, emphBusy }: {
+  onEmphasise?: () => void; emphBusy?: boolean;
   text: string | null; locked: boolean; lockCount: number; onLock(): void; onClose(): void;
   onAlts?: () => void; alt: { list: string[]; k: number; busy?: boolean; refused?: string } | null; onFlip(d: number): void; onEndAlt(use: boolean): void;
   span: string; options: { ref: string; label: string; kind: "CV" | "Fact" }[]; aiming: string | null; aimed: Aimed | null; onAim(ref: string): void; onUndoAim(): void;
@@ -1039,6 +1085,8 @@ function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, ai
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn t-tab" aria-pressed={locked} onClick={onLock}>{locked ? "Unlock" : "Lock"}</button>
             {onAlts && !alt && <button type="button" className="btn ghost t-tab" onClick={onAlts}>Other versions of this paragraph</button>}
+            {onEmphasise && <button type="button" className="btn ghost t-tab" disabled={emphBusy} aria-busy={emphBusy} onClick={onEmphasise}
+              title="Later rewrites allude to this idea, in new words">{span && text.includes(span) ? "Emphasise selection" : "Emphasise"}</button>}
           </div>
           {alt && (alt.busy ? <p className="t-meta m-0" role="status">Writing three versions…</p>
             : alt.refused ? <p className="t-meta m-0" role="status">{alt.refused}</p> : (

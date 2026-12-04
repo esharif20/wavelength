@@ -1,4 +1,12 @@
 import { planFor, preferred } from "./covermemory";
+import { themesFor, type ThemeWire } from "./coveremphasis";
+
+/** The paragraph a rewrite from `from` writes into: the next one after a blank line, else the one `from` ends in. */
+export function paraAt(from: string): number {
+  if (!from.trim()) return 0;
+  const n = from.replace(/\s+$/, "").split(/\n\s*\n/).length;
+  return /\n\s*\n\s*$/.test(from) ? n : n - 1;
+}
 // GET /cover/{event_id}/stream (JR-24, lane profile) as the CoverWriter's source (JR-25, lane ui2).
 // SSE frames: chunk {text, para} · draws {para, start, sentences[{text, bullet_id, bullet, score}]} ·
 // check {para, sentences[{text, supported, unsupported[]}]} · done · error.
@@ -104,6 +112,9 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         ...(typeof d.prewritten === "boolean" ? { prewritten: d.prewritten } : {}),
         ...(typeof d.reason === "string" ? { reason: d.reason.slice(0, 40) } : {}),
         ...(typeof d.refused === "string" ? { refused: d.refused.slice(0, 60) } : {}),
+        ...(typeof d.gist === "string" ? { gist: d.gist.slice(0, 200) } : {}),
+        ...(typeof d.low === "number" && typeof d.high === "number" ? { low: d.low, high: d.high } : {}),
+        ...(Array.isArray(d.meters) ? { meters: (d.meters as unknown[]).slice(0, 6).map((r) => (Array.isArray(r) ? r.map(Number).filter(Number.isFinite) : [])) } : {}),
         ...(Array.isArray(d.alts) ? { alts: (d.alts as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 2000).slice(0, 3) } : {}),
         ...(Array.isArray(d.checks) ? { checks: (d.checks as { supported?: unknown; unsupported?: unknown }[]).slice(0, 8).map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })) } : {}) };
       return;
@@ -127,14 +138,18 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}), ...(fresh ? { fresh: true } : {}),
       // The bar #7: a first draft hears which CV lines the owner chose in earlier letters.
       ...(!kept && preferred().length ? { prefer: preferred() } : {}),
-      ...(!kept && planFor(eventId) ? { plan: planFor(eventId) } : {}) });
+      ...(!kept && planFor(eventId) ? { plan: planFor(eventId) } : {}),
+      // F emphasis: the owner's themes, less the ones already on target in the paragraph this pass writes into.
+      ...(themesFor(eventId, kept ? paraAt(kept) : undefined).length ? { themes: themesFor(eventId, kept ? paraAt(kept) : undefined) } : {}) });
   yield* coverEvents(sseFrames(body, signal), kept);
 }
 
 /** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
  *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
 export interface CoverEdit {
-  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts"; from: string; after?: string;
+  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts" | "gist" | "meter"; from: string; after?: string;
+  /** meter (F emphasis): the themes to measure the letter (`from`) against. */
+  themes?: ThemeWire[];
   /** aim (cover v4, the bar #2): the span is `para`; the evidence to use instead ("bullet:<id>" or "fact:<n>"). */
   evidence?: string;
   /** lean (cover v3 C2+C3): the paragraph between `from` and `after`, the job axis and the pull (-1 to 1). */
@@ -152,7 +167,9 @@ export async function* coverEditSource(open: OpenStream, eventId: string, dials:
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), mode: edit.mode, from: edit.from, ...(edit.after ? { after: edit.after } : {}),
       ...(edit.mode === "lean" ? { para: edit.para ?? "", axis: edit.axis ?? -1, pull: edit.pull ?? 0 } : {}),
       ...(edit.mode === "aim" ? { para: edit.para ?? "", evidence: edit.evidence ?? "" } : {}),
-      ...(edit.mode === "alts" ? { para: edit.para ?? "" } : {}) });
+      ...(edit.mode === "alts" || edit.mode === "gist" ? { para: edit.para ?? "" } : {}),
+      ...(edit.mode === "meter" ? { themes: edit.themes ?? [] }
+        : edit.mode !== "gist" && edit.mode !== "restore" && themesFor(eventId, paraAt(edit.from)).length ? { themes: themesFor(eventId, paraAt(edit.from)) } : {}) });
   yield* coverEvents(sseFrames(body, signal), edit.mode === "prefetch" ? edit.from : "");
 }
 
