@@ -264,7 +264,9 @@ class Gate:
         if first:  # the real limits, once per process (no secrets in them)
             log.info("cerebras limits %s", json.dumps({k: v for k, v in sorted(limits.items()) if k.startswith("limit-")}))
 
-    def stream(self, prompt: str, system: str = "", max_output: int = 1024, uid: str = "", priority: str = "live"):
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024, uid: str = "", priority: str = "live",
+               cost: dict | None = None):
+        """`cost`, if given, gains each settled call's micro-USD under "micro_usd" (a fast draft reports its own)."""
         if self.model not in PRICES:
             raise Fallback("cap")  # unpriced: never run against the monthly cap blind
         share = PRIORITY.get(priority, PRIORITY["pre"])
@@ -306,6 +308,8 @@ class Gate:
         def settle():
             self._record(usage.get("limits") or {})
             actual = cost_micro_usd(self.model, usage["in"], usage["out"]) if "in" in usage and "out" in usage else worst
+            if cost is not None:
+                cost["micro_usd"] = cost.get("micro_usd", 0) + actual
             for key in held:
                 try:
                     self.store.settle(key, call_id, actual)

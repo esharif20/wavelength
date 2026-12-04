@@ -91,7 +91,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
           draftFrame={job ? draftFrame(job) : undefined}
           lastDraft={savedText ?? undefined}
           onWriteSelf={() => setPaste((n) => n + 1)}
-          write={(d, prefix, signal, fresh) => api.cover(eventId, d, prefix, sentences(prefix).length, signal, fresh)}
+          write={(d, prefix, signal, fresh, fast) => api.cover(eventId, d, prefix, sentences(prefix).length, signal, fresh, fast)}
           check={sample ? undefined : (text) => api.checkCover(eventId, text)}
           prewrite={async (d, kept, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {

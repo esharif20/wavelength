@@ -80,6 +80,8 @@ type CoverRequest struct {
 	Plan []PlanPara `json:"plan,omitempty"`
 	// Themes (cover v4 F emphasis): the owner's highlighted spans.
 	Themes []Theme `json:"themes,omitempty"`
+	// Fast (cover v5): a first draft on Cerebras when the day's letters are spent; never a letter.
+	Fast bool `json:"fast,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
@@ -115,6 +117,9 @@ func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadClose
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if json.Unmarshal(b, &e) == nil && e.Code == "letters" {
 			return nil, LettersError{Limit: e.Limit}
+		}
+		if e.Code == "fast_unavailable" {
+			return nil, ErrFastSpent
 		}
 		return nil, ErrBudget
 	case 502, 503:

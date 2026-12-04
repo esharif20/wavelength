@@ -61,3 +61,20 @@ func TestSteerSendsModeAndMapsCodes(t *testing.T) {
 		t.Fatalf("%s %v %v", raw, err, got)
 	}
 }
+
+func TestCoverStreamFastUnavailableIsFastSpent(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(429)
+		_, _ = w.Write([]byte(`{"code":"fast_unavailable","message":"x"}`))
+	}))
+	defer srv.Close()
+	c := &tailor.Client{URL: srv.URL, HTTP: srv.Client()}
+	if _, err := c.CoverStream(context.Background(), tailor.CoverRequest{UID: "u", EventID: "e", Fast: true}); !errors.Is(err, tailor.ErrFastSpent) {
+		t.Fatalf("%v", err)
+	}
+	if got["fast"] != true {
+		t.Fatalf("fast not sent: %v", got)
+	}
+}
