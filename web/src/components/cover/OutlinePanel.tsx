@@ -14,27 +14,46 @@ export function OutlinePanel({ outline, onWrite }: { outline: CoverOutline; onWr
   const x = () => xOf(box.current);
   const set = (i: number, f: (p: CoverOutline["outline"][number]) => CoverOutline["outline"][number]) =>
     setO((cur) => ({ ...cur, outline: cur.outline.map((p, k) => (k === i ? f(p) : p)) }));
-  const move = (i: number, d: number) => {
-    const j = i + d;
-    if (j < 0 || j >= o.outline.length) return;
+  /** Moves paragraph `i` to place `j` (a drag drop, or one step by an arrow button). */
+  const moveTo = (i: number, j: number) => {
+    if (i === j || j < 0 || j >= o.outline.length) return;
     const next = [...o.outline];
-    [next[i], next[j]] = [next[j], next[i]];
+    const [p] = next.splice(i, 1);
+    next.splice(j, 0, p);
     setO({ ...o, outline: next });
     cues.variantFlip(j, x());
   };
+  const move = (i: number, d: number) => moveTo(i, i + d);
+  // QA final P0 1: Up/Down/Remove read as a raw form. Paragraphs move by a drag handle (or the arrow buttons, for the
+  // keyboard); the paragraph being dragged and the row it would land on are marked.
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   return (
     <section ref={box} className="ov flex flex-col gap-3" aria-label="Outline">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="t-panel m-0">Outline</h2>
         <span className="t-meta">No letter used until you write it</span>
       </div>
+      <p className="t-body m-0 cv-outline-intro">Your letter's plan: each paragraph answers one requirement with one CV line. Change a line, add a company fact, or drag to reorder, then write.</p>
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {o.outline.map((p, i) => (
-          <li key={`${p.requirement}-${i}`}>
+          <li key={`${p.requirement}-${i}`} className="cv-outline-row" data-dragging={drag?.from === i ? "" : undefined} data-over={drag && drag.over === i && drag.from !== i ? "" : undefined}
+            onDragOver={(e) => { if (!drag) return; e.preventDefault(); if (drag.over !== i) setDrag({ ...drag, over: i }); }}
+            onDrop={(e) => { e.preventDefault(); if (drag) moveTo(drag.from, i); setDrag(null); }}>
             <article className="sp-req flex flex-col gap-2" aria-label={`Paragraph ${i + 2}: ${p.requirement}`}>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="t-meta">Paragraph {i + 2} answers</span>
-                <span className="pill match">{p.requirement}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <span className="cv-drag" draggable aria-hidden="true" title="Drag to reorder"
+                    onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); setDrag({ from: i, over: i }); cues.boxGrab(x()); }}
+                    onDragEnd={() => setDrag(null)}>⠿</span>
+                  <span className="t-meta">Paragraph {i + 2} answers</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="pill match">{p.requirement}</span>
+                  <button type="button" className="icon-btn" disabled={i === 0} aria-label={`Move paragraph ${i + 2} up`} title="Move up" onClick={() => move(i, -1)}>↑</button>
+                  <button type="button" className="icon-btn" disabled={i === o.outline.length - 1} aria-label={`Move paragraph ${i + 2} down`} title="Move down" onClick={() => move(i, 1)}>↓</button>
+                  <button type="button" className="icon-btn" disabled={o.outline.length < 2} aria-label={`Remove paragraph ${i + 2}`} title="Remove this paragraph"
+                    onClick={() => { setO({ ...o, outline: o.outline.filter((_, k) => k !== i) }); cues.reject(x()); }}>✕</button>
+                </span>
               </div>
               <label className="t-meta flex flex-col gap-1">CV line
                 <select className="input" value={p.bullets[0]?.bullet_id ?? ""} onChange={(e) => {
@@ -48,23 +67,17 @@ export function OutlinePanel({ outline, onWrite }: { outline: CoverOutline; onWr
               {o.facts.length > 0 && (
                 <label className="t-meta flex flex-col gap-1">Company fact
                   <select className="input" value={p.fact} onChange={(e) => { const f = Number(e.target.value); set(i, (q) => ({ ...q, fact: f })); cues.evidenceSwap(x()); }}>
-                    <option value={-1}>None</option>
+                    <option value={-1}>No fact</option>
                     {o.facts.map((f, k) => <option key={k} value={k}>{f}</option>)}
                   </select>
                 </label>
               )}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn ghost t-tab" disabled={i === 0} aria-label={`Move paragraph ${i + 2} up`} onClick={() => move(i, -1)}>Up</button>
-                <button type="button" className="btn ghost t-tab" disabled={i === o.outline.length - 1} aria-label={`Move paragraph ${i + 2} down`} onClick={() => move(i, 1)}>Down</button>
-                <button type="button" className="btn ghost t-tab" disabled={o.outline.length < 2} aria-label={`Remove paragraph ${i + 2}`}
-                  onClick={() => { setO({ ...o, outline: o.outline.filter((_, k) => k !== i) }); cues.reject(x()); }}>Remove</button>
-              </div>
             </article>
           </li>
         ))}
       </ol>
       <div>
-        <button type="button" className="btn t-tab" onClick={() => { cues.accept(x()); onWrite(o); }}>Write this letter</button>
+        <button type="button" className="btn primary t-tab" onClick={() => { cues.accept(x()); onWrite(o); }}>Write this letter</button>
       </div>
     </section>
   );

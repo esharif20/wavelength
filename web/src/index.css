@@ -1600,3 +1600,73 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
   .fit-stage .req-t { font-size: 16px; } .fit-stage .req-ev { font-size: 14.5px; } .fit-stage .req-steps > .step { padding: 18px 0; }
   .fit-stage .req-count { font-size: 36px; }
 }
+
+/* ---- QA fixes (2026-12-04, .tsf/briefs/qa-fixes.md): first-time-user clarity on Cover and Tailor. ---- */
+/* Sentence tools: beside the sentence under the pointer (or picked), in the left gutter the lean handles leave free. */
+.sp-tools { position: absolute; left: 0; top: 0; z-index: 4; display: flex; gap: 2px; padding: 2px; background: var(--panel); border: var(--hair) solid var(--ink-4);
+  border-radius: 4px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); pointer-events: auto; animation: sp-tools-in var(--d-fast) var(--ease-out) both; }
+.sp-tools[data-side="gutter"] { flex-direction: column; width: 108px; }
+.sp-tools button { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 0 8px;
+  border-radius: 3px; font: 500 13px/1.3 var(--font-text); color: var(--ink-strong); cursor: pointer; white-space: nowrap; }
+.sp-tools button:hover:not(:disabled), .sp-tools button:focus-visible { background: var(--select); }
+.sp-tools button:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
+.sp-tools button:disabled { color: var(--ink-4); cursor: default; }
+.sp-tools button[aria-pressed="true"] { color: var(--active); }
+.sp-tools kbd, .sp-tip kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: var(--hair) solid var(--ink-4); border-radius: 3px;
+  font: 600 11px/1 var(--font-data); color: var(--ink-2); background: transparent; }
+@keyframes sp-tools-in { from { opacity: 0; transform-origin: right center; } to { opacity: 1; } }
+.sp-picked { position: absolute; left: 0; top: 0; z-index: 0; background: color-mix(in srgb, var(--active) 16%, transparent); box-shadow: inset 0 -2px 0 var(--active); border-radius: 2px; pointer-events: none; }
+.sp-tip { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s3) 16px 0; padding: 6px 6px 6px 12px;
+  border-left: 3px solid var(--active); background: var(--select); color: var(--ink); }
+.sp-tip b { font-weight: 600; color: var(--ink-strong); }
+.sp-flagline { padding: 0 16px var(--s3); color: var(--ink); }
+.sp-flagline .linkbtn { font-weight: 600; }
+/* Icon buttons with a tooltip (outline reorder, dismiss): 28 px targets, quiet until hovered. */
+.icon-btn { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 3px; font: 500 14px/1 var(--font-text);
+  color: var(--ink-2); cursor: pointer; }
+.icon-btn:hover:not(:disabled) { background: var(--select); color: var(--ink-strong); }
+.icon-btn:focus-visible { outline: 2px solid var(--active); }
+.icon-btn:disabled { opacity: .35; cursor: default; }
+/* Outline: a drag handle per paragraph; the row it would land on is marked. */
+.cv-drag { display: inline-grid; place-items: center; width: 20px; height: 28px; color: var(--ink-3); cursor: grab; user-select: none; font-size: 16px; }
+.cv-drag:active { cursor: grabbing; }
+.cv-outline-row[data-dragging] { opacity: .5; }
+.cv-outline-row[data-over] { box-shadow: 0 -2px 0 var(--active); }
+.cv-outline-intro { max-width: 70ch; color: var(--ink); }
+/* "Use instead": option rows with a marker, kind and text, not underlined links. */
+.sp-opts { display: flex; flex-direction: column; border-top: var(--rule); }
+.sp-opt { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px max-content minmax(0, 1fr); align-items: baseline; column-gap: 8px; width: 100%;
+  padding: 8px 6px; border-bottom: var(--rule); font: 400 13px/1.45 var(--font-text); color: var(--ink); cursor: pointer; }
+.sp-opt:hover:not(:disabled), .sp-opt:focus-visible { background: var(--select); }
+.sp-opt:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
+.sp-opt:disabled { opacity: .5; cursor: default; }
+.sp-opt-mark { width: 12px; height: 12px; border: 1.5px solid var(--ink-3); border-radius: 50%; align-self: center; }
+.sp-opt[aria-busy="true"] .sp-opt-mark { border-color: var(--active); background: radial-gradient(circle, var(--active) 35%, transparent 40%); }
+.sp-opt-kind { font: 600 12px/1.45 var(--font-data); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
+/* Footer readings at 13 px (they were 11). */
+.sp-tray { --numeral-size: 13px; height: 32px; line-height: 32px; }
+.sp-tray .sp-more { width: 20px; height: 20px; font-size: 13px; }
+/* The sample banner sits on its own, clear of the panel edge. */
+.cover-note > .pill.warn { align-self: flex-start; margin-top: var(--s3); }
+/* At 1512 (a ~1100 px column) the requirement cards, checks and facts sit beside the letter, not in a scroll below. */
+@container (min-width: 980px) {
+  .cover-note { max-width: 1280px; }
+  .cover-note .sp:not(:popover-open) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); column-gap: 8px; align-items: start; }
+  .cover-note .sp:not(:popover-open) > * { grid-column: 1; }
+  .cover-note .sp:not(:popover-open) > .sp-head { grid-column: 1 / -1; }
+  .cover-note .sp:not(:popover-open) > .sp-aside { grid-column: 2; grid-row: 2 / span 8; position: sticky; top: 16px; max-height: calc(100vh - 140px); overflow-y: auto;
+    overscroll-behavior: contain; padding: 12px 4px 12px 16px; border-left: var(--hair) solid var(--ink-5); }
+  .cover-note .sp:not(:popover-open) > .sp-aside :is(.px-4, .sp-facts) { padding-inline: 0; }
+  .cover-note .sp:not(:popover-open) > .sp-aside .sp-axes { padding-inline: 0; border-top: 0; }
+  .cover-note .sp:not(:popover-open) > .sp-aside .ov { padding-inline: 0; }
+}
+@container (min-width: 1300px) { .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 880px) minmax(320px, 1fr); } }
+@container (min-width: 1700px) { .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 1120px) minmax(360px, 1fr); } }
+/* Tailor: controls sit close to their bullet; the header reads plain; 13 px floor for notes. */
+.tv3-sheet { column-gap: var(--s2); }
+.tv3-ghost { font-size: 13px; }
+.tv3-fit { color: var(--ink-soft); font: 400 13px/1.4 var(--font-text); }
+.tv3-acts .btn.ghost[aria-expanded="true"] { background: var(--select); }
+.tv3-score { font: 400 13px/1.45 var(--font-text); color: var(--ink-soft); }
+.tv3-colhead { align-self: end; padding: var(--s4) var(--s2) var(--s1); color: var(--ink-soft); }
+.tv3-gut { border-bottom: 1px dashed var(--line-soft); }

@@ -572,7 +572,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             {/* The job's actions: the writer first. On a job not kept yet the click keeps it (JR-64). */}
             {current && (
               <div role="group" aria-label="Write for this job" className="write-acts hide-phone ml-auto flex flex-none items-center gap-2">
-                <button type="button" className={`btn t-tab ${tab === "cover" ? "" : "primary"}`} aria-pressed={tab === "cover"} onClick={() => openTab("cover")}><ShinyText on={shine}>Write note</ShinyText></button>
+                <button type="button" className={`btn t-tab ${tab === "cover" || tab === "tailor" ? "" : "primary"}`} aria-pressed={tab === "cover"} onClick={() => openTab("cover")}><ShinyText on={shine}>Write note</ShinyText></button>
+                {/* QA final P0 4: inside a writer its own step action is the one filled button. */}
                 <button type="button" className="btn ghost t-tab" aria-pressed={tab === "tailor"} onClick={() => openTab("tailor")}>Tailor CV</button>
               </div>
             )}

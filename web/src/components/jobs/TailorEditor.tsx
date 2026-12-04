@@ -139,6 +139,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const accepted = rows.filter((r) => typeof r.c === "number").length;
   const leaning = rows.filter((r) => r.c !== null && r.rung > 0).length;
   const passing = rows.filter((r) => r.c === undefined && r.rung > 0);
+  // QA final P0 2: "Leaning" was jargon. The header counts the bullets that have a version closer to the job.
+  const canLean = rows.filter((r) => r.b.ladder.some((l) => l.text !== r.b.original)).length;
   const byId = new Map(rows.map((r, i) => [r.b.bullet_id, { r, i }]));
   const snd = (play: (x: number) => void) => tailorSound(play, root.current);
   // A step crossed: a claim flagged (the step is refused), cleared (it was and no longer is), the end of the bar,
@@ -162,8 +164,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       <header className="tv3-head">
         <p className="tv3-now m-0" role="status" aria-label={`Match ${before} to ${could} out of 100`}>
           {justReady && <span className="land">Ready. </span>}
-          Leaning {leaning} bullet{leaning === 1 ? "" : "s"} toward this job · {accepted} accepted · match {before === could ? before : <>{before} <span aria-hidden="true">→</span> {could}</>}
+          {canLean} bullet{canLean === 1 ? "" : "s"} can lean toward this job · {leaning} changed · {accepted} accepted · your CV vs this job {before === could ? before : <>{before} <span aria-hidden="true">→</span> {could}</>} of 100
         </p>
+        <Help label="the match score">Out of 100: how well your CV covers this job's requirements. For each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. The first number is your CV as written; after the arrow, the paper as it reads now.</Help>
         <span style={{ display: "contents" }} {...grab}><PullBar label="Me ↔ Job" origin="start" ends={["Me", "Job"]} stops={STOPS} requested={at / 4}
           title="Slide toward Job: every undecided bullet on the paper moves closer to the job's words. Nothing is sent."
           valueText={(v) => STEP_NAMES[Math.round(v * 4)]!}
@@ -172,12 +175,13 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           onMove={(v) => { const n = Math.round(v * 4); stepAll(at, n); startTransition(() => setAt(n)); }}
           onCommit={(v) => setAt(Math.round(v * 4))} /></span>
         <div className="tv3-acts">
-          <button type="button" className="btn primary t-tab" disabled={!passing.length}
+          {/* QA final P0 4: one filled button per state: Accept all while there is something to accept, else Mark applied. */}
+          <button type="button" className={`btn t-tab${passing.length ? " primary" : ""}`} disabled={!passing.length}
             onClick={() => { snd(sounds.accept); setChoice({ ...choice, ...Object.fromEntries(passing.map((r) => [r.b.bullet_id, r.rung])) }); }}>Accept all shown ({passing.length})</button>
           <button type="button" className="btn ghost t-tab" disabled={!accepted && rows.every((r) => r.c === undefined) && !Object.keys(pos).length && !at}
             onClick={() => { snd(sounds.unlock); setChoice({}); setPos({}); setAt(0); }}>Reset</button>
-          <button type="button" className="linkbtn t-meta" aria-expanded={fold.how} onClick={() => toggle("how")}>How it works</button>
-          {reqs.length > 0 && <button type="button" className="linkbtn t-meta tv3-reqs-toggle" aria-expanded={fold.reqs} onClick={() => toggle("reqs")}>What the job asks for ({reqs.length})</button>}
+          <button type="button" className="btn ghost t-tab" aria-expanded={fold.how} onClick={() => toggle("how")}>How it works</button>
+          {reqs.length > 0 && <button type="button" className="btn ghost t-tab tv3-reqs-toggle" aria-expanded={fold.reqs} onClick={() => toggle("reqs")}>What the job asks for ({reqs.length})</button>}
         </div>
         <div className="expand tv3-how" data-open={fold.how}>
           <div>
@@ -193,7 +197,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           {paper.map((sec, si) => (
             <div key={sec.name} className="tv3-sec" style={{ display: "contents" }}>
               <h3 className="tv3-cell tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
-              <span className="tv3-gut" aria-hidden="true" />
+              {/* QA final P1 10: the control column says what it is, so its empty rows read as "nothing to change here". */}
+              {si === 0 ? <span className="tv3-colhead t-eyebrow">Rewrite strength · your wording to the job's</span> : <span className="tv3-gut" aria-hidden="true" />}
               {sec.items.map((p, k) => {
                 const hit = byId.get(p.id);
                 const last = si === paper.length - 1 && k === sec.items.length - 1 ? "" : undefined;
@@ -208,6 +213,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                 const nAlts = b.ladder[rung]?.alternatives?.length ?? 0;
                 const on = lit !== null && (s.addresses ?? []).includes(lit);
                 const state = c === undefined ? (rung > 0 ? "leaning" : "open") : c === null ? "kept" : "accepted";
+                // QA final P0 3: on a bullet that reads as written, Accept and Reject mean nothing: they show once it differs.
+                const fits = !b.ladder.some((l) => l.text !== b.original);
+                const same = c === undefined && text === b.original;
                 return (
                   <div key={p.id} role="group" aria-label={`Bullet ${i + 1}`} className="tv3-line" data-state={state} data-lit={on ? "" : undefined} style={{ display: "contents" }}>
                     <p className="tv3-cell tv3-b" data-last={last} data-state={state} data-lit={on ? "" : undefined} title={text !== b.original ? `Your wording: ${b.original}` : undefined}>
@@ -215,12 +223,15 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                     </p>
                     <div className="tv3-ctl" data-state={state} data-lit={on ? "" : undefined}>
                       <div className="tv3-ctl-row">
-                        <span style={{ display: "contents" }} {...grab}><PullBar label={`Bullet ${i + 1}`} origin="start" stops={STOPS} requested={want / 4} measured={pull.now / 100}
-                          delta={(pull.now - pull.before) / 100} deadBand={0.005} fmt={points} disabled={c !== undefined}
+                        {fits ? <span /> : <span style={{ display: "contents" }} {...grab}><PullBar label={`Bullet ${i + 1}`} origin="start" stops={STOPS} requested={want / 4} measured={pull.now / 100}
+                          title="Rewrite strength: from your wording to the job's"
+                          delta={same ? null : (pull.now - pull.before) / 100} deadBand={0.005} fmt={points} disabled={c !== undefined}
                           valueText={(v) => `${STEP_NAMES[Math.round(v * 4)]}; pull toward the job ${pull.now} of 100`}
                           onMove={(v) => { const n = Math.round(v * 4); step(b, want, n); startTransition(() => setPos((q) => ({ ...q, [b.bullet_id]: n }))); }}
-                          onCommit={(v) => setPos((q) => ({ ...q, [b.bullet_id]: Math.round(v * 4) }))} /></span>
-                        {c === undefined ? (
+                          onCommit={(v) => setPos((q) => ({ ...q, [b.bullet_id]: Math.round(v * 4) }))} /></span>}
+                        {same ? (
+                          <span className="tv3-fit">{fits ? "Already a good fit" : "Slide to rewrite"}</span>
+                        ) : c === undefined ? (
                           <span className="tv3-ctl-acts">
                             <button type="button" className="btn t-tab" disabled={rung === 0} onClick={() => { snd(sounds.accept); setChoice({ ...choice, [b.bullet_id]: rung }); }}
                               aria-label={`Accept bullet ${i + 1}`}>Accept</button>
@@ -297,7 +308,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           ? <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />Download PDF</a>
           : <button type="button" className="btn t-tab" onClick={() => void doRender()} disabled={render.busy}>{render.busy ? "Making the PDF…" : "Export PDF"}</button>}
         {applied.done ? <span className="pill match t-eyebrow">Applied</span>
-          : <button type="button" className="btn primary t-tab" onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
+          : <button type="button" className={`btn t-tab${passing.length ? "" : " primary"}`} onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
       </footer>
       {fold.tex && (
         <section aria-label="CV source" className="tailor-pane tv3-tex">

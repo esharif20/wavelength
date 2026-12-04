@@ -97,7 +97,9 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               {ev.remote && ev.remote !== "unknown" && <><dt>Work mode</dt><dd>{MODE[ev.remote]}</dd></>}
               <dt>Pay</dt><dd>{payText(pay) ? <PayLabel pay={pay} /> : <span className="text-soft">Not stated</span>}</dd>
               <dt>Posted</dt><dd>{postedKnown(ev.published_at) ? age(ev.published_at) : <span className="text-soft">No date</span>}</dd>
-              <dt>Match</dt><dd><CountUp to={it.score} className="t-num text-ink-strong" /> <span className="text-soft">bar {it.threshold.toFixed(2)}</span></dd>
+              {/* QA fixes 6: one 0 to 100 scale everywhere (Tailor reads the same way); the raw score is under The maths. */}
+              <dt>Match</dt><dd><CountUp to={pct(it.score)} decimals={0} suffix=" of 100" className="t-num text-ink-strong" /> <span className="text-soft">needs {pct(it.threshold)}</span>{" "}
+                <Help label="the match score">Out of 100: how close this job is to your CV, your target role and your dials. Jobs at or over the number it needs are kept. The maths, below, shows the parts.</Help></dd>
             </dl>
             <div className="why-actions">
               {kept ? <span className="pill t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
@@ -133,12 +135,12 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                   )}
                 </Expand>
               )}
-              <Expand label="The maths" summary={`${it.score.toFixed(2)} against a bar of ${it.threshold.toFixed(2)}`}>
+              <Expand label="The maths" summary={`${pct(it.score)} of 100, needs ${pct(it.threshold)}`}>
                 <div className="flex flex-col gap-3">
                   <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
                     <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
                   </p>
-                  <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
+                  <p className="t-meta m-0">Needs {pct(it.threshold)} of 100 ({it.threshold.toFixed(2)}) · {it.score >= it.threshold ? `${pct(it.score) - pct(it.threshold)} over` : `${pct(it.threshold) - pct(it.score)} under`}</p>
                   <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
                     {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
                       <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
@@ -215,3 +217,6 @@ export function Expand({ label, summary, children, start = false }: { label: str
     </div>
   );
 }
+
+/** A 0 to 1 score on the 0 to 100 scale the owner reads everywhere. */
+const pct = (v: number) => Math.round(v * 100);

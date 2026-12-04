@@ -63,7 +63,8 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
           <article key={a.id} className="ov sp-req" aria-label={a.label} onPointerEnter={() => onHover(a.id)} onPointerLeave={() => onHover(null)}>
             <div className="ov-head">
               <span className="t-body m-0 font-semibold">{a.label}</span>
-              <span className={`pill ${used ? "match" : "warn"}`}>{used ? "In letter" : "Evidence unused"}</span>
+              {/* QA final P1 7: plain meanings, no amber or red for a choice the owner has not made yet. */}
+              <span className={`pill ${used ? "match" : "below"}`}>{used ? "In your letter" : "In your CV, not used yet"}</span>
             </div>
             {hintOf(a) && <p className="t-meta m-0">{hintOf(a)}</p>}
             <PullBar label={a.label} requested={requested[a.id] ?? 0} measured={a.para_value} delta={deltas[a.id] ?? null}
@@ -89,8 +90,8 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
       })}
       {data?.gaps.map((g) => (
         <article key={`gap-${g.id}`} className="ov sp-req" aria-label={g.label}>
-          <div className="ov-head"><span className="t-body m-0 font-semibold">{g.label}</span><span className="pill miss">gap</span></div>
-          <p className="t-meta m-0">No CV evidence, so the letter does not claim it.</p>
+          <div className="ov-head"><span className="t-body m-0 font-semibold">{g.label}</span><span className="pill below">Not in your CV</span></div>
+          <p className="t-meta m-0">The letter does not claim it.</p>
         </article>
       ))}
       {onBase && (

@@ -354,7 +354,7 @@ describe("Job workbench", () => {
     const whyPanel = await screen.findByRole("region", { name: "Job overview" });
     // Jobs redesign: the verdict as one pill, then the job's facts; the reasons and numbers one click each.
     expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/^(Good|Stretch|Not a fit)$/);
-    expect(within(whyPanel).getByLabelText("About this job")).toHaveTextContent(/Match.*bar/);
+    expect(within(whyPanel).getByLabelText("About this job")).toHaveTextContent(/Match.*of 100.*needs/);
     expect(within(whyPanel).queryByRole("list", { name: "Why this score" })).toBeNull();
     // JR-67: the three CV bullets that back the job, one click away (spaceship-gap #4).
     await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /Reasons and evidence/ }));
@@ -365,7 +365,7 @@ describe("Job workbench", () => {
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
     expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
     expect(sum).toHaveTextContent(top.score.toFixed(3));
-    expect(why()).toHaveTextContent("Bar 0.69");
+    expect(why()).toHaveTextContent("Needs 69 of 100 (0.69)");
   });
 
   // Identity layout (owner 2026-12-04): from a cold load, Steer is on the stage, the Live dock runs below, and the
@@ -619,7 +619,7 @@ describe("Tailor editor", () => {
     expect(groups()).toHaveLength(t.bullets.length);
     // One line says what is happening; nothing on the surface counts steps.
     const now = within(stage).getByLabelText(/^Match \d+ to \d+ out of 100$/);
-    expect(now).toHaveTextContent(/^Leaning 0 bullets toward this job · 0 accepted · match \d+$/);
+    expect(now).toHaveTextContent(/^\d+ bullets? can lean toward this job · 0 changed · 0 accepted · your CV vs this job \d+ of 100$/);
     expect(within(stage).queryByText(/Step \d of 5/)).toBeNull();
     // Nothing renders by itself: the PDF is export only.
     const tailorCalls = () => log.filter((c) => c.path.includes("/tailor")).length;
@@ -633,7 +633,7 @@ describe("Tailor editor", () => {
     expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(0);
     // The paper swapped at once, the job's words lit, and the line counts it.
     await waitFor(() => expect(sheet.querySelectorAll("mark.tv3-ins").length).toBeGreaterThan(0));
-    expect(now.textContent).toMatch(/^Leaning [1-9]\d* bullets? toward this job · 0 accepted/);
+    expect(now.textContent).toMatch(/can lean toward this job · [1-9]\d* changed · 0 accepted/);
     // The refused step is never a silent snap-back: a ghost line beside its bullet says why.
     expect(within(row).getByText(/^Closer version not used: it adds/)).toBeInTheDocument();
     // Accept one row's shown step; the choice survives closing the editor.
@@ -1096,7 +1096,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
   const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
-    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout });
+    await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout });
     knobOf(stage).focus();
     await u.keyboard("{End}");
     return within(stage).getByTestId("cover-text");
@@ -1312,7 +1312,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // A saved letter opens with all of it shown and its check said.
     await waitFor(() => expect(back.textContent!.replace(/\s+/g, " ")).toBe(written));
     expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
-    expect(within(stage).getByText("1 claim to check")).toBeInTheDocument();
+    expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText("1 claim to check")).toBeInTheDocument();
+    // QA fixes 4: and named under the letter, as a link to it.
+    expect(within(stage).getByRole("button", { name: "1 claim to check" })).toBeInTheDocument();
     expect(coverStreams()).toHaveLength(1);
   }, 20000); // the sample writes at the real model's pace, so a loaded run needs more than vitest's 5 s
 
@@ -1364,7 +1366,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const body = coverStreams()[1].body as { from?: string; length: number };
     expect(body.from!.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 5).join(" "));
     expect(coverStreams().every((c) => !c.path.includes("?"))).toBe(true);
-    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
@@ -1385,7 +1387,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
-    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
     expect(coverStreams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Own model" }));
@@ -1413,7 +1415,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // A new draft plays itself; any key on the knob stops it, here before it has moved.
     (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
     await u.keyboard("{Shift}");
-    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
     knobOf(stage).focus();
     await u.keyboard("v");
@@ -1447,7 +1449,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
     await u.keyboard("{Shift}");
-    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     knobOf(stage).focus();
     await u.keyboard("{End}v");
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
@@ -1478,7 +1480,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     expect(await within(stage).findByText("Dear Hiring Manager,")).toBeInTheDocument();
-    expect(within(stage).getByText("1 claim to check")).toBeInTheDocument();
+    expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText("1 claim to check")).toBeInTheDocument();
+    // QA fixes 4: and named under the letter, as a link to it.
+    expect(within(stage).getByRole("button", { name: "1 claim to check" })).toBeInTheDocument();
     expect(within(stage).getByRole("button", { name: "this claim" })).toHaveAttribute("title", "Not in your CV or the ad.");
     expect(screen.queryByText(/failed to draw/)).toBeNull();
   }, 15000);
@@ -1554,7 +1558,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const knob = await within(stage).findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
     await u.keyboard("{Shift}");
-    await waitFor(() => expect(within(stage).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
+    await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     expect(sent("POST", "/cover/warm")).toHaveLength(1);
     // The first draft is Gemini's: the playhead says so by colour, no words.
     expect(knob.dataset.source).toBe("gemini");
