@@ -31,6 +31,7 @@ import { RoleChips } from "./RoleChips";
 import { ROLE_LABEL, type RoleType } from "../../lib/roletype";
 import { JobsTour } from "./JobsTour";
 import { CompanyChip } from "./CompanyChip";
+import { useCompanyResearch } from "../../lib/coverresearch";
 import { CompanyMark, MATCH_TEXT, MatchBadge, matchLevel, RoleBadge, SourceMark } from "../bits/CompanyMark";
 
 // Windows on each posting's own date, not the day it reached us (JR-44).
@@ -212,6 +213,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = profile.state === "ready" ? profile.data : null;
   const canTailor = !!current?.application && TAILORABLE.has(current.application.state);
+  // Lane mail's contract: research the company while the owner dwells on a kept job, so Cover's first word is < 1 s.
+  useCompanyResearch(api, canTailor ? current?.event_id : null);
   // The dock shows the pipeline and this job's trip, never a score: it gets the api's own items (looked up by id), so
   // a dial drag, which rescores every item on each move, does not re-render it (lag trace 2026-12-03: the dock's
   // Today's radar was the largest cost per move).
