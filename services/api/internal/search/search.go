@@ -303,6 +303,11 @@ type Query struct {
 	// highest yearly amount first; the rest keep their match order after
 	// them, labelled "pay not stated". Pay is never estimated.
 	Sort string `json:"sort,omitempty"`
+	// Drop and Confirm are chip kinds (Chip.Kind) the owner removed or
+	// confirmed on the page: a dropped reading is ignored, a confirmed
+	// guess filters hard.
+	Drop    []string `json:"drop,omitempty"`
+	Confirm []string `json:"confirm,omitempty"`
 }
 
 // MaxDays bounds how far back the market and pack routes read (one object
@@ -359,6 +364,16 @@ type Read struct {
 	// RoleType is the level the query named: it is allowed for this
 	// search even when its chip is off, and the page lights the chip.
 	RoleType string `json:"role_type,omitempty"`
+	// Chips are every reading, applied or not; Note says when a guessed
+	// filter was dropped because it left (almost) nothing.
+	Chips []Chip `json:"chips,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+// readOf is the page's view of plan p.
+func readOf(p Plan) *Read {
+	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Remote,
+		RoleType: p.RoleType, Chips: p.Chips()}
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -456,7 +471,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	// The query is read against the archive first (hybrid.go): misspellings
 	// fixed and places out before it is embedded.
 	lx := s.lexicon(jobs, version)
-	plan := lx.Read(q.Text)
+	plan := lx.Read(q.Text).Adjust(q.Drop, q.Confirm)
 	qvec, err := s.embedQuery(ctx, plan.Text)
 	if err != nil {
 		return Response{}, err
@@ -491,16 +506,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		rules = &r
 	}
 	evVecs, bulletIDs := v.EvidenceBullets()
-	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{},
-		Read: &Read{Shown: plan.Shown, Text: plan.Text, Company: plan.Company, City: plan.City, Country: plan.Country, Remote: plan.Remote, RoleType: plan.RoleType}}
-	// The query decides the order: lexical and vector ranks fused, on the
-	// unsteered query. A company or place it named filters.
-	hybridIDs, _ := lx.Hybrid(plan, base)
-	related := lx.Related(plan, base)
-	place := make(map[string]int, len(hybridIDs))
-	for n, id := range hybridIDs {
-		place[id] = n
-	}
+	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, SpokeIDs: []string{}, Read: readOf(plan)}
 	vecs := map[string][]float64{}
 	if set != nil {
 		res.SpokeIDs = set.IDs()
@@ -525,50 +531,81 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	if bar, n := kthBest(ranked, jobs, core.DefaultSearchPickK, now); n > 0 {
 		res.Bar = bar
 	}
-	for _, r := range ranked {
-		r.Bar, r.Gap = res.Bar, round(r.Score-res.Bar)
-		if r.Outcome == OutcomeAbove || r.Outcome == OutcomeBelow {
-			r.Outcome = OutcomeBelow
-			if r.Score >= res.Bar {
-				r.Outcome = OutcomeAbove
+	// collect fills the result lists for plan p. The query decides the
+	// order: lexical and vector ranks fused, on the unsteered query. A
+	// company or place it named filters.
+	var place map[string]int
+	collect := func(p Plan) Response {
+		out := res
+		out.Results, out.Older, out.HiddenBy = []Result{}, []Result{}, nil
+		hybridIDs, _ := lx.Hybrid(p, base)
+		related := lx.Related(p, base)
+		place = make(map[string]int, len(hybridIDs))
+		for n, id := range hybridIDs {
+			place[id] = n
+		}
+		for _, r := range ranked {
+			r.Bar, r.Gap = res.Bar, round(r.Score-res.Bar)
+			if r.Outcome == OutcomeAbove || r.Outcome == OutcomeBelow {
+				r.Outcome = OutcomeBelow
+				if r.Score >= res.Bar {
+					r.Outcome = OutcomeAbove
+				}
 			}
-		}
-		if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
-			if res.HiddenBy == nil {
-				res.HiddenBy = map[string]int{}
+			if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
+				if out.HiddenBy == nil {
+					out.HiddenBy = map[string]int{}
+				}
+				out.HiddenBy[r.Rule]++
 			}
-			res.HiddenBy[r.Rule]++
-		}
-		if _, ok := place[r.EventID]; !ok {
-			continue // outside the company or place the query named
-		}
-		if related != nil {
-			m, ok := related[r.EventID]
-			if !ok {
-				res.Unrelated++
+			if _, ok := place[r.EventID]; !ok {
+				continue // outside the company or place the query named
+			}
+			if related != nil {
+				m, ok := related[r.EventID]
+				if !ok {
+					out.Unrelated++
+					continue
+				}
+				r.Matched = m
+			}
+			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
+				out.Hidden++
 				continue
 			}
-			r.Matched = m
+			if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
+				d := set.EventDots(e, base)
+				r.Dots = &d
+				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
+			}
+			if e := vecs[r.EventID]; len(e) == len(base) {
+				r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
+			}
+			if r.Eligibility.Band == verdict.Blocked && r.Outcome != OutcomeRemoved {
+				out.Blocked++
+			}
+			if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
+				out.Older = append(out.Older, r)
+			} else {
+				out.Results = append(out.Results, r)
+			}
 		}
-		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
-			res.Hidden++
-			continue
-		}
-		if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
-			d := set.EventDots(e, base)
-			r.Dots = &d
-			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
-		}
-		if e := vecs[r.EventID]; len(e) == len(base) {
-			r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
-		}
-		if r.Eligibility.Band == verdict.Blocked && r.Outcome != OutcomeRemoved {
-			res.Blocked++
-		}
-		if r.Posted = Recency(r.PublishedAt, now, q.Days); r.Posted == PostedOld {
-			res.Older = append(res.Older, r)
-		} else {
-			res.Results = append(res.Results, r)
+		return out
+	}
+	res = collect(plan)
+	// A guessed place or company that leaves (almost) nothing is dropped
+	// and said so; one typed as "in London" or confirmed stays.
+	if n := shownCount(res); n < nearEmpty {
+		if loose, had := plan.Loose(n); had {
+			keep := place
+			if wide := collect(loose); shownCount(wide) > n {
+				wide.Read = readOf(loose)
+				wide.Read.Chips = append(wide.Read.Chips, unapplied(plan, loose)...)
+				wide.Read.Note = looseNote(plan, n)
+				res = wide
+			} else {
+				place = keep
+			}
 		}
 	}
 	// A typed query leads: results follow the hybrid order, and the score
@@ -593,6 +630,55 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	}
 	return res, nil
 }
+
+// shownCount is how many jobs a search shows that no rule removed.
+func shownCount(r Response) int {
+	n := 0
+	for _, x := range append(r.Results, r.Older...) {
+		if x.Outcome != OutcomeRemoved {
+			n++
+		}
+	}
+	return n
+}
+
+// unapplied are p's chips that loose dropped, marked not applied.
+func unapplied(p, loose Plan) []Chip {
+	var out []Chip
+	kept := loose.Chips()
+	for _, c := range p.Chips() {
+		if !slices.ContainsFunc(kept, func(k Chip) bool { return k.Kind == c.Kind }) {
+			c.Applied = false
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// looseNote says which guess was dropped: "1 ai engineer role in London;
+// showing all places".
+func looseNote(p Plan, n int) string {
+	var where, all string
+	switch {
+	case p.City != "" && !p.hard[KindCity]:
+		where, all = "in "+p.CityName, "places"
+	case p.Country != "" && !p.hard[KindCountry]:
+		where, all = "in "+p.Country, "places"
+	case p.Company != "" && !p.hard[KindCompany]:
+		where, all = "at "+p.Company, "companies"
+	default:
+		where, all = "remote", "jobs"
+	}
+	count, noun := "No", "roles"
+	if n > 0 {
+		count = fmt.Sprint(n)
+	}
+	if n == 1 {
+		noun = "role"
+	}
+	return fmt.Sprintf("%s %s %s %s; showing all %s", count, strings.Join(p.Terms, " "), noun, where, all)
+}
+
 
 // SortPay is Query.Sort for highest stated pay first.
 const SortPay = "pay"

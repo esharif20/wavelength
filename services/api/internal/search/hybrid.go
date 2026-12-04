@@ -27,7 +27,7 @@ type Lexicon struct {
 	n         int
 	avgLen    float64
 	companies map[string]string // collapsed name -> name as archived
-	cities    map[string]bool   // collapsed city names from archived locations
+	cities    map[string]string // collapsed city names from archived locations -> name as archived
 	countries map[string]bool   // country codes present in the archive
 }
 
@@ -88,7 +88,7 @@ func stem(w string) string {
 // NewLexicon indexes jobs (in the order rankings will refer to).
 func NewLexicon(jobs []Job) *Lexicon {
 	lx := &Lexicon{jobs: jobs, docs: make([]lexDoc, len(jobs)), df: map[string]int{}, n: len(jobs),
-		companies: map[string]string{}, cities: map[string]bool{}, countries: map[string]bool{}}
+		companies: map[string]string{}, cities: map[string]string{}, countries: map[string]bool{}}
 	total := 0
 	cityN := map[string]int{}
 	for i, j := range jobs {
@@ -107,7 +107,7 @@ func NewLexicon(jobs []Job) *Lexicon {
 		}
 		if j.Location != nil && j.Location.City != "" {
 			c := strings.Join(tokens(j.Location.City), " ")
-			lx.cities[c] = true
+			lx.cities[c] = strings.Join(strings.Fields(j.Location.City), " ")
 			cityN[c]++
 		}
 		if c := j.Attrs["country"]; c != "" {
@@ -148,12 +148,128 @@ type Plan struct {
 	City    string
 	Country string
 	Remote  bool
+	// CityName is City as the archive spells it ("Paris"; City is "pari").
+	CityName string
 	// Shown is "Searching for: ..." when a word was corrected.
 	Shown string
 	// RoleType is the level the query names, read by jobclass as a title
 	// would be ("ai engineer intern": internship), or empty.
 	RoleType string
+	// hard holds the filter kinds that filter hard: typed as a pattern ("in
+	// London", "at Acme") or confirmed on the page. The rest are guesses.
+	hard map[string]bool
 }
+
+// Kinds of reading a query can carry (Chip.Kind).
+const (
+	KindCompany  = "company"
+	KindCity     = "city"
+	KindCountry  = "country"
+	KindRemote   = "remote"
+	KindRoleType = "role_type"
+)
+
+// Chip sources: a pattern the owner typed, a guess from one word, or a
+// guess the owner confirmed on the page.
+const (
+	SourceExplicit  = "explicit"
+	SourceInferred  = "inferred"
+	SourceConfirmed = "confirmed"
+)
+
+// Chip is one reading of the query, shown on the page to remove or
+// confirm. Applied is false when a guess emptied the results and the
+// search ran without it.
+type Chip struct {
+	Kind    string `json:"kind"`
+	Value   string `json:"value"`
+	Source  string `json:"source"`
+	Applied bool   `json:"applied"`
+}
+
+// Chips lists the plan's readings.
+func (p Plan) Chips() []Chip {
+	var out []Chip
+	add := func(kind, value string) {
+		if value == "" {
+			return
+		}
+		src := SourceInferred
+		if p.hard[kind] {
+			src = SourceExplicit
+			if p.hard[kind+"!"] {
+				src = SourceConfirmed
+			}
+		}
+		out = append(out, Chip{Kind: kind, Value: value, Source: src, Applied: true})
+	}
+	add(KindCompany, p.Company)
+	if p.City != "" {
+		add(KindCity, p.CityName)
+	}
+	add(KindCountry, p.Country)
+	if p.Remote {
+		add(KindRemote, "remote")
+	}
+	add(KindRoleType, p.RoleType)
+	return out
+}
+
+// Adjust drops the readings of the given kinds and marks confirmed ones as
+// hard filters (the page's chips).
+func (p Plan) Adjust(drop, confirm []string) Plan {
+	h := map[string]bool{}
+	for k, v := range p.hard {
+		h[k] = v
+	}
+	for _, k := range confirm {
+		if !h[k] {
+			h[k], h[k+"!"] = true, true
+		}
+	}
+	p.hard = h
+	return p.without(func(k string) bool { return slices.Contains(drop, k) })
+}
+
+// without clears the filters whose kind drop reports.
+func (p Plan) without(drop func(kind string) bool) Plan {
+	if drop(KindCompany) {
+		p.Company = ""
+	}
+	if drop(KindCity) {
+		p.City, p.CityName = "", ""
+	}
+	if drop(KindCountry) {
+		p.Country = ""
+	}
+	if drop(KindRemote) {
+		p.Remote = false
+	}
+	if drop(KindRoleType) {
+		p.RoleType = ""
+	}
+	return p
+}
+
+// Loose is p without the guesses that left n jobs too few, and whether it
+// dropped any. A guessed place goes under nearEmpty jobs; a guessed
+// company only at none, since a company may have one opening.
+func (p Plan) Loose(n int) (Plan, bool) {
+	had := false
+	q := p.without(func(k string) bool {
+		if k == KindRoleType || p.hard[k] || (k == KindCompany && n > 0) || n >= nearEmpty {
+			return false
+		}
+		had = had || (k == KindCompany && p.Company != "") || (k == KindCity && p.City != "") ||
+			(k == KindCountry && p.Country != "") || (k == KindRemote && p.Remote)
+		return true
+	})
+	return q, had
+}
+
+// nearEmpty is how few jobs a guessed place filter may leave before the
+// search runs without it: a guess is not a filter.
+const nearEmpty = 3
 
 // Read reads a query against the archive's vocabulary.
 func (lx *Lexicon) Read(q string) Plan {
@@ -163,9 +279,16 @@ func (lx *Lexicon) Read(q string) Plan {
 		ws[i] = stem(w)
 	}
 	used := make([]bool, len(ws))
-	var p Plan
+	p := Plan{hard: map[string]bool{}}
+	// A place or company right after "in" or "at" was typed as a filter; the
+	// preposition is part of the pattern, not a word to match.
+	pattern := func(i int, kind string, preps ...string) {
+		if i > 0 && !used[i-1] && slices.Contains(preps, ws[i-1]) {
+			used[i-1], p.hard[kind] = true, true
+		}
+	}
 	// Longest match first, up to four words: "united kingdom", "jane street".
-	match := func(set func(string) bool) (string, bool) {
+	match := func(set func(string) bool) (string, int, bool) {
 		for n := min(4, len(ws)); n >= 1; n-- {
 			for i := 0; i+n <= len(ws); i++ {
 				if anyUsed(used[i : i+n]) {
@@ -176,22 +299,25 @@ func (lx *Lexicon) Read(q string) Plan {
 					for k := i; k < i+n; k++ {
 						used[k] = true
 					}
-					return s, true
+					return s, i, true
 				}
 			}
 		}
-		return "", false
+		return "", 0, false
 	}
-	if s, ok := match(func(s string) bool { _, ok := lx.companies[s]; return ok }); ok {
+	if s, i, ok := match(func(s string) bool { _, ok := lx.companies[s]; return ok }); ok {
 		p.Company = lx.companies[s]
+		pattern(i, KindCompany, "at")
 	}
-	if s, ok := match(func(s string) bool { return lx.cities[s] }); ok {
-		p.City = s
+	if s, i, ok := match(func(s string) bool { _, ok := lx.cities[s]; return ok }); ok {
+		p.City, p.CityName = s, lx.cities[s]
+		pattern(i, KindCity, "in", "near")
 	}
-	if s, ok := match(func(s string) bool { c, ok := countryWords[s]; return ok && lx.countries[c] }); ok {
+	if s, i, ok := match(func(s string) bool { c, ok := countryWords[s]; return ok && lx.countries[c] }); ok {
 		p.Country = countryWords[s]
+		pattern(i, KindCountry, "in")
 	}
-	if _, ok := match(func(s string) bool { return s == "remote" }); ok {
+	if _, _, ok := match(func(s string) bool { return s == "remote" }); ok {
 		p.Remote = true
 	}
 	corrected, placed := false, false
