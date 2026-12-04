@@ -233,11 +233,12 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
 
   // The figures count what the canvas counts (live arrivals too), so Today always equals Ingest.
   const all = data.current.blips;
+  const arrived = all.filter((b) => b.today).length;
   const above = all.filter((b) => b.fate === "picked" || b.fate === "above").length;
   const removed = all.filter((b) => b.fate === "removed").length;
   const label = mode === "radar"
-    ? `Radar: ${all.length} jobs today, ${above} above your bar, ${removed} removed`
-    : `Pipeline: ${all.length} jobs today through ingest, embedder, router, matcher, you`;
+    ? `Radar: ${arrived} jobs today, ${above} above your bar, ${removed} removed`
+    : `Pipeline: ${arrived} jobs today through ingest, embedder, router, matcher, you`;
   return (
     <div className="live">
       <div ref={wrap} className="live-stage">
@@ -248,7 +249,7 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
       {/* In both modes: dropping the column on a switch resized the canvas mid-replay (a 33 ms frame at 6x). */}
       {(
         <dl className="live-stats m-0" aria-label="Today">
-          <div><dt className="t-label">Today</dt><dd className="t-num">{num(all.length)}</dd></div>
+          <div><dt className="t-label">Today</dt><dd className="t-num">{num(arrived)}</dd></div>
           <div><dt className="t-label">Above bar</dt><dd className="t-num is-hue">{num(above)}</dd></div>
           <div><dt className="t-label">Removed</dt><dd className="t-num">{num(removed)}</dd></div>
         </dl>
@@ -288,10 +289,12 @@ function RemovedCard({ b, x, y, state, onShow, onClose }: { b: Blip; x: number; 
   );
 }
 
-/** How many of today's jobs reach each node (ingest, embedder, router, matcher, you). */
+/** How many jobs reach each node (ingest, embedder, router, matcher, you). Ingest, embedder and router count only
+ *  what arrived today, which no dial changes; the matcher and You also count today's picks delivered earlier, so a
+ *  drag moves only those (final-5 R4: Today and Ingest fell from 14 to 13 as a pick left the list). */
 export function settle(blips: Blip[]): number[] {
   const n = [0, 0, 0, 0, 0];
-  for (const b of blips) { const s = stopOf(b.fate); for (let k = 0; k <= s; k++) n[k]++; }
+  for (const b of blips) { const s = stopOf(b.fate); for (let k = b.today ? 0 : 3; k <= s; k++) n[k]++; }
   return n;
 }
 

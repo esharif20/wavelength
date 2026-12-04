@@ -306,6 +306,26 @@ describe("Job workbench", () => {
     expect(open()).toBe(was);
   });
 
+  // final-5 R4: steering re-routes, it does not un-arrive jobs. Today (= ingest) never moves on a dial release.
+  it("keeps the dock's Today count through dial releases that change the picks", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const today = () => within(screen.getByRole("list", { name: "Today's jobs" }).closest(".live")!.querySelector("dl")!).getByText("Today").nextElementSibling!.textContent;
+    await waitFor(() => expect(document.querySelector("li[data-flip]")).toBeTruthy());
+    await waitFor(() => expect(Number(today())).toBeGreaterThan(0));
+    const was = today();
+    await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
+      for (const key of ["{Home}", "{End}"]) {
+        dial.focus();
+        await u.keyboard(key);
+        await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
+        expect(today()).toBe(was);
+      }
+    }
+  }, 30000);
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
