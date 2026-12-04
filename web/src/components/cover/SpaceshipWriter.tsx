@@ -4,7 +4,8 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
-import { createWriter } from "../../lib/spaceship/writer";
+import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
+import { MarginHandles } from "./MarginHandles";
 import { checkedLine } from "./CoverWriter";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
@@ -46,14 +47,18 @@ const unchecked = (c: { supported: boolean; unsupported: string[] }) => !c.suppo
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+const stopKey = (d: Dials, kept: string) => `${d.warmth}|${d.technical}|${d.length}|${kept}`;
+
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
-  prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string }>;
+  prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string; text?: string }>;
+  /** Stores the letter as it stands, with no model call (restore): a margin stop put in, or undone. */
+  keep?: (text: string) => Promise<void>;
   /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
   draftFrame?: Pick<CoverLetterFrame, "header" | "salutation" | "sign_off">;
   /** One quiet secondary menu in the head (final-3 F5: the own-model tools), opened over the letter. */
@@ -105,6 +110,21 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
   const [facts, setFacts] = useState<{ facts: CompanyFact[]; unverified: string[]; error?: string } | null>(
     initialLetter?.facts ? { facts: initialLetter.facts, unverified: [] } : null);
   const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
+  // Cover v3 C2: the paragraphs shown in full, for the margin handles; measured again only when one is added, the
+  // letter is rewritten or the page changes width (never per word while the playhead moves).
+  const [margin, setMargin] = useState<{ paras: Paragraph[]; column: { left: number; right: number }; width: number } | null>(null);
+  const marginKey = useRef("");
+  const marginTimer = useRef(0);
+  const stops = useRef(new Map<string, string>());
+  const settleRef = useRef<() => void>(() => {});
+  const measureMargin = () => {
+    window.clearTimeout(marginTimer.current);
+    marginTimer.current = window.setTimeout(() => {
+      const w = writer.current, r = root.current;
+      if (!w || !r) return;
+      setMargin({ paras: w.paragraphs(), column: w.column(), width: r.clientWidth || 640 });
+    }, 120);
+  };
   useEffect(() => onSoundChange(setSound), []);
 
   // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
@@ -198,8 +218,17 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
       // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
       onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
-      onText: (full) => {
+      onText: (full, shown) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
+        // Paragraphs shown in full: their ends, by word, against the words shown. Cheap; measured only on a change.
+        let n = 0, words = 0, upTo = 0;
+        for (const m of full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)) {
+          words += m[0].split(/\s+/).filter(Boolean).length;
+          if (words > shown) break;
+          n++; upTo = m.index + m[0].length;
+        }
+        const key = `${n}|${full.slice(0, upTo).length}|${full.slice(0, 40)}`;
+        if (key !== marginKey.current) { marginKey.current = key; measureMargin(); }
       },
       source: {
         async *complete(prefix, steering, signal) {
@@ -256,6 +285,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
       },
     });
     writer.current = w;
+    settleRef.current = () => { window.clearTimeout(settle.current); if (check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS); };
     const settleCheck = async () => {
       const text = w.text();
       if (!check || !text.trim() || text === lastChecked.current) return;
@@ -275,7 +305,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
     };
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
-    return () => { window.clearTimeout(kick); window.clearTimeout(settle.current); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
+    const resized = new ResizeObserver(() => measureMargin());
+    resized.observe(r);
+    return () => { resized.disconnect(); window.clearTimeout(marginTimer.current); window.clearTimeout(kick); window.clearTimeout(settle.current); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tone spokes (CoverHandoff) moved the base dials: everything past the knob is written again, as a knob would.
@@ -334,6 +366,32 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
             <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
             <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
           </div>
+          {margin && prewrite && !empty && (
+            <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} base={base}
+              cached={(p, stop) => stops.current.get(stopKey(stop, writer.current?.text().slice(0, p.start) ?? ""))}
+              ask={async (p, stop, signal) => {
+                const kept = writer.current?.text().slice(0, p.start) ?? "";
+                const r = await prewrite(stop, kept, signal);
+                // The continuation from here: its first paragraph is this paragraph at the new stop.
+                const para = r.text?.trim().split(/\n\s*\n/)[0]?.trim();
+                if (!para) return undefined;
+                if (stops.current.size > 64) stops.current.clear();
+                stops.current.set(stopKey(stop, kept), para);
+                return para;
+              }}
+              apply={(from, to, near) => {
+                const w = writer.current;
+                if (!w) return;
+                const now = w.text();
+                const at = now.indexOf(from, Math.max(0, near - 400));
+                const i = at >= 0 ? at : now.indexOf(from);
+                if (i < 0) return;
+                const full = w.replaceParagraph(i, i + from.length, to);
+                void keep?.(full).catch(() => {});
+                settleRef.current();
+                measureMargin();
+              }} />
+          )}
           <button type="button" className="knob sp-main"
             aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
         </div>

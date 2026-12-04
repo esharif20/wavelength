@@ -50,8 +50,9 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # note: write or continue the note. prefetch: the same, but the api does not store it (a dwell pre-write).
 # sentence: rewrite one sentence between `prefix` and `after`. restore: store `prefix` as the note, no model call
 # (Undo of a rewrite, or a swap to a pre-written band); its sentences' checks come from the stored ones.
-# prewrite: the fast model writes the note's continuation for a stop the owner is heading to, into a short cache and
-# not to the client; the real stream for that stop then takes it (no model call, no wait). No Gemini, no checks.
+# prewrite: the fast model writes the note's continuation for a stop the owner is heading to, into a short cache; the
+# real stream for that stop then takes it (no model call, no wait). The text also goes back in `done` (cover v3 C2:
+# the margin handles' hover preview and ghost diff). Fast model only, within its money share: no Gemini, no checks.
 MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite")
 VARIANTS = 4
 VARIANT_TOKENS = 4 * SENTENCE_TOKENS
@@ -422,6 +423,18 @@ class _Prewritten:
             del self._items[k]
             return e[1]
 
+    def peek(self, k: str, wait: float | None = None) -> str | None:
+        """The text for `k` (waiting a little if it is being written), left in place for the stream that takes it."""
+        with self._lock:
+            self._gc(self.clock())
+            e = self._items.get(k)
+        if e is None:
+            return None
+        e[2].wait(self.WAIT if wait is None else wait)
+        with self._lock:
+            got = self._items.get(k)
+            return e[1] if got is e else None
+
     def has(self, k: str) -> bool:
         with self._lock:
             return k in self._items
@@ -486,43 +499,37 @@ def _write(note: Note, prompt: str, max_output: int):
 
 
 def _prewrite(note: Note) -> Iterator[str]:
-    """Writes the continuation for this stop into PREWRITTEN at the lowest priority, and says only whether it did: no
-    text to the client and no claim check (the real stream checks it). The fast model first; when it cannot, Gemini,
-    but only while over half of the user's cover calls today are left (counted against the Gemini caps)."""
+    """Writes the continuation for this stop into PREWRITTEN at the lowest priority and sends it back in `done` with no
+    claim check (the real stream, or the settle check, checks it). The fast model only, within its money share: a
+    preview is never worth a Gemini call or a letter (cover v3 C2)."""
     gate = getattr(note.d, "fast", None)
     prompt = note.prompt()
     k = _cache_key(note, prompt, MAX_OUTPUT_TOKENS)
     if not note.prefix.strip():
         yield _sse("done", {"prewritten": False, "reason": "nothing kept"})
         return
-    if not PREWRITTEN.start(k):
-        yield _sse("done", {"prewritten": True, "provider": "cache"})
+    if gate is None:
+        yield _sse("done", {"prewritten": False, "reason": "off"})
         return
-    t0, text, provider, reason = time.monotonic(), None, None, "off"
+    if not PREWRITTEN.start(k):
+        text = PREWRITTEN.peek(k)
+        yield _sse("done", {"prewritten": bool(text), "provider": "cache", **({"text": text} if text else {"reason": "busy"})})
+        return
+    t0, text, reason = time.monotonic(), None, "off"
     try:
-        if gate is not None:
-            try:
-                text, provider = "".join(_fast_stream(note, gate, prompt, MAX_OUTPUT_TOKENS)), "cerebras"
-            except fastmod.Fallback as e:
-                reason = e.reason
-            except LLMError as e:
-                log.warning("cover prewrite fast: %s", e)
-                reason = "error"
-        if text is None:
-            cap = _cap(note)
-            if _spare(note):
-                try:
-                    text, provider = "".join(note.d.cover_llm.stream(prompt, SYSTEM, MAX_OUTPUT_TOKENS)), "gemini"
-                except (LLMError, BudgetExceeded) as e:
-                    log.warning("cover prewrite gemini: %s", type(e).__name__)
-            elif cap is not None:
-                reason = "cap"
+        text = "".join(_fast_stream(note, gate, prompt, MAX_OUTPUT_TOKENS))
+    except fastmod.Fallback as e:
+        reason = e.reason
+    except LLMError as e:
+        log.warning("cover prewrite fast: %s", e)
+        reason = "error"
     finally:
         PREWRITTEN.finish(k, text)
     if not text:
         yield _sse("done", {"prewritten": False, "reason": reason})
         return
-    yield _sse("done", {"prewritten": True, "provider": provider, "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
+    yield _sse("done", {"prewritten": True, "provider": "cerebras", "text": text,
+                        "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
 
 
 def _finish_timing(note: Note):

@@ -67,10 +67,11 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
           check={sample ? undefined : (text) => api.checkCover(eventId, text)}
           prewrite={async (d, kept, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {
-              if (e.type === "done") return { prewritten: e.prewritten === true, ...(e.reason ? { reason: e.reason } : {}) };
+              if (e.type === "done") return { prewritten: e.prewritten === true, ...(e.reason ? { reason: e.reason } : {}), ...(e.text ? { text: e.text } : {}) };
             }
             return { prewritten: false };
           }}
+          keep={async (text) => { for await (const e of api.coverEdit(eventId, dials, { mode: "restore", from: text }, new AbortController().signal)) void e; }}
           variants={async (d, before, ending, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "variants", from: before, after: ending }, signal)) {
               if (e.type === "variants") return { variants: e.variants, ...(e.reason ? { reason: e.reason } : {}) };

@@ -708,8 +708,21 @@ export function createSampleStore(): JobsApi {
         // A stop written ahead: no text back; the next note for this stop says it came from the cache.
         // Registered at once: like the tailor, a release that arrives mid-write is served when the write lands.
         prewritten.add(stopKey(id, dials, edit.from));
-        await new Promise((r) => setTimeout(r, 120));
-        yield { type: "done" as const, prewritten: true, provider: "cerebras" as const };
+        // Cover v3 C2: the text comes back too (the margin's preview), as the tailor sends it.
+        await new Promise((r) => setTimeout(r, 160));
+        const rest = sampleNote(j, p, dials.warmth).slice(sentencesOf(edit.from).length).map((x) => x.text).join("").trim();
+        // The sample's sentences barely change with the dials, so the stop reshapes the first paragraph the way the
+        // dials read: shorter drops its last sentence, warmer and more technical add a clause.
+        const [head, ...tail] = rest.split(/\n\s*\n/);
+        let para = head ?? "";
+        const said = para.split(/(?<=\.)\s+/);
+        if (dials.length < 0.35 && said.length > 1) para = said.slice(0, -1).join(" ");
+        if (dials.length > 0.75) para += " That work taught me to measure before I change anything.";
+        if (dials.warmth > 0.66) para = "I enjoyed this part most. " + para;
+        if (dials.technical > 0.66) para = para.replace(/\.$/, ", with p99 latency tracked on every release.");
+        if (dials.warmth < 0.34) para = para.replace(/^Alongside that, I /, "In addition, I ");
+        const text = [para, ...tail].join("\n\n");
+        yield { type: "done" as const, prewritten: true, provider: "cerebras" as const, text: text.trim() };
         return;
       }
       const keep = (text: string) => { if (tailorings[id]?.cover) tailorings[id].cover = { ...tailorings[id].cover!, text: text.trim(), dials: { ...dials } }; };

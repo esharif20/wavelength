@@ -51,6 +51,9 @@ export const NUDGED_KEY = "wl.sp.nudged"
  *  playhead shows its looping ghost hint (no words). */
 export const STEERED_KEY = "wl.sp.steered"
 
+/** A paragraph shown in full: its span in the letter, its text, and where it sits inside the writer's root (px). */
+export type Paragraph = { start: number; end: number; text: string; top: number; bottom: number }
+
 export type WriterElements = {
   root: HTMLElement
   text: HTMLElement
@@ -341,6 +344,54 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
     /** Starts the first draft. */
     start: () => topUp(),
+    /**
+     * Cover v3 C2: the paragraphs shown in full (a paragraph the playhead is inside is not one yet), with their
+     * character span in the letter and their top and bottom inside `root`. Pure arithmetic on the laid-out lines: no
+     * DOM read but the column's box, so the margin can place its handles on every new paragraph.
+     */
+    paragraphs(): Paragraph[] {
+      const full = stream.text
+      const shown = shownCount ?? 0
+      const m = metricsOf()
+      const origin = toLayer({ x: 0, y: 0 })
+      const out: Paragraph[] = []
+      const re = /[^\n]+(?:\n(?!\n)[^\n]*)*/g
+      for (let hit; (hit = re.exec(full)); ) {
+        const text = hit[0].trim()
+        if (!text) continue
+        const before = countWords(full.slice(0, hit.index))
+        const through = before + countWords(text)
+        if (through > shown) break
+        const a = caretAfterWords(before + 1), b = caretAfterWords(through)
+        if (!a || !b) break
+        const lh = m.lineHeight
+        out.push({ start: hit.index, end: hit.index + hit[0].length, text, top: pointAt(a, m).y - lh / 2 + origin.y, bottom: pointAt(b, m).y + lh / 2 + origin.y })
+      }
+      return out
+    },
+    /**
+     * Cover v3 C2: one paragraph swapped for another (a margin handle's stop), the rest of the letter as it was. The
+     * playhead stays at the end if it was there, so the whole new paragraph shows.
+     */
+    replaceParagraph(start: number, end: number, text: string) {
+      const full = stream.text
+      const atEnd = (shownCount ?? 0) >= countWords(full)
+      const lead = full.slice(start, end).match(/^\s*/)![0], tail = full.slice(start, end).match(/\s*$/)![0]
+      stream.restore(full.slice(0, start) + lead + text.trim() + tail + full.slice(end))
+      isComplete = true
+      isFutureStale = false
+      steered()
+      const end2 = atEnd ? caretAfterWords(countWords(stream.text)) : undefined
+      if (end2) moveTo(pointAt(end2, metricsOf()))
+      else render()
+      paintMarks()
+      return stream.text
+    },
+    /** Cover v3 C2: the text column's left and right edges inside `root` (px), for the margin handles. */
+    column() {
+      const left = metricsOf().left + toLayer({ x: 0, y: 0 }).x
+      return { left, right: left + columnWidth() }
+    },
     /** The owner asked again after the writer stopped (two failures or a cap): one more try. */
     retry: () => { retryAt = 0; retryMs = RETRY_MS; failures = 0; topUp() },
     dispose() {

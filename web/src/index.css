@@ -1314,3 +1314,24 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 @media (prefers-reduced-motion: reduce) { .sp .sp-main[data-hint]::before { animation: none; } }
 /* Cover v3 D: with the limit card up there is nothing to steer: no lone playhead beside it. */
 .sp:has(.sp-limit) .sp-main, .sp:has(.sp-limit) .sp-chips { visibility: hidden; }
+
+/* Cover v3 C2: per-paragraph margin handles. A length thumb (down is longer) and a tone pad (right warmer, down more
+   technical), 28 px+ targets, touch-safe; moved by transform only. */
+.sp-margin { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.sp-handles { position: absolute; left: 0; top: 0; display: flex; gap: 6px; align-items: flex-start; pointer-events: auto; will-change: transform; opacity: 0.55; transition: opacity var(--fast); }
+.sp-handles:hover, .sp-handles:focus-within { opacity: 1; }
+.sp-thumb { position: relative; width: 28px; height: 64px; cursor: ns-resize; touch-action: none; }
+.sp-thumb::before { content: ""; position: absolute; left: 13px; top: 6px; bottom: 6px; width: var(--hair); background: var(--ink-4); }
+.sp-thumb > span { position: absolute; left: 7px; top: 0; width: 14px; height: 12px; border: var(--hair) solid var(--ink-1); border-radius: 3px; background: var(--bg); }
+.sp-pad { position: relative; width: 48px; height: 48px; border: var(--hair) solid var(--ink-4); cursor: crosshair; touch-action: none;
+  background: linear-gradient(90deg, transparent 33%, var(--ink-5) 33% calc(33% + 1px), transparent 0 66%, var(--ink-5) 66% calc(66% + 1px), transparent 0),
+    linear-gradient(180deg, transparent 33%, var(--ink-5) 33% calc(33% + 1px), transparent 0 66%, var(--ink-5) 66% calc(66% + 1px), transparent 0); }
+.sp-pad > span { position: absolute; left: 0; top: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--hot); }
+.sp-thumb:focus-visible, .sp-pad:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.sp-ghost { position: absolute; left: 0; top: 0; z-index: 3; padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+  font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: auto; max-height: 40vh; overflow: auto; }
+.sp-ghost ins { color: #2ea043; text-decoration: underline; }
+.sp-ghost del { color: #e5484d; }
+.sp-ghost-diff, .sp-ghost-msg { margin: 0; }
+.sp-ghost-acts { display: flex; gap: 8px; align-items: center; margin: 6px 0 0; }
+.sp-ghost[data-state="applied"] { border-color: #2ea043; }

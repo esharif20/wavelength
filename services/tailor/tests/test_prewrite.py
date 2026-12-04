@@ -30,7 +30,10 @@ def prewrite(env, dials=None, cap=100, llm=None):
 def test_a_prewritten_stop_is_served_once_with_no_model_call(env):
     f = FastLLM(pieces=["Pre-written: I shipped it."])
     with_fast(env, f)
-    assert prewrite(env) == {"prewritten": True, "provider": "cerebras", "timing": pytest.approx({"total_ms": 0}, abs=500)}
+    assert prewrite(env) == {"prewritten": True, "provider": "cerebras", "text": "Pre-written: I shipped it.",
+                             "timing": pytest.approx({"total_ms": 0}, abs=500)}
+    # Asked again before a stream takes it (a hover, then the release's preview): the same text, no second call.
+    assert prewrite(env) == {"prewritten": True, "provider": "cache", "text": "Pre-written: I shipped it."} and len(f.prompts) == 1
     gemini = StreamLLM(["never used"])
     ev = run(env, gemini, prefix=KEPT)
     done = ev[-1][1]
@@ -76,15 +79,19 @@ def test_another_stop_is_another_entry_and_dials_within_a_band_are_the_same_stop
     assert run(env, StreamLLM(["x."]), prefix=KEPT, dials={"warmth": 0.2})[-1][1]["provider"] == "cerebras"
 
 
-def test_without_the_fast_model_gemini_prewrites_only_with_most_of_the_day_left(env):
+def test_prewrite_is_the_fast_model_only_never_gemini_or_a_letter(env):
+    # Cover v3 C2: a preview never costs a Gemini call or a letter, with or without the day spent.
     env.fast = None
-    assert prewrite(env, cap=100)["provider"] == "gemini"
-    assert run(env, StreamLLM(["x."]), prefix=KEPT)[-1][1]["provider"] == "cache"
-    # Under half of today's letters left (8 of 15 used): no speculative Gemini call, and none counted.
-    env.store.calls[f"cover_letters_{UID}_{dt.date.today():%Y-%m-%d}"] = 8
     llm = StreamLLM(["no."])
-    got = prewrite(env, dials={"warmth": 0.9}, cap=100, llm=llm)
-    assert got["prewritten"] is False and got["reason"] == "cap" and llm.prompts == []
+    got = prewrite(env, llm=llm)
+    assert got == {"prewritten": False, "reason": "off"} and llm.prompts == []
+    # The fast model out of its money share: refused, still nothing on Gemini.
+    f = FastLLM(pieces=["x."])
+    with_fast(env, f, monthly=0)
+    llm = StreamLLM(["no."])
+    got = prewrite(env, dials={"warmth": 0.9}, llm=llm)
+    assert got["prewritten"] is False and llm.prompts == []
+    assert not any(k.startswith("cover_letters_") for k in env.store.calls)
 
 
 def test_the_prompt_keeps_a_byte_stable_prefix_across_stops_and_modes(env):

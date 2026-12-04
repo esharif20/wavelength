@@ -107,7 +107,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			event, data = "", nil
 			// A prefetch is a guess at a band the owner may never pick: the saved note stays as it was.
 			// Variants (the scrubber) are alternatives the owner may never take: nothing to store either.
-			// A pre-write fills the tailor's cache for a stop and sends no text: nothing to store.
+			// A pre-write fills the tailor's cache for a stop; its text is a preview the owner may never take: nothing to store.
 			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
