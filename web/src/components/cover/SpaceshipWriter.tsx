@@ -1,6 +1,6 @@
 import { Help } from "../bits/Help";
 import { ApiRequestError } from "../../lib/api";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
@@ -14,7 +14,7 @@ import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
 import type { Span } from "../../lib/spaceship/segments";
-import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
+import { startSound } from "../../lib/sound/engine";
 
 /** The writer's future knobs: the tone the cover prompt takes, as Spaceship's two-pole scales. */
 export const DIMENSIONS: Dimension[] = [
@@ -106,6 +106,15 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [lockCount, setLockCount] = useState(locks.current.size);
   /** The sentence the owner picked (a click on it, or L on the knob): what Lock and Aim act on. */
   const [picked, setPicked] = useState<number | null>(null);
+  // QA final P0: Lock, Swap evidence and Versions lived only in the side panel after a click, and a first-time reader
+  // never found them. Hovering or picking a sentence now shows them beside it, with their keys.
+  const [hovered, setHovered] = useState<number | null>(null);
+  const hoverOff = useRef(0);
+  const leaveSoon = () => { window.clearTimeout(hoverOff.current); hoverOff.current = window.setTimeout(() => setHovered(null), 350); };
+  const [toolHint, setToolHint] = useState(() => { try { return localStorage.getItem(HINT_KEY) !== "seen"; } catch { return true; } });
+  const doneHint = () => { setToolHint(false); try { localStorage.setItem(HINT_KEY, "seen"); } catch { /* private mode: this visit only */ } };
+  /** Bumped by the toolbar's Swap: the panel brings its evidence list into view and focuses it. */
+  const [swapAsk, setSwapAsk] = useState(0);
   const lockedSpans = (full: string) => {
     const list = sentences(full), spans = sentenceSpans(full);
     return spans.filter((_, i) => locks.current.has(list[i].trim()));
@@ -342,7 +351,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [limited, setLimited] = useState<{ limit: number | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [sound, setSound] = useState(isSoundOn());
   const [empty, setEmpty] = useState(!initial);
   const emptyNow = useRef(!initial);
   /** Set when a pass ends: how its claim check came out. */
@@ -361,6 +369,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const reqNames = useRef<string[]>([]);
   const hoverReason = (el: HTMLElement, x: number, y: number) => {
     const i = sentenceAt(el, x, y);
+    if ((i < 0 ? null : i) !== hovered) { if (i >= 0) { window.clearTimeout(hoverOff.current); setHovered(i); } else leaveSoon(); }
     const why = i < 0 ? null : groundOf(i, flagged, grounds.current.get(i), facts?.facts ?? [], sentences(el.textContent ?? "")[i] ?? "");
     if (why) el.title = why; else el.removeAttribute("title");
   };
@@ -368,6 +377,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const showSentence = (i: number) => {
     const spans = sentenceSpans(writer.current?.text() ?? "");
     if (!spans[i]) return;
+    setPicked(i);
     root.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   };
   // Cover v3 C2: the paragraphs shown in full, for the margin handles; measured again only when one is added, the
@@ -506,7 +516,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       setMargin({ paras: w.paragraphs(), column: w.column(), width: r.clientWidth || 640 });
     }, 120);
   };
-  useEffect(() => onSoundChange(setSound), []);
 
   // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
   // top layer without moving it in the DOM, so the letter, the knob and any stream stay as they are; Esc leaves.
@@ -739,6 +748,34 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   }, [base.warmth, base.technical, base.length]);
 
   const text = () => writer.current?.text() ?? initial ?? "";
+  // The sentence the toolbar acts on (a pick wins over a hover), and where it sits on the page.
+  const barAt = picked ?? hovered;
+  const [bar, setBar] = useState<{ i: number; rects: Box[] } | null>(null);
+  useLayoutEffect(() => {
+    const r = root.current, el = r?.querySelector<HTMLElement>(".sp-text");
+    if (barAt === null || !r || !el) { setBar(null); return; }
+    const sp = sentenceSpans(el.textContent ?? "")[barAt];
+    if (!sp) { setBar(null); return; }
+    setBar({ i: barAt, rects: boxesOf(el, sp.start, sp.end, r) });
+  }, [barAt, margin, lockCount, alt, aimed]);
+  const toolLock = (i: number) => { setPicked(i); toggleLock(i); doneHint(); };
+  const toolSwap = (i: number) => { setPicked(i); setAimed(null); doneHint(); cues.boxHop(xOfEl(root.current)); setSwapAsk((n) => n + 1); };
+  const toolVersions = (i: number) => { setPicked(i); doneHint(); cues.boxHop(xOfEl(root.current)); void askAlts(i); };
+  const lockedAt = (i: number) => locks.current.has(sentences(text())[i]?.trim() ?? "");
+  // L, S and V act on the picked sentence (the knob's own L and V come first: they mark the key as handled).
+  useEffect(() => {
+    if (picked === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || t?.closest?.("input, textarea, select, [contenteditable], .knob")) return;
+      const k = e.key.toLowerCase();
+      if (k === "l") { e.preventDefault(); toolLock(picked); }
+      else if (k === "s" && aim && !lockedAt(picked)) { e.preventDefault(); toolSwap(picked); }
+      else if (k === "v" && alts && !alt) { e.preventDefault(); toolVersions(picked); }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const download = (name: string, body: string, type: string) => {
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([body], { type })), download: name });
     a.click();
@@ -763,6 +800,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             title={focus ? "Leave focus (Esc)" : "Full screen, dark"}>{focus ? "Leave focus" : "Focus"}</button>
         </div>
       </div>
+      {toolHint && !empty && (
+        <p className="sp-hint t-meta m-0" role="note">
+          <span>Point at a sentence to <b>Lock</b> it <kbd>L</kbd>, <b>Swap</b> the evidence behind it <kbd>S</kbd> or see other <b>Versions</b> <kbd>V</kbd>.</span>
+          <button type="button" className="icon-btn" aria-label="Dismiss the tip" title="Dismiss" onClick={() => { doneHint(); cues.reject(xOfEl(root.current)); }}>✕</button>
+        </p>
+      )}
       {(frameOf ?? draftFrame) && (
         <div className="sp-frame" data-testid="cover-header" data-draft={frameOf ? undefined : ""}>
           <pre>{(frameOf ?? draftFrame)!.header.join("\n")}</pre>
@@ -773,10 +816,16 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         {/* Cover v4 E4: no box around every sentence; a flagged claim has one quiet underline (the cover-unsupported
             highlight) and its reason as the text's title while the pointer is on it. */}
         <div className="sp-text" data-testid="cover-text"
-          onClick={(e) => { const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { setPicked(i); setAimed(null); } }}
+          onClick={(e) => { const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
           onMouseUp={() => { const sel = getSelection(); setSelText(sel && !sel.isCollapsed ? sel.toString() : ""); }}
           onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
-          onPointerLeave={(e) => e.currentTarget.removeAttribute("title")} />
+          onPointerLeave={(e) => { e.currentTarget.removeAttribute("title"); leaveSoon(); }} />
+        {bar && !empty && !writing && <>
+          {picked !== null && bar.rects.map((b, k) => <span key={k} className="sp-picked" aria-hidden="true" style={{ transform: `translate(${Math.round(b.left)}px, ${Math.round(b.top)}px)`, width: Math.round(b.width), height: Math.round(b.height) }} />)}
+          <SentenceTools at={toolsAt(bar.rects, margin?.column.left ?? 0, margin?.width ?? root.current?.clientWidth ?? 640)} locked={lockedAt(bar.i)}
+            onEnter={() => window.clearTimeout(hoverOff.current)} onLeave={leaveSoon}
+            onLock={() => toolLock(bar.i)} onSwap={aim ? () => toolSwap(bar.i) : undefined} onVersions={alts ? () => toolVersions(bar.i) : undefined} />
+        </>}
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">
             <g className="sp-hud" />
@@ -831,10 +880,20 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         )}
       </div>
       {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
+      {/* QA final P1 7: a flagged claim was a red underline with no word on the page. Said here, with a way to it. */}
+      {flagged.length > 0 && !empty && (
+        <p className="sp-flagline t-meta m-0">
+          <button type="button" className="linkbtn" title={flagged[0][1]}
+            onClick={() => { cues.boxHop(xOfEl(root.current)); showSentence(flagged[0][0]); }}>{flagged.length} {flagged.length === 1 ? "claim" : "claims"} to check</button>
+          {" "}not backed by your CV. The words are underlined; point at them for the reason.
+        </p>
+      )}
+      {/* QA final P1 9: the page sound toggle went (the top bar has one); the readings are 13 px. */}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
-        <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
+      {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
+      <div className="sp-aside">
       {axes && !empty && (
         <CoverAxes onSwap={aim ? swapPara : undefined} onEmphasise={gist ? (label) => void emphasise(label, "ad") : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
@@ -846,8 +905,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             void leanPara(a.para, id, pull, false);
           }} />
       )}
-      {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
-      <div className="sp-aside">
       {letters && letters.left > 0 && letters.left < 5 && <p className="t-meta m-0 px-4" role="status">{letters.left} {letters.left === 1 ? "letter" : "letters"} left today</p>}
       {error && !empty && (capLine(error, letters) ? (
         <p className="t-meta m-0 px-4 text-fault" role="alert">{capLine(error, letters)}{" "}
@@ -860,7 +917,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           onLock={() => picked !== null && toggleLock(picked)} onClose={() => { setPicked(null); setAimed(null); }}
           onAlts={alts ? () => picked !== null && void askAlts(picked) : undefined} alt={alt} onFlip={(d) => flipAlt((alt?.k ?? -1) + d)} onEndAlt={endAlt}
           span={selText.trim()} options={aim ? evidenceOptions(axesData, facts?.facts ?? []) : []} aiming={aiming} aimed={aimed}
-          onAim={(ev) => picked !== null && void runAim(picked, ev)} onUndoAim={undoAim}
+          onAim={(ev) => picked !== null && void runAim(picked, ev)} onUndoAim={undoAim} swapAsk={swapAsk}
           onEmphasise={gist ? () => picked !== null && void emphasise(selText.trim() || (sentences(text())[picked] ?? ""), "letter") : undefined} emphBusy={emphBusy !== null} />
       )}
       {ghost && (
@@ -1077,12 +1134,21 @@ export function evidenceOptions(data: CoverAxesData | null, facts: CompanyFact[]
 type Aimed = { at: number; old: string; next: string; refused?: string };
 
 /** The bar #1 and #2: the picked sentence, with Lock or Unlock, and the evidence its span could use instead. */
-function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, aiming, aimed, onAim, onUndoAim, onAlts, alt, onFlip, onEndAlt, onEmphasise, emphBusy }: {
-  onEmphasise?: () => void; emphBusy?: boolean;
+function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, aiming, aimed, onAim, onUndoAim, onAlts, alt, onFlip, onEndAlt, onEmphasise, emphBusy, swapAsk = 0 }: {
+  onEmphasise?: () => void; emphBusy?: boolean; swapAsk?: number;
   text: string | null; locked: boolean; lockCount: number; onLock(): void; onClose(): void;
   onAlts?: () => void; alt: { list: string[]; k: number; busy?: boolean; refused?: string } | null; onFlip(d: number): void; onEndAlt(use: boolean): void;
   span: string; options: { ref: string; label: string; kind: "CV" | "Fact" }[]; aiming: string | null; aimed: Aimed | null; onAim(ref: string): void; onUndoAim(): void;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  // A Swap asked before the evidence list is in (the job's axes still being read) is served when it arrives.
+  const served = useRef(0);
+  useEffect(() => {
+    if (!swapAsk || served.current === swapAsk || !list.current) return;
+    served.current = swapAsk;
+    list.current.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    list.current.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [swapAsk, options.length, locked]);
   return (
     <section className="ov sp-pick" aria-label="Selected sentence">
       <div className="ov-head">
@@ -1119,10 +1185,11 @@ function PickPanel({ text, locked, lockCount, onLock, onClose, span, options, ai
           {!locked && options.length > 0 && (
             <div className="flex flex-col gap-1">
               <p className="t-meta m-0">{span && text.includes(span) ? <>Use instead for “{span}”:</> : "Use instead:"}</p>
-              <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Evidence to use instead">
+              {/* QA final P1 6: option rows with a marker, not a wall of underlined links. */}
+              <ul ref={list} className="sp-opts m-0 list-none p-0" aria-label="Evidence to use instead">
                 {options.map((o) => (
-                  <li key={o.ref}><button type="button" className="linkbtn t-meta text-left" disabled={aiming !== null} aria-busy={aiming === o.ref}
-                    onClick={() => onAim(o.ref)}><span className="pill">{o.kind}</span> {o.label}</button></li>
+                  <li key={o.ref}><button type="button" className="sp-opt" disabled={aiming !== null} aria-busy={aiming === o.ref}
+                    onClick={() => onAim(o.ref)}><span className="sp-opt-mark" aria-hidden="true" /><span className="sp-opt-kind">{o.kind === "CV" ? "CV line" : "Company fact"}</span><span className="sp-opt-text">{o.label}</span></button></li>
                 ))}
               </ul>
             </div>
@@ -1178,4 +1245,51 @@ export function echoesPrompt(t: string, after: string): boolean {
   if (/"(before|after|paragraph|span|from)"\s*:|\\n|^\s*[{[]|[}\]]\s*$/.test(t)) return true;
   const head = after.replace(/\s+/g, " ").trim().slice(0, 40);
   return head.length >= 20 && t.replace(/\s+/g, " ").includes(head);
+}
+
+/** First visit: the one-line tip naming the sentence tools is shown until dismissed or a tool is used. */
+const HINT_KEY = "wl.cover.hint.tools";
+
+type Box = { left: number; top: number; width: number; height: number };
+
+/** The line boxes of `el`'s text [start, end), relative to `page` (jsdom has no layout: none). */
+function boxesOf(el: HTMLElement, start: number, end: number, page: HTMLElement): Box[] {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let at = 0, began = false;
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const len = n.textContent?.length ?? 0;
+    if (!began && start <= at + len) { range.setStart(n, start - at); began = true; }
+    if (began && end <= at + len) { range.setEnd(n, end - at); break; }
+    at += len;
+  }
+  if (!began || typeof range.getClientRects !== "function") return [];
+  const base = page.getBoundingClientRect();
+  return [...range.getClientRects()].filter((b) => b.width > 0)
+    .map((b) => ({ left: b.left - base.left, top: b.top - base.top, width: b.width, height: b.height }));
+}
+
+/** Where the tools go: in the left gutter beside the sentence's first line when it is wide enough (nothing there to
+ *  cover: the lean handles use the right one), else under its last line. */
+export function toolsAt(rects: Box[], columnLeft: number, width: number): { x: number; y: number; side: "gutter" | "below" } {
+  const first = rects[0], last = rects.at(-1);
+  if (!first || !last) return { x: 0, y: 0, side: "below" };
+  if (columnLeft >= TOOLS_W + 16) return { x: columnLeft - TOOLS_W - 12, y: first.top, side: "gutter" };
+  return { x: Math.max(0, Math.min(last.left, width - 300)), y: last.top + last.height + 4, side: "below" };
+}
+const TOOLS_W = 128;
+
+/** Lock, Swap evidence and Versions for one sentence, each with its key. */
+function SentenceTools({ at, locked, onLock, onSwap, onVersions, onEnter, onLeave }: {
+  at: { x: number; y: number; side: "gutter" | "below" }; locked: boolean;
+  onLock(): void; onSwap?: () => void; onVersions?: () => void; onEnter(): void; onLeave(): void;
+}) {
+  return (
+    <div ref={keepPointer} className="sp-tools" role="toolbar" aria-label="Sentence tools" data-side={at.side}
+      style={{ transform: `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)` }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
+      <button type="button" aria-pressed={locked} onClick={onLock} title={locked ? "Unlock: rewrites may change it again (L)" : "Lock: no rewrite changes this sentence (L)"}>{locked ? "Unlock" : "Lock"} <kbd>L</kbd></button>
+      {onSwap && <button type="button" disabled={locked} onClick={onSwap} title={locked ? "Unlock it to swap its evidence" : "Rewrite it with another CV line or company fact (S)"}>Swap evidence <kbd>S</kbd></button>}
+      {onVersions && <button type="button" onClick={onVersions} title="Three other versions of its paragraph (V)">Versions <kbd>V</kbd></button>}
+    </div>
+  );
 }

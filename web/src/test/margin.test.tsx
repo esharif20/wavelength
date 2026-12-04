@@ -36,10 +36,10 @@ describe("Cover v3 C2+C3 axes", () => {
     const panel = await screen.findByRole("region", { name: "Steer this letter" });
     // Cover v4 D2: a card per requirement (in the letter, with its CV line), gaps named and never steered.
     const card = await within(panel).findByRole("article", { name: "Go services" });
-    expect(within(card).getByText("In letter")).toBeInTheDocument();
+    expect(within(card).getByText("In your letter")).toBeInTheDocument();
     expect(within(card).getByText("from your CV: Built a Go job scheduler.")).toBeInTheDocument();
     const gap = within(panel).getByRole("article", { name: "Japanese" });
-    expect(within(gap).getByText("gap")).toBeInTheDocument();
+    expect(within(gap).getByText("Not in your CV")).toBeInTheDocument();
     expect(within(gap).queryByRole("button")).toBeNull();
     expect(lean).not.toHaveBeenCalled();
     await u.click(within(card).getByRole("button", { name: "More" }));
