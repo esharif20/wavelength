@@ -1082,6 +1082,23 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(within(stage).getByTestId("cover-header").querySelector("pre")!.textContent!.split("\n").length).toBe(before);
   }, 15000);
 
+  it("final-4 N10: Focus is the one primary action, exports sit in one menu, and a draft that plays out nudges its knob once", async () => {
+    localStorage.removeItem("wl.sp.nudged");
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const head = (await within(stage).findByText("Cover note", { selector: "h2" })).parentElement!;
+    expect([...head.querySelectorAll(".btn.primary")].map((b) => b.textContent)).toEqual(["Focus"]);
+    expect(within(head).queryByRole("button", { name: "Copy" })).toBeNull();
+    const knob = knobOf(stage);
+    // Untouched, the sample draft plays to its end; then the knob nudges, once.
+    await waitFor(() => expect(knob).toHaveAttribute("data-nudge"), { timeout: 15000 });
+    expect(localStorage.getItem("wl.sp.nudged")).toBe("1");
+    await u.click(within(head).getByRole("button", { name: "Export" }));
+    within(within(stage).getByRole("dialog", { name: "Export" })).getByRole("button", { name: "Download .tex" });
+  }, 25000);
+
   it("Cover budget: opening Cover warms the tailor; moving a future knob pre-writes its stop and the rest serves it", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

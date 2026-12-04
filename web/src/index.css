@@ -987,6 +987,15 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(560px, 90vw); max-height: 70vh; overflow: auto;
   padding: 12px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); text-align: start; }
 .sp-menu[hidden] { display: none; }
+.sp-menu-compact { width: max-content; padding: 6px; }
+/* final-4 N10: a draft that played to its end untouched: the knob pulses twice (once per browser), a ring going out. */
+.sp .sp-main[data-nudge] { animation: sp-nudge 0.9s ease-out 2; }
+@keyframes sp-nudge {
+  0% { scale: 1; box-shadow: 0 0 0 0 var(--hot-wash); }
+  30% { scale: 1.35; }
+  100% { scale: 1; box-shadow: 0 0 0 14px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .sp .sp-main[data-nudge] { animation: none; outline: 2px solid var(--hot); outline-offset: 4px; } }
 /* final-3 F6: a 14 px knob with a 30 px hit area (the child takes the press; the knob takes the capture). */
 .sp .sp-main > .sp-hit { position: absolute; inset: -8px; border-radius: 50%; }
 .sp .sp-main::after {

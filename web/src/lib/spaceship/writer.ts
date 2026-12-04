@@ -45,6 +45,8 @@ const BUFFER_WORDS = 300
 
 /** Autoplay's pace: a quick reader's (about 420 words a minute). */
 export const AUTOPLAY_WPS = 7
+/** Set once the knob has nudged (localStorage). */
+export const NUDGED_KEY = "wl.sp.nudged"
 
 export type WriterElements = {
   root: HTMLElement
@@ -297,6 +299,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let autoplay = opts.autoplay === true && !opts.initial
   let autoFrame = 0, autoLast = 0, autoCarry = 0, autoText = "", autoTotal = 0
   const stopAutoplay = () => { autoplay = false; cancelAnimationFrame(autoFrame); handle.removeAttribute("data-autoplay") }
+  // final-4 N10: the knob's gestures (drag, hold, V) had only its aria-label to say so. When a draft has played to its
+  // end untouched, the knob pulses twice, once per browser: it can be taken hold of. No words.
+  function nudgeOnce() {
+    try { if (localStorage.getItem(NUDGED_KEY)) return; localStorage.setItem(NUDGED_KEY, "1") } catch { return }
+    handle.setAttribute("data-nudge", "")
+    handle.addEventListener("animationend", () => handle.removeAttribute("data-nudge"), { once: true, signal: listeners.signal })
+  }
   function autoStep(t: number) {
     autoFrame = 0
     if (!autoplay || disposed) return
@@ -306,7 +315,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const now = shownCount ?? 0
     if (now >= autoTotal) {
       autoCarry = 0
-      if (isComplete && autoTotal > 0) return stopAutoplay()
+      if (isComplete && autoTotal > 0) { stopAutoplay(); return nudgeOnce() }
     } else if (autoCarry >= 1) {
       const n = Math.min(autoTotal - now, Math.floor(autoCarry))
       autoCarry -= n
