@@ -138,13 +138,32 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const leanCtl = useRef<AbortController | null>(null);
   const measureTimer = useRef(0);
   /** Measures the letter on its axes once it rests; `after` gets the new reading (for a steer's delta). */
+  // QA 15:30: the axes were measured only when a letter finished, so a letter being written showed "Reading the
+  // job's themes" throughout, and a failed call left it there for good. Now: measured once the first sentence or so
+  // is in, again every few seconds while the writer runs (the embedder only), and a failure says so with Retry.
+  const [axesFailed, setAxesFailed] = useState(false);
+  // The axes show while a letter is written, but a steer waits until it rests: a lean rewrites a whole paragraph.
+  const [writing, setWriting] = useState(false);
+  const axesBusy = useRef(false);
+  const lastLive = useRef(0);
+  const askAxes = (after?: (got: CoverAxesData) => void) => {
+    const text = writer.current?.text() ?? "";
+    if (!axes || !text.trim()) return;
+    axesBusy.current = true;
+    axes(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); after?.(got); },
+      () => { if (!axesNow.current) setAxesFailed(true); }).finally(() => { axesBusy.current = false; });
+  };
   const measureAxes = (after?: (got: CoverAxesData) => void) => {
     window.clearTimeout(measureTimer.current);
-    measureTimer.current = window.setTimeout(() => {
-      const text = writer.current?.text() ?? "";
-      if (!axes || !text.trim()) return;
-      axes(text).then((got) => { axesNow.current = got; setAxesData(got); after?.(got); }, () => {});
-    }, after ? 0 : 400);
+    measureTimer.current = window.setTimeout(() => askAxes(after), after ? 0 : 400);
+  };
+  /** While the writer runs: a reading as soon as there is a sentence or two, then at most every 3 s. */
+  const measureLive = () => {
+    const now = performance.now();
+    if (!axes || axesBusy.current || now - lastLive.current < (axesNow.current ? 3000 : 600)) return;
+    if ((writer.current?.text() ?? "").split(/\s+/).length < 12) return;
+    lastLive.current = now;
+    askAxes();
   };
   /** Leans paragraph `i` on axis `id`. A preview shows the ghost; otherwise it is put in, kept, checked and measured. */
   const leanPara = async (i: number, id: number, pull: number, preview: boolean) => {
@@ -342,10 +361,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           pre.current.at = undefined;
           pre.current.done.clear();
           let first = true;
+          setWriting(true);
           try {
             for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh)) {
               if (signal.aborted) return;
               if (e.type === "token") {
+                measureLive();
                 // A pass that continues mid-sentence starts on a space, whatever the model sent.
                 let t = e.text;
                 if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
@@ -381,6 +402,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             if (isCap(err)) (err as { final?: boolean }).final = true;
             if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
             throw err;
+          } finally {
+            setWriting(false);
           }
         },
       },
@@ -514,7 +537,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
       {axes && !empty && (
-        <CoverAxes data={axesData} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
+        <CoverAxes data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
           onKnob={(k) => { const d = DIMENSIONS.find((x) => x.name === k); if (d) writer.current?.addKnob(d); }}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
           onLean={(id, pull) => {
