@@ -58,6 +58,9 @@ type IDTokenVerifier interface {
 }
 
 type Service struct {
+	// Evidence keeps the owner's gap answers (cover v5). Set in main.go: Store is wrapped (notify.Store), so it cannot
+	// be found by asserting on Store. Nil falls back to Store itself (the Mem store in tests).
+	Evidence store.EvidenceStore
 	// IDTokens verifies the Google ID tokens a keyless Gmail script sends as
 	// Bearer; nil refuses every Bearer (no script client id configured).
 	IDTokens IDTokenVerifier

@@ -39,6 +39,9 @@ type EvidenceInput struct {
 }
 
 func (s *Service) evidenceStore() (store.EvidenceStore, error) {
+	if s.Evidence != nil {
+		return s.Evidence, nil
+	}
 	e, ok := s.Store.(store.EvidenceStore)
 	if !ok {
 		return nil, errf("model_unavailable", "answers are not configured")

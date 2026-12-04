@@ -289,3 +289,37 @@ func TestRenderTailoringPassesTheLiveDraftAsMinusOne(t *testing.T) {
 		t.Fatalf("alt on live: %v", err)
 	}
 }
+
+// Cover v5, live 2026-12-04: prod wraps Store (notify.Store), which hid the answers' store from a type assertion.
+// With Evidence set, a wrapped Store still saves answers and the profile cascade deletes them.
+type wrapped struct{ store.Store }
+
+func TestGapAnswersUseEvidenceWhenStoreIsWrapped(t *testing.T) {
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	mem := e.Core.Store
+	e.Core.Store, e.Core.Evidence = wrapped{mem}, nil
+	if _, err := e.Core.PutGapAnswer(ctx, "alice", core.EvidenceInput{Text: "x", Requirement: "r"}); code(err) != "model_unavailable" {
+		t.Fatalf("no evidence store: %v", err)
+	}
+	if err := e.Core.DeleteProfile(ctx, "alice"); err == nil {
+		t.Fatal("a cascade that cannot reach the answers must fail, not skip them")
+	}
+	e = testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", cvTex); err != nil {
+		t.Fatal(err)
+	}
+	mem = e.Core.Store
+	e.Core.Store, e.Core.Evidence = wrapped{mem}, mem.(store.EvidenceStore)
+	if _, err := e.Core.PutGapAnswer(ctx, "alice", core.EvidenceInput{Text: "x", Requirement: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Core.DeleteProfile(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Core.GapAnswers(ctx, "alice"); len(got) != 0 {
+		t.Fatalf("answers outlived the profile: %v", got)
+	}
+}

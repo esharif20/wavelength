@@ -272,6 +272,8 @@ func main() {
 		notifier.Sender = notify.FCM{HTTP: hc, Project: env("FCM_PROJECT", project), AppURL: os.Getenv("APP_URL")}
 	}
 	svc.Store = notify.Store{Store: svc.Store, N: notifier}
+	// Gap answers go to Firestore directly: the notify wrapper only knows the store.Store methods.
+	svc.Evidence = store.Firestore{C: fs}
 	// tailor calls Gemini to read the CV, which can take tens of seconds.
 	tailorURL := env("TAILOR_URL", "http://tailor:8005")
 	tailorClient := &tailor.Client{URL: tailorURL, HTTP: client(ctx, tailorURL, 90*time.Second)}
