@@ -93,3 +93,20 @@ bytes, the cap a pasted letter has) in the api and the tailor; rewrite prefixes 
 "Not saved: <reason>" and leaves the letter on screen. Tests: api (4.2 KB restore kept, 4.2 KB rewrite prefix and
 8 KB+ letter refused), tailor (a 5 KB letter kept whole), web (the alert on a refused keep). Live after deploy: not
 measured.
+
+## Re-test after 1c0e87e (Lead)
+
+Same e2e account and letter (job 48926d883cea1db4), api-00108 and tailor-00044 live. No new letter. The stored letter
+was 3,156 B, so it was lengthened with fictional text through one direct restore call (200) to 4,074 B (over the old
+4,000 B cap). Then, in the browser: reopened (served with no stream call), a requirement card's "Add" (a paragraph lean),
+let it save, reload, reopen.
+
+| Fact | Result |
+|---|---|
+| Letter size | 4,074 B before the edit, 4,167 B after (both over 4,000 B) |
+| Restore status | 200 (lean 200, restore 200, check 200; no 400) |
+| "Not saved:" alert | None (0 alerts) |
+| Edit survived reopen | Yes: the api's stored text matched the screen after the edit, and the reloaded and reopened letter matched it, with no model call on reopen |
+
+Result: PASS. Note: the writer has no free-text typing, so the letter was lengthened by a direct restore call, not in
+the editor. Harness copy: scratchpad `retest.js` (not in the repo).
