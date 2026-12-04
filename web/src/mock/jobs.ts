@@ -50,15 +50,15 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
     // POST with the dials and from in the body, as the api takes it (e2e-live #9).
     http.post(`${base}/cover/:id/stream`, async ({ request, params }) => {
-      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string };
+      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number };
       log?.("POST", `/cover/${params.id}/stream`, b);
       const dials = { warmth: b.warmth ?? 0.5, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
       const kept = b.from ?? "";
       const from = sentences(kept).length;
       const enc = new TextEncoder();
       const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" ? b.mode : null;
-      const events = (mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
+      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" || b.mode === "lean" ? b.mode : null;
+      const events = (mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after, para: b.para, axis: b.axis, pull: b.pull }, request.signal)
         : store().cover(String(params.id), dials, kept, from, request.signal))[Symbol.asyncIterator]();
       // The first event is pulled before answering, so a refusal (the letters 429) is a status, as the api sends it.
       let first: IteratorResult<Awaited<ReturnType<typeof events.next>>["value"]>;
@@ -88,7 +88,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             else if (e.type === "source") c.enqueue(frame("source", { provider: e.provider }));
             else if (e.type === "variants") c.enqueue(frame("variants", { variants: e.variants, provider: e.provider ?? null, ...(e.reason ? { reason: e.reason } : {}) }));
             else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
-            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten }));
+            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? (mode === "lean" ? undefined : current.trim()), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten, refused: e.refused }));
           }
           c.close();
         },
@@ -143,6 +143,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       return run("PUT", "/profile/cover/example", { name, size: file.size }, () => store().setCoverExample(file));
     }),
     http.delete(`${base}/profile/cover/example`, () => run("DELETE", "/profile/cover/example", undefined, () => store().deleteCoverExample())),
+    http.post(`${base}/cover/:id/axes`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/axes`, b, () => store().coverAxes(String(params.id), b.text)); }),
     http.post(`${base}/cover/:id/check`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/check`, b, () => store().checkCover(String(params.id), b.text)); }),
     http.post(`${base}/jobs/capture`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/capture", b, () => store().captureJob(b)); }),
     http.post(`${base}/jobs/paste`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/paste", b, () => store().paste(b)); }),

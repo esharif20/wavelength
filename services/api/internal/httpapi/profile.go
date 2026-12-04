@@ -364,6 +364,10 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			After string `json:"after"`
 			// Cover v3: the owner asked for a new draft (Regenerate). Without it a first open serves the stored letter.
 			Fresh bool `json:"fresh"`
+			// Cover v3 C2+C3 lean: the paragraph to rewrite (between from and after), the axis and the pull.
+			Para string  `json:"para"`
+			Axis *int    `json:"axis"`
+			Pull float64 `json:"pull"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
@@ -379,6 +383,10 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 		}
 		from = in.From
 		edit.Mode, edit.After, edit.Fresh = in.Mode, in.After, in.Fresh
+		edit.Para, edit.Axis, edit.Pull = in.Para, -1, in.Pull
+		if in.Axis != nil {
+			edit.Axis = *in.Axis
+		}
 	} else {
 		q := r.URL.Query()
 		if q.Has("from") {

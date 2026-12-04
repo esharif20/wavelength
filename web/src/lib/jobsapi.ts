@@ -2,7 +2,7 @@ import { ApiRequestError } from "./api";
 import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
-import type { CoverEvent, Dials } from "./cover";
+import type { CoverAxes, CoverEvent, Dials } from "./cover";
 import { coverEditSource, coverSource, type CoverEdit } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
 import type { SubDots } from "./rescore";
@@ -132,6 +132,8 @@ export interface JobsApi {
   coverResearch(eventId: string): Promise<string>;
   deleteCoverExample(): Promise<CoverKit>;
   checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
+  /** Cover v3 C2+C3: the job's axes and the letter's place on each (the embedder only). */
+  coverAxes(eventId: string, text: string): Promise<CoverAxes>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
   /** JR-54: skills you lack, ranked by the near-miss jobs one bullet naming them would lift. */
@@ -286,6 +288,8 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     coverResearch: (id) => call<{ state: string }>("POST", `/cover/${encodeURIComponent(id)}/research`).then((r) => r.state, () => "error"),
     setCoverExample: (file) => call("PUT", `/profile/cover/example?name=${encodeURIComponent(file.name)}`, file),
     deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
+    coverAxes: (id, text) => call<CoverAxes>("POST", `/cover/${enc(id)}/axes`, { text }).then((r) => ({
+      axes: list(r.axes).map((a) => ({ ...a, evidence: list(a.evidence) })), gaps: list(r.gaps), dead_band: Number(r.dead_band) || 0 })),
     checkCover: (id, text) => call<{ checks: SentenceCheck[] | null }>("POST", `/cover/${enc(id)}/check`, { text }).then((r) => ({ checks: list(r.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) })),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call<ApplicationRow[] | null>("GET", "/applications").then((rows) => list(rows).map((r) => ({ ...r, event: normEvent(r.event) }))),

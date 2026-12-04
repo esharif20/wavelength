@@ -5,7 +5,7 @@ import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
 import type { CoverKit, JobsApi } from "./jobsapi";
-import type { CoverEvent, Dials } from "./cover";
+import type { CoverAxes, CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type CompanyFacts, type Facts } from "./jobtypes";
@@ -229,6 +229,67 @@ export function createSampleStore(): JobsApi {
       lengths: paras.map((p, i) => { const [name, lo, hi] = ranges[i] ?? ["Extra", 0, 0]; const n = p.split(/\s+/).filter(Boolean).length; return { para: i, name, words: n, min: r(lo), max: r(hi), ok: n >= r(lo) && n <= r(hi) }; }),
     };
   };
+  // Cover v3 C2+C3: the sample's axes, as tailor axes.py makes them but with a word-overlap stand-in for the embedder:
+  // themes are the job's requirements, evidence is a CV bullet sharing a word of five or more letters, a theme without
+  // one is a gap, and a letter's place on an axis is how often it uses the theme's words.
+  const themeWords = (t: string) => [...new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? [])];
+  // The label is the requirement's own words: the window of one to three words with the most content words (five
+  // letters or more, or a capitalised name) that no other requirement of the job uses (so "experience", shared by
+  // several, never names one), shortest first, never starting or ending on a short lowercase joint.
+  const sampleLabel = (t: string, others: string[]) => {
+    const shared = new Set(others.flatMap((o) => o.toLowerCase().match(/[a-z0-9+#]+/g) ?? []));
+    const w = t.match(/[A-Za-z0-9][\w+#./-]*/g) ?? [];
+    const joint = (x: string) => x.length <= 3 && x === x.toLowerCase();
+    const content = (x: string) => (x.length >= 5 || /^[A-Z]/.test(x) && x.length > 1) && !shared.has(x.toLowerCase());
+    let best: string[] = w.slice(0, 1), score = -1;
+    for (let n = 1; n <= 3; n++) {
+      for (let k = 0; k + n <= w.length; k++) {
+        const win = w.slice(k, k + n);
+        if (joint(win[0]!) || joint(win[n - 1]!)) continue;
+        const sc = win.filter(content).length;
+        if (sc > score + 0.75) { best = win; score = sc; }
+      }
+    }
+    const l = best.join(" ");
+    return l.charAt(0).toUpperCase() + l.slice(1);
+  };
+  const sampleThemes = (id: string) => {
+    const j = jobs.find((x) => x.event_id === id);
+    const reqs = (j?.event.requirements ?? j?.requirement_fit?.map((f) => f.requirement) ?? []).slice(0, 8);
+    const bullets = profile?.bullets ?? [];
+    return reqs.map((r, i) => {
+      const tw = themeWords(r);
+      const ev = bullets.filter((b) => tw.some((w) => b.text.toLowerCase().includes(w))).slice(0, 2).map((b) => ({ bullet_id: b.id, text: b.text }));
+      return { id: i, label: sampleLabel(r, reqs.filter((_, k) => k !== i)), text: r, words: tw, evidence: ev };
+    });
+  };
+  const paragraphsOf = (text: string) => text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  const onTheme = (para: string, tw: string[]) => {
+    const n = para.split(/\s+/).filter(Boolean).length || 1;
+    const hits = tw.reduce((a, w) => a + (para.toLowerCase().split(w).length - 1), 0);
+    return Math.min(1.5, (hits / n) * 12);
+  };
+  const sampleMeasure = (id: string, text: string): CoverAxes => {
+    const paras = paragraphsOf(text);
+    const themes = sampleThemes(id);
+    const rows = themes.map((t) => {
+      const per = paras.map((p) => onTheme(p, t.words));
+      const body = paras.length > 1 ? per.map((_, i) => i).slice(1) : [0];
+      const para = body.reduce((a, b) => (per[b] > per[a] ? b : a), body[0]);
+      const value = Math.round(onTheme(paras.join(" "), t.words) * 1000) / 1000;
+      return { id: t.id, label: t.label, source: "requirement", evidence: t.evidence, value, headroom: Math.round((1 - value) * 1000) / 1000,
+        para, para_value: Math.round((per[para] ?? 0) * 1000) / 1000 };
+    });
+    sampleChosen[id] ??= rows.filter((r) => r.evidence.length).sort((a, b) => b.headroom - a.headroom).slice(0, 4).map((r) => r.id);
+    const chosen = sampleChosen[id];
+    return {
+      axes: rows.filter((r) => chosen.includes(r.id)).sort((a, b) => b.headroom - a.headroom),
+      gaps: rows.filter((r) => !r.evidence.length).slice(0, 2).map((r) => ({ id: r.id, label: r.label, source: r.source })),
+      dead_band: 0.05,
+    };
+  };
+  const sampleChosen: Record<string, number[]> = {};
+
   // Cover budget: the sample's pre-written stops and warm-ups (the tailor keeps these server-side).
   const prewritten = new Set<string>();
   let warmed = 0;
@@ -692,6 +753,11 @@ export function createSampleStore(): JobsApi {
       return delay({ ...kit });
     },
     async deleteCoverExample() { need(); kit = { ...kit, example: "", example_file: undefined }; return delay({ ...kit }); },
+    async coverAxes(id, text) {
+      need();
+      if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");
+      return delay(sampleMeasure(id, text));
+    },
     async checkCover(_id, text) {
       need();
       if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");
@@ -737,6 +803,25 @@ export function createSampleStore(): JobsApi {
           "ran in production for two years with no data loss.", "powered recommendations at Google scale."];
         yield { type: "variants" as const, provider: "sample", variants: endings.map((t) => ({ text: t, supported: !/Google/.test(t), unsupported: /Google/.test(t) ? ["Google"] : [] })) };
         yield { type: "done" as const, cap: coverCap() };
+        return;
+      }
+      if (edit.mode === "lean") {
+        // The sample's lean: toward adds a sentence from the axis's evidence; away drops the paragraph's sentences
+        // that use the theme's words (refused when there are none, as the tailor refuses). The fast model's pace.
+        await new Promise((r) => setTimeout(r, 200));
+        const t = sampleThemes(id).find((x) => x.id === edit.axis);
+        const para = (edit.para ?? "").trim();
+        if (!t || !t.evidence.length) { yield { type: "done" as const, refused: "no CV evidence for this theme" }; return; }
+        if ((edit.pull ?? 0) > 0) {
+          const b = t.evidence[0].text.replace(/\.$/, "");
+          const add = (edit.pull ?? 0) >= 0.75 ? ` That is the part I would build on: I ${b.charAt(0).toLowerCase() + b.slice(1)}.` : ` I ${b.charAt(0).toLowerCase() + b.slice(1)}.`;
+          yield { type: "done" as const, text: para + add, provider: "cerebras" as const };
+          return;
+        }
+        const sents = para.split(/(?<=[.!?])\s+/).filter(Boolean);
+        const kept = sents.filter((x) => !t.words.some((w) => x.toLowerCase().includes(w)));
+        if (kept.length === sents.length || !kept.length) { yield { type: "done" as const, refused: "nothing here to lean away from" }; return; }
+        yield { type: "done" as const, text: kept.join(" "), provider: "cerebras" as const };
         return;
       }
       if (edit.mode === "restore") { keep(edit.from); yield { type: "done" as const, text: edit.from.trim(), cap: coverCap() }; return; }
