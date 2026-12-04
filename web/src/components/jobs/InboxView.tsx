@@ -174,7 +174,11 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // The top pick opens by itself, so the stage and details never ask for a job while the inbox has one. A pick
   // outside the window (or only below the line) still beats an empty stage.
   const anyTop = useMemo(() => data?.top.find((x) => !isHiringSoon(x)) ?? null, [data]);
-  const natural = all.find((x) => x.event_id === selected) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // The job that opened by itself stays open when a re-rank gives the list a new #1 (final-4 N7: Why switched
+  // from the job being read to whichever rose to the top); a click, or that job leaving the list, moves on.
+  const auto = useRef<string | null>(null);
+  const natural = all.find((x) => x.event_id === selected) ?? (auto.current ? all.find((x) => x.event_id === auto.current) : undefined) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  if (!selected) auto.current = natural?.event_id ?? null;
   // A drag keeps the open job; a click still opens another (lib/pin.ts).
   const pinned = useRef<Pin>({ id: null });
   const steering = !!live || liveStretch !== null;
@@ -415,7 +419,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   return (
     <div className={`bench jobs${writing ? " writing" : ""}`}>
       <Panel area="a-list" title="Today" titleId="today-title"
-        note={<><Help label="Today">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</Help>{saving && <span className="t-meta ml-2" role="status" data-testid="rerank-status">Re-ranking…</span>}</>}
+        note={<><Help label="Today">New jobs that fit your CV and your rules, best match first. Keep the ones you want to apply to.</Help>{/* A dot that takes no width, so "+ Add a job" never moves (final-4 N7); the words are for screen readers. */}
+          {saving && <span className="rerank-dot" role="status" data-testid="rerank-status" title="Re-ranking"><span className="sr-only">Re-ranking…</span></span>}</>}
         actions={<a className="btn ghost t-tab" href={href("capture")}><Plus />Add a job</a>}>
         <SampleLine />
         <div className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>

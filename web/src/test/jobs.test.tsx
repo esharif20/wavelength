@@ -284,6 +284,28 @@ describe("Job workbench", () => {
     await waitFor(() => expect(open()).toBe(other.getAttribute("data-flip")));
   });
 
+  // final-4 N7: the job that opened by itself is still the one open after a release gives the list a new #1.
+  it("keeps the open job after a released dial re-ranks a new job to the top", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const open = () => document.querySelector("li[data-flip] button[aria-pressed='true']")?.closest("li")?.getAttribute("data-flip");
+    const first = () => document.querySelector("li[data-flip]")?.getAttribute("data-flip");
+    await waitFor(() => expect(open()).toBeTruthy());
+    const was = open();
+    expect(first()).toBe(was);
+    await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    // Pull Why's dials down one by one until the list has a new #1 (each release saves, and the api's list lands).
+    for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
+      dial.focus();
+      await u.keyboard("{Home}");
+      await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
+      if (first() !== was) break;
+    }
+    expect(first()).not.toBe(was);
+    expect(open()).toBe(was);
+  });
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
