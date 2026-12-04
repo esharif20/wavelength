@@ -251,7 +251,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   // The column changed width (a window resize, focus mode): boxes read before are stale, and the letter wraps to a
   // different number of lines, so the page is sized again before the knob is put back on its word.
-  const resize = new ResizeObserver(() => {
+  // Only a new width (or font) matters: the text grows a line at a time as the knob reveals it, and each line used to
+  // re-break the whole letter mid-drag (cover-budget trace: about 200 ms of a drag's slow frames at 6x CPU).
+  let seenWidth = -1, seenFont = ""
+  const resize = new ResizeObserver((entries) => {
+    const width = entries[entries.length - 1]?.contentRect.width ?? -1
+    if (width === seenWidth && style.font === seenFont) return
+    seenWidth = width
+    seenFont = style.font
     clearBoxes()
     css = null
     if (measure) { measure.font = style.font; widths.clear() }
