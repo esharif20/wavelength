@@ -283,6 +283,13 @@ func TestDryRunCountsPerAccountAndKeepsNothingElse(t *testing.T) {
 	if w := post(uni.Token, synthetic[0], false); w.Code != 409 {
 		t.Errorf("live before wiring: %d", w.Code)
 	}
+	// A live account still only counts while there is nowhere to read mail.
+	if w := v.do("PATCH", "/email-ingest/accounts/"+home.Account.ID, []byte(`{"live":true}`), alice); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if w := post(home.Token, synthetic[1], true); w.Code != 200 || v.list(t).Accounts[1].DryRun.Received != 2 {
+		t.Errorf("live without a topic: %d", w.Code)
+	}
 	// Bad input never echoes the mail.
 	if w := v.do("POST", "/mail/events", []byte(`{"text": "SECRET-BODY", "message_id": 7}`), map[string]string{mail.TokenHeader: uni.Token, mail.DryRunHeader: "1"}); w.Code != 400 || strings.Contains(w.Body.String(), "SECRET") {
 		t.Errorf("bad json: %d %s", w.Code, w.Body)

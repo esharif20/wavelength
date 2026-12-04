@@ -127,9 +127,11 @@ func (s *Service) RotateEmailAccount(ctx context.Context, uid, id string) (strin
 
 // EmailAccountEdit is a PATCH: nil fields stay as they are. Calendar can
 // only be turned on; it moves the calendar role off the other accounts.
+// Live switches the account between counting only and reading its mail.
 type EmailAccountEdit struct {
 	Label    *string `json:"label"`
 	Calendar *bool   `json:"calendar"`
+	Live     *bool   `json:"live"`
 }
 
 func (s *Service) EditEmailAccount(ctx context.Context, uid, id string, e EmailAccountEdit) (store.EmailAccount, error) {
@@ -153,6 +155,9 @@ func (s *Service) EditEmailAccount(ctx context.Context, uid, id string, e EmailA
 			for i := range p.EmailAccounts {
 				p.EmailAccounts[i].Calendar = p.EmailAccounts[i].ID == id
 			}
+		}
+		if e.Live != nil {
+			a.Live = *e.Live
 		}
 		out = *findAccount(p, id)
 		return nil
@@ -686,6 +691,20 @@ func (s *Service) RecordDryRun(ctx context.Context, uid, accountID, label string
 		return nil
 	})
 	return out, err
+}
+
+// EmailAccountLive says whether the owner set the account to read its mail
+// (see store.EmailAccount.Live).
+func (s *Service) EmailAccountLive(ctx context.Context, uid, accountID string) (bool, error) {
+	p, err := s.Store.GetProfile(ctx, uid)
+	if err != nil {
+		return false, err
+	}
+	foldLegacyToken(&p, s.now())
+	if a := findAccount(&p, accountID); a != nil {
+		return a.Live, nil
+	}
+	return false, errf("unauthenticated", "bad email-ingest token")
 }
 
 // ResetDryRun clears one account's dry-run counts (a fresh run).

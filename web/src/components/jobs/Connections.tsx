@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { GmailAccounts } from "./GmailAccounts";
+import { GmailAccounts, connected } from "./GmailAccounts";
+import type { EmailAccount } from "../../lib/jobtypes";
 import { GoogleAccounts } from "./GoogleAccounts";
 import { LinkedInAlerts } from "../linkedin/LinkedInAlerts";
 import { useJobs } from "./JobRadar";
@@ -20,7 +21,7 @@ export function Connections() {
   const [google, setGoogle] = useState<{ configured: boolean; count: number }>({ configured: true, count: 0 });
   const [received, setReceived] = useState<number | null>(null);
   const [doc, setDoc] = useState<string | null>(null);
-  const [accts, setAccts] = useState<unknown[] | null>(null);
+  const [accts, setAccts] = useState<EmailAccount[] | null>(null);
   useEffect(() => {
     let off = false;
     api.inbox().then((i) => { if (!off) setReceived(((i as { from_linkedin?: { items?: unknown[] } }).from_linkedin?.items ?? []).length); }, () => { if (!off) setReceived(0); });
@@ -28,11 +29,19 @@ export function Connections() {
     api.coverKit().then((k) => { if (!off) setDoc(k.doc_template ?? ""); }, () => { if (!off) setDoc(""); });
     return () => { off = true; };
   }, [api]);
-  const rows: { id: "gmail" | "linkedin" | "docs"; name: string; what: string; status: Status; button: string }[] = [
+  const live = (accts ?? []).filter(connected);
+  const setting = (accts?.length ?? 0) - live.length;
+  // The paired Gmail script forwards LinkedIn alerts too, so with one connected there is nothing more to set up.
+  const via = live[0];
+  const jobs = received === null ? "checking…" : `${received} ${received === 1 ? "job" : "jobs"} received`;
+  const rows: { id: "gmail" | "linkedin" | "docs"; name: string; what: string; status: Status; button?: string }[] = [
     { id: "gmail", name: "Gmail accounts", what: "Recruiting mail (applications, assessments, interviews) from up to three Gmail accounts.",
-      status: accts === null ? { text: "checking…", on: null } : accts.length ? { text: `${accts.length} ${accts.length === 1 ? "account" : "accounts"}`, on: true } : { text: "none yet", on: false }, button: "Set up Gmail accounts" },
-    { id: "linkedin", name: "LinkedIn alerts", what: "A small Gmail script forwards your LinkedIn job alerts here.",
-      status: received === null ? { text: "checking…", on: null } : received > 0 ? { text: `active: ${received} ${received === 1 ? "job" : "jobs"} received`, on: true } : { text: "nothing received yet", on: false }, button: "Set up the Gmail script" },
+      status: accts === null ? { text: "checking…", on: null } : accts.length ? { text: [live.length ? `${live.length} connected` : "", setting ? `${setting} setting up` : ""].filter(Boolean).join(", "), on: live.length > 0 } : { text: "none yet", on: false }, button: "Set up Gmail accounts" },
+    via
+      ? { id: "linkedin", name: "LinkedIn alerts", what: "Your connected Gmail script forwards LinkedIn job alerts here too: nothing more to set up.",
+        status: { text: `via ${via.label} · ${jobs}`, on: true } }
+      : { id: "linkedin", name: "LinkedIn alerts", what: "A small Gmail script forwards your LinkedIn job alerts here.",
+        status: received === null ? { text: "checking…", on: null } : received > 0 ? { text: `active: ${jobs}`, on: true } : { text: "nothing received yet", on: false }, button: "Set up the Gmail script" },
     ...(google.configured ? [] : [{ id: "docs" as const, name: "Docs template", what: "A Google Doc your cover letters are filled into.",
       status: doc === null ? { text: "checking…", on: null } : doc ? { text: "active", on: true } : { text: "not set", on: false }, button: "Set the template" }]),
   ];
@@ -51,10 +60,10 @@ export function Connections() {
                 <span className="flex items-center"><span className="t-body truncate font-semibold">{r.name}</span><Help label={r.name}>{r.what}</Help></span>
                 <span className={`t-meta truncate ${r.status.on ? "text-match-text" : ""}`} role="status">{r.status.text}</span>
               </div>
-              <button type="button" className="btn ghost t-tab flex-none" aria-label={open === r.id ? `Close ${r.name}` : r.button} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.status.on ? "Edit" : "Set up"}</button>
+              {r.button && <button type="button" className="btn ghost t-tab flex-none" aria-label={open === r.id ? `Close ${r.name}` : r.button} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.status.on ? "Edit" : "Set up"}</button>}
             </div>
-            {open === r.id && r.id === "gmail" && <GmailAccounts />}
-            {open === r.id && r.id === "linkedin" && <LinkedInAlerts />}
+            {open === r.id && r.id === "gmail" && <GmailAccounts onList={setAccts} />}
+            {open === r.id && r.id === "linkedin" && r.button && <LinkedInAlerts />}
             {open === r.id && r.id === "docs" && <DocTemplate current={doc ?? ""} onSaved={setDoc} />}
           </li>
         ))}

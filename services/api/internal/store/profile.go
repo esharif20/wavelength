@@ -337,6 +337,10 @@ type EmailAccount struct {
 	// DryRun counts what the rules made of mail posted with the dry-run
 	// header: nothing else is kept from those posts.
 	DryRun *MailCounts `firestore:"dry_run,omitempty" json:"dry_run,omitempty"`
+	// Live: the owner pressed "Start reading", so this account's dry-run
+	// posts are read like live ones. Copies set up in counting mode then
+	// go live without anyone editing their Script Properties.
+	Live bool `firestore:"live,omitempty" json:"live,omitempty"`
 	// BoundAud is the OAuth client (the ID token's aud) of the one script
 	// copy the owner approved for a keyless account; empty until paired.
 	// Never sent to the page.

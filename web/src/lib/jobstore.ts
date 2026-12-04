@@ -652,7 +652,7 @@ export function createSampleStore(): JobsApi {
       need();
       if (!accounts.some((x) => x.id === id)) throw new ApiRequestError(404, "not_found", "No such account.");
       // One calendar writer: turning it on for one turns it off for the rest.
-      accounts = accounts.map((x) => (x.id === id ? { ...x, ...(b.label !== undefined ? { label: b.label } : {}), ...(b.calendar !== undefined ? { calendar: b.calendar } : {}) } : b.calendar ? { ...x, calendar: false } : x));
+      accounts = accounts.map((x) => (x.id === id ? { ...x, ...(b.label !== undefined ? { label: b.label } : {}), ...(b.calendar !== undefined ? { calendar: b.calendar } : {}), ...(b.live !== undefined ? { live: b.live } : {}) } : b.calendar ? { ...x, calendar: false } : x));
       return delay(clone(accounts.find((x) => x.id === id)!));
     },
     async deleteEmailAccount(id) { need(); accounts = accounts.filter((x) => x.id !== id); return delay(undefined); },

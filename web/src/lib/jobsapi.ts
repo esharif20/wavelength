@@ -101,7 +101,7 @@ export interface JobsApi {
   pairEmailAccount(id: string, code: string): Promise<EmailAccount>;
   /** Re-pair: a connected account takes a new script's request for 15 minutes. */
   repairEmailAccount(id: string): Promise<EmailAccount>;
-  editEmailAccount(id: string, b: { label?: string; calendar?: boolean }): Promise<EmailAccount>;
+  editEmailAccount(id: string, b: { label?: string; calendar?: boolean; live?: boolean }): Promise<EmailAccount>;
   deleteEmailAccount(id: string): Promise<void>;
   rotateEmailAccountToken(id: string): Promise<{ token: string }>;
   resetDryRun(id: string): Promise<void>;
