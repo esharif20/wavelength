@@ -27,19 +27,19 @@ function Rows({ l }: { l: Loops }) {
   const short = (n: number, what: string) => `Not enough data yet: ${n} ${what}, needs ${l.min_n}.`;
   return (
     <dl className="m-0 grid gap-2" style={{ gridTemplateColumns: "minmax(7rem, auto) 1fr" }}>
-      <dt className="t-eyebrow">First to know</dt>
+      <dt className="t-label">First to know</dt>
       <dd className="t-meta m-0">
         {f.enough
           ? <><span className="t-num text-ink-strong">{hours(f.lead_median_h)}</span> ahead of LinkedIn alerts (median); had <span className="t-num text-ink-strong">{pct(f.had_first_share)}</span> of {f.counted} alert jobs first.</>
           : short(f.counted, f.counted === 1 ? "alert job" : "alert jobs")}
       </dd>
-      <dt className="t-eyebrow">Right for you</dt>
+      <dt className="t-label">Right for you</dt>
       <dd className="t-meta m-0">
         {r.enough
           ? <>Kept <span className="t-num text-ink-strong">{pct(r.kept_share)}</span> of {r.shown} jobs shown{r.skips > 0 && <>; {pct(r.wrong_level_share)} of {r.skips} skips were the wrong level</>}.</>
           : short(r.shown, r.shown === 1 ? "job shown" : "jobs shown")}
       </dd>
-      <dt className="t-eyebrow">Never invents</dt>
+      <dt className="t-label">Never invents</dt>
       <dd className="t-meta m-0">
         {h.enough
           ? <><span className="t-num text-ink-strong">{h.refused}</span> of {h.versions} CV versions refused by the guard; <span className="t-num text-ink-strong">{h.flagged}</span> of {h.sentences} cover sentences flagged unsupported.</>

@@ -61,13 +61,13 @@ export function CaptureSheet({ query }: { query?: Record<string, string> }) {
           {pageUrl && <> From <span className="t-data">{hostOf(pageUrl)}</span>.</>}
         </p>
         <fieldset className="m-0 flex flex-wrap items-center gap-3 border-0 p-0">
-          <legend className="t-eyebrow">Status</legend>
+          <legend className="t-label">Status</legend>
           <label className="flex items-center gap-1 t-body"><input type="radio" name="cap-state" checked={state === "new"} onChange={() => setState("new")} />New</label>
           <label className="flex items-center gap-1 t-body"><input type="radio" name="cap-state" checked={state === "applied"} onChange={() => setState("applied")} />Applied</label>
         </fieldset>
         {state === "applied" && (
           <label className="flex flex-col gap-1">
-            <span className="t-eyebrow">Applied on</span>
+            <span className="t-label">Applied on</span>
             <input type="date" className="field t-data" value={date} max={today()} onChange={(e) => setDate(e.target.value)} />
           </label>
         )}

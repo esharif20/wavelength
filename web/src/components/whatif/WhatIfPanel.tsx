@@ -36,7 +36,7 @@ export function WhatIfPanel({ load }: { load(skills: string[]): Promise<WhatIfRe
         <p className="t-meta">Adds one synthetic CV bullet per skill and re-scores the jobs you can see now. Nothing is saved.</p>
         <form onSubmit={add} className="flex items-end gap-2">
           {/* The house input and button, as in Add a spoke (impeccable #27): the label's caps no longer reach the field. */}
-          <label htmlFor={inputId} className="flex flex-1 flex-col gap-1"><span className="t-eyebrow">Skills to add</span>
+          <label htmlFor={inputId} className="flex flex-1 flex-col gap-1"><span className="t-label">Skills to add</span>
             <input id={inputId} className="field t-body w-full" value={draft} placeholder="Kubernetes, Rust" onChange={(e) => setDraft(e.target.value)} />
           </label>
           <button type="submit" className="btn primary t-tab" disabled={!draft.trim() || busy}>Add</button>
