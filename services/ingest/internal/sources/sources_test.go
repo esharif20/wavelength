@@ -307,3 +307,32 @@ func TestHNRoleFirstLine(t *testing.T) {
 		t.Errorf("post 1 location lost: %+v", ps[0].Location)
 	}
 }
+
+func TestParseWorkableBoard(t *testing.T) {
+	f, err := os.Open("testdata/workable_board.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	src := Board(WorkableBoard, "starling-bank", jobs.Company{ID: "starling", Name: "Starling Bank"})
+	if !strings.Contains(src.URL, "/widget/accounts/starling-bank?details=true") {
+		t.Fatalf("url %q", src.URL)
+	}
+	ps, err := parseWorkableBoard(f, src)
+	if err != nil || len(ps) != 3 {
+		t.Fatalf("%d postings, %v", len(ps), err)
+	}
+	p := ps[1]
+	if p.ATS.Type != Workable || p.ATS.Slug != "starling-bank" || p.ATS.JobID == "" || p.Company.Name != "Starling Bank" {
+		t.Errorf("ats %+v company %+v", p.ATS, p.Company)
+	}
+	if jobs.Seniority(p.Seniority, p.Title) != "grad" {
+		t.Errorf("seniority from %q / %q", p.Seniority, p.Title)
+	}
+	if p.Location.City == nil || *p.Location.City != "Manchester" || p.Location.Country == nil || *p.Location.Country != "GB" {
+		t.Errorf("location %+v", p.Location)
+	}
+	if p.PublishedAt.IsZero() || p.HTML == "" || p.Scope != "workable_board:starling-bank" {
+		t.Errorf("posting %+v", p)
+	}
+}
