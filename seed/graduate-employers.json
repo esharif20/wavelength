@@ -494,6 +494,58 @@
     "tech",
     "graduate"
    ]
+  },
+  {
+   "name": "JPMorgan Chase",
+   "domain": "jpmorganchase.com",
+   "ats": {
+    "type": "oracle",
+    "slug": "jpmc.fa.oraclecloud.com:CX_1001"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Amazon",
+   "domain": "amazon.jobs",
+   "ats": {
+    "type": "amazon",
+    "slug": "GBR"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "BT Group",
+   "domain": "bt.com",
+   "ats": {
+    "type": "jsonld",
+    "slug": "jobs.bt.com"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Just Eat Takeaway.com",
+   "domain": "justeattakeaway.com",
+   "ats": {
+    "type": "jsonld",
+    "slug": "careers.justeattakeaway.com"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
   }
  ]
 }
