@@ -4,6 +4,7 @@ import (
 	"html"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/esharif20/wavelength/services/ingest/internal/jobs"
@@ -204,6 +205,77 @@ func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
 			}
 		}
 		out = append(out, p)
+	}
+	return out, nil
+}
+
+// parseWorkableBoard reads one company's Workable widget account
+// (?details=true): structured city and country, a posted date and the ad.
+// The event's ATS is type "workable" with the account slug and the job's
+// shortcode, which is what capture needs to refetch the ad; its key differs
+// from the shared feed's (raw ref, company slug), and the pipeline's
+// company|title|city SimHash drops a job both sources list.
+func parseWorkableBoard(r io.Reader, s Source) ([]jobs.Posting, error) {
+	var body struct {
+		Name string `json:"name"`
+		Jobs []struct {
+			Title         string `json:"title"`
+			Shortcode     string `json:"shortcode"`
+			URL           string `json:"url"`
+			ApplyURL      string `json:"application_url"`
+			PublishedOn   string `json:"published_on"`
+			CreatedAt     string `json:"created_at"`
+			Telecommuting bool   `json:"telecommuting"`
+			Department    string `json:"department"`
+			Function      string `json:"function"`
+			Experience    string `json:"experience"`
+			City          string `json:"city"`
+			Country       string `json:"country"`
+			Description   string `json:"description"`
+			Locations     []struct {
+				CountryCode string `json:"countryCode"`
+				City        string `json:"city"`
+				Hidden      bool   `json:"hidden"`
+			} `json:"locations"`
+		} `json:"jobs"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	out := make([]jobs.Posting, 0, len(body.Jobs))
+	for _, j := range body.Jobs {
+		if j.Shortcode == "" {
+			continue
+		}
+		city, cc := j.City, jobs.Country(j.Country)
+		for _, l := range j.Locations {
+			if !l.Hidden && l.City != "" {
+				city, cc = l.City, l.CountryCode
+				break
+			}
+		}
+		loc := jobs.ParseLocation(strings.Trim(city+", "+j.Country, ", "))
+		if cc != "" {
+			loc.Country = jobs.Str(strings.ToUpper(cc))
+		}
+		remote := "unknown"
+		if j.Telecommuting {
+			remote = "remote"
+		}
+		pub := parseTime([]string{"2006-01-02", time.RFC3339}, j.PublishedOn)
+		if pub.IsZero() {
+			pub = parseTime([]string{"2006-01-02", time.RFC3339}, j.CreatedAt)
+		}
+		out = append(out, jobs.Posting{
+			Source: Workable, SourceID: j.Shortcode, Scope: s.ID,
+			ATS:     &jobs.ATS{Type: Workable, Slug: s.Slug, JobID: j.Shortcode},
+			Company: companyOr(s, body.Name),
+			Title:   j.Title, HTML: j.Description,
+			Location: loc, Remote: remote, Seniority: j.Experience,
+			Category:    strings.TrimSpace(j.Function + " " + j.Department),
+			PublishedAt: pub,
+			URL:         j.URL, ApplyURL: j.ApplyURL,
+		})
 	}
 	return out, nil
 }
