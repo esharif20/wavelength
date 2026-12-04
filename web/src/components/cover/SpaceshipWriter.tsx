@@ -4,7 +4,8 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
-import { createWriter } from "../../lib/spaceship/writer";
+import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
+import { MarginHandles } from "./MarginHandles";
 import { checkedLine } from "./CoverWriter";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
@@ -32,7 +33,13 @@ export function sentenceSpans(text: string): Span[] {
   return sentences(text).map((s) => { const span = { start, end: start + s.trimEnd().length }; start += s.length; return span; });
 }
 
-type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterable<CoverEvent>;
+/** `fresh`: a Regenerate. The first draft of a letter with nothing saved asks without it (the api then serves a stored one). */
+type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean) => AsyncIterable<CoverEvent>;
+
+/** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
+const SETTLE_CHECK_MS = 3000;
+/** No verdict (a spent cap, a busy counter): neither a flag nor a green mark. */
+const unchecked = (c: { supported: boolean; unsupported: string[] }) => !c.supported && c.unsupported.length > 0 && c.unsupported.every((m) => /^not checked/.test(m));
 
 /**
  * Cover v2 (owner ask): Spaceship's writer, ported (lib/spaceship). A knob you drag through the letter shows it word
@@ -40,12 +47,18 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+const stopKey = (d: Dials, kept: string) => `${d.warmth}|${d.technical}|${d.length}|${kept}`;
+
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
+  /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
+  check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
-  prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string }>;
+  prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string; text?: string }>;
+  /** Stores the letter as it stands, with no model call (restore): a margin stop put in, or undone. */
+  keep?: (text: string) => Promise<void>;
   /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
   draftFrame?: Pick<CoverLetterFrame, "header" | "salutation" | "sign_off">;
   /** One quiet secondary menu in the head (final-3 F5: the own-model tools), opened over the letter. */
@@ -54,6 +67,10 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
   initialLetter?: CoverLetterFrame | null;
   /** The saved letter's claim check, sentence by sentence. */
   initialChecks?: { supported: boolean; unsupported: string[] }[];
+  /** The stored letter, for the limit card when the page is empty (a Regenerate was refused). */
+  lastDraft?: string;
+  /** "Write it myself" on the limit card: the menu's paste box opens (CoverNote). */
+  onWriteSelf?: () => void;
   /** A saved letter: shown in full, nothing written until the owner steers or drags back. */
   initial?: string; filename?: string;
 }) {
@@ -62,8 +79,13 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
   const baseRef = useRef(base);
   baseRef.current = base;
-  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
+  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
   const cap = useRef<Cap | null>(null);
+  /** Passes asked for so far, the settle-check timer, and the text last checked. */
+  /** A pass has written words in this writer (so a draft from nothing now is a Regenerate). */
+  const wrote = useRef(false);
+  const settle = useRef(0);
+  const lastChecked = useRef(initial ?? "");
   /** Stops pre-written (by snapped dials and kept text), those in flight, the last steering seen, and whether to stop. */
   const pre = useRef<{ done: Set<string>; flying: Map<string, AbortController>; last?: Dials; at?: string; off?: boolean }>({ done: new Set(), flying: new Map() });
   /** Where the stream now arriving comes from, shown on the playhead (data-source), never as words. */
@@ -76,6 +98,10 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
   const backed = useRef(new Set<number>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [i] : []))));
   const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
   const [error, setError] = useState<string | null>(null);
+  /** Cover v3: today's letters, as the last done said, and the refusal when they ran out. */
+  const [letters, setLetters] = useState<Cap | null>(null);
+  const [limited, setLimited] = useState<{ limit: number | null } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [sound, setSound] = useState(isSoundOn());
   const [empty, setEmpty] = useState(!initial);
@@ -85,6 +111,21 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
   const [facts, setFacts] = useState<{ facts: CompanyFact[]; unverified: string[]; error?: string } | null>(
     initialLetter?.facts ? { facts: initialLetter.facts, unverified: [] } : null);
   const [checked, setChecked] = useState<number | null>(initial ? claims.current.size : null);
+  // Cover v3 C2: the paragraphs shown in full, for the margin handles; measured again only when one is added, the
+  // letter is rewritten or the page changes width (never per word while the playhead moves).
+  const [margin, setMargin] = useState<{ paras: Paragraph[]; column: { left: number; right: number }; width: number } | null>(null);
+  const marginKey = useRef("");
+  const marginTimer = useRef(0);
+  const stops = useRef(new Map<string, string>());
+  const settleRef = useRef<() => void>(() => {});
+  const measureMargin = () => {
+    window.clearTimeout(marginTimer.current);
+    marginTimer.current = window.setTimeout(() => {
+      const w = writer.current, r = root.current;
+      if (!w || !r) return;
+      setMargin({ paras: w.paragraphs(), column: w.column(), width: r.clientWidth || 640 });
+    }, 120);
+  };
   useEffect(() => onSoundChange(setSound), []);
 
   // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
@@ -113,7 +154,7 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
     const w = createWriter({
       root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
-      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"),
+      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"), chips: q(".sp-chips"),
     }, {
       dimensions: DIMENSIONS,
       initial,
@@ -175,12 +216,27 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
         return [...backed.current].flatMap((i) => (spans[i] && !claims.current.has(i) ? [spans[i]] : []));
       },
       autoplay: !initial,
+      // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
+      onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
-      onText: (full) => {
+      onText: (full, shown) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
+        // Paragraphs shown in full: their ends, by word, against the words shown. Cheap; measured only on a change.
+        let n = 0, words = 0, upTo = 0;
+        for (const m of full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)) {
+          words += m[0].split(/\s+/).filter(Boolean).length;
+          if (words > shown) break;
+          n++; upTo = m.index + m[0].length;
+        }
+        const key = `${n}|${full.slice(0, upTo).length}|${full.slice(0, 40)}`;
+        if (key !== marginKey.current) { marginKey.current = key; measureMargin(); }
       },
       source: {
         async *complete(prefix, steering, signal) {
+          // A draft from nothing over a letter that was shown (a saved one, or a pass that wrote words) is a Regenerate:
+          // a new letter. The writer's own retry of a pass that wrote nothing is not (review cover-v3-B #1).
+          const fresh = !prefix && (wrote.current || !!initial);
+          window.clearTimeout(settle.current);
           setError(null);
           setChecked(null);
           showSource(null);
@@ -189,13 +245,14 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
           pre.current.done.clear();
           let first = true;
           try {
-            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal)) {
+            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh)) {
               if (signal.aborted) return;
               if (e.type === "token") {
                 // A pass that continues mid-sentence starts on a space, whatever the model sent.
                 let t = e.text;
                 if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
                 first = false;
+                wrote.current = true;
                 yield t;
               } else if (e.type === "source") {
                 showSource(e.provider);
@@ -211,7 +268,10 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
                 flag();
                 w.mark();
               } else if (e.type === "done") {
-                if (e.cap) cap.current = e.cap;
+                if (e.cap) { cap.current = e.cap; setLetters(e.cap); }
+                setLimited(null);
+                // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
+                if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
                 setChecked(claims.current.size);
               }
@@ -220,15 +280,36 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
             if (!signal.aborted) setError(err instanceof Error ? err.message : "The writer stopped");
             // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
             if (isCap(err)) (err as { final?: boolean }).final = true;
+            if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
             throw err;
           }
         },
       },
     });
     writer.current = w;
+    settleRef.current = () => { window.clearTimeout(settle.current); if (check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS); };
+    const settleCheck = async () => {
+      const text = w.text();
+      if (!check || !text.trim() || text === lastChecked.current) return;
+      lastChecked.current = text;
+      try {
+        const { checks } = await check(text);
+        if (writer.current !== w || w.text() !== text) return; // rewritten meanwhile: its own settle will check
+        checks.forEach((c, i) => {
+          if (unchecked(c)) return;
+          if (c.supported) { claims.current.delete(i); backed.current.add(i); }
+          else { claims.current.set(i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."); backed.current.delete(i); }
+        });
+        flag();
+        setChecked(claims.current.size);
+        w.mark();
+      } catch { /* a spent cap or a failed check leaves the marks as they were */ }
+    };
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
-    return () => { window.clearTimeout(kick); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
+    const resized = new ResizeObserver(() => measureMargin());
+    resized.observe(r);
+    return () => { resized.disconnect(); window.clearTimeout(marginTimer.current); window.clearTimeout(kick); window.clearTimeout(settle.current); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tone spokes (CoverHandoff) moved the base dials: everything past the knob is written again, as a knob would.
@@ -253,7 +334,7 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
         <h2 className="t-panel m-0">Cover note</h2>
         <div className="relative flex gap-1">
           {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
-          {menu && <MenuButton label={menu.label}>{menu.body}</MenuButton>}
+          {menu && <MenuButton label={menu.label} open={menuOpen} onOpen={setMenuOpen}>{menu.body}</MenuButton>}
           <MenuButton label="Export" compact disabled={empty}>
             <div className="flex flex-col items-stretch gap-1">
               <button type="button" className="btn ghost t-tab" onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
@@ -281,13 +362,69 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
             <path className="sp-tuned-link" />
           </svg>
           <div className="sp-scrub" hidden aria-live="polite" />
+          {/* Cover v3 C: one visible control per action, under the playhead (the writer shows the ones that apply). */}
+          <div className="sp-chips" hidden>
+            <button type="button" className="sp-chip" data-chip="write" hidden aria-label="Write on from here: the text after the playhead is written again">Write on</button>
+            <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
+            <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
+          </div>
+          {margin && prewrite && !empty && (
+            <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} base={base}
+              cached={(p, stop) => stops.current.get(stopKey(stop, writer.current?.text().slice(0, p.start) ?? ""))}
+              ask={async (p, stop, signal) => {
+                const kept = writer.current?.text().slice(0, p.start) ?? "";
+                const r = await prewrite(stop, kept, signal);
+                // The continuation from here: its first paragraph is this paragraph at the new stop.
+                const para = r.text?.trim().split(/\n\s*\n/)[0]?.trim();
+                if (!para) return undefined;
+                if (stops.current.size > 64) stops.current.clear();
+                stops.current.set(stopKey(stop, kept), para);
+                return para;
+              }}
+              apply={(from, to, near) => {
+                const w = writer.current;
+                if (!w) return;
+                const now = w.text();
+                const at = now.indexOf(from, Math.max(0, near - 400));
+                const i = at >= 0 ? at : now.indexOf(from);
+                if (i < 0) return;
+                const full = w.replaceParagraph(i, i + from.length, to);
+                void keep?.(full).catch(() => {});
+                settleRef.current();
+                measureMargin();
+              }} />
+          )}
           <button type="button" className="knob sp-main"
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Drag back and rest to have the rest written again. Double click and hold for future knobs. Hold still, or press V, for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
         </template>
         <div className="sp-cursor" aria-hidden="true" />
+        {/* Cover v3 D: never a blank page with a lone knob. Used letters, or a writer that stopped, say so here. */}
+        {empty && (limited || error) && (
+          <div ref={keepPointer} className="sp-limit" role="alert" aria-label={limited ? "Letters used" : "The writer stopped"}>
+            {limited ? <>
+              <p className="t-body m-0 font-semibold">{limited.limit ? `${limited.limit} of ${limited.limit} letters used today` : "Today's letters are used"}</p>
+              <p className="t-meta m-0">New letters in <Countdown /></p>
+            </> : capLine(error ?? "") ? (
+              <p className="t-body m-0">{capLine(error ?? "")}{" "}
+                <Help label="the limit">Each account has a set number of letters a day and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help></p>
+            ) : <p className="t-body m-0">{error}</p>}
+            {limited && lastDraft?.trim() && (
+              <div className="sp-limit-draft">
+                <span className="t-label">Last draft</span>
+                <p className="t-meta m-0">{lastDraft.trim()}</p>
+                <button type="button" className="btn ghost t-tab self-start" onClick={() => void navigator.clipboard?.writeText(lastDraft.trim())}>Copy it</button>
+              </div>
+            )}
+            <div className="flex flex-wrap justify-center gap-2">
+              {!limited && !capLine(error ?? "") && <button type="button" className="btn t-tab" onClick={() => { setError(null); writer.current?.retry(); }}>Try again</button>}
+              {menu && <button type="button" className={`btn t-tab${limited ? "" : " ghost"}`} onClick={() => setMenuOpen(true)}>Use own model</button>}
+              {limited && onWriteSelf && <button type="button" className="btn ghost t-tab" onClick={() => { setMenuOpen(true); onWriteSelf(); }}>Write it myself</button>}
+            </div>
+          </div>
+        )}
       </div>
       {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
@@ -299,9 +436,10 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
-      {error && (capLine(error) ? (
+      {letters && letters.left > 0 && letters.left < 5 && <p className="t-meta m-0 px-4" role="status">{letters.left} {letters.left === 1 ? "letter" : "letters"} left today</p>}
+      {error && !empty && (capLine(error) ? (
         <p className="t-meta m-0 px-4 text-fault" role="alert">{capLine(error)}{" "}
-          <Help label="the limit">Each account has a set number of model calls a day for cover notes, and a shared budget for the month. The day's count resets at 00:00 UTC. Own model still works.</Help>
+          <Help label="the limit">Each account has a set number of letters a day (a first draft or a Regenerate; rewrites past the knob do not count) and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help>
         </p>
       ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
       {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
@@ -346,18 +484,39 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
  *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
 /** A 429 from a spent day or month budget (api budget_exhausted, tailor budget): final until a new ask. */
 function isCap(err: unknown) {
-  return err instanceof ApiRequestError && err.status === 429 && (["budget_exhausted", "budget"].includes(String(err.code)));
+  return err instanceof ApiRequestError && err.status === 429 && (["budget_exhausted", "budget", "letters"].includes(String(err.code)));
 }
 
 /** The cap's three words, from the message the api sends ("the daily model budget is spent"), else null. */
 function capLine(message: string) {
+  if (/letters/i.test(message) && /used/i.test(message)) return "Today's letters are used";
   if (/month/i.test(message) && /budget|limit/i.test(message)) return "Monthly limit reached";
   if (/dai|day/i.test(message) && /budget|limit/i.test(message)) return "Daily limit reached";
   return null;
 }
 
-function MenuButton({ label, children, compact, disabled }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** The page's own pointer handlers (drag the knob) sit on .sp-page, natively, so React's stopPropagation is too late:
+ *  a press on the card stops at the card. Stable, so it runs once per mount. */
+function keepPointer(el: HTMLElement | null) {
+  for (const t of ["pointerdown", "pointermove", "pointerup"]) el?.addEventListener(t, (e) => e.stopPropagation());
+}
+
+/** Time to the next 00:00 UTC (when the day's letters reset), ticking each second. */
+function Countdown() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  const d = new Date(now);
+  const left = Math.max(0, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now);
+  const s = Math.floor(left / 1000);
+  const hms = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, "0")).join(":");
+  return <time className="tabular-nums" dateTime={`PT${s}S`}>{hms}</time>;
+}
+
+function MenuButton({ label, children, compact, disabled, open: shown, onOpen }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean; open?: boolean; onOpen?(open: boolean): void }) {
+  const [own, setOwn] = useState(false);
+  // Controlled when the writer must open it (the limit card's "Use own model"), else its own state.
+  const open = shown ?? own;
+  const setOpen = (v: boolean | ((o: boolean) => boolean)) => { const next = typeof v === "function" ? v(open) : v; (onOpen ?? setOwn)(next); };
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {

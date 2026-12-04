@@ -16,8 +16,10 @@ const MODELS = [
  * CV, the job, what we hold) and open the model in a new tab; paste the finished letter back for the claim
  * check; then open a copy of the Docs template and paste it formatted. No Google permission is asked for.
  */
-export function CoverHandoff({ api, eventId, job, onRelease }: {
+export function CoverHandoff({ api, eventId, job, onRelease, paste = 0 }: {
   api: JobsApi; eventId: string; job: JobEvent;
+  /** Bumped by the writer's "Write it myself" (letters used): opens the letter box to write or paste into. */
+  paste?: number;
   /** Called when a spider drag ends; the in-app writer reopens only if its dials changed. */
   onRelease?(w: Weights): void;
 }) {
@@ -35,6 +37,7 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
   // away), then bring the letter back (its box and actions open on "Paste its letter").
   const [tune, setTune] = useState(false);
   const [back, setBack] = useState(false);
+  useEffect(() => { if (paste > 0) setBack(true); }, [paste]);
   const ids = { prompt: useId(), example: useId(), file: useId(), doc: useId(), letter: useId() };
 
   useEffect(() => { api.coverKit().then(setKit, () => {}); }, [api]);

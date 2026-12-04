@@ -64,6 +64,8 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         const miss = s.unsupported ?? [];
+        // "not checked" (a spent cap, a busy counter): no verdict either way, so no mark.
+        if (s.supported !== true && miss.length && miss.every((m) => /^not checked/.test(m))) continue;
         yield s.supported === false || miss.length
           ? { type: "claim", sentence: before + i, ok: false, reason: miss.length ? `No CV bullet or line in the ad shows ${miss.join(", ")}.` : undefined }
           : { type: "claim", sentence: before + i, ok: true };
@@ -110,13 +112,14 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
  * One writing pass: opens the stream from `fromSentence` (the shown sentences become `from`), and tells
  * the writer to drop anything after them first. Aborting `signal` closes the fetch.
  */
-export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal): AsyncGenerator<CoverEvent> {
+/** `fresh`: a Regenerate (cover v3). Without it a draft from nothing gets the stored letter back, with no model call. */
+export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh = false): AsyncGenerator<CoverEvent> {
   const kept = sentences(shownText).slice(0, fromSentence).join("");
   if (fromSentence > 0 || shownText) yield { type: "cancel", from: fromSentence };
   // POST: the kept text is the owner's letter, and URLs end up in request logs (e2e-live #9).
   const round = (v: number) => Math.round(v * 100) / 100;
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
-    { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}) });
+    { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}), ...(fresh ? { fresh: true } : {}) });
   yield* coverEvents(sseFrames(body, signal), kept);
 }
 

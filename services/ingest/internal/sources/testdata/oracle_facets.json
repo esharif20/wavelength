@@ -1,0 +1,39 @@
+{
+ "items": [
+  {
+   "TotalJobsCount": 6501,
+   "requisitionList": [
+    {
+     "Id": "210737199",
+     "Title": "Lead Software Engineer (Databricks & AWS)",
+     "PostedDate": "2026-12-04",
+     "PostingEndDate": null,
+     "PrimaryLocation": "Dublin, Ireland",
+     "PrimaryLocationCountry": "IE",
+     "WorkplaceType": "",
+     "JobFamily": "Software Engineering",
+     "JobFunction": "Technology",
+     "ShortDescriptionStr": "Lead teams building secure, scalable data solutions that support workforce technology.",
+     "secondaryLocations": []
+    }
+   ],
+   "locationsFacet": [
+    {
+     "Id": 300000000289738,
+     "Name": "United States",
+     "TotalCount": 4851
+    },
+    {
+     "Id": 300000000289276,
+     "Name": "United Kingdom",
+     "TotalCount": 527
+    },
+    {
+     "Id": 300000057005324,
+     "Name": "LONDON, United Kingdom",
+     "TotalCount": 378
+    }
+   ]
+  }
+ ]
+}

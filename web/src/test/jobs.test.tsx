@@ -1017,6 +1017,145 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(asked).toBe(1);
   }, 15000);
 
+  it("cover v3: used letters say so and are not asked again", async () => {
+    let asked = 0;
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      if (((await request.json()) as { mode?: string }).mode !== "prewrite") asked++;
+      return HttpResponse.json({ code: "letters", message: "today's letters are used" }, { status: 429 });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    expect(await within(stage).findByRole("alert")).toHaveTextContent(/^Today's letters are used/);
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(asked).toBe(1);
+  }, 15000);
+
+  it("cover v3: a pass that fails is tried twice, then the writer says so and stops asking", async () => {
+    let asked = 0;
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      if (((await request.json()) as { mode?: string }).mode !== "prewrite") asked++;
+      return HttpResponse.json({ code: "model_unavailable", message: "the model is unavailable" }, { status: 503 });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    expect(await within(stage).findByText(/It tried twice/, {}, { timeout: 4000 })).toBeInTheDocument();
+    // Before: 1, 2, 4, 8, 16, 16 s for ever, each try a pass that could spend calls (cover-spend).
+    await new Promise((r) => setTimeout(r, 4500));
+    expect(asked).toBe(2);
+  }, 15000);
+
+  it("cover v3: a rewrite is claim-checked once, after the letter settles, not in its stream", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const checks = () => log.filter((c) => c.m === "POST" && /^\/cover\/[^/]+\/check$/.test(c.path));
+    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(coverStreams()).toHaveLength(2));
+    // The first draft asks with no fresh flag (a stored letter would come back); nothing is checked yet.
+    expect((coverStreams()[0].body as { fresh?: boolean }).fresh).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(checks()).toHaveLength(0);
+    await waitFor(() => expect(checks()).toHaveLength(1), { timeout: 6000 });
+    expect((checks()[0].body as { text: string }).text.length).toBeGreaterThan(50);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(checks()).toHaveLength(1);
+  }, 25000);
+
+  it("cover v3 D: used letters show one card with the count, a live countdown and two ways on, never a lone knob", async () => {
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, () => HttpResponse.json({ code: "letters", message: "all 15 of today's letters are used" }, { status: 429 })));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const card = await within(stage).findByRole("alert", { name: "Letters used" });
+    expect(card).toHaveTextContent("15 of 15 letters used today");
+    const clock = within(card).getByText(/^\d\d:\d\d:\d\d$/);
+    const before = clock.textContent;
+    await waitFor(() => expect(clock.textContent).not.toBe(before), { timeout: 2500 });
+    await u.click(within(card).getByRole("button", { name: "Write it myself" }));
+    const menu = within(stage).getByRole("dialog", { name: "Own model" });
+    expect(menu).toBeVisible();
+    expect(within(menu).getByRole("textbox", { name: "Paste letter" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Use own model" })).toBeInTheDocument();
+  }, 15000);
+
+  it("cover v3 D: under five letters left, the writer says how many", async () => {
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, () => new HttpResponse(
+      'event: chunk\ndata: {"text":"I build payment systems.","para":0}\n\nevent: done\ndata: {"text":"I build payment systems.","cap":{"left":3,"limit":15}}\n\n',
+      { headers: { "Content-Type": "text/event-stream" } })));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    expect(await within(stage).findByText("3 letters left today")).toBeInTheDocument();
+  }, 15000);
+
+  it("cover v3 C: dragging back only reads; Write on writes the rest again from the playhead", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ").trim();
+    const write = stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
+    expect(write.getAttribute("aria-label")).toMatch(/^Write on from here/);
+    expect(write).not.toBeVisible();
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await new Promise((r) => setTimeout(r, 600));
+    // Before: the rest was cut and written again on rest. Now nothing is asked and nothing is lost.
+    expect(coverStreams()).toHaveLength(1);
+    await u.keyboard("{End}");
+    expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(all);
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(write).toBeVisible());
+    await u.click(write);
+    await waitFor(() => expect(coverStreams()).toHaveLength(2));
+    const words = all.split(" ");
+    expect((coverStreams()[1].body as { from: string }).from.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 3).join(" "));
+  }, 20000);
+
+  it("cover v3 C: Endings is a visible chip; a click picks an ending and Take puts it in", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const endings = stage.querySelector<HTMLButtonElement>('[data-chip="endings"]')!;
+    await waitFor(() => expect(endings).toBeVisible());
+    await u.click(endings);
+    const panel = stage.querySelector<HTMLElement>(".sp-scrub")!;
+    await waitFor(() => expect(within(panel).getByText("1")).toBeInTheDocument(), { timeout: 3000 });
+    await u.click(within(panel).getByText("1"));
+    await u.click(within(panel).getByRole("button", { name: "Take" }));
+    knobOf(stage).focus();
+    await u.keyboard("{End}");
+    await waitFor(() => expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ")).toMatch(/served features to models over gRPC at low latency\./));
+  }, 20000);
+
+  it("cover v3 C: dial knobs are cleared by a visible chip", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const clear = stage.querySelector<HTMLButtonElement>('[data-chip="clear"]')!;
+    expect(clear).not.toBeVisible();
+    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
+    knobOf(stage).focus();
+    await waitFor(() => expect(clear).toBeVisible());
+    // React renders the knob template's child into the page: it is not a knob.
+    const dials = () => [...stage.querySelectorAll(".knob.future")].filter((k) => !k.closest("template")).length;
+    expect(dials()).toBe(1);
+    await u.click(clear);
+    expect(dials()).toBe(0);
+  }, 20000);
+
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

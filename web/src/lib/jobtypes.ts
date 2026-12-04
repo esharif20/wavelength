@@ -274,6 +274,12 @@ export interface SourceSweep {
   error?: string;
   /** The last poll's published events by lifecycle, and the closes ingest's breaker held (0 when nothing changed). */
   opened?: number; closed?: number; edited?: number; refreshed?: number; held?: number;
+  /** Health from ingest; absent from an older api or a source not yet polled. */
+  latency_ms?: number; ok_rate?: number; last_good_at?: string; jobs?: number; jobs_delta?: number; fails?: number;
+  /** "open" until breaker_until passes, then a trial poll is allowed (shown as half open). */
+  breaker?: "" | "open"; breaker_until?: string;
+  /** UTC date ("2006-01-02") that day_opened and day_closed count; they are today's only when it is today. */
+  day?: string; day_opened?: number; day_closed?: number;
 }
 /** JR-69 GET /activity/summary: today's funnel counted by the api, so a capped event list cannot make it low. */
 export interface ActivitySummary { scanned: number; passed: number; above: number; picked: number; removed_by_reason: Record<string, number>;

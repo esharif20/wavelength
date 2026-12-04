@@ -362,6 +362,8 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			// Spaceship batch 2: rewrite one sentence (from = the text before it), restore a text, or prefetch.
 			Mode  string `json:"mode"`
 			After string `json:"after"`
+			// Cover v3: the owner asked for a new draft (Regenerate). Without it a first open serves the stored letter.
+			Fresh bool `json:"fresh"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
@@ -376,7 +378,7 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		from = in.From
-		edit.Mode, edit.After = in.Mode, in.After
+		edit.Mode, edit.After, edit.Fresh = in.Mode, in.After, in.Fresh
 	} else {
 		q := r.URL.Query()
 		if q.Has("from") {

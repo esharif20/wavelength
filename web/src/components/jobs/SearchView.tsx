@@ -8,7 +8,7 @@ import { useFlip } from "../../lib/flip";
 import { sounds } from "../../lib/sound/sounds";
 import { basisOf, dialConcepts, rerankHits } from "../../lib/live";
 import { age, num, postedKnown, useLoad } from "../../lib/jobs";
-import { type Activity, type Judged, type Market, type MarketNext, type MarketScope, type MarketSkill, type SearchHit, type SearchRead, type SearchResult } from "../../lib/jobtypes";
+import { type Activity, type Judged, type Market, type MarketNext, type MarketScope, type MarketSkill, type SearchHit, type SearchRead, type SearchResult, type SourceSweep } from "../../lib/jobtypes";
 import type { Weights } from "../../lib/types";
 import { Figure, Segment } from "../bits";
 import { FitRadar } from "../FitRadar";
@@ -496,6 +496,17 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
           ))}
         </dl>
       )}
+      {sources.length > 0 && (
+        <dl className="m-0 grid grid-cols-3 gap-2 px-4 pb-3" aria-label="Today's sweep">
+          {[
+            ["New today", num(sources.reduce((n, s) => n + (s.day === todayUtc(now) ? s.day_opened ?? 0 : 0), 0))],
+            ["Closed today", num(sources.reduce((n, s) => n + (s.day === todayUtc(now) ? s.day_closed ?? 0 : 0), 0))],
+            ["Open breakers", num(sources.filter((s) => breakerState(s, now) !== "").length)],
+          ].map(([k, v]) => (
+            <div key={k} className="flex flex-col"><dt className="t-label">{k}</dt><dd className="t-num m-0 text-ink-strong">{v}</dd></div>
+          ))}
+        </dl>
+      )}
       {activity.state === "error" && <p className="t-meta m-0 px-4 text-fault">Sweep status unavailable: {activity.message}</p>}
       <table className="dtable">
         <caption className="sr-only">Job sources</caption>
@@ -505,7 +516,7 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
             <tr key={s.id}>
               <td className="t-meta max-w-[140px] truncate text-ink" title={s.id}>{sourceName(s.id)}</td>
               <td className="t-meta">{s.last_check ? age(s.last_check, now) : "never"}</td>
-              <td className="r t-data">{s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "held" ? <span className="text-fault" title={s.error}>held</span> : s.outcome === "published" ? <span className="text-match-text">{num(s.published)} new</span> : <span className="text-soft">same</span>}</td>
+              <td className="r t-data">{breakerState(s, now) ? <span className="text-fault" title={s.error}>{breakerState(s, now) === "open" ? "breaker open" : "breaker half open"}</span> : s.outcome === "error" ? <span className="text-fault" title={s.error}>error</span> : s.outcome === "held" ? <span className="text-fault" title={s.error}>held</span> : s.outcome === "published" ? <span className="text-match-text">{num(s.published)} new</span> : <span className="text-soft">same</span>}</td>
             </tr>
           ))}
         </tbody>
@@ -513,6 +524,12 @@ export function Sweep({ activity, reload }: { activity: ReturnType<typeof useLoa
     </section>
   );
 }
+
+/** Ingest stores only "open"; once breaker_until has passed a trial poll is allowed, which the api reports as half_open. */
+const breakerState = (s: SourceSweep, now: number): "" | "open" | "half_open" =>
+  s.breaker !== "open" ? "" : s.breaker_until && Date.parse(s.breaker_until) <= now ? "half_open" : "open";
+/** The UTC date ingest stamps on its per-day counts, so yesterday's counts are not shown as today's. */
+const todayUtc = (now: number) => new Date(now).toISOString().slice(0, 10);
 
 const ATS: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", hn: "HN" };
 /** "greenhouse:ferrous-labs" reads as "Greenhouse · ferrous-labs". */

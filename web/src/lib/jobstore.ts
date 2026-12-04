@@ -205,8 +205,10 @@ export function createSampleStore(): JobsApi {
 
   // Spaceship batch 2: the sample's cover calls today, against the tailor default of 16, so the dwell prefetch
   // rule (only while over half is left) can be seen.
-  let coverCalls = 0, rewrites = 0;
-  const coverCap = () => ({ left: Math.max(0, 16 - coverCalls), limit: 16 });
+  // Cover v3: the sample meters letters like the tailor (a draft from nothing is one; rewrites and endings are not).
+  // ?letters=N starts the day with N used (the limit card in shots).
+  let coverLetters = Math.min(15, Number(new URLSearchParams(globalThis.location?.search ?? "").get("letters")) || 0), rewrites = 0;
+  const coverCap = () => ({ left: Math.max(0, 15 - coverLetters), limit: 15 });
   const sentencesOf = (t: string) => t.match(/[^.!?]+(?:[.!?]+["')\]]*)?\s*/g)?.filter((x) => x.trim()) ?? [];
   /** Cover v2: the sample letter's frame, as tailor makes it (a fictional applicant; the body's lengths as checked). */
   const sampleFrame = (j: InboxItem | undefined, body: string, length: number) => {
@@ -229,6 +231,8 @@ export function createSampleStore(): JobsApi {
   const stopKey = (id: string, d: Dials, kept: string) => `${id}|${JSON.stringify(snapDials(d))}|${kept}`;
   let lastKept = "";
   async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false): AsyncGenerator<CoverEvent> {
+    // As the tailor: a letter from nothing past the day's 15 is refused before any word.
+    if (from === 0 && !prefetch && coverLetters >= 15) throw new ApiRequestError(429, "letters", "all 15 of today's letters are used");
     // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
     const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
     const sharesWord = (a: string, b: string) => { const w = words(a); return [...words(b)].some((x) => w.has(x)); };
@@ -270,8 +274,7 @@ export function createSampleStore(): JobsApi {
           .sort((a, b) => b.score - a.score).slice(0, 5) };
     }
     if (persist) save();
-    // Like the tailor service: one write call and one check call per paragraph (the sample is one paragraph).
-    coverCalls += 2;
+    if (from === 0) coverLetters += 1;
     yield { type: "done" as const, cap: coverCap(), provider: source, letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts } };
   }
 
@@ -705,14 +708,26 @@ export function createSampleStore(): JobsApi {
         // A stop written ahead: no text back; the next note for this stop says it came from the cache.
         // Registered at once: like the tailor, a release that arrives mid-write is served when the write lands.
         prewritten.add(stopKey(id, dials, edit.from));
-        await new Promise((r) => setTimeout(r, 120));
-        yield { type: "done" as const, prewritten: true, provider: "cerebras" as const };
+        // Cover v3 C2: the text comes back too (the margin's preview), as the tailor sends it.
+        await new Promise((r) => setTimeout(r, 160));
+        const rest = sampleNote(j, p, dials.warmth).slice(sentencesOf(edit.from).length).map((x) => x.text).join("").trim();
+        // The sample's sentences barely change with the dials, so the stop reshapes the first paragraph the way the
+        // dials read: shorter drops its last sentence, warmer and more technical add a clause.
+        const [head, ...tail] = rest.split(/\n\s*\n/);
+        let para = head ?? "";
+        const said = para.split(/(?<=\.)\s+/);
+        if (dials.length < 0.35 && said.length > 1) para = said.slice(0, -1).join(" ");
+        if (dials.length > 0.75) para += " That work taught me to measure before I change anything.";
+        if (dials.warmth > 0.66) para = "I enjoyed this part most. " + para;
+        if (dials.technical > 0.66) para = para.replace(/\.$/, ", with p99 latency tracked on every release.");
+        if (dials.warmth < 0.34) para = para.replace(/^Alongside that, I /, "In addition, I ");
+        const text = [para, ...tail].join("\n\n");
+        yield { type: "done" as const, prewritten: true, provider: "cerebras" as const, text: text.trim() };
         return;
       }
       const keep = (text: string) => { if (tailorings[id]?.cover) tailorings[id].cover = { ...tailorings[id].cover!, text: text.trim(), dials: { ...dials } }; };
       if (edit.mode === "variants") {
         // The scrubber in the sample: four made-up endings, one naming a company the sample CV never mentions.
-        coverCalls += 2;
         await new Promise((r) => setTimeout(r, 300));
         const endings = ["served features to models over gRPC at low latency.", "kept feature serving fast enough for live models.",
           "ran in production for two years with no data loss.", "powered recommendations at Google scale."];
@@ -722,7 +737,6 @@ export function createSampleStore(): JobsApi {
       }
       if (edit.mode === "restore") { keep(edit.from); yield { type: "done" as const, text: edit.from.trim(), cap: coverCap() }; return; }
       // Sentence: one sample sentence in the dial's tone, from a CV bullet, word by word; then its check.
-      coverCalls += 2;
       const co = j?.event.company?.name ?? "your team";
       const b = p.bullets[rewrites++ % Math.max(1, p.bullets.length)]?.text ?? "built things people use";
       const what = b.charAt(0).toLowerCase() + b.slice(1).replace(/\.$/, "");

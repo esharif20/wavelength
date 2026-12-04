@@ -111,8 +111,10 @@ func TestStreamCoverEmitErrorClosesBody(t *testing.T) {
 	if !e.Cover.Last.Closed() {
 		t.Fatal("body not closed")
 	}
-	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
-		t.Fatal("cover stored")
+	// Review cover-v3-B #1: the client left after the first words; what was written is kept, so reopening serves it
+	// rather than counting another letter.
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover == nil || tl.Cover.Text != "Hello." || tl.Cover.Model != "partial" {
+		t.Fatalf("partial not stored: %+v", tl.Cover)
 	}
 }
 
@@ -125,11 +127,43 @@ func TestStreamCoverEndingEarlyEmitsError(t *testing.T) {
 	}
 }
 
+// Review cover-v3-B #1: a first draft cut before done is stored as far as it got; a rewrite stores the kept text with
+// it; a stream that wrote nothing stores nothing, and a prefetch never stores.
+func TestStreamCoverEndingEarlyStoresWhatWasWritten(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: chunk\ndata: {\"text\":\"I build payment\",\"para\":0}\n\nevent: chunk\ndata: {\"text\":\" systems.\",\"para\":0}\n\n"
+	if _, err := streamCover(e, ""); err != nil {
+		t.Fatal(err)
+	}
+	tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1"))
+	if tl.Cover == nil || tl.Cover.Text != "I build payment systems." || tl.Cover.Dials.Warmth != 0.5 {
+		t.Fatalf("cover %+v", tl.Cover)
+	}
+	if _, err := streamCover(e, "Kept first. "); err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ = e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover.Text != "Kept first. I build payment systems." {
+		t.Fatalf("rewrite partial %q", tl.Cover.Text)
+	}
+
+	e2 := coverEnv(t)
+	e2.Cover.Body = ": keepalive\n\n"
+	_, _ = streamCover(e2, "")
+	e2.Cover.Body = "event: chunk\ndata: {\"text\":\"guess\",\"para\":0}\n\n"
+	err := e2.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Prefix: "Kept. ", Mode: "prefetch"}, func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ := e2.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("stored %+v", tl.Cover)
+	}
+}
+
 func TestStreamCoverTailorErrors(t *testing.T) {
 	for _, c := range []struct {
 		err  error
 		code string
-	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"},
+	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrLetters, "letters"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"},
 		{tailor.ErrUnavailable, "model_unavailable"}} { // QA B4
 		e := coverEnv(t)
 		e.Cover.Err = c.err
@@ -232,5 +266,31 @@ func TestStreamCoverPrewriteIsNeverStored(t *testing.T) {
 	}
 	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
 		t.Fatalf("stored %+v", tl.Cover)
+	}
+}
+
+// Cover v3: a Regenerate reaches tailor as fresh, and a stored letter served back (done.served) is not stored
+// again, so reopening a job neither costs a letter nor moves the letter's saved time.
+func TestStreamCoverFreshIsForwardedAndAServedLetterIsNotStoredAgain(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: chunk\ndata: {\"text\":\"Saved.\",\"para\":0}\n\nevent: done\ndata: {\"text\":\"Saved.\",\"served\":true}\n\n"
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Fresh: true}, func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Cover.Calls[0].Fresh {
+		t.Fatal("fresh not forwarded")
+	}
+	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
+		t.Fatalf("served letter stored again: %+v", tl.Cover)
+	}
+}
+
+// The day's allowance reaches the owner: "all 15 of today's letters are used".
+func TestStreamCoverLettersSaysHowMany(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Err = tailor.LettersError{Limit: 15}
+	_, err := streamCover(e, "")
+	if code(err) != "letters" || !strings.Contains(err.Error(), "all 15 of today's letters") {
+		t.Fatalf("%v", err)
 	}
 }

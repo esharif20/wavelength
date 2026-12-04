@@ -51,6 +51,10 @@ func TestBoardPostingUpgradesEarlierAlert(t *testing.T) {
 	if got := pub.take(); len(got) != 1 || got[0].EventID != alert.EventID || got[0].Lifecycle != "edited" {
 		t.Fatalf("edit %+v", got)
 	}
+	// Closed on the second complete poll without it (CloseAfterMisses).
+	if run(t, pl, gh, true); len(pub.take()) != 0 {
+		t.Fatal("closed after one missed poll")
+	}
 	run(t, pl, gh, true)
 	if got := pub.take(); len(got) != 1 || got[0].EventID != alert.EventID || got[0].Lifecycle != "closed" {
 		t.Fatalf("close %+v", got)

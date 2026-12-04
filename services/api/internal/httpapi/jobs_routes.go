@@ -339,6 +339,19 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		}
 		writeJSON(w, 200, res)
 	})
+	// Per-source health for the page and for ops: freshness, breakers and
+	// today's opened/closed counts, computed from the same source docs.
+	m.HandleFunc("GET /sources/health", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.owner(w, r); !ok {
+			return
+		}
+		res, err := j.Activity.SourcesHealth(r.Context())
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
 	if j.Companies != nil {
 		// Every archived company's facts, by company id: the page loads it
 		// once and puts a size and growth chip on each job row.

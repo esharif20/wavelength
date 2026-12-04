@@ -64,6 +64,7 @@ type SourceState struct {
 	// ReleaseHold, set by hand on a held source, lets its next poll
 	// through the breaker once (a genuine mass close); the tick clears it.
 	ReleaseHold bool `firestore:"release_hold,omitempty"`
+	Health
 }
 
 // Breaker limits (pipeline.HeldError). A poll may close up to 3x the
@@ -108,7 +109,12 @@ var Intervals = map[string]time.Duration{
 	sources.Ashby:         time.Hour,
 	sources.WorkableBoard: time.Hour,
 	// A Workday poll is up to 150 ad fetches, 1 s apart, on a cold start; later polls fetch only new ads.
-	sources.Workday:  6 * time.Hour,
+	sources.Workday: 6 * time.Hour,
+	// Careers sites without a JSON API: one page per job, so polled as
+	// rarely as Workday; the sitemap's lastmod skips unchanged pages.
+	sources.JSONLD:   6 * time.Hour,
+	sources.Oracle:   6 * time.Hour,
+	sources.Amazon:   6 * time.Hour,
 	sources.Workable: 24 * time.Hour,
 	sources.HNHiring: 6 * time.Hour,
 }
@@ -119,6 +125,11 @@ type Ticker struct {
 	Getter   sources.Getter
 	Pipeline Pipeline
 	Now      func() time.Time
+	// DLQ receives a source whose fetch or parse failed; nil turns it off.
+	DLQ func(ctx context.Context, d DeadLetter) error
+	// Raw keeps the postings of a poll that published something; nil
+	// turns it off.
+	Raw RawStore
 	// Budget stops starting new sources once spent, so a tick finishes inside
 	// the scheduler's request timeout; the rest are oldest-first next time.
 	Budget time.Duration
@@ -126,12 +137,17 @@ type Ticker struct {
 
 // Result summarises a tick for the /tick response and logs.
 type Result struct {
-	Due         int      `json:"due"`
-	Polled      int      `json:"polled"`
-	NotModified int      `json:"not_modified"`
-	Published   int      `json:"published"`
-	Deferred    int      `json:"deferred"`
-	Errors      []string `json:"errors,omitempty"`
+	Due         int `json:"due"`
+	Polled      int `json:"polled"`
+	NotModified int `json:"not_modified"`
+	Published   int `json:"published"`
+	Deferred    int `json:"deferred"`
+	// Cost guard: events sent to the embedder this tick and how many a
+	// country or field gate would have dropped (sources.PollReport.Gate).
+	Embedded int      `json:"embedded"`
+	NonGB    int      `json:"non_gb"`
+	NonTech  int      `json:"non_tech"`
+	Errors   []string `json:"errors,omitempty"`
 }
 
 type due struct {
@@ -159,7 +175,7 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	var list []due
 	for _, s := range all {
 		st := states[s.ID]
-		if start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) {
+		if start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) && !st.Health.Shut(start) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
@@ -186,6 +202,9 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		}
 		st, out := t.poll(ctx, d, fast[d.src.ID])
 		res.Published += out.published
+		res.Embedded += out.rep.Embedded
+		res.NonGB += out.rep.NonGB
+		res.NonTech += out.rep.NonTech
 		switch {
 		case out.notModified:
 			res.NotModified++
@@ -215,17 +234,34 @@ type pollOut struct {
 	polled, notModified bool
 	published, roles    int
 	err                 error
+	rep                 sources.PollReport
 }
 
 // poll fetches one source and hands it to the pipeline, behind the close
 // breaker, and returns the state to store. It does not store it.
-func (t *Ticker) poll(ctx context.Context, d due, fast bool) (SourceState, pollOut) {
-	var out pollOut
+func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, out pollOut) {
 	polled := t.Now()
-	st := SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
+	st = SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
 		NextDueAt:   polled.Add(interval(d.src.Kind, fast)),
-		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold}
+		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold, Health: d.state.Health}
 	fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
+	latency := t.Now().Sub(polled)
+	defer func() {
+		// A held poll is the close breaker doing its job, not a failing source.
+		ok := out.err == nil || st.Outcome == "held"
+		st.Health.Record(ok, latency, out.roles, out.notModified, st.Opened, st.Closed, interval(d.src.Kind, fast), t.Now())
+		if !ok && t.DLQ != nil {
+			dl := DeadLetter{SourceID: d.src.ID, Kind: d.src.Kind, Slug: d.src.Slug, Error: out.err.Error(), Fails: st.Fails, At: polled}
+			if err := t.DLQ(context.WithoutCancel(ctx), dl); err != nil {
+				slog.Error("dead letter", "source", d.src.ID, "err", err)
+			}
+		}
+		if ok && t.Raw != nil && out.published > 0 && err == nil {
+			if _, rerr := t.Raw.PutRaw(context.WithoutCancel(ctx), d.src.ID, polled, fr.Postings); rerr != nil {
+				slog.Error("raw postings", "source", d.src.ID, "err", rerr)
+			}
+		}
+	}()
 	switch {
 	case errors.Is(err, fetch.ErrNotModified):
 		out.notModified = true
@@ -242,6 +278,7 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (SourceState, pollO
 		st.ReleaseHold = false // used by this poll
 		n, perr := t.Pipeline.Process(ctx, d.src, fr, d.sponsor)
 		out.published = n
+		out.rep = *rep
 		st.Opened, st.Closed, st.Edited, st.Refreshed, st.Held = rep.Opened, rep.Closed, rep.Edited, rep.Refreshed, rep.Held
 		if st.Published = n; n > 0 {
 			st.Outcome = "published"
