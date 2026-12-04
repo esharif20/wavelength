@@ -41,7 +41,7 @@ type StageTab = "results" | "dials" | "more";
 type QueryRead = { read?: { role_type?: RoleType; chips?: SearchChip[]; note?: string }; unrelated?: number };
 /** How long typing pauses before the box's reading is asked for: shorter than a search, it costs no embedding. */
 export const READ_PAUSE_MS = 80;
-const CHIP_LABEL: Record<SearchChip["kind"], string> = { company: "at", city: "in", country: "in", remote: "", role_type: "level" };
+const CHIP_LABEL: Record<SearchChip["kind"], string> = { company: "at", city: "in", country: "in", work_mode: "", role_type: "level" };
 
 /** The query's readings as chips. A guess (inferred) can be confirmed, making it a hard filter; any reading can be
  *  removed. A guess the api dropped because it left almost nothing shows struck through. Completions fill the box. */

@@ -330,5 +330,5 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
 
 /** One reading of a search query. explicit: typed as "in London" or "at Acme"; inferred: a guess from one word, which
  *  never empties the results; confirmed: a guess the owner confirmed. applied is false when a guess was dropped. */
-export interface SearchChip { kind: "company" | "city" | "country" | "remote" | "role_type"; value: string; source: "explicit" | "inferred" | "confirmed"; applied: boolean }
+export interface SearchChip { kind: "company" | "city" | "country" | "work_mode" | "role_type"; value: string; source: "explicit" | "inferred" | "confirmed"; applied: boolean }
 export interface SearchReadAnswer { read: { text: string; chips?: SearchChip[]; note?: string; role_type?: string }; suggestions: string[] }

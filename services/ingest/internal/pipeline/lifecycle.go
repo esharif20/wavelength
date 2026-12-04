@@ -116,7 +116,7 @@ func storedFrom(e jobs.Event, scope string, h uint64) Stored {
 }
 
 // locVersion is the Stored.LocVersion this ingest writes.
-// Version 2: locations re-derived through the gazetteer (internal/geo); jobs stored at 1 refresh once when next seen.
+// Version 2: locations re-derived through the gazetteer (libs/go/geo); jobs stored at 1 refresh once when next seen.
 const locVersion = 2
 
 // statedVersion is the Stored.StatedVersion this ingest writes.

@@ -361,6 +361,8 @@ type Read struct {
 	City    string `json:"city,omitempty"`
 	Country string `json:"country,omitempty"`
 	Remote  bool   `json:"remote,omitempty"`
+	// Mode is the work mode the query named: remote, hybrid or onsite.
+	Mode string `json:"mode,omitempty"`
 	// RoleType is the level the query named: it is allowed for this
 	// search even when its chip is off, and the page lights the chip.
 	RoleType string `json:"role_type,omitempty"`
@@ -372,7 +374,7 @@ type Read struct {
 
 // readOf is the page's view of plan p.
 func readOf(p Plan) *Read {
-	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Remote,
+	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Mode == "remote", Mode: p.Mode,
 		RoleType: p.RoleType, Chips: p.Chips()}
 }
 
@@ -678,7 +680,6 @@ func looseNote(p Plan, n int) string {
 	}
 	return fmt.Sprintf("%s %s %s %s; showing all %s", count, strings.Join(p.Terms, " "), noun, where, all)
 }
-
 
 // SortPay is Query.Sort for highest stated pay first.
 const SortPay = "pay"
