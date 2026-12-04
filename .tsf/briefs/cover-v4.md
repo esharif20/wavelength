@@ -67,3 +67,14 @@ Today's counters (read-only): 40 fast calls for the owner = USD 0.104 of the 0.1
    - When the fast share is spent, the status row says "Live rewrites paused until 00:00 · drafts still work". Never "Daily limit reached" while letters remain.
    - The endings chip hides rather than showing "no endings now: today's fast budget is spent".
 4. **Plain claim flags.** A flagged sentence gets one quiet underline, with "Not in your CV: evaluating business requirements" on hover. There is no red "Sentence 7: No CV bullet or line in the ad shows Applicant's…" list in the panel; the panel shows just "1 claim to check" and links to it.
+
+## The bar (owner, 19:05Z), which outranks everything above
+The owner's current workflow: paste their example letter, a prompt with the job description, and their CV into Claude, and take the draft. Wavelength must give **far more control** than that, or the real-time work is pointless. In chat, every change is a re-prompt that rewrites the whole letter, loses the good parts, can't be aimed at one sentence, and gives no idea what is true. So build controls a chat can't give, in this order:
+1. **Lock.** Click a sentence or paragraph to lock it, and no rewrite ever touches it. This is the single biggest gap versus chat.
+2. **Aim.** Select any span and choose from the evidence it could use instead (other bullets or facts for that requirement). Only that span changes, in about 0.3 s, and the rest stays byte-identical. Show the span's before/after in place.
+3. **Choose the evidence, not adjectives.** The outline and requirement cards decide which project goes where (D1 and D2).
+4. **See truth.** Grounding on hover, with checks upgrading the marks (D3).
+5. **Compare.** In-place variants for a paragraph: flip with ←/→, then accept.
+6. **The example letter is the style anchor.** The owner's own example letter (already stored per user) sets voice and structure. Show "in your style" and never genericise it.
+7. **Memory.** The owner's edits and accepted swaps persist and inform the next letter for a similar job.
+Acceptance adds: lock survives 5 steers (test); a span edit changes only that span (test); the e2e run shows lock, aim and a variant flip.
