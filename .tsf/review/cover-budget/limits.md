@@ -105,3 +105,20 @@ Limits on the search:
 - At most 30 an hour per user (api).
 - Each search counts as one cover call; it starts only while over half of the day's cover calls are left (tailor).
 - Once per job per page load (web).
+
+## Frames follow-up (6x CPU, heavy mock; load average 7 to 10 from other lanes, so counts vary by run)
+
+| Step | Before (3 runs) | After (4 runs) |
+|---|---|---|
+| Knob drag: slow frames | 2 to 8 | 0, 0, 1, 2 (only at the drag's start or one stray) |
+| Pull | 0 | 0 to 1 |
+| Future knob | 3 to 8, max 33 to 67 ms | 2 to 5, max 33 to 50 ms |
+
+What changed:
+1. **The writer's ResizeObserver (`writer.ts`) now acts only on a new width or font.** The text grows a line at a time as the knob reveals it, and every line re-broke the whole letter mid-drag. That was about 200 ms of each drag's slow frames, and it cleared the box cache, which forced layout reads in the cursor rAF.
+2. **The future knob's size is measured once, a frame after it spawns (`futureknobs.ts`).** Reading `offsetWidth` right after the append forced a 7.7 ms layout inside the spawn frame.
+3. **The future-knob HUD patches its SVG nodes in place (`patch.ts`)** instead of replacing them on every pointer move.
+
+Left:
+- **The spawn frame (about 650 ms, one frame of 33 to 50 ms):** its JS is about 8 ms, 6 of it the hold-sweep sound building its Web Audio nodes. The rest is native style, layout and paint, which a 6x-throttled, loaded machine cannot separate further.
+- **One major GC (about 32 ms)** in some future-knob runs.
