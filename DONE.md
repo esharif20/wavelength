@@ -122,3 +122,10 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - 60 FPS: drags hold 16.8 ms at 6x on heavy data except single frames traced to machine load; editor typing exception recorded in plan.md.
 - Owner to do: Cerebras deployer viewer grant (one gcloud line); Google OAuth console steps + 2 secrets for Connect; Gmail script link; optionally Cerebras $10 tier for full-speed prefetch.
 - Pending: Workable proof poll 2026-12-04 15:30Z (opened/closed/held vs baseline; ~6k dates fill).
+
+## 2026-12-04 02:00-05:00Z: identity pass (Spaceship writing, semantic pub/sub, visible pipeline)
+- Cerebras live on the cover writer (qwen-3.8-27b). Real account limits 450 req/min, so the gate follows the provider's headers; the binding guard is money: USD 2.20/month (owner: ~30 letters/month), per-user daily share, priority live > scrubber > pre-write. Measured: rewrite first word ~0.29 s, done 1.7 s; Gemini fallback first word 0.49 s, done 2.9 s; a pre-written knob stop is instant; ~USD 0.07 per letter session. Company research starts on job dwell (first word of a draft 3.8 s -> 0.8 s when prefetched).
+- Layout around the identity: Jobs opens on the steering spider with the Live pipeline always open (real per-hop ms for every arriving job, stamped by router and matcher; counts agree with the list); Cover note and Tailor CV are the job's main actions; Cover opens straight into the writer, autoplaying; live cover preview in the Why panel; no auto tour, no TRY row.
+- Two independent UI reviews (impeccable / design-taste): final-3 25/40 -> final-4 27/40, then all final-4 items fixed (incl. a writer pointer bug that threw every frame). Profile bullet tags now come from embeddings vs dial vectors (no keyword lists).
+- Google Connect configured (consent screen, scopes, client, Picker key, secrets); privacy page at /privacy.html.
+- Pending: live Cerebras rewrite/V/Focus re-check after the e2e account's daily cover cap resets (00:00Z); Workable proof poll 15:30Z; Gmail script link (owner).
