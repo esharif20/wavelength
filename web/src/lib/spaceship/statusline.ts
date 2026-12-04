@@ -31,7 +31,7 @@ export function showStatus(element: HTMLElement, { isGenerating, firstChunkMs, w
   help.setAttribute("aria-label", more.replaceAll("\n", ". "))
   element.replaceChildren(
     field("words", `${words}`, words === 1 ? " word" : " words"),
-    ...(calls ? [field("calls", left && limit ? `${left} of ${limit}` : calls, " left today")] : []),
+    ...(calls ? [field("calls", left && limit ? `${left} of ${limit}` : calls, " letters left today")] : []),
     help,
   )
 }

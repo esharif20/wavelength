@@ -6,7 +6,7 @@ import type { CompanyFact, CoverLetterFrame, JobEvent } from "./jobtypes";
 /** A CV bullet close to a sentence (bge cosine), for the focus rail. */
 export interface Near { bullet_id: string; text?: string; score: number }
 
-/** The cover writer's calls left today. */
+/** The cover letters left today (drafts and Regenerates; rewrites past the knob do not count). */
 export interface Cap { left: number; limit: number }
 
 export interface Dials { warmth: number; technical: number; length: number }

@@ -7,7 +7,7 @@ describe("showStatus", () => {
   it("shows the words and today's calls left in words, the readings behind a ?", () => {
     const el = document.createElement("output");
     showStatus(el, { isGenerating: true, firstChunkMs: 54, wordsPerSecond: 21.4, words: 76, buffer: 0, steering: 0, calls: "14/16" });
-    expect(el.textContent!.replace("?", "")).toBe("76 words14 of 16 left today");
+    expect(el.textContent!.replace("?", "")).toBe("76 words14 of 16 letters left today");
     const help = el.querySelector("abbr")!;
     expect(help.textContent).toBe("?");
     expect(help.title).toMatch(/21 words a second/);

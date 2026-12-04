@@ -1661,7 +1661,14 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
   .cover-note .sp:not(:popover-open) > .sp-aside .ov { padding-inline: 0; }
 }
 @container (min-width: 1300px) { .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 880px) minmax(320px, 1fr); } }
-@container (min-width: 1700px) { .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 1120px) minmax(360px, 1fr); } }
+/* QA final P2 18: at 2560 the 1560 px frame left ~270 px of hatching either side. The note fills the stage; the width past
+   the letter's 1120 px goes to the side column, whose requirement cards then sit two across. */
+@container (min-width: 1700px) {
+  .cover-note { max-width: none; }
+  .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 1120px) minmax(360px, 1fr); }
+  .cover-note .sp:not(:popover-open) > .sp-aside .sp-axes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: var(--s5); align-items: start; }
+  .cover-note .sp:not(:popover-open) > .sp-aside .sp-axes > :not(article) { grid-column: 1 / -1; }
+}
 /* Tailor: controls sit close to their bullet; the header reads plain; 13 px floor for notes. */
 .tv3-sheet { column-gap: var(--s2); }
 .tv3-ghost { font-size: 13px; }
