@@ -144,7 +144,12 @@ func TestJobsRoutesEndToEnd(t *testing.T) {
 	}
 
 	var sr search.Response
-	h.mustJSON(h.do("POST", "/search", map[string]any{"text": "compilers", "all": true}, creds{user: "alice"}), 200, &sr)
+	sw := h.do("POST", "/search", map[string]any{"text": "compilers", "all": true}, creds{user: "alice"})
+	// Where a search's time went, stage by stage, for the browser's network panel.
+	if st := sw.Header().Get("Server-Timing"); !strings.Contains(st, "embed;dur=") || !strings.Contains(st, "judge;dur=") || !strings.Contains(st, "encode;dur=") {
+		t.Fatalf("Server-Timing %q", st)
+	}
+	h.mustJSON(sw, 200, &sr)
 	if len(sr.Results) != 1 || sr.Results[0].Outcome != search.OutcomeRemoved || sr.Results[0].Rule != search.RuleSeniority {
 		t.Fatalf("search %+v", sr)
 	}

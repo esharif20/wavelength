@@ -347,6 +347,8 @@ type Response struct {
 	// Unrelated counts jobs in the window that passed the query's company
 	// and place but not its role (Lexicon.Related): left out even with All.
 	Unrelated int `json:"unrelated,omitempty"`
+	// Stages is where the time went, for the Server-Timing header.
+	Stages []Stage `json:"-"`
 	// Read is how the query was read (hybrid.go): the corrected words the
 	// page shows as "Searching for: ...", and the company and place it named.
 	Read *Read `json:"read,omitempty"`
@@ -372,6 +374,24 @@ type Read struct {
 	Note  string `json:"note,omitempty"`
 }
 
+// Stage is one step of a search and how long it took.
+type Stage struct {
+	Name string
+	Ms   float64
+}
+
+// stageClock records the time since its last mark under each name.
+type stageClock struct {
+	last time.Time
+	out  []Stage
+}
+
+func (c *stageClock) mark(name string) {
+	now := time.Now()
+	c.out = append(c.out, Stage{Name: name, Ms: float64(now.Sub(c.last).Microseconds()) / 1000})
+	c.last = now
+}
+
 // readOf is the page's view of plan p.
 func readOf(p Plan) *Read {
 	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Mode == "remote", Mode: p.Mode,
@@ -391,17 +411,20 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	if q.Days == 0 {
 		q.Days = RecentDays
 	}
+	clock := &stageClock{last: t0}
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("profile")
 	version := s.Archive.Version()
 	key := resultsKey(uid, v.Sub.IndexVersion, version, q) + factsKey(v.Profile.Facts)
 	if res, ok := s.results.get(key, t0); ok {
-		res.Cached, res.TookMs = true, time.Since(t0).Milliseconds()
+		clock.mark("cache")
+		res.Cached, res.TookMs, res.Stages = true, time.Since(t0).Milliseconds(), clock.out
 		return res, nil
 	}
-	res, err := s.search(ctx, v, q)
+	res, err := s.search(ctx, v, q, clock)
 	if err != nil {
 		return res, err
 	}
@@ -420,7 +443,9 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 			}(context.WithoutCancel(ctx))
 		}
 	}
+	res.Stages = nil
 	s.results.put(key, res, t0)
+	res.Stages = clock.out
 	res.TookMs = time.Since(t0).Milliseconds()
 	return res, nil
 }
@@ -442,7 +467,7 @@ func (s *Service) embedQuery(ctx context.Context, text string) ([]float64, error
 	return vs[0], nil
 }
 
-func (s *Service) search(ctx context.Context, v View, q Query) (Response, error) {
+func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock) (Response, error) {
 	if q.Text == "" {
 		return Response{}, &core.Error{Code: "invalid", Message: "text is required"}
 	}
@@ -470,14 +495,17 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("archive")
 	// The query is read against the archive first (hybrid.go): misspellings
 	// fixed and places out before it is embedded.
 	lx := s.lexicon(jobs, version)
 	plan := lx.Read(q.Text).Adjust(q.Drop, q.Confirm)
+	clock.mark("lexicon")
 	qvec, err := s.embedQuery(ctx, plan.Text)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("embed")
 	base, qv := qvec, qvec
 	if set != nil {
 		qv, _ = set.Steer(base, q.Weights)
@@ -525,10 +553,14 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("setup")
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
-	ranked := dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now)
+	judged := RankJudged(jobs, qv, v.Sub.Threshold, vj)
+	clock.mark("judge")
+	ranked := dedupeResults(judged, now)
+	clock.mark("dedupe")
 	// The bar is the query's own: its k-th best of the month, the bar
 	// "Watch this" would push at (core.calibrate). Raw cosines differ per
 	// query, so the profile's bar meant nothing here (2026-12-03: best
@@ -597,6 +629,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		}
 		return out
 	}
+	clock.mark("bar")
 	res = collect(plan)
 	// A guessed place or company that leaves (almost) nothing is dropped
 	// and said so; one typed as "in London" or confirmed stays.
@@ -627,12 +660,14 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			return cmp.Compare(y.Score, x.Score)
 		})
 	}
+	clock.mark("collect")
 	byPlace(res.Results)
 	byPlace(res.Older)
 	if q.Sort == SortPay {
 		byPay(res.Results)
 		byPay(res.Older)
 	}
+	clock.mark("sort")
 	return res, nil
 }
 

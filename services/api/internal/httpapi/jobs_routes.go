@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/esharif20/wavelength/services/api/internal/companysig"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/coverage"
@@ -231,7 +234,24 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 			writeErr(w, r, err)
 			return
 		}
-		writeJSON(w, 200, res)
+		// Server-Timing: each stage of the search, then the JSON encode,
+		// so a slow search says where its time went.
+		t := time.Now()
+		body, err := json.Marshal(res)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		var st []string
+		for _, s := range res.Stages {
+			st = append(st, fmt.Sprintf("%s;dur=%.1f", s.Name, s.Ms))
+		}
+		st = append(st, fmt.Sprintf("encode;dur=%.1f", float64(time.Since(t).Microseconds())/1000))
+		w.Header().Set("Server-Timing", strings.Join(st, ", "))
+		w.Header().Set("Access-Control-Expose-Headers", "Server-Timing")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = w.Write(append(body, '\n'))
 	})
 	// GET /search/read?q=: how the query would be read (chips) and up to 5
 	// completions from the archive, for the box as the owner types. No
