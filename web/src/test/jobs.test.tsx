@@ -543,7 +543,9 @@ describe("Tailor editor", () => {
     const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
     dial.focus();
     for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
-    const before = log.length;
+    // Only tailoring calls count: background work (activity polls, the company research a dwell starts) may land meanwhile.
+    const tailorCalls = () => log.filter((c) => c.path.includes("/tailor")).length;
+    const before = tailorCalls();
     // JR-68b: the version names the CV bullet it draws on; one that draws on none gets a soft warning.
     expect(within(stage).getByText("Draws on").nextElementSibling).toHaveTextContent(`${b0.original} (0.91)`);
     const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
@@ -552,7 +554,7 @@ describe("Tailor editor", () => {
     expect(within(stage).getByText("version 2 of 3")).toBeInTheDocument();
     expect(within(stage).getByText(/no CV bullet behind it/)).toBeInTheDocument();
     expect(within(stage).getByText("Fit").nextElementSibling).toHaveTextContent(/to 0\.80/);
-    expect(log.length).toBe(before);
+    expect(tailorCalls()).toBe(before);
     await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: k }, alts: { [b0.bullet_id]: 1 } }));
