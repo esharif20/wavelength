@@ -19,7 +19,7 @@ const initials = (name: string) => {
  */
 export function CompanyMark({ name, logo, size = 24 }: { name: string; logo?: string | null; size?: number }) {
   const [bad, setBad] = useState(false);
-  const box = { width: size, height: size, fontSize: Math.round(size * 0.42) };
+  const box = { width: size, height: size, fontSize: Math.max(13, Math.round(size * 0.42)) };
   if (logo && !bad && /^https:\/\//.test(logo)) {
     return <img src={logo} alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)}
       className="company-mark shrink-0 bg-panel object-contain" style={box} />;
