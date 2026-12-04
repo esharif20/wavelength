@@ -146,6 +146,10 @@ func Board(kind, slug string, company jobs.Company) Source {
 // WorkableBudget is how long the Workable feed may take, body included.
 const WorkableBudget = 10 * time.Minute
 
+// WorkableMaxGzip bounds the spooled feed: 148 MB gzip on 2026-12-04, and ingest has 512 Mi (the spool plus
+// the parse peaked at 333 MB on that feed).
+const WorkableMaxGzip = 220 << 20
+
 func WorkableFeed() Source {
 	return Source{ID: "workable:feed", Kind: Workable, URL: "https://www.workable.com/boards/workable.xml"}
 }
@@ -173,7 +177,7 @@ func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time
 	if s.Kind == Workable {
 		// One document of every UK job, read while it parses: 60 s cut it
 		// mid-body (2026-12-04 15:47).
-		ctx = fetch.WithBudget(ctx, WorkableBudget)
+		ctx = fetch.WithSpool(fetch.WithBudget(ctx, WorkableBudget), WorkableMaxGzip)
 	}
 	resp, err := g.Get(ctx, s.URL, v)
 	if err != nil {
