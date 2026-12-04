@@ -1662,14 +1662,19 @@ describe("Queue and mail (JR-70)", () => {
   it("lists mail suggestions: Confirm applies one (a rejection becomes a badge), Dismiss drops one, and unread mail is counted", async () => {
     await at("#/queue");
     const box = await screen.findByRole("region", { name: "From your mail" });
-    expect(within(box).getByText(/1 email not read yet/)).toBeInTheDocument();
+    expect(within(box).getByText(/1 unread/)).toBeInTheDocument();
     const u = userEvent.setup();
     const list = within(box).getByRole("list", { name: "Suggestions from your mail" });
-    expect(list).toHaveTextContent("Unfortunately we will not be taking your application further.");
-    expect(list).toHaveTextContent("It could be about more than one of your applications.");
+    // The quote and the reason are behind each suggestion's "?".
+    let said = "";
+    for (const b of within(list).getAllByRole("button", { name: "About this suggestion" })) { await u.click(b); said += list.textContent; }
+    expect(said).toContain("Unfortunately we will not be taking your application further.");
+    expect(said).toContain("It could be about more than one of your applications.");
     // Two show at once; the third is behind "1 more suggestion".
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     await u.click(within(box).getByRole("button", { name: "1 more suggestion" }));
+    const third = within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getAllByRole("button", { name: "About this suggestion" }).at(-1)!;
+    await u.click(third);
     expect(within(box).getByRole("list", { name: "Suggestions from your mail" })).toHaveTextContent("confirming adds it as a new one");
     await u.click(within(list).getAllByRole("button", { name: "Confirm" })[0]);
     await waitFor(() => expect(sent("POST", "/mail/proposals/pr-1/confirm")).toHaveLength(1));
