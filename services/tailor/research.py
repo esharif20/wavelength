@@ -7,6 +7,9 @@ given to the writer. Source links are shown to the owner as chips; nothing here 
 """
 from __future__ import annotations
 
+import copy
+import os
+
 import datetime as dt
 import threading
 import hashlib
@@ -148,10 +151,26 @@ def running(company: str) -> bool:
         return cache_key(company) in _running
 
 
+DEFAULT_DAILY_RESEARCH = 20
+
+
+def research_llm(llm):
+    """Cover v4 (live 2026-12-04, "daily cover call budget spent" on research): company research counts under its own
+    day key and ceiling (COVER_DAILY_RESEARCH), as claim checks do, so rewrites cannot starve it. Every call still
+    reserves money under the Gemini monthly ceiling."""
+    if not hasattr(llm, "_day_key") or not hasattr(llm, "cap"):
+        return llm
+    b = copy.copy(llm)
+    b.name = f"{llm.name}research"
+    b.cap = int(os.environ.get("COVER_DAILY_RESEARCH", str(DEFAULT_DAILY_RESEARCH)))
+    b.in_letter = False
+    return b
+
+
 def find(d, company: str, role: str, place: str, now=None) -> dict | None:
     """Cached facts for the company, or a fresh search. None if the writer's model cannot search; on a failed search,
     an empty result marked with its error (the letter is written without company facts)."""
-    research = getattr(d.cover_llm, "research", None)
+    research = getattr(research_llm(d.cover_llm), "research", None)
     llm = getattr(d.cover_llm, "llm", d.cover_llm)
     if research is None or not hasattr(llm, "research") or not company.strip():
         return None
