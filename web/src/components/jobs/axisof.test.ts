@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axisOf } from "../components/jobs/ProfileView";
+import { axisOf } from "./ProfileView";
 
 describe("axisOf (F15: a bullet's dial tag)", () => {
   const spokes = [{ label: "compilers" }, { label: "data platforms" }];
