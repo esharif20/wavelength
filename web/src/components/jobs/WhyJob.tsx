@@ -80,7 +80,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
 
   return (
     <Panel area="a-details" title="Job overview" titleId="why-job-title" drawer="Job">
-      <div className="scroll flex flex-col">
+      <div className="scroll flex flex-col pb-4">
         {it && ev ? (
           <FadeContent k={it.event_id} className="ov">
             <span className="ov-eyebrow">{ev.company?.name ?? "Company not given"}</span>
@@ -118,7 +118,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                 <a className="btn ghost t-tab no-underline" href={ev.apply_url || ev.url} target="_blank" rel="noreferrer">Posting <External /></a>
               )}
             </div>
-            {preview && <div className="why-preview" data-slot="cover-preview"><span className="ov-eyebrow">Cover note · click to edit</span>{preview}</div>}
+            {preview && <div className="why-preview" data-slot="cover-preview">{preview}</div>}
             <div className="ov-folds">
               {it.eligibility && <Expand label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Expand>}
               {(why.length > 0 || evidence.length > 0) && (

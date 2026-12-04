@@ -402,7 +402,7 @@ describe("Job workbench", () => {
     expect(await within(panel).findAllByTestId("match-label")).toHaveLength(1);
     const facts = within(panel).getByLabelText("About this job");
     for (const k of ["Pay", "Posted", "Match"]) expect(within(facts).getByText(k)).toBeInTheDocument();
-    expect(within(panel).getByText("Cover note · click to edit")).toBeInTheDocument();
+    expect(within(panel).getByText("A cover letter written from this job and your CV; steer it live.")).toBeInTheDocument();
     await userEvent.setup().click(await within(panel).findByRole("button", { name: "Open the cover note" }));
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
     expect(screen.queryByRole("button", { name: "Open the cover note" })).toBeNull();

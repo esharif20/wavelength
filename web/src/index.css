@@ -1426,3 +1426,23 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .rank-slot:empty { display: none; }
 /* A held dial owns the frames (lib/held.ts): decorative repaints pause. */
 html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-state: paused; }
+/* The overview's cover card (CoverCard): one bordered card, readable ink, an action that reads as one. */
+.cover-card { display: flex; flex-direction: column; gap: var(--s2); width: 100%; padding: 12px 14px; text-align: left; background: var(--panel);
+  border: 1px solid var(--line-mid); border-radius: 2px; color: var(--ink); cursor: pointer; transition: border-color var(--d-fast) var(--ease-out); }
+.cover-card:hover, .cover-card:focus-visible { border-color: var(--active); }
+.cover-card-text { font: 400 13px/1.55 var(--font-text); color: var(--ink-strong); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cover-card-go { color: var(--active); }
+.stage-body.is-writing { view-transition-name: cover-grow; }
+::view-transition-group(cover-grow) { animation-duration: .24s; animation-timing-function: var(--ease-out); }
+/* Why it fits, QA 1530: the gaps are hairline sections (a box cut by the stage's scroll read as clipped); evidence
+   never leaves one word on a line; on a wide stage the content is capped, scaled up and centred, not stranded on top. */
+.fit-stage .fit-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 24px; margin-top: 16px; }
+.gap-sec { padding: 12px 0; border-top: var(--hair); }
+.req-t, .req-ev { text-wrap: pretty; }
+.stage-body:has(> .fit-stage) { display: grid; }
+@media (min-width: 1800px) {
+  .fit-stage { width: min(100%, 1480px); margin: auto; padding: 24px 0; }
+  .fit-stage .fit-gaps { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+  .fit-stage .req-t { font-size: 16px; } .fit-stage .req-ev { font-size: 14.5px; } .fit-stage .req-steps > .step { padding: 18px 0; }
+  .fit-stage .req-count { font-size: 36px; }
+}
