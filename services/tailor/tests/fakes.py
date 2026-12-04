@@ -21,6 +21,9 @@ class MemStore:
     def get_tailoring(self, doc_id):
         return self.docs.get("tailorings/" + doc_id)
 
+    def get_evidence(self, uid):
+        return dict((self.docs.get("profile_evidence/" + uid) or {}).get("answers") or {})
+
     def put_tailoring(self, uid, doc_id, data):
         p = self.get_profile(uid)
         if p is None or p.get("status") == "deleting":

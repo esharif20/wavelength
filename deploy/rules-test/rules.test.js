@@ -25,6 +25,7 @@ beforeEach(async () => {
     await setDoc(doc(db, "deliveries/sbx__e1"), { sub_id: "sbx", owner_uid: "", sandbox: true, score: 0.7 });
     await setDoc(doc(db, "runs/r1"), { started_at: "2026-12-02T00:00:00Z", status: "done" });
     await setDoc(doc(db, "events/e1"), { title: "t" });
+    await setDoc(doc(db, "profile_evidence/alice"), { answers: { a1: { text: "Ran the on-call rota", requirement: "on-call" } } });
   });
 });
 
@@ -84,4 +85,12 @@ test("clients cannot write anything", async () => {
   await assertFails(setDoc(doc(alice(), "users/alice"), { allowlisted: true }));
   await assertFails(setDoc(doc(alice(), "runs/r2"), { status: "done" }));
   await assertFails(setDoc(doc(anon(), "deliveries/sbx__e2"), { sub_id: "sbx", sandbox: true }));
+});
+
+test("gap answers: only their owner reads them, and no client writes them", async () => {
+  await assertSucceeds(getDoc(doc(alice(), "profile_evidence/alice")));
+  await assertFails(getDoc(doc(bob(), "profile_evidence/alice")));
+  await assertFails(getDoc(doc(anon(), "profile_evidence/alice")));
+  await assertFails(getDocs(collection(alice(), "profile_evidence")));
+  await assertFails(setDoc(doc(alice(), "profile_evidence/alice"), { answers: {} }));
 });

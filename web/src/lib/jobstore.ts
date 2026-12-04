@@ -10,7 +10,7 @@ import type { CoverAxes, CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
 import { assess, statedFor } from "./eligibility";
 import { NO_FACTS, type CompanyFacts, type Facts } from "./jobtypes";
-import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, DiscoverResult, DiscoverSeek, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring } from "./jobtypes";
+import type { GoogleConnection, MailProposals, EmailAccount, Eligibility, Pay, Verdict, OwnSpoke, AimChip, Activity, ActivityEvent, JobEvent, SearchHit, SearchResult, DiscoverResult, DiscoverSeek, Application, ApplicationRow, InboxItem, MarketSkill, Profile, SourceSweep, Tailoring, GapAnswer } from "./jobtypes";
 import { SAMPLE_BASELINES } from "../components/baselines/sample";
 import { SAMPLE_LOOPS } from "../components/loops/sample";
 import { parseBullets } from "./tex";
@@ -278,6 +278,7 @@ export function createSampleStore(): JobsApi {
 
   // Cover budget: the sample's pre-written stops and warm-ups (the tailor keeps these server-side).
   const prewritten = new Set<string>();
+  let gapAnswers: GapAnswer[] = [];
   let warmed = 0;
   const stopKey = (id: string, d: Dials, kept: string) => `${id}|${JSON.stringify(snapDials(d))}|${kept}`;
   let lastKept = "";
@@ -518,6 +519,20 @@ export function createSampleStore(): JobsApi {
       out.coverage_base ??= reqs.map((_, r) => Math.max(0.55, ...all.map((c) => c[r] ?? 0), ...out.bullets.map((b) => b.ladder[0]?.cover?.[r] ?? 0)));
       return delay(out);
     },
+    // Cover v5 gap answers, kept for the session like the rest of the sample.
+    async gapAnswers() { return delay(clone(gapAnswers)); },
+    async putGapAnswer(b) {
+      need();
+      const text = b.text.trim();
+      if (!text || text.length > 280 || !b.requirement.trim()) throw new ApiRequestError(400, "invalid", "an answer is 1 to 280 characters");
+      const old = b.id ? gapAnswers.find((a) => a.id === b.id) : undefined;
+      if (b.id && !old) throw notFound("Answer");
+      const a = { id: b.id ?? Math.random().toString(16).slice(2, 10).padEnd(16, "0"), text, requirement: b.requirement.trim(),
+        ...(b.section ? { section: b.section } : {}), created_at: old?.created_at ?? new Date().toISOString() };
+      gapAnswers = [...gapAnswers.filter((x) => x.id !== a.id), a];
+      return delay(clone(a));
+    },
+    async deleteGapAnswer(id) { gapAnswers = id ? gapAnswers.filter((a) => a.id !== id) : []; return delay(undefined); },
     // The sample makes no model calls: live rewrites say they are off, as a tailor without TAILOR_FAST does.
     async steer() { throw new ApiRequestError(404, "steer_off", "Live rewrites are off in the sample."); },
     async render(id, choices) {

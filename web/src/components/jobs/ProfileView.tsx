@@ -14,6 +14,7 @@ import { STAGES, UploadProgress, type UploadStage } from "./UploadProgress";
 import { IsoGrid, Panel, Tabs, tabPanelProps } from "../shell/Panel";
 import { Dial } from "./Dial";
 import { noProfile, ProfileError, SampleLine, useJobs } from "./JobRadar";
+import { GapAnswersSection } from "./GapAnswersSection";
 import { TastePanel } from "../taste/TastePanel";
 import { AboutYou } from "./AboutYou";
 import { WhatYouWant } from "./WhatYouWant";
@@ -56,6 +57,7 @@ export function ProfileView() {
           )}
           <Fold label="Replace your CV" bare={!p} force={uploading !== null}><UploadBox has={!!p} onStage={setUploading} /></Fold>
           {p && <Fold label="How it's going" summary="last 30 days"><LoopsPanel /></Fold>}
+          {p && <Fold label="Your answers" summary="evidence for letters"><GapAnswersSection /></Fold>}
           {p && <Connections />}
           {p && <WatchCompany />}
           {p && !sample && <More><NotifyMe /><CalendarFeed /><CaptureBookmarklet /></More>}

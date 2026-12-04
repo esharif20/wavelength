@@ -63,6 +63,9 @@ def _check_llm(llm):
     return b
 MAX_KIT = 12000  # saved prompt and example letter, as the api caps them
 MAX_BULLETS = 40
+# Cover v5: the owner's newest gap answers that join the CV bullets as evidence (each at most 280 characters).
+MAX_ANSWERS = 12
+ANSWER_PREFIX = "answer:"
 # Cover v4 E1: what a compact prompt (every pass but a first draft) carries.
 COMPACT_BULLETS = 8
 COMPACT_REQS = 8
@@ -202,6 +205,21 @@ def _tone(dials: dict) -> str:
 
 
 
+def answers_of(store, uid: str) -> list[dict]:
+    """The newest MAX_ANSWERS gap answers as {id, text, section, requirement}; none when the store has no such doc."""
+    get = getattr(store, "get_evidence", None)
+    try:
+        raw = get(uid) if get else {}
+    except Exception as e:  # answers are extra evidence: a failed read leaves the CV bullets, never ends a letter
+        log.warning("cover answers: %s", type(e).__name__)
+        raw = {}
+    rows = [(str(v.get("created_at") or ""), k, v) for k, v in (raw or {}).items()
+            if isinstance(v, dict) and str(v.get("text") or "").strip()]
+    rows.sort(reverse=True)
+    return [{"id": ANSWER_PREFIX + k, "text": str(v["text"]).strip()[:280], "section": str(v.get("section") or ""),
+             "requirement": str(v.get("requirement") or "")[:200]} for _, k, v in rows[:MAX_ANSWERS]]
+
+
 class Note:
     """Inputs for one stream, loaded before any output so a missing profile or job is an HTTP
     error rather than an event."""
@@ -229,6 +247,10 @@ class Note:
         self._cv_tex = (d.blob.get(f"private/{uid}/cv.tex") or b"").decode("utf-8", "replace")
         self.reqs, self.job_text, _ = screen_job(self.job)
         self.bullets = [b["text"] for b in profile.get("bullets") or [] if b.get("text")][:MAX_BULLETS]
+        # Cover v5: the owner's answers to gap questions, as bullets with ids "answer:<id>". They go wherever CV
+        # bullets go (the prompt, the outline and aim, the claim check's support), so the same redaction applies.
+        self.answers = answers_of(d.store, uid)
+        self.bullets += [a["text"] for a in self.answers]
         self.dials = snap({k: _clamp((dials or {}).get(k, 0.5)) for k in ("warmth", "technical", "length")})
         self.mode = mode if mode in MODES else "note"
         # Restore and meter carry the whole letter (live 2026-12-04: a 4.2 KB letter could not be kept).
@@ -255,6 +277,7 @@ class Note:
         self.evidence = evidence[:160]
         # The bar #7: the CV lines the owner swapped into earlier letters, by id (unknown ids are dropped).
         by_id = {str(b.get("id") or ""): str(b.get("text") or "") for b in profile.get("bullets") or [] if b.get("text")}
+        by_id.update({a["id"]: a["text"] for a in self.answers})
         self.prefer = [by_id[p] for p in (prefer or [])[:5] if by_id.get(p)]
         self._plan_in = [p for p in (plan or [])[:4] if isinstance(p, dict)]
         self.themes = [t for t in (themes or [])[:6] if isinstance(t, dict) and str(t.get("span") or "").strip()]
@@ -296,6 +319,10 @@ class Note:
                 rows = self.d.embedder.embed([str(b.get("text") or "") for b in bs]) if bs else []
             self._vecs = [(str(b.get("id") or ""), str(b.get("text") or ""), v)
                           for b, v in zip(bs, rows) if b.get("text")]
+            # Answers have no stored vectors: one embedder call for them, so bullets.f32 still lines up.
+            if self.answers:
+                av = self.d.embedder.embed([a["text"] for a in self.answers])
+                self._vecs += [(a["id"], a["text"], v) for a, v in zip(self.answers, av)]
         return self._vecs
 
     def draws_on(self, sents: list[str]) -> list[dict]:
@@ -911,6 +938,9 @@ def _evidence(note: Note) -> tuple[str, str] | None:
     kind, _, ref = note.evidence.partition(":")
     if kind == "bullet":
         b = next((b for b in note._profile_bullets if str(b.get("id") or "") == ref and b.get("text")), None)
+        if b is None and ref.startswith(ANSWER_PREFIX):
+            a = next((a for a in note.answers if a["id"] == ref), None)
+            return ("the owner's own answer", a["text"]) if a else None
         return ("CV bullet", str(b["text"])) if b else None
     if kind == "fact" and note.facts and ref.isdigit() and int(ref) < len(note.facts):
         return ("company fact", str(note.facts[int(ref)]["text"]))

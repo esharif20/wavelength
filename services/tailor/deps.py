@@ -24,6 +24,7 @@ log = logging.getLogger("tailor")
 class Store(Protocol):
     def get_profile(self, uid: str) -> dict | None: ...
     def get_tailoring(self, doc_id: str) -> dict | None: ...
+    def get_evidence(self, uid: str) -> dict: ...
     def put_tailoring(self, uid: str, doc_id: str, data: dict) -> bool: ...
     def set_application_state(self, doc_id: str, from_states: set[str], to: str) -> None: ...
     def merge_tailoring(self, uid: str, doc_id: str, fields: dict) -> bool: ...
@@ -321,6 +322,11 @@ class FirestoreStore:
     def get_profile(self, uid):
         s = self.db.collection("profiles").document(uid).get()
         return s.to_dict() if s.exists else None
+
+    def get_evidence(self, uid):
+        """Cover v5: the owner's gap answers (profile_evidence/{uid}), id -> {text, requirement, section, created_at}."""
+        s = self.db.collection("profile_evidence").document(uid).get()
+        return dict((s.to_dict() or {}).get("answers") or {}) if s.exists else {}
 
     def get_tailoring(self, doc_id):
         s = self.db.collection("tailorings").document(doc_id).get()

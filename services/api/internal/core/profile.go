@@ -567,6 +567,12 @@ func (s *Service) deleteProfileLocked(ctx context.Context, uid string) error {
 	if err := s.Store.DeleteTailorings(ctx, uid); err != nil {
 		return err
 	}
+	// Cover v5: the owner's gap answers live in their own doc, not the profile.
+	if e, ok := s.Store.(store.EvidenceStore); ok {
+		if err := e.DeleteEvidence(ctx, uid, ""); err != nil {
+			return err
+		}
+	}
 	// Firestore keeps subcollections when their parent doc goes.
 	if err := s.Store.DeleteDevices(ctx, uid); err != nil {
 		return err

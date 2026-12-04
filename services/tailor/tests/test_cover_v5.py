@@ -82,3 +82,51 @@ def test_the_route_answers_fast_unavailable_when_the_share_is_spent(env):
     finally:
         appmod.app.dependency_overrides.clear()
     assert r.status_code == 429 and r.json()["code"] == "fast_unavailable"
+
+
+# Part 3: gap answers are evidence like CV bullets.
+ANSWER = {"text": "Ran the weekly on-call rota for the payments team", "requirement": "on-call", "section": "",
+          "created_at": "2026-12-04T23:00:00Z"}
+
+
+def _answer(env, **kw):
+    env.store.docs["profile_evidence/" + UID] = {"answers": {"a1b2c3d4e5f60718": {**ANSWER, **kw}}}
+    return "answer:a1b2c3d4e5f60718"
+
+
+def test_an_answer_joins_the_prompt_and_backs_the_claim_check(env):
+    _answer(env)
+    note = cover.Note(env, UID, EID, {}, "")
+    assert ANSWER["text"] in note.bullets
+    assert ANSWER["text"] in note._data()["cv_bullets"]  # the checker reads it as support
+    assert note.answers[0]["id"] == "answer:a1b2c3d4e5f60718"
+
+
+def test_no_answers_doc_changes_nothing(env):
+    note = cover.Note(env, UID, EID, {}, "")
+    assert note.answers == [] and all(not b.startswith("Ran the weekly") for b in note.bullets)
+
+
+def test_aim_takes_an_answer_as_evidence(env):
+    ref = _answer(env)
+    env.fast = None
+    llm = StreamLLM(["ran the on-call rota\n"])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    out = []
+    for raw in cover.stream(cover.Note(env, UID, EID, {}, "At Kestrel I ", mode="aim", after=" there.", para="did things", evidence=f"bullet:{ref}")):
+        name, data = raw.split("\n", 1)
+        out.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    assert out[-1][0] == "done", out
+    assert len(llm.prompts) == 1 and ANSWER["text"] in llm.prompts[0]
+
+
+def test_answers_are_outline_evidence_and_a_new_answer_rebuilds_the_axes(env):
+    import axes
+    note = cover.Note(env, UID, EID, {}, "")
+    first = axes.cached(note)
+    ref = _answer(env, text="Built Go payment services with exactly-once writes")
+    note = cover.Note(env, UID, EID, {}, "")
+    vecs = note.bullet_vectors()
+    assert vecs[-1][0] == ref
+    again = axes.cached(note)
+    assert again["answers"] == ref and first.get("answers", "") == ""

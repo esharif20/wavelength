@@ -17,6 +17,11 @@ export interface JobsCtx {
   setProfile(p: Profile): void;
 }
 const Ctx = createContext<JobsCtx | null>(null);
+/** The Job Radar's context where there may be none (cover parts also render alone, as in tests). */
+export function useJobsMaybe(): JobsCtx | null {
+  return useContext(Ctx);
+}
+
 export function useJobs(): JobsCtx {
   const c = useContext(Ctx);
   if (!c) throw new Error("useJobs outside JobRadar");

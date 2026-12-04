@@ -49,6 +49,11 @@ service cloud.firestore {
     match /tailorings/{tailoringId} {
       allow get: if signedIn() && tailoringId.split('__')[0] == request.auth.uid;
     }
+    // Cover v5: the owner's answers to gap questions. Its own doc, so the api's full profile Set cannot wipe it;
+    // only the api writes it (GET/PUT/DELETE /profile/evidence), and only its owner may read it.
+    match /profile_evidence/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
 
     // Everything else is server-only, including events and the briefing
     // service's gpu_usage, briefing_visitors and briefings.

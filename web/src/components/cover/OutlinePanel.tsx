@@ -3,8 +3,11 @@
 // removes a paragraph, then writes. Ranked from the job's axes (the embedder, no model call); nothing here costs a
 // letter until "Write this letter".
 import { useRef, useState } from "react";
+import { ANSWER_PREFIX } from "../../lib/gapanswers";
 import type { CoverOutline } from "../../lib/cover";
 import { sounds as cues } from "../../lib/spaceship/sounds";
+
+const isAnswer = (id: string) => id.startsWith(ANSWER_PREFIX);
 
 const xOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r && r.width ? r.left + r.width / 2 + scrollX : innerWidth / 2; };
 
@@ -61,7 +64,7 @@ export function OutlinePanel({ outline, onWrite }: { outline: CoverOutline; onWr
                   set(i, (q) => ({ ...q, bullets: [...q.bullets.filter((b) => b.bullet_id === id), ...q.bullets.filter((b) => b.bullet_id !== id)] }));
                   cues.evidenceSwap(x());
                 }}>
-                  {p.bullets.map((b) => <option key={b.bullet_id} value={b.bullet_id}>{b.text}</option>)}
+                  {p.bullets.map((b) => <option key={b.bullet_id} value={b.bullet_id}>{isAnswer(b.bullet_id) ? `${b.text} (from your answer)` : b.text}</option>)}
                 </select>
               </label>
               {o.facts.length > 0 && (
