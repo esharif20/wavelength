@@ -108,3 +108,17 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - In flight: lane jobs (aim chips UI (D), then requirement dedupe, per-source poll counts, cold-start snapshot, 01:44Z duplicate-guard proof); lane editor (live CV editor: CM6 keystroke frames over budget, timeboxed fix, then Tailor stage); lane mail (live Stretch re-rank, Spaceship S2+S1+S3, band snap).
 - Owner to do: Google Auth Platform console steps + GOOGLE_OAUTH_CLIENT_ID/SECRET secrets; Gmail shared-script link; set "What you're open to" once (D) lands.
 - Decided: Cerebras not adopted (US-only, no quality evidence); live feel via Vertex prefetch-on-hover + sentence-level rewrite (next Spaceship batch).
+
+## 2026-12-04 early hours: what landed since the pause
+- Search: hybrid lexical (BM25, fuzzy, title+company) fused with vectors (RRF); query decides, dials tie-break. 26-query eval: P@10 .48 -> .84, typos .32 -> 1.00. Live as-you-type (150 ms pause, ~160 ms server). Cities archived (filled by normal polls). Company discovery: an unknown company name probes Ashby/Greenhouse/Lever/Workable and ingests its board (Runna: 11 roles in ~2 s).
+- Seniority: an essential "2+ years" ask is never Junior/Graduate (stated requirements now reach the archive; refresh-once backfill, never re-delivers).
+- Cover v2: literal Spaceship front-end port (knob playhead, pull, future knobs, HUD, sounds), owner's letter structure, per-user prompt + example letter, grounded company research with no CV text and sourced facts only, Cerebras qwen-3.8-27b for live rewrites (redacted, 5/min, 200/day, USD 1/month caps, Flash-Lite fallback), variant scrubber, Focus mode with fact-check boxes.
+- Tailor: inline diff, Covers chips, changed bullets marked on the paper; text cut app-wide; New-version reload pill.
+- Live dock: radar sweep with today's arrivals, removed jobs with Show anyway, pipeline view with real per-hop ms.
+- Market: role families (nightly, ~10 Gemini calls/day on ad text only) with covered/missing skills and lift.
+- Company chips (size band from Wikidata + hiring growth); Profile CV opens from cache in ~0.2-0.35 s; cold-start snapshot.
+- Responsive pass: fluid type, container queries, Why drawer < 1400 px, no clipped text at 1024-2560.
+- Fixes to the deploy path: CI never deploys on a red test; api/embedder images now redeploy their twin services (jobs-packer, embedder-live had been stale).
+- 60 FPS: drags hold 16.8 ms at 6x on heavy data except single frames traced to machine load; editor typing exception recorded in plan.md.
+- Owner to do: Cerebras deployer viewer grant (one gcloud line); Google OAuth console steps + 2 secrets for Connect; Gmail script link; optionally Cerebras $10 tier for full-speed prefetch.
+- Pending: Workable proof poll 2026-12-04 15:30Z (opened/closed/held vs baseline; ~6k dates fill).

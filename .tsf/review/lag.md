@@ -179,3 +179,13 @@ The cuts came from a profile at 6x. `getBoundingClientRect` used 3.1 s across th
 The remaining 33 ms frames have no script attributed to them in Long Animation Frames (render and style only). One sits at about 650 ms, when the hold completes and the fan shows.
 
 Screenshot: cover-v2/scrub.png (slot 3, diff against the current ending, claim check line).
+
+## Search: first pointer move (2026-12-04, editor lane), dropped by the Lead
+
+One-off, Search page only: the page's first pointer move is a 71-83 ms task at 6x CPU (~12 ms real); every later move or
+click is 9-17 ms. Profile 19 ms, Queue 12, Jobs 15 on the same probe. Not CSS (deleting every :hover/:active/:focus/:has
+rule: no change), not audio unlock (~6 ms), not overlay scrollbars, not the entrance animations, no layer change, paint
+~10 ms. A script-free snapshot of the same DOM and CSS has no long task, so it is app runtime state; the time is self time
+in WebFrameWidgetImpl::BeginMainFrame (48-52 ms) with no traced children. A forced full restyle before the move only
+defers it (a ~52 ms task follows). Next step if it matters: a native profile (chrome://tracing cpu_profiler or
+Instruments) of one first move on #/search with ?heavy=1.
