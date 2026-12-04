@@ -30,6 +30,9 @@ const DWELL_MS = 100
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 16000
+/** Failed passes in a row (not a 429: those are final at once) before the writer stops asking: each pass may have
+ *  spent model calls (cover-spend: an endless 1 to 16 s loop). A new ask (a steer, a release) starts again. */
+const MAX_FAILURES = 2
 /** Double click and hold: the second press, if it starts within `DOUBLE_PRESS_MS` of the first and is held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
 const DOUBLE_PRESS_MS = 400
@@ -88,6 +91,8 @@ export type WriterOptions = {
    * caller can pre-write that stop, and the next one along, before the knob rests (cover budget).
    */
   onSteer?: (kept: () => string, controls: Control[]) => void
+  /** The writer stopped asking after MAX_FAILURES failed passes in a row: show the failure, wait for the owner. */
+  onGiveUp?: (error: unknown) => void
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
@@ -138,6 +143,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let topUpTimer: number | undefined
   let retryAt = 0
   let retryMs = RETRY_MS
+  let failures = 0
   let isFutureStale = false
   /** The letter ended on its own: nothing more is generated until something past the knob is discarded. */
   let isComplete = false
@@ -469,6 +475,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!stream.text && !stream.activity().isGenerating) { isFutureStale = false; return }
     if (isComplete && (shownCount ?? 0) >= countWords(stream.text)) return
     isFutureStale = false
+    failures = 0 // a new ask from the owner gets its own try
     restCount = shownCount ?? 0
     isComplete = false
     settle(stream.regenerate(shownCount ?? 0, "steering changed", steering()))
@@ -500,6 +507,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
         if (countWords(stream.text) > wordsBefore) {
           retryMs = RETRY_MS
           retryAt = 0
+          failures = 0
           isComplete = true
           return render()
         }
@@ -511,6 +519,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
         console.error(error)
         // A source error marked final (a spent day cap) is not retried: only a new ask (a release, a steer) writes again.
         if ((error as { final?: boolean } | null)?.final) { retryAt = Infinity; return report() }
+        failures += 1
+        if (failures >= MAX_FAILURES) { retryAt = Infinity; opts.onGiveUp?.(error); return report() }
         retryAt = performance.now() + retryMs
         window.setTimeout(scheduleTopUp, retryMs)
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)

@@ -38,6 +38,8 @@ func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials st
 // knob after Prefix (variants: the scrubber, never stored).
 type CoverEdit struct {
 	Prefix, After, Mode string
+	// Fresh: a Regenerate. Without it, a draft from nothing serves the stored letter (no model call, no letter counted).
+	Fresh bool
 }
 
 // StreamCoverEdit is StreamCover for any CoverEdit.
@@ -68,12 +70,14 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	}
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
-	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After})
+	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
 	case errors.Is(err, tailor.ErrInvalid):
 		return errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrLetters):
+		return errf("letters", "today's letters are used")
 	case errors.Is(err, tailor.ErrBudget):
 		return errf("budget_exhausted", "the daily model budget is spent")
 	case errors.Is(err, tailor.ErrUnavailable):
@@ -144,9 +148,14 @@ func (s *Service) storeCover(ctx context.Context, uid, eventID string, payload [
 		Checks []store.SentenceCheck `json:"checks"`
 		Model  string                `json:"model"`
 		Letter *store.CoverLetter    `json:"letter"`
+		// Served: the stored letter sent back as it was; storing it again would only move its date.
+		Served bool `json:"served"`
 	}
 	if err := json.Unmarshal(payload, &done); err != nil {
 		return errf("error", "bad done event from tailor: %v", err)
+	}
+	if done.Served {
+		return nil
 	}
 	// Under the user lock so a DELETE /profile cascade cannot run between the
 	// check and the write and leave a tailoring behind.

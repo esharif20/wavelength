@@ -57,7 +57,8 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           menu={ownModel ? { label: "Own model", body: ownModel } : undefined}
           draftFrame={job ? draftFrame(job) : undefined}
-          write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)}
+          write={(d, prefix, signal, fresh) => api.cover(eventId, d, prefix, sentences(prefix).length, signal, fresh)}
+          check={sample ? undefined : (text) => api.checkCover(eventId, text)}
           prewrite={async (d, kept, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {
               if (e.type === "done") return { prewritten: e.prewritten === true, ...(e.reason ? { reason: e.reason } : {}) };

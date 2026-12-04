@@ -32,6 +32,8 @@ import letter
 import research
 import fast as fastmod
 import time
+from dataclasses import replace
+
 from deps import BudgetExceeded
 from llm import LLMError
 from tailoring import DRAWS_THRESHOLD, Deps, _cos, doc_id, screen_job
@@ -158,7 +160,7 @@ class Note:
     error rather than an event."""
 
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
-                 after: str = "", arrived: float | None = None):
+                 after: str = "", arrived: float | None = None, fresh: bool = False):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -187,6 +189,10 @@ class Note:
         # Checks from earlier streams of this note, by sentence: a dial change must not pay
         # again for paragraphs already checked.
         self.known: dict[str, dict] = dict(t.get("cover_checks") or {})
+        # Cover v3: the letter the api stored, served again for a draft from nothing unless the owner asked for a
+        # new one (fresh: Regenerate). A reopened job costs no model call and no letter.
+        self.fresh = fresh
+        self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
         self._profile_bullets = [b for b in profile.get("bullets") or []]
         self._vecs: list[tuple[str, str, list[float]]] | None = None
         # Cover v2 part 3: company facts with sources. Cached ones now (no model call), so a one-sentence rewrite
@@ -305,9 +311,11 @@ class Note:
                 self.known.update(fresh)
                 self.d.store.merge_tailoring(self.uid, doc_id(self.uid, self.event_id),
                                              {"cover_checks": fresh})
-            except LLMError as e:  # budget spent or model down: mark, do not stop the note
+            except Exception as e:  # budget spent, model down or a busy counter: mark, never stop the note
                 if strict:
                     raise
+                if not isinstance(e, LLMError):  # e.g. a store error: it must not end the stream (cover-spend 12:31:31)
+                    log.warning("cover check %s__%s: %s", self.uid, self.event_id, type(e).__name__)
                 reason = "not checked: budget" if isinstance(e, BudgetExceeded) else "not checked"
                 for s in todo:
                     self.known.setdefault(key(s), {"text": s, "supported": False, "unsupported": [reason]})
@@ -327,9 +335,25 @@ def _sse(event: str, data: dict) -> str:
 
 
 def _cap(note: Note) -> dict | None:
-    """Today's cover calls left for this user, for the client's prefetch rule (only while over half is left)."""
-    left = getattr(note.d.cover_llm, "left_today", None)
+    """Today's letters left for this user (Cover v3: the owner's unit), for the client's "N letters left" and the
+    background rule: prefetch, prewrite, variants and research run only while over half of them are left."""
+    left = getattr(note.d.cover_llm, "letters_left", None) or getattr(note.d.cover_llm, "left_today", None)
     return left() if left else None
+
+
+def _spare(note: Note) -> bool:
+    """Background work (never a letter) may use Gemini only while over half of today's letters are left."""
+    cap = _cap(note)
+    return bool(cap) and cap.get("left", 0) * 2 > cap.get("limit", 0)
+
+
+def _take_letter(note: Note):
+    """A first draft or a Regenerate (mode note, nothing kept) is one letter: counted once here, before any output, and
+    its stream, research and paragraph checks then skip the daily call count (the money ceiling still sees them)."""
+    llm = note.d.cover_llm
+    if hasattr(llm, "take_letter"):
+        llm.take_letter()
+        note.d = replace(note.d, cover_llm=llm.letter())
 
 
 def _done(note: Note, text: str) -> str:
@@ -486,7 +510,7 @@ def _prewrite(note: Note) -> Iterator[str]:
                 reason = "error"
         if text is None:
             cap = _cap(note)
-            if cap and cap.get("left", 0) * 2 > cap.get("limit", 0):
+            if _spare(note):
                 try:
                     text, provider = "".join(note.d.cover_llm.stream(prompt, SYSTEM, MAX_OUTPUT_TOKENS)), "gemini"
                 except (LLMError, BudgetExceeded) as e:
@@ -521,6 +545,27 @@ def _letter(note: Note, text: str) -> dict:
 
 def _restore(note: Note) -> Iterator[str]:
     yield _done(note, note.before.strip())
+
+
+def _serve_saved(note: Note) -> Iterator[str]:
+    """The stored letter, as the stream that wrote it would send it: its paragraphs, their stored checks, then done
+    (marked served, so the api does not store it again). No model call, no letter counted."""
+    text = str(note.saved.get("text") or "").strip()
+    stored = [c for c in note.saved.get("checks") or [] if isinstance(c, dict)]
+    by_key = {key(str(c.get("text") or "")): c for c in stored}
+    note.provider = "cache"
+    yield _sse("source", {"provider": "cache"})
+    paras = sentences(text)
+    for i, p in enumerate(paras):
+        yield _sse("chunk", {"text": " ".join(p) + ("\n\n" if i < len(paras) - 1 else ""), "para": i})
+        got = [{"text": s, "supported": by_key.get(key(s), {}).get("supported") is True,
+                "unsupported": list(by_key.get(key(s), {}).get("unsupported") or [])} for s in p]
+        yield _sse("check", {"para": i, "sentences": got})
+    for c in stored:
+        note.known.setdefault(key(str(c.get("text") or "")), {"text": c.get("text"), "supported": c.get("supported") is True,
+                                                               "unsupported": list(c.get("unsupported") or [])})
+    done = json.loads(_done(note, text).split("data: ", 1)[1])
+    yield _sse("done", {**done, "served": True, **({"letter": note.saved["letter"]} if note.saved.get("letter") else {})})
 
 
 def _one_sentence(note: Note) -> Iterator[str]:
@@ -586,9 +631,11 @@ def _variants(note: Note) -> Iterator[str]:
             except LLMError as e:
                 log.warning("cover variants: %s", e)
                 reason = "error"
-    else:
+    elif _spare(note):
         raw = "".join(note.d.cover_llm.stream(note.prompt(), SYSTEM, VARIANT_TOKENS))
         provider = "gemini"
+    else:
+        reason = "cap"
     current = re.sub(r"\s+", " ", note.after).strip().lower()
     out: list[str] = []
     for line in raw.splitlines():
@@ -626,6 +673,15 @@ def stream(note: Note) -> Iterator[str]:
     if note.mode == "prewrite":
         yield from _prewrite(note)
         return
+    if note.mode == "note" and not note.prefix.strip():
+        if not note.fresh and str(note.saved.get("text") or "").strip():
+            yield from _serve_saved(note)
+            return
+        _take_letter(note)  # raises LettersSpent before any event: the api answers 429
+    # A draft checks each paragraph as it ends (the checks are part of the letter). A rewrite past the knob does not:
+    # the writer asks for one check of the changed sentences once the letter settles (POST /cover/check), so a run of
+    # steers pays for none of the passes it threw away (cover-spend: up to 5 checks per release).
+    inline_checks = note.mode == "note" and not note.prefix.strip()
     paras = sentences(note.prefix) if note.prefix.strip() else []
     continuing = bool(paras) and not note.prefix.endswith("\n\n")
     finished = paras[:-1] if continuing else paras
@@ -679,7 +735,7 @@ def stream(note: Note) -> Iterator[str]:
                 yield _sse("draws", {"para": p, "start": start, "sentences": got, "requirements": note.reqs})
     try:
         # Paragraphs from the prefix whose check an earlier, cancelled stream never got to.
-        for i, p in enumerate(finished):
+        for i, p in enumerate(finished if inline_checks else []):
             if any(key(s) not in note.known for s in p):
                 yield _sse("check", {"para": i, "sentences": note.check(p)})
 
@@ -703,7 +759,8 @@ def stream(note: Note) -> Iterator[str]:
                     yield from checks()
                     batch = []
                 if end:
-                    checking.append((para, checker.submit(note.check, list(current))))
+                    if inline_checks:
+                        checking.append((para, checker.submit(note.check, list(current))))
                     para, current = para + 1, []
 
         buf = first

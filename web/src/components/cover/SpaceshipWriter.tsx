@@ -32,7 +32,13 @@ export function sentenceSpans(text: string): Span[] {
   return sentences(text).map((s) => { const span = { start, end: start + s.trimEnd().length }; start += s.length; return span; });
 }
 
-type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterable<CoverEvent>;
+/** `fresh`: a Regenerate. The first draft of a letter with nothing saved asks without it (the api then serves a stored one). */
+type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean) => AsyncIterable<CoverEvent>;
+
+/** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
+const SETTLE_CHECK_MS = 3000;
+/** No verdict (a spent cap, a busy counter): neither a flag nor a green mark. */
+const unchecked = (c: { supported: boolean; unsupported: string[] }) => !c.supported && c.unsupported.length > 0 && c.unsupported.every((m) => /^not checked/.test(m));
 
 /**
  * Cover v2 (owner ask): Spaceship's writer, ported (lib/spaceship). A knob you drag through the letter shows it word
@@ -40,8 +46,10 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
+  /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
+  check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
@@ -62,8 +70,12 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
   const baseRef = useRef(base);
   baseRef.current = base;
-  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
+  const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
   const cap = useRef<Cap | null>(null);
+  /** Passes asked for so far, the settle-check timer, and the text last checked. */
+  const passes = useRef(0);
+  const settle = useRef(0);
+  const lastChecked = useRef(initial ?? "");
   /** Stops pre-written (by snapped dials and kept text), those in flight, the last steering seen, and whether to stop. */
   const pre = useRef<{ done: Set<string>; flying: Map<string, AbortController>; last?: Dials; at?: string; off?: boolean }>({ done: new Set(), flying: new Map() });
   /** Where the stream now arriving comes from, shown on the playhead (data-source), never as words. */
@@ -175,12 +187,18 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
         return [...backed.current].flatMap((i) => (spans[i] && !claims.current.has(i) ? [spans[i]] : []));
       },
       autoplay: !initial,
+      // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
+      onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
       },
       source: {
         async *complete(prefix, steering, signal) {
+          // A draft from nothing after the first pass (or over a saved letter) is a Regenerate: a new letter.
+          const fresh = !prefix && (passes.current > 0 || !!initial);
+          passes.current++;
+          window.clearTimeout(settle.current);
           setError(null);
           setChecked(null);
           showSource(null);
@@ -189,7 +207,7 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
           pre.current.done.clear();
           let first = true;
           try {
-            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal)) {
+            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh)) {
               if (signal.aborted) return;
               if (e.type === "token") {
                 // A pass that continues mid-sentence starts on a space, whatever the model sent.
@@ -212,6 +230,8 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
                 w.mark();
               } else if (e.type === "done") {
                 if (e.cap) cap.current = e.cap;
+                // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
+                if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
                 setChecked(claims.current.size);
               }
@@ -226,9 +246,26 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
       },
     });
     writer.current = w;
+    const settleCheck = async () => {
+      const text = w.text();
+      if (!check || !text.trim() || text === lastChecked.current) return;
+      lastChecked.current = text;
+      try {
+        const { checks } = await check(text);
+        if (writer.current !== w || w.text() !== text) return; // rewritten meanwhile: its own settle will check
+        checks.forEach((c, i) => {
+          if (unchecked(c)) return;
+          if (c.supported) { claims.current.delete(i); backed.current.add(i); }
+          else { claims.current.set(i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."); backed.current.delete(i); }
+        });
+        flag();
+        setChecked(claims.current.size);
+        w.mark();
+      } catch { /* a spent cap or a failed check leaves the marks as they were */ }
+    };
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
-    return () => { window.clearTimeout(kick); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
+    return () => { window.clearTimeout(kick); window.clearTimeout(settle.current); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tone spokes (CoverHandoff) moved the base dials: everything past the knob is written again, as a knob would.
@@ -346,11 +383,12 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
  *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
 /** A 429 from a spent day or month budget (api budget_exhausted, tailor budget): final until a new ask. */
 function isCap(err: unknown) {
-  return err instanceof ApiRequestError && err.status === 429 && (["budget_exhausted", "budget"].includes(String(err.code)));
+  return err instanceof ApiRequestError && err.status === 429 && (["budget_exhausted", "budget", "letters"].includes(String(err.code)));
 }
 
 /** The cap's three words, from the message the api sends ("the daily model budget is spent"), else null. */
 function capLine(message: string) {
+  if (/letters/i.test(message) && /used/i.test(message)) return "Today's letters are used";
   if (/month/i.test(message) && /budget|limit/i.test(message)) return "Monthly limit reached";
   if (/dai|day/i.test(message) && /budget|limit/i.test(message)) return "Daily limit reached";
   return null;

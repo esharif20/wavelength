@@ -154,7 +154,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429, "model_unavailable": 503, "bad_label": 400, "too_many_spokes": 409}
+var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429, "letters": 429, "model_unavailable": 503, "bad_label": 400, "too_many_spokes": 409}
 
 func fail(w http.ResponseWriter, code, msg string) {
 	st, ok := statusOf[code]

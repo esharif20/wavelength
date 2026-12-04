@@ -1,3 +1,4 @@
+import datetime as dt
 """Cover budget: pre-written stops, single use, provider-independent; snapped dials; a stable prompt prefix."""
 import json
 import threading
@@ -35,8 +36,8 @@ def test_a_prewritten_stop_is_served_once_with_no_model_call(env):
     done = ev[-1][1]
     assert done["provider"] == "cache" and "Pre-written" in done["text"] and len(f.prompts) == 1
     assert gemini.prompts == [] if hasattr(gemini, "prompts") else True
-    # The claim check still runs on the served text.
-    assert any(n == "check" for n, _ in ev)
+    # A rewrite is checked once the letter settles (POST /cover/check), not in the stream.
+    assert not any(n == "check" for n, _ in ev)
     # Single use: asking again for the same stop is a fresh continuation (a drag back wants a new one).
     assert run(env, StreamLLM(["x."]), prefix=KEPT)[-1][1]["provider"] == "cerebras" and len(f.prompts) == 2
 
@@ -79,11 +80,11 @@ def test_without_the_fast_model_gemini_prewrites_only_with_most_of_the_day_left(
     env.fast = None
     assert prewrite(env, cap=100)["provider"] == "gemini"
     assert run(env, StreamLLM(["x."]), prefix=KEPT)[-1][1]["provider"] == "cache"
-    # Under half of the user's cover calls left: no speculative Gemini call.
-    env.store.days.clear() if hasattr(env.store, "days") else None
+    # Under half of today's letters left (8 of 15 used): no speculative Gemini call, and none counted.
+    env.store.calls[f"cover_letters_{UID}_{dt.date.today():%Y-%m-%d}"] = 8
     llm = StreamLLM(["no."])
-    got = prewrite(env, cap=2, llm=llm)
-    assert got["prewritten"] is False
+    got = prewrite(env, dials={"warmth": 0.9}, cap=100, llm=llm)
+    assert got["prewritten"] is False and got["reason"] == "cap" and llm.prompts == []
 
 
 def test_the_prompt_keeps_a_byte_stable_prefix_across_stops_and_modes(env):
@@ -169,9 +170,10 @@ def test_live_letter_session_cost_and_hops(env):
     assert rows[3][1] == "cache"
 
 
-def test_a_pre_written_letters_checks_run_side_by_side_and_a_stalled_one_does_not_hold_done(env, monkeypatch):
-    # Live: a pre-written letter's four paragraph checks ran one after another, and one stalled Gemini call held done
-    # for 100 s. Now they run at once, and the end of the stream waits at most CHECK_TAIL_S for them.
+def test_a_drafts_checks_run_side_by_side_and_a_stalled_one_does_not_hold_done(env, monkeypatch):
+    # Live: a letter's paragraph checks ran one after another, and one stalled Gemini call held done for 100 s. Now
+    # they run at once, and the end of the stream waits at most CHECK_TAIL_S for them. (Cover v3: only a draft checks
+    # in the stream; a rewrite is checked once the letter settles.)
     monkeypatch.setattr(cover, "CHECK_TAIL_S", 0.5)
     started, release = [], threading.Event()
     real = cover.Note.check
@@ -182,17 +184,14 @@ def test_a_pre_written_letters_checks_run_side_by_side_and_a_stalled_one_does_no
             release.wait(5)
         return real(self, para, strict)
     monkeypatch.setattr(cover.Note, "check", check)
-    f = FastLLM(pieces=["One is fine.\n\nTwo stalls here.\n\nThree is fine.\n\nFour is fine."])
-    with_fast(env, f)
-    assert prewrite(env)["prewritten"] is True
     t0 = time.monotonic()
-    ev = run(env, StreamLLM(["never used"]), prefix=KEPT)
+    ev = run(env, StreamLLM(["One is fine.\n\nTwo stalls here.\n\nThree is fine.\n\nFour is fine."]))
     took = time.monotonic() - t0
     release.set()
-    assert ev[-1][1]["provider"] == "cache" and took < 2.0
+    assert ev[-1][0] == "done" and took < 2.0
     assert max(started) - min(started) < 0.3  # all four began together
     checked = [d["para"] for n, d in ev if n == "check"]
-    assert checked == [0, 1, 3, 4]  # in order; only the stalled paragraph goes unmarked (the web shows it unchecked)
+    assert checked == [0, 2, 3]  # in order; only the stalled paragraph goes unmarked (the web shows it unchecked)
 
 
 def test_opening_a_job_starts_its_company_research_once_and_the_draft_waits_for_it(env, monkeypatch):
@@ -235,7 +234,7 @@ def test_research_on_open_stops_when_half_the_days_cover_calls_are_spent(env, mo
     from fastapi.testclient import TestClient
     import app as appmod
     env.cover_llm = deps.Budgeted(StreamLLM(["Body."]), env.store, 4, name="cover")
-    monkeypatch.setattr(type(env.cover_llm), "left_today", lambda self: {"left": 2, "limit": 4})
+    monkeypatch.setattr(type(env.cover_llm), "letters_left", lambda self: {"left": 2, "limit": 4})
     orig = appmod.get_deps
     appmod.get_deps = lambda: env
     appmod.app.dependency_overrides[orig] = lambda: env

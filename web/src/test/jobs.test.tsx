@@ -961,6 +961,58 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(asked).toBe(1);
   }, 15000);
 
+  it("cover v3: used letters say so and are not asked again", async () => {
+    let asked = 0;
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      if (((await request.json()) as { mode?: string }).mode !== "prewrite") asked++;
+      return HttpResponse.json({ code: "letters", message: "today's letters are used" }, { status: 429 });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    expect(await within(stage).findByRole("alert")).toHaveTextContent(/^Today's letters are used/);
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(asked).toBe(1);
+  }, 15000);
+
+  it("cover v3: a pass that fails is tried twice, then the writer says so and stops asking", async () => {
+    let asked = 0;
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      if (((await request.json()) as { mode?: string }).mode !== "prewrite") asked++;
+      return HttpResponse.json({ code: "model_unavailable", message: "the model is unavailable" }, { status: 503 });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    expect(await within(stage).findByText(/It tried twice/, {}, { timeout: 4000 })).toBeInTheDocument();
+    // Before: 1, 2, 4, 8, 16, 16 s for ever, each try a pass that could spend calls (cover-spend).
+    await new Promise((r) => setTimeout(r, 4500));
+    expect(asked).toBe(2);
+  }, 15000);
+
+  it("cover v3: a rewrite is claim-checked once, after the letter settles, not in its stream", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    const checks = () => log.filter((c) => c.m === "POST" && /^\/cover\/[^/]+\/check$/.test(c.path));
+    await u.click(within(stage).getByRole("button", { name: "Add a length knob" }));
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+    knobOf(stage).focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(coverStreams()).toHaveLength(2));
+    // The first draft asks with no fresh flag (a stored letter would come back); nothing is checked yet.
+    expect((coverStreams()[0].body as { fresh?: boolean }).fresh).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(checks()).toHaveLength(0);
+    await waitFor(() => expect(checks()).toHaveLength(1), { timeout: 6000 });
+    expect((checks()[0].body as { text: string }).text.length).toBeGreaterThan(50);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(checks()).toHaveLength(1);
+  }, 25000);
+
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

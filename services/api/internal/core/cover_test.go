@@ -129,7 +129,7 @@ func TestStreamCoverTailorErrors(t *testing.T) {
 	for _, c := range []struct {
 		err  error
 		code string
-	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"},
+	}{{tailor.ErrBudget, "budget_exhausted"}, {tailor.ErrLetters, "letters"}, {tailor.ErrNotFound, "not_found"}, {tailor.ErrInvalid, "invalid"},
 		{tailor.ErrUnavailable, "model_unavailable"}} { // QA B4
 		e := coverEnv(t)
 		e.Cover.Err = c.err
@@ -232,5 +232,21 @@ func TestStreamCoverPrewriteIsNeverStored(t *testing.T) {
 	}
 	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
 		t.Fatalf("stored %+v", tl.Cover)
+	}
+}
+
+// Cover v3: a Regenerate reaches tailor as fresh, and a stored letter served back (done.served) is not stored
+// again, so reopening a job neither costs a letter nor moves the letter's saved time.
+func TestStreamCoverFreshIsForwardedAndAServedLetterIsNotStoredAgain(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: chunk\ndata: {\"text\":\"Saved.\",\"para\":0}\n\nevent: done\ndata: {\"text\":\"Saved.\",\"served\":true}\n\n"
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Fresh: true}, func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Cover.Calls[0].Fresh {
+		t.Fatal("fresh not forwarded")
+	}
+	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
+		t.Fatalf("served letter stored again: %+v", tl.Cover)
 	}
 }

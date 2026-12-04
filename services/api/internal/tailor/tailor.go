@@ -25,6 +25,9 @@ var ErrNotFound = errors.New("tailor: not found")
 // ErrBudget is a 429 from /cover/stream: the daily model budget is spent.
 var ErrBudget = errors.New("tailor: budget exhausted")
 
+// ErrLetters is a 429 from /cover/stream whose code is "letters": today's letters are used (Cover v3).
+var ErrLetters = fmt.Errorf("%w: letters", ErrBudget)
+
 // ErrUnavailable is a 502 or 503 from /cover/stream: the model is down or
 // another run holds the job; the caller may try again.
 var ErrUnavailable = errors.New("tailor: model unavailable")
@@ -58,6 +61,7 @@ type CoverRequest struct {
 	// restore (store Prefix as the note, no model call).
 	Mode  string `json:"mode,omitempty"`
 	After string `json:"after,omitempty"`
+	Fresh bool   `json:"fresh,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
@@ -86,6 +90,13 @@ func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadClose
 	case 404:
 		return nil, ErrNotFound
 	case 429:
+		var e struct {
+			Code string `json:"code"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if json.Unmarshal(b, &e) == nil && e.Code == "letters" {
+			return nil, ErrLetters
+		}
 		return nil, ErrBudget
 	case 502, 503:
 		return nil, ErrUnavailable
