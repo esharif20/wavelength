@@ -1,0 +1,116 @@
+// PullBar: a signed meter for one steering axis (Cover's job axes and Style; Tailor reuses it). Zero is the centre.
+// The requested pull is a thumb the owner drags; the measured position is a fill from the centre that animates to
+// where the text actually is, with the last change beside it. Nothing is asked while the thumb moves: onCommit fires
+// on release (or Enter), once. A theme with no evidence is a "gap": shown, never a dial.
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+
+export type PullBarProps = {
+  label: string;
+  /** -1 to 1: where the owner asked the text to be (the thumb). */
+  requested: number;
+  /** -1 to 1: where the text measures now (the fill), or null while unknown. */
+  measured?: number | null;
+  /** The measured change of the last steer (shown signed), or null. Within `deadBand` it reads as no change. */
+  delta?: number | null;
+  deadBand?: number;
+  /** Shown under the label: what the axis would draw on (an evidence bullet), or why it is a gap. */
+  hint?: string;
+  gap?: boolean;
+  busy?: boolean;
+  disabled?: boolean;
+  /** The pull snaps to these on release (the server's prompt bands). */
+  stops?: number[];
+  onCommit?: (v: number) => void;
+  /** The thumb moved to a new stop (no model call is ever made from here). */
+  onMove?: (v: number) => void;
+  onHover?: (on: boolean) => void;
+};
+
+const STOPS = [-1, -0.5, 0, 0.5, 1];
+const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+const snapTo = (v: number, stops: number[]) => stops.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(2)}`;
+
+export function PullBar({ label, requested, measured = null, delta = null, deadBand = 0, hint, gap, busy, disabled, stops = STOPS, onCommit, onMove, onHover }: PullBarProps) {
+  const track = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const drag = useRef<{ v: number; stop: number } | null>(null);
+  const [kb, setKb] = useState<number | null>(null);
+  const shown = kb ?? requested;
+
+  // The thumb moves on every pointer move by its left inside a layout-contained track (no React render, no layout
+  // outside the track); React hears only a new stop.
+  const place = (v: number) => { if (thumb.current) thumb.current.style.left = `${50 + clamp(v) * 50}%`; };
+  useEffect(() => place(shown));
+
+  if (gap) {
+    return (
+      <div className="pullbar" data-gap="" title={hint}>
+        <span className="pullbar-label">{label}</span>
+        <span className="pill warn">gap</span>
+        {hint && <span className="pullbar-hint">{hint}</span>}
+      </div>
+    );
+  }
+
+  const at = (e: PointerEvent) => {
+    const r = track.current!.getBoundingClientRect();
+    return r.width ? clamp(((e.clientX - r.left) / r.width) * 2 - 1) : 0;
+  };
+  const still = disabled || busy;
+  const within = delta !== null && Math.abs(delta) < deadBand;
+  const m = measured === null ? null : clamp(measured);
+  return (
+    <div className="pullbar" data-busy={busy ? "" : undefined} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}>
+      <span className="pullbar-label">{label}</span>
+      <div ref={track} className="pullbar-track" role="slider" tabIndex={still ? -1 : 0} aria-label={label} aria-disabled={still || undefined}
+        aria-valuemin={-1} aria-valuemax={1} aria-valuenow={shown}
+        aria-valuetext={`asked ${signed(shown)}${m === null ? "" : `, measured ${signed(m)}`}`}
+        onPointerDown={(e) => {
+          if (still) return;
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          const v = at(e);
+          drag.current = { v, stop: snapTo(v, stops) };
+          place(v);
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current) return;
+          e.stopPropagation();
+          const v = at(e);
+          place(v);
+          const s = snapTo(v, stops);
+          if (s !== drag.current.stop) onMove?.(s);
+          drag.current = { v, stop: s };
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          drag.current = null;
+          if (!d) return;
+          e.stopPropagation();
+          place(d.stop);
+          if (d.stop !== requested) onCommit?.(d.stop);
+        }}
+        onPointerCancel={() => { drag.current = null; place(requested); }}
+        onKeyDown={(e: KeyboardEvent) => {
+          if (still) return;
+          const i = stops.indexOf(snapTo(shown, stops));
+          const next = e.key === "ArrowRight" || e.key === "ArrowUp" ? stops[Math.min(stops.length - 1, i + 1)]
+            : e.key === "ArrowLeft" || e.key === "ArrowDown" ? stops[Math.max(0, i - 1)] : e.key === "Home" ? 0 : null;
+          if (next !== null) { e.preventDefault(); setKb(next); onMove?.(next); return; }
+          if (e.key === "Enter" && kb !== null) { e.preventDefault(); if (kb !== requested) onCommit?.(kb); setKb(null); }
+          if (e.key === "Escape" && kb !== null) { e.preventDefault(); setKb(null); }
+        }}
+        onBlur={() => setKb(null)}>
+        <span className="pullbar-zero" aria-hidden="true" />
+        {m !== null && <span className="pullbar-fill" aria-hidden="true" data-sign={m < 0 ? "-" : "+"}
+          style={{ transform: `scaleX(${Math.abs(m)})` }} />}
+        <span ref={thumb} className="pullbar-thumb" aria-hidden="true" />
+      </div>
+      <span className="pullbar-delta" data-dead={within ? "" : undefined}>
+        {busy ? "…" : delta === null ? "" : within ? "no change" : signed(delta)}
+      </span>
+      {hint && <span className="pullbar-hint">{hint}</span>}
+    </div>
+  );
+}

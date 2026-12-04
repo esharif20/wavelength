@@ -1369,14 +1369,51 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Expand without measuring: grid rows 0fr -> 1fr. */
 .expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--d-mid) var(--ease-out); }
 .expand[data-open="true"] { grid-template-rows: 1fr; } .expand > * { overflow: hidden; }
+
+/* PullBar (bits/PullBar.tsx): a signed meter on the scaffold. Label | track | delta, the hint under. The measured fill
+   grows from the centre and animates (--ease-out); the thumb is where the owner asked. */
+.pullbar { display: grid; grid-template-columns: minmax(10ch, 26ch) 1fr 9ch; align-items: center; column-gap: var(--s3); padding: 6px 0; border-bottom: var(--rule); }
+.pullbar-label { font: 600 13px/1.3 var(--font-data); color: var(--ink-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pullbar-track { position: relative; height: 28px; contain: layout; cursor: ew-resize; touch-action: none; outline-offset: 2px; }
+.pullbar-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: var(--rule); }
+.pullbar-track:focus-visible { outline: 2px solid var(--active); }
+.pullbar-track[aria-disabled] { cursor: default; opacity: .6; }
+.pullbar-zero { position: absolute; left: 50%; top: 8px; bottom: 8px; border-left: var(--rule); }
+.pullbar-fill { position: absolute; top: 11px; height: 6px; width: 50%; background: var(--match-text); opacity: .55;
+  transition: transform var(--d-mid) var(--ease-out); }
+.pullbar-fill[data-sign="+"] { left: 50%; transform-origin: left center; }
+.pullbar-fill[data-sign="-"] { right: 50%; transform-origin: right center; background: var(--route-text); }
+.pullbar-thumb { position: absolute; top: 4px; width: 4px; height: 20px; margin-left: -2px; border-radius: 2px; background: var(--ink-strong);
+  transition: left var(--d-fast) var(--ease-out); }
+.pullbar-track:active .pullbar-thumb { transition: none; }
+.pullbar-delta { font: 600 12px/1 var(--font-data); font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; }
+.pullbar-delta[data-dead] { color: var(--ink-soft); font-weight: 400; }
+.pullbar-hint { grid-column: 1 / -1; font: 400 12px/1.4 var(--font-data); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pullbar[data-gap] { grid-template-columns: minmax(10ch, 26ch) max-content 1fr; opacity: .7; }
+.pullbar[data-busy] .pullbar-fill { opacity: .3; }
+
+/* Cover v3 C2+C3: the axes panel (PullBars), the margin's lean handles and the rule beside the paragraph an axis
+   would rewrite. */
+.sp-axes { display: flex; flex-direction: column; padding: var(--s3) var(--s4); border-top: var(--rule); }
+.sp-axes-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s2); }
+.sp-lean { width: 28px; height: 28px; padding: 0; border: var(--hair) solid var(--ink-4); border-radius: 50%; background: var(--bg); color: var(--ink-1);
+  font: 600 15px/1 var(--font-data); cursor: pointer; touch-action: manipulation; }
+.sp-lean:hover, .sp-lean:focus-visible { border-color: var(--hot); }
+.sp-handles { flex-direction: column; gap: 4px; }
+.sp-rule { position: absolute; left: 0; top: 0; width: 3px; border-radius: 2px; background: var(--hot); opacity: .7; pointer-events: none;
+  animation: sp-rule-in var(--d-fast) var(--ease-out) both; }
+@keyframes sp-rule-in { from { opacity: 0; transform-origin: top; } }
+.sp-ghost[data-state="refused"] { border-color: var(--route-text); }
+.sp-axes-knobs { margin: var(--s2) 0 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
 /* ---- Jobs redesign on the scaffold (2026-12-04, .tsf/briefs/jobs-redesign.md). ---- */
 /* Job overview (right panel): the recipe above; a long title steps down to fit the 304 px column. */
 .ov-title-job { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
 .ov .why-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .ov .why-preview { display: flex; flex-direction: column; gap: var(--s2); }
 .ov-folds { display: flex; flex-direction: column; }
-.ov-fold { border-top: var(--hair); }
-.ov-fold:last-child { border-bottom: var(--hair); }
+.ov-fold { border-top: var(--rule); }
+.ov-fold:last-child { border-bottom: var(--rule); }
 .kv > dd { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 /* Three requirement states, each with its own word and colour; partial is never shown as missing or met. */
 .pill.part { background: var(--route-tint); color: var(--route-text); }
@@ -1387,8 +1424,8 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .req-meter { display: flex; gap: 3px; flex: 1; min-width: 120px; max-width: 360px; }
 .req-meter > span { height: 8px; flex: 1; border-radius: 2px; background: var(--line-soft); }
 .req-meter > .is-met { background: var(--match); } .req-meter > .is-part { background: var(--route); }
-.req-steps { gap: 0; border-top: var(--hair); }
-.req-steps > .step { padding: 12px 0; border-bottom: var(--hair); grid-template-columns: 24px minmax(0, 1fr) auto; }
+.req-steps { gap: 0; border-top: var(--rule); }
+.req-steps > .step { padding: 12px 0; border-bottom: var(--rule); grid-template-columns: 24px minmax(0, 1fr) auto; }
 .req-steps > .step:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 .req-steps .step-n.is-met { background: var(--match-tint); color: var(--match-text); }
 .req-steps .step-n.is-part { background: var(--route-tint); color: var(--route-text); }

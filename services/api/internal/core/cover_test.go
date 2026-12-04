@@ -294,3 +294,40 @@ func TestStreamCoverLettersSaysHowMany(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// Cover v3 C2+C3: a lean carries its paragraph, axis and pull to tailor, is checked, and is never stored.
+func TestStreamCoverLeanForwardsAndIsNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Prefix: "Opening.\n\n", After: "\n\nClose.",
+		Mode: "lean", Para: "In my last role I built Go services.", Axis: 2, Pull: 0.7}, func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Cover.Calls[0]
+	if c.Mode != "lean" || c.Para != "In my last role I built Go services." || c.Axis != 2 || c.Pull != 0.7 || c.After != "\n\nClose." {
+		t.Fatalf("request %+v", c)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("a lean was stored: %+v", tl.Cover)
+	}
+	for _, bad := range []core.CoverEdit{{Mode: "lean", Pull: 1}, {Mode: "lean", Para: "x", Pull: 0}, {Mode: "lean", Para: "x", Pull: 2}} {
+		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+}
+
+func TestCoverAxesPassesTailorsJSONAndChecksTheText(t *testing.T) {
+	e := coverEnv(t)
+	raw, err := e.Core.CoverAxes(ctx, "alice", "ev1", "  A letter.  ")
+	if err != nil || !strings.Contains(string(raw), `"label":"Go services"`) || e.Cover.AxesAsked[0] != "A letter." {
+		t.Fatalf("%s %v %v", raw, err, e.Cover.AxesAsked)
+	}
+	if _, err := e.Core.CoverAxes(ctx, "alice", "ev1", " "); code(err) != "invalid" {
+		t.Fatalf("empty: %v", err)
+	}
+	e.Cover.Err = tailor.ErrUnavailable
+	if _, err := e.Core.CoverAxes(ctx, "alice", "ev1", "A letter."); code(err) != "model_unavailable" {
+		t.Fatalf("down: %v", err)
+	}
+}

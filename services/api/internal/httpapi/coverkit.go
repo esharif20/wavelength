@@ -60,6 +60,27 @@ func (s *Server) coverCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"checks": checks})
 }
 
+// coverAxes is the job's steering axes and the letter's place on each (cover v3 C2+C3).
+func (s *Server) coverAxes(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	raw, err := s.Core.CoverAxes(r.Context(), uid, r.PathValue("event_id"), in.Text)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
 // putCoverExample takes an example letter file as the raw body, its name in
 // ?name= (Cover v2 part 2). The bytes are the owner's letter: never logged.
 func (s *Server) putCoverExample(w http.ResponseWriter, r *http.Request) {

@@ -39,7 +39,7 @@ export type CoverEvent =
   /** Swaps one sentence's text (a rewrite landing, or its Undo), dropping its old marks. */
   | { type: "replace"; sentence: number; text: string }
   /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
-  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame; provider?: CoverSource; prewritten?: boolean; reason?: string }
+  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame; provider?: CoverSource; prewritten?: boolean; reason?: string; refused?: string }
   /** Cover budget: where this stream's words come from, sent before the first of them. */
   | { type: "source"; provider: CoverSource }
   /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */
@@ -71,6 +71,18 @@ export function nextStop(d: Dials, key: keyof Dials, dir: number): Dials | null 
   const i = bands.indexOf(s[key]) + dir;
   return i < 0 || i >= bands.length ? null : { ...s, [key]: bands[i] };
 }
+
+/** Cover v3 C2+C3: one of the job's steering axes and where the letter sits on it (tailor axes.py). Values are in
+ *  units of the job's emphasis on the theme; `para` is the paragraph a steer rewrites. */
+export interface CoverAxis {
+  id: number; label: string; source: string; value: number; headroom: number; para: number; para_value: number;
+  evidence: { bullet_id: string; text: string }[];
+}
+/** Signal check consequence 1: "away" is offered only where the paragraph has some of the theme to remove (beyond
+ *  the dead band); elsewhere a lean away is refused, so the bar does not offer it. */
+export const canLeanAway = (a: CoverAxis, deadBand: number) => a.para_value > deadBand;
+
+export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string }[]; dead_band: number }
 
 export interface Variant { text: string; supported: boolean; unsupported: string[] }
 

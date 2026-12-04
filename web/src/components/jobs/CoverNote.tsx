@@ -71,6 +71,14 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             }
             return { prewritten: false };
           }}
+          axes={(text) => api.coverAxes(eventId, text)}
+          lean={async (d, before, para, after, axis, pull, signal) => {
+            for await (const e of api.coverEdit(eventId, d, { mode: "lean", from: before, after, para, axis, pull }, signal)) {
+              if (e.type === "done") return { ...(e.text ? { text: e.text } : {}), ...(e.refused ? { refused: e.refused } : {}) };
+            }
+            return { refused: "no answer" };
+          }}
+          onBase={(next) => { if (!sameDials(next, dials) && !samePrompt(next, dials)) setDials(next); }}
           keep={async (text) => { for await (const e of api.coverEdit(eventId, dials, { mode: "restore", from: text }, new AbortController().signal)) void e; }}
           variants={async (d, before, ending, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "variants", from: before, after: ending }, signal)) {

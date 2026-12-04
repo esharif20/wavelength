@@ -29,6 +29,7 @@ from typing import Iterator
 
 import cvparse
 import letter
+import axes
 import research
 import fast as fastmod
 import time
@@ -53,7 +54,14 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # prewrite: the fast model writes the note's continuation for a stop the owner is heading to, into a short cache; the
 # real stream for that stop then takes it (no model call, no wait). The text also goes back in `done` (cover v3 C2:
 # the margin handles' hover preview and ghost diff). Fast model only, within its money share: no Gemini, no checks.
-MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite")
+# lean (Cover v3 C2+C3): the fast model rewrites one paragraph to lean toward or away from one of the job's axes
+# (axes.py), with that axis's evidence; the paragraph comes back in done, never stored by the api (the web keeps it
+# with restore once shown). Fast model only: a refusal is a reason, never a Gemini call.
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean")
+LEAN_TOKENS = 600  # one paragraph of up to ~200 words, with room
+# The pull is snapped to these, so equal asks make equal prompts (the fast model's prompt cache, as snap() does).
+PULLS = {-1.0: "Give much less weight to", -0.5: "Give a little less weight to",
+         0.5: "Give a little more weight to", 1.0: "Make the paragraph clearly lean into"}
 VARIANTS = 4
 VARIANT_TOKENS = 4 * SENTENCE_TOKENS
 
@@ -161,7 +169,8 @@ class Note:
     error rather than an event."""
 
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
-                 after: str = "", arrived: float | None = None, fresh: bool = False):
+                 after: str = "", arrived: float | None = None, fresh: bool = False,
+                 para: str = "", axis: int = -1, pull: float = 0.0):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -193,6 +202,11 @@ class Note:
         # Cover v3: the letter the api stored, served again for a draft from nothing unless the owner asked for a
         # new one (fresh: Regenerate). A reopened job costs no model call and no letter.
         self.fresh = fresh
+        # lean: the paragraph to rewrite (between before and after), the axis and the snapped pull.
+        self.para = para.replace("\r", "")[:MAX_PREFIX]
+        self.axis = axis
+        self.pull = min(PULLS, key=lambda k: abs(k - pull)) if pull else 0.0
+        self.lean: dict | None = None
         self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
         self._profile_bullets = [b for b in profile.get("bullets") or []]
         self._vecs: list[tuple[str, str, list[float]]] | None = None
@@ -263,7 +277,7 @@ class Note:
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
-        if self.mode in ("sentence", "variants"):
+        if self.mode in ("sentence", "variants", "lean"):
             p += "\n\n" + _tone(self.dials)
         elif self.owner_prompt.strip():
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
@@ -286,6 +300,14 @@ class Note:
                   "the sentence, in the style above. Vary the wording, the emphasis or which CV fact it uses; do "
                   "not repeat the current ending. One ending per line, nothing else:\n"
                   + json.dumps({"before": self.before, "ending": self.after}, ensure_ascii=False))
+        elif self.mode == "lean" and self.lean:
+            p += (f"\n\nRewrite one paragraph of the note (JSON: the text before it, the paragraph, the text after it). "
+                  f"{PULLS[self.pull]} the theme {json.dumps(self.lean['label'])} (from the job: "
+                  f"{json.dumps(self.lean['text'])}). Its evidence is only these CV bullets: "
+                  f"{json.dumps([e['text'] for e in self.lean['evidence']], ensure_ascii=False)}. Keep the paragraph's "
+                  "other points and about its length, and say nothing the bullets or the ad do not state. Output only "
+                  "the paragraph:\n" + json.dumps({"before": self.before, "paragraph": self.para, "after": self.after},
+                                                   ensure_ascii=False))
         elif self.prefix.strip():
             p += ("\n\nThe note so far (JSON string). Continue it from exactly where it stops, in "
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
@@ -535,6 +557,50 @@ def _prewrite(note: Note) -> Iterator[str]:
                         "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
 
 
+def _lean(note: Note) -> Iterator[str]:
+    """One paragraph, leaned toward or away from one axis on the fast model. Refusals come back as a reason (the web
+    shows a ghost with it): no evidence, nothing to lean away from, no fast model, or its share spent."""
+    def refuse(reason: str):
+        return _sse("done", {"refused": reason, "axis": note.axis, "pull": note.pull})
+
+    gate = getattr(note.d, "fast", None)
+    if not note.para.strip() or not note.pull:
+        yield refuse("nothing to rewrite")
+        return
+    if gate is None:
+        yield refuse("off")
+        return
+    ax = axes.cached(note)
+    th = next((t for t in ax.get("themes") or [] if t["id"] == note.axis), None)
+    if th is None or not th["evidence"]:
+        yield refuse("no CV evidence for this theme")
+        return
+    if note.pull < 0:
+        # Away only where the paragraph has some of the theme to give up (cover-axes-signal: a paragraph without it
+        # came back unchanged).
+        v = note.d.embedder.embed([note.para])[0]
+        if axes._dot(axes._sub(v, ax["centre"]), th["dir"]) / (th["emphasis"] or 1.0) <= axes.DEAD_BAND:
+            yield refuse("nothing here to lean away from")
+            return
+    note.lean = th
+    t0 = time.monotonic()
+    try:
+        text = "".join(_fast_stream(note, gate, note.prompt(), LEAN_TOKENS))
+    except fastmod.Fallback as e:
+        yield refuse(e.reason)
+        return
+    except LLMError as e:
+        log.warning("cover lean fast: %s", e)
+        yield refuse("error")
+        return
+    para = next((p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()), "")
+    if not para:
+        yield refuse("empty")
+        return
+    yield _sse("done", {"text": para, "provider": "cerebras", "axis": note.axis, "pull": note.pull,
+                        "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
+
+
 def _finish_timing(note: Note):
     note.mark("done")
     if note.timing and "t0" in note.timing:
@@ -687,6 +753,9 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "prewrite":
         yield from _prewrite(note)
+        return
+    if note.mode == "lean":
+        yield from _lean(note)
         return
     if note.mode == "note" and not note.prefix.strip():
         if not note.fresh and str(note.saved.get("text") or "").strip():
