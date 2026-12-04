@@ -455,6 +455,45 @@
     "tech",
     "graduate"
    ]
+  },
+  {
+   "name": "Paddle",
+   "domain": "paddle.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "paddle"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Octopus Energy",
+   "domain": "octopus.energy",
+   "ats": {
+    "type": "lever",
+    "slug": "octoenergy"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Checkout.com",
+   "domain": "checkout.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "checkout.com"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
   }
  ]
 }
