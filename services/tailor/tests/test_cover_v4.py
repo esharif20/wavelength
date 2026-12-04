@@ -216,3 +216,16 @@ def test_f_a_sentence_that_copies_a_theme_is_reworded_once(env):
     assert "THEMES" in llm.prompts[0]
     text = "".join(json.loads(r.split("data: ", 1)[1]).get("text", "") for r in raws if r.startswith("event: chunk") or r.startswith("event: token"))
     assert "no payment was lost" in text and "billing to queues so" not in text
+
+
+def test_bar5_a_version_that_echoes_the_prompt_or_the_next_paragraph_is_dropped(env):
+    # Live 2026-12-04: the model returned the prompt's JSON tail, which put the next paragraph into this one.
+    after = "\n\nSpeechmatics offers products like Ursa, a speech-to-text engine."
+    llm = SeqLLM(['I wrote pytest suites for the fraud engine." , "after": "\\n\\nSpeechmatics offers products like Ursa\n---\n'
+                  "I wrote pytest suites and then Speechmatics offers products like Ursa, a speech-to-text engine.\n---\n"
+                  "Pytest suites for the fraud engine were mine.\n"])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    out = list(cover.stream(cover.Note(env, UID, EID, {}, "Opening.\n\n", mode="alts", after=after, para="I wrote pytest suites for the fraud engine.")))
+    done = json.loads(out[-1].split("data: ", 1)[1])
+    assert done["alts"] == ["Pytest suites for the fraud engine were mine."]
+    assert "PARAGRAPH:" in llm.prompts[0] and '"paragraph"' not in llm.prompts[0]

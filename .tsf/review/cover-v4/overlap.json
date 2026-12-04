@@ -6,8 +6,8 @@
   "count": 0
  },
  "writing": {
-  "controls": 10,
-  "texts": 30,
+  "controls": 11,
+  "texts": 31,
   "overlaps": [],
   "count": 0
  },
@@ -19,21 +19,28 @@
  },
  "flagReason": "Not in your CV or the ad: \"kubernetes in production\"",
  "flagged": {
-  "controls": 18,
-  "texts": 33,
+  "controls": 21,
+  "texts": 36,
   "overlaps": [],
   "count": 0
  },
  "steered": {
-  "controls": 14,
-  "texts": 39,
+  "controls": 16,
+  "texts": 41,
   "overlaps": [],
   "count": 0
  },
  "lockedRegion": 1,
  "locked": {
-  "controls": 14,
-  "texts": 37,
+  "controls": 16,
+  "texts": 39,
+  "overlaps": [],
+  "count": 0
+ },
+ "chipGapAfterVersion": 6,
+ "version": {
+  "controls": 21,
+  "texts": 43,
   "overlaps": [],
   "count": 0
  }

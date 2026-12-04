@@ -1,0 +1,134 @@
+[
+ {
+  "t": "20:45:21",
+  "step": "open",
+  "url": "https://wavelength-es01.web.app/#/jobs/48926d883cea1db4"
+ },
+ {
+  "t": "20:45:21",
+  "step": "shot",
+  "name": "01-job"
+ },
+ {
+  "t": "20:45:22",
+  "step": "outline",
+  "shown": true,
+  "paragraphs": 2
+ },
+ {
+  "t": "20:45:22",
+  "step": "shot",
+  "name": "02-outline"
+ },
+ {
+  "t": "20:45:24",
+  "step": "shot",
+  "name": "03-writing"
+ },
+ {
+  "t": "20:45:27",
+  "step": "written",
+  "done": true,
+  "ms": 4904
+ },
+ {
+  "t": "20:45:31",
+  "step": "shot",
+  "name": "04-written"
+ },
+ {
+  "t": "20:45:31",
+  "step": "lock",
+  "picked_chars": 93
+ },
+ {
+  "t": "20:45:31",
+  "step": "shot",
+  "name": "05-locked"
+ },
+ {
+  "t": "20:45:31",
+  "step": "aim",
+  "options": 0
+ },
+ {
+  "t": "20:45:31",
+  "step": "shot",
+  "name": "06-aimed"
+ },
+ {
+  "t": "20:45:32",
+  "step": "shot",
+  "name": "07-version-1"
+ },
+ {
+  "t": "20:45:32",
+  "step": "shot",
+  "name": "08-version-flipped"
+ },
+ {
+  "t": "20:45:33",
+  "step": "versions",
+  "shown": true,
+  "first": "Version 1 of 1",
+  "flipped_to": "Original",
+  "locked_kept": false,
+  "refused": ""
+ },
+ {
+  "t": "20:45:34",
+  "step": "steer1",
+  "requirement": "Confident in Python",
+  "state": "applied",
+  "changed": true,
+  "locked_kept": false
+ },
+ {
+  "t": "20:45:34",
+  "step": "shot",
+  "name": "09-steer-1"
+ },
+ {
+  "t": "20:45:38",
+  "step": "steer2",
+  "requirement": "Confident in Python",
+  "state": "applied",
+  "changed": false,
+  "locked_kept": false
+ },
+ {
+  "t": "20:45:38",
+  "step": "shot",
+  "name": "09-steer-2"
+ },
+ {
+  "t": "20:45:58",
+  "step": "reopen",
+  "same_as_final": false,
+  "locked_kept": false,
+  "lock_marked": 1,
+  "stream_calls_on_reopen": []
+ },
+ {
+  "t": "20:45:58",
+  "step": "shot",
+  "name": "10-reopened"
+ },
+ {
+  "t": "20:45:58",
+  "step": "calls",
+  "split": {
+   "/cover/{id}/research research 200": 2,
+   "/cover/{id} warm 204": 2,
+   "/cover/{id}/axes outline 200": 1,
+   "/cover/{id}/stream stream 200": 1,
+   "/cover/{id}/axes axes 200": 2,
+   "/cover/{id}/stream alts 200": 1,
+   "/cover/{id}/stream restore 200": 2,
+   "/cover/{id}/stream lean 200": 2,
+   "/cover/{id}/axes axes ?": 3,
+   "/cover/{id}/check check 200": 2,
+   "/cover/{id}/stream restore 400": 1
+  }
+ }
+]

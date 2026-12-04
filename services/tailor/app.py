@@ -29,6 +29,11 @@ import tailoring
 from llm import LLM, Gemini
 
 log = logging.getLogger("tailor")
+# Live 2026-12-04: Cloud Logging showed only warnings (the root logger had no handler, so Python's last resort, at
+# WARNING, printed them), and the per-call "cover fast call mode=..." lines the cost split needs never arrived.
+if not logging.getLogger().handlers:
+    logging.basicConfig(format="%(levelname)s %(name)s: %(message)s")
+log.setLevel(logging.INFO)
 
 MAX_TEX_BYTES = 200 * 1024
 

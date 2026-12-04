@@ -25,3 +25,18 @@ describe("cover v4 D1: the Cover card", () => {
     expect(api.coverOutline).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("live 2026-12-04: a slow outline never leaves the stage blank", () => {
+  it("says it is reading, then opens the writer without it", async () => {
+    const { CoverNote, OUTLINE_WAIT_MS } = await import("../components/jobs/CoverNote");
+    api.tailoring = async () => ({ cover: null });
+    (api as Record<string, unknown>).coverWarm = async () => {};
+    (api as Record<string, unknown>).cover = async function* () { /* nothing written */ };
+    const slow = vi.fn(() => new Promise(() => {}));
+    (api as Record<string, unknown>).coverOutline = slow;
+    render(<CoverNote eventId="ev-slow" title="Engineer" />);
+    expect(await screen.findByText("Reading this job's requirements…")).toBeInTheDocument();
+    await screen.findByRole("button", { name: /^Drag to read the letter/ }, { timeout: OUTLINE_WAIT_MS + 3000 });
+    expect(screen.queryByText("Reading this job's requirements…")).toBeNull();
+  }, 15000);
+});
