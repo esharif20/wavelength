@@ -978,7 +978,7 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp .sp-main::before { content: ""; position: absolute; inset: calc(50% - 1px); border-radius: 50%; background: var(--ink-1); }
 /* final-4 N3: on a wide column the letter keeps its width and its readings (checks, lengths, company facts, flagged
    claims) sit beside it, sticky, instead of under it with empty canvas either side. */
-.cover-col { container-type: inline-size; }
+.cover-col { container-type: inline-size; flex: 1 0 auto; display: flex; flex-direction: column; }
 .cover-note { max-width: 880px; }
 .sp-aside { display: flex; flex-direction: column; gap: 8px; }
 @container (min-width: 1300px) {
@@ -993,7 +993,9 @@ pre.sp-frame { white-space: pre-wrap; }
    around it): the type and line grow by a fifth, and the column, set in ch, grows with them. The writer re-breaks its
    lines when the font changes (as in Focus). */
 @container (min-width: 1700px) {
-  .cover-note { max-width: 1560px; }
+  /* final-6 F3: centred in the stage's height, not hung from its top over ~540 px of hatching. Auto margins take only
+     free space, so a letter taller than the stage starts at the top. */
+  .cover-note { max-width: 1560px; margin-block: auto; }
   .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 1120px) minmax(320px, 1fr); }
   .cover-note .sp:not(:popover-open) { --text-size: 16px; --line: 27px; }
   .cover-note .sp:not(:popover-open) .sp-frame { font: 16px/27px var(--font-data); }
