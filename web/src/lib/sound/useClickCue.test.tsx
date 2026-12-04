@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { heard, setSoundOn } from "./engine";
 import { useClickCue } from "./useClickCue";
+import search from "../../components/jobs/SearchView.tsx?raw";
+import queue from "../../components/jobs/QueueView.tsx?raw";
+import profile from "../../components/jobs/ProfileView.tsx?raw";
 
 function Root() {
   const cue = useClickCue();
@@ -42,8 +44,7 @@ describe("useClickCue", () => {
     expect(heard).toEqual([]);
   });
   it("is attached to the Search, Queue and Profile views", () => {
-    for (const f of ["SearchView", "QueueView", "ProfileView"]) {
-      const s = readFileSync(`src/components/jobs/${f}.tsx`, "utf8");
+    for (const [f, s] of Object.entries({ SearchView: search, QueueView: queue, ProfileView: profile })) {
       expect(s, f).toMatch(/useClickCue\(\)/);
       expect(s, f).toMatch(/\{\.\.\.cue\}/);
     }

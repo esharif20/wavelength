@@ -98,4 +98,52 @@ export const sounds = {
     if (!cue(down ? "grab" : "release")) return;
     at(x, [click(down ? 900 : 700, down ? 0.07 : 0.045, { decay: 0.004 })]);
   },
+
+  /** A version accepted onto the CV (a lock): a bright rising fifth. */
+  accept(x: number) {
+    if (!cue("accept")) return;
+    at(x, [{ f: note(10), attack: 0.002, decay: 0.06, gain: 0.05 }, { f: note(13), attack: 0.002, decay: 0.12, gain: 0.055, delay: 0.05 }]);
+  },
+
+  /** Your wording kept instead of the job's: a soft low knock. */
+  reject(x: number) {
+    if (!cue("reject")) return;
+    at(x, [{ f: note(3), attack: 0.002, decay: 0.07, gain: 0.05 }, click(500, 0.04, { decay: 0.004 })]);
+  },
+
+  /** A decision undone or reset (the lock released): a falling pair, softer than accept. */
+  unlock(x: number) {
+    if (!cue("unlock")) return;
+    at(x, [{ f: note(13), attack: 0.002, decay: 0.05, gain: 0.04 }, { f: note(10), attack: 0.002, decay: 0.08, gain: 0.04, delay: 0.04 }]);
+  },
+
+  /** Another wording of the same step (a variant flip): two quick clicks. */
+  variant(x: number) {
+    if (!cue("variant")) return;
+    at(x, [click(1800, 0.06), click(2200, 0.05, { delay: 0.035 })]);
+  },
+
+  /** The evidence shown changed (a requirement lit or cleared its bullets): a single glassy ping. */
+  evidence(on: boolean, x: number) {
+    if (!cue("evidence")) return;
+    at(x, [{ f: note(on ? 12 : 9), index: 0.8, attack: 0.002, decay: 0.09, gain: 0.045 }]);
+  },
+
+  /** A flagged claim cleared (the shown version passes again): one note up from the rejected blip. */
+  cleared(x: number) {
+    if (!cue("cleared")) return;
+    at(x, [{ f: 294, wave: "triangle", decay: 0.06, gain: 0.04 }]);
+  },
+
+  /** A rewrite landed while the ladder is written: a quiet high tick. */
+  landed(x: number) {
+    if (!cue("landed")) return;
+    at(x, [{ f: note(11), attack: 0.002, decay: 0.05, gain: 0.04 }]);
+  },
+
+  /** A limit reached (the end of a bar, a page overflowing): a low muted thud. */
+  limit(x: number) {
+    if (!cue("limit")) return;
+    at(x, [{ f: 98, decay: 0.06, gain: 0.22 }, click(300, 0.04, { decay: 0.004 })]);
+  },
 };
