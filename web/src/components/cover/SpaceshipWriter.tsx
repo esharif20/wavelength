@@ -8,6 +8,7 @@ import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
 import { MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
+import { sounds as cues } from "../../lib/spaceship/sounds";
 import { axesReader } from "../../lib/coveraxes";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
@@ -89,6 +90,33 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // Cover v4: the job's axes, read through one throttled, retried and cached reader per job (filename names the job).
   const readAxes = useRef(axes ? axesReader(filename, (t) => axes(t)) : null).current;
   const root = useRef<HTMLDivElement>(null);
+  // The bar #1, Lock: sentences (by their words) no rewrite may touch, kept per job across visits.
+  const lockKey = `wl.cover.locks.${filename}`;
+  const locks = useRef<Set<string>>(new Set(readLocks(lockKey)));
+  const [lockCount, setLockCount] = useState(locks.current.size);
+  /** The sentence the owner picked (a click on it, or L on the knob): what Lock and Aim act on. */
+  const [picked, setPicked] = useState<number | null>(null);
+  const lockedSpans = (full: string) => {
+    const list = sentences(full), spans = sentenceSpans(full);
+    return spans.filter((_, i) => locks.current.has(list[i].trim()));
+  };
+  const toggleLock = (i: number) => {
+    const s = sentences(writer.current?.text() ?? "")[i]?.trim();
+    if (!s) return;
+    const on = !locks.current.has(s);
+    if (on) locks.current.add(s); else locks.current.delete(s);
+    try { localStorage.setItem(lockKey, JSON.stringify([...locks.current])); } catch { /* private mode: this visit only */ }
+    setLockCount(locks.current.size);
+    (on ? cues.lock : cues.unlock)(xOfEl(root.current));
+    writer.current?.mark();
+  };
+  /** The sentence under a point of the shown text, or at the knob. */
+  const sentenceAtKnob = () => {
+    const w = writer.current;
+    if (!w) return -1;
+    const at = Math.max(0, w.knobOffset() - 1);
+    return sentenceSpans(w.text()).findIndex((sp) => at >= sp.start && at <= sp.end);
+  };
   const frame = useRef<HTMLElement>(null);
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
   const baseRef = useRef(base);
@@ -195,6 +223,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     if (!w || !lean) return;
     const sp = spansOf(w.text())[i];
     if (!sp) return;
+    // A paragraph whose every sentence is locked is not rewritten (the bar #1); otherwise its locked sentences are put
+    // back word for word into whatever comes back (keepLocked).
+    if (sentences(sp.text).every((x) => locks.current.has(x.trim()))) {
+      setGhost({ i, state: "refused", old: sp.text, reason: "every sentence in it is locked", axis: id, pull });
+      cues.reject(xOfEl(root.current));
+      return;
+    }
     const key = `${id}|${pull}|${sp.text}`;
     let got = leans.current.get(key);
     if (!got) {
@@ -221,8 +256,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       setRequested((r) => ({ ...r, [id]: 0 }));
       return;
     }
-    if (preview) setGhost({ i, state: "preview", old: sp.text, next: got.text, axis: id, pull });
-    else await putIn(i, sp.text, got.text, id, pull);
+    const next = keepLocked(sp.text, got.text, locks.current);
+    if (preview) setGhost({ i, state: "preview", old: sp.text, next, axis: id, pull });
+    else await putIn(i, sp.text, next, id, pull);
   };
   const putIn = async (i: number, from: string, to: string, id: number, pull: number) => {
     const w = writer.current;
@@ -302,6 +338,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       dimensions: [],
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
+      locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
       unsupported: () => {
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
@@ -523,7 +560,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       <div ref={root} className="sp-page">
         {/* Cover v4 E4: no box around every sentence; a flagged claim has one quiet underline (the cover-unsupported
             highlight) and its reason as the text's title while the pointer is on it. */}
-        <div className="sp-text" data-testid="cover-text" onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
+        <div className="sp-text" data-testid="cover-text"
+          onClick={(e) => { const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) setPicked(i); }}
+          onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
           onPointerLeave={(e) => e.currentTarget.removeAttribute("title")} />
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">
@@ -547,7 +586,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
               onUndo={() => void undoLean()} onClose={() => setGhost(null)} />
           )}
           <button type="button" className="knob sp-main"
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence."><span className="sp-hit" aria-hidden="true" /></button>
+            onKeyDown={(e) => { if (e.key === "l" || e.key === "L") { const i = sentenceAtKnob(); if (i >= 0) { e.preventDefault(); setPicked(i); toggleLock(i); } } }}
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
@@ -602,6 +642,11 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <Help label="the limit">Each account has a set number of letters a day (a first draft or a Regenerate; rewrites past the knob do not count) and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help>
         </p>
       ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
+      {(picked !== null || lockCount > 0) && (
+        <PickPanel text={picked !== null ? sentences(text())[picked]?.trim() ?? null : null}
+          locked={picked !== null && locks.current.has(sentences(text())[picked]?.trim() ?? "")} lockCount={lockCount}
+          onLock={() => picked !== null && toggleLock(picked)} onClose={() => setPicked(null)} />
+      )}
       {fastSpent && <p className="t-meta m-0 px-4" role="status">{PAUSED}</p>}
       {stopped && !writing && (
         <p className="t-meta m-0 px-4" role="status">
@@ -774,14 +819,63 @@ function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; 
 
 /** The reason of the flagged sentence at a point in the shown text, or null. */
 function reasonAt(el: HTMLElement, x: number, y: number, flagged: [number, string][]): string | null {
+  const i = sentenceAt(el, x, y);
+  return flagged.find(([j]) => j === i)?.[1] ?? null;
+}
+
+/** The index of the sentence at a point in the shown text, or -1. */
+function sentenceAt(el: HTMLElement, x: number, y: number): number {
   const doc = document as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
   const pos = doc.caretPositionFromPoint?.(x, y) ?? (() => { const r = document.caretRangeFromPoint?.(x, y); return r ? { offsetNode: r.startContainer, offset: r.startOffset } : null; })();
-  if (!pos || !el.contains(pos.offsetNode)) return null;
+  if (!pos || !el.contains(pos.offsetNode)) return -1;
   const range = document.createRange();
   range.setStart(el, 0);
   range.setEnd(pos.offsetNode, pos.offset);
   const at = range.toString().length;
   const spans = sentenceSpans(el.textContent ?? "");
-  const i = spans.findIndex((sp) => at >= sp.start && at <= sp.end);
-  return flagged.find(([j]) => j === i)?.[1] ?? null;
+  return spans.findIndex((sp) => at >= sp.start && at <= sp.end);
+}
+
+function readLocks(key: string): string[] {
+  try { const v = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v.map(String).slice(0, 64) : []; } catch { return []; }
+}
+
+const xOfEl = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r && r.width ? r.left + r.width / 2 + scrollX : innerWidth / 2; };
+
+/** The bar #1: the picked sentence, with Lock or Unlock, and how many are locked. */
+function PickPanel({ text, locked, lockCount, onLock, onClose }: { text: string | null; locked: boolean; lockCount: number; onLock(): void; onClose(): void }) {
+  return (
+    <section className="ov sp-pick" aria-label="Selected sentence">
+      <div className="ov-head">
+        <h3 className="ov-eyebrow m-0">{text ? "Selected" : "Locked"}{lockCount > 0 && <span className="tabular-nums"> · {lockCount} locked</span>}</h3>
+        {text && <button type="button" className="linkbtn t-meta" onClick={onClose} aria-label="Clear the selection">Clear</button>}
+      </div>
+      {text ? (
+        <>
+          <p className="ov-text m-0">{text}</p>
+          <button type="button" className="btn t-tab self-start" aria-pressed={locked} onClick={onLock}>{locked ? "Unlock" : "Lock"}</button>
+          {locked && <p className="t-meta m-0">No rewrite will change this sentence.</p>}
+        </>
+      ) : <p className="t-meta m-0">Rewrites keep locked sentences word for word. Click a sentence to pick it.</p>}
+    </section>
+  );
+}
+
+/**
+ * The bar #1 in a paragraph rewrite: each locked sentence of `old` stands, word for word, at its own place in `next`
+ * (the sentence the rewrite put there gives way to it). Unlocked sentences are the rewrite's.
+ */
+export function keepLocked(old: string, next: string, locked: Set<string>): string {
+  const was = sentences(old).map((s) => s.trim());
+  const pinned = was.map((s, k) => [k, s] as const).filter(([, s]) => locked.has(s));
+  if (!pinned.length) return next;
+  const out = sentences(next).map((s) => s.trim()).filter((s) => !locked.has(s));
+  // Sentence for sentence where the rewrite kept the count (its version of the locked one gives way); inserted where
+  // it wrote fewer.
+  const replace = out.length >= was.length;
+  for (const [k, s] of pinned) {
+    if (replace) out[k] = s;
+    else out.splice(Math.min(k, out.length), 0, s);
+  }
+  return out.join(" ");
 }

@@ -175,12 +175,46 @@ const raw = {
   /** A text selection becomes a box. */
   boxCreate: (x: number) =>
     at(x, [click(2400, 0.2), { f: note(10), decay: 0.03, gain: 0.07, delay: 0.01 }, { f: note(14), decay: 0.04, gain: 0.06, delay: 0.05 }]),
+
+  // Cover v4 (owner 19:20Z, the Sound section): one short synthesised cue per cover action.
+  /** A sentence locked: a low latch closing. */
+  lock: (x: number) => at(x, [click(900, 0.12, { decay: 0.006 }), { f: note(2), decay: 0.05, gain: 0.05, delay: 0.02 }]),
+  /** A lock opened: the latch, higher and lighter. */
+  unlock: (x: number) => at(x, [click(1400, 0.08, { decay: 0.004 }), { f: note(7), decay: 0.04, gain: 0.04, delay: 0.02 }]),
+  /** A change taken in (a lean, an aim, an ending): two notes up. */
+  accept: (x: number) => at(x, [{ f: note(10), decay: 0.05, gain: 0.06 }, { f: note(12), decay: 0.12, gain: 0.06, delay: 0.06 }]),
+  /** A change refused or undone: two notes down. */
+  reject: (x: number) => at(x, [{ f: note(7), decay: 0.05, gain: 0.05 }, { f: note(4), decay: 0.1, gain: 0.05, delay: 0.06 }]),
+  /** Flipping between in-place variants: one soft tick, pitched by the slot. */
+  variantFlip: (slot: number, x: number) => at(x, [click(1600 + 200 * slot, 0.07, { decay: 0.004 })]),
+  /** A span's evidence swapped in. */
+  evidenceSwap: (x: number) => at(x, [click(2000, 0.08), { f: note(11), decay: 0.06, gain: 0.05, delay: 0.03 }]),
+  /** A claim the check could not back. */
+  claimFlagged: (x: number) => at(x, [{ wave: "square", f: 220, decay: 0.04, gain: 0.025 }]),
+  /** A flagged claim now backed. */
+  claimCleared: (x: number) => at(x, [{ f: note(13), decay: 0.06, gain: 0.04 }]),
+  /** A rewrite finished landing in the letter. */
+  rewriteLanded: (x: number) => at(x, [{ f: note(10), decay: 0.08, gain: 0.05 }, { f: note(15), decay: 0.2, gain: 0.045, delay: 0.08 }]),
+  /** A limit reached (letters, or live rewrites paused). */
+  limitReached: (x: number) => at(x, [{ wave: "square", f: 196, decay: 0.06, gain: 0.03 }, { wave: "square", f: 147, decay: 0.1, gain: 0.03, delay: 0.08 }]),
+}
+
+/** Cover v4: at most one of these cues per 60 ms (the Sound section), so a burst of events is one sound. */
+const SPACED = new Set(["lock", "unlock", "accept", "reject", "variantFlip", "evidenceSwap", "claimFlagged", "claimCleared", "rewriteLanded", "limitReached"])
+export const SOUND_GAP_MS = 60
+let lastSpaced = -Infinity
+const spaced = (name: string) => {
+  if (!SPACED.has(name)) return true
+  const now = performance.now()
+  if (now - lastSpaced < SOUND_GAP_MS) return false
+  lastSpaced = now
+  return true
 }
 
 type Raw = typeof raw
 /** Every sound names its cue first: off, it plays nothing (and returns a silent Sound or bed where one is expected). */
 export const sounds = Object.fromEntries(
-  Object.entries(raw).map(([name, f]) => [name, (...args: unknown[]) => (cue(name) ? (f as (...a: unknown[]) => unknown)(...args) : SILENT_OF[name as keyof Raw])]),
+  Object.entries(raw).map(([name, f]) => [name, (...args: unknown[]) => (spaced(name) && cue(name) ? (f as (...a: unknown[]) => unknown)(...args) : SILENT_OF[name as keyof Raw])]),
 ) as Raw
 const SILENT_SOUND: Sound = { stop() {} }
 const SILENT_OF: Partial<Record<keyof Raw, unknown>> = { holdSweep: SILENT_SOUND, menuLoading: SILENT_SOUND, bed: { move() {}, stop() {} } }

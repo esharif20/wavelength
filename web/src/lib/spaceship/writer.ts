@@ -93,6 +93,11 @@ export type WriterOptions = {
   onText?(full: string, shown: number): void
   /** Sentence spans (in the full text) to mark as unsupported by the claim check. */
   unsupported?: () => Span[]
+  /**
+   * The bar #1, Lock: sentence spans (in the full text) no rewrite may touch. A rewrite past the knob that would reach
+   * one writes on from after the last of them instead; the endings are not offered on a locked sentence.
+   */
+  locked?: () => Span[]
   /** Sentence spans the claim check found support for. */
   backed?: () => Span[]
   /** The scrubber: up to four endings for the sentence at the knob (`before` is the text up to it). */
@@ -353,6 +358,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     invalidate: invalidateFuture,
     /** The whole letter, as generated so far. */
     text: () => stream.text,
+    /** Where the main knob is, as a character offset in the letter (the end of the last word shown). */
+    knobOffset: () => firstWords(stream.text, shownCount ?? 0).length,
     /** Redraws the claim marks (new checks arrived). */
     mark: paintMarks,
     /** Adds a knob already tuned to `dimension`, midway at half strength, beside the main knob (the tray's buttons). */
@@ -464,7 +471,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** "Write on": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
   function writeOn() {
-    const count = shownCount ?? 0
+    const count = Math.max(shownCount ?? 0, lockFloor())
     if (count >= countWords(stream.text) || stream.activity().isGenerating) return
     steered()
     stream.truncate(count)
@@ -561,6 +568,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     }, DWELL_MS)
   }
 
+  /** Words up to the end of the last locked sentence: no rewrite starts before it (the bar #1). */
+  function lockFloor() {
+    const ends = (opts.locked?.() ?? []).map((sp) => sp.end)
+    return ends.length ? countWords(stream.text.slice(0, Math.max(...ends))) : 0
+  }
+
   function regenerateFuture() {
     // Nothing written yet: the first draft is the owner's to start. The knob at the end of a finished letter has
     // nothing past it to steer: the change waits until the knob is dragged back.
@@ -568,9 +581,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!stream.text && !stream.activity().isGenerating) { isFutureStale = false; return }
     if (isComplete && (shownCount ?? 0) >= countWords(stream.text)) return
     isFutureStale = false
+    const from = Math.max(shownCount ?? 0, lockFloor())
+    if (from >= countWords(stream.text) && isComplete) return // everything past the knob is locked
     failures = 0 // a new ask from the owner gets its own try
     isComplete = false
-    settle(stream.regenerate(shownCount ?? 0, "steering changed", steering()))
+    settle(stream.regenerate(from, "steering changed", steering()))
   }
 
   function steering(): Steering {
@@ -835,6 +850,16 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       return [range]
     })
     CSS.highlights.set("cover-unsupported", new Highlight(...ranges))
+    // Locked sentences (the bar #1) wear the page's focus tint (index.css ::highlight(cover-focus)).
+    const locks = (opts.locked?.() ?? []).flatMap(({ start, end }) => {
+      const a = map(start), b = map(end)
+      if (a === undefined || b === undefined || b <= a) return []
+      const range = document.createRange()
+      range.setStart(...domPointAt(element, a))
+      range.setEnd(...domPointAt(element, b))
+      return [range]
+    })
+    CSS.highlights.set("cover-focus", new Highlight(...locks))
     scheduleBoxes()
   }
 
@@ -904,6 +929,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const end = after.slice(lead.length).match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
     const ending = end ? end[0] : after.slice(lead.length)
     if (!ending.trim()) return
+    // A locked sentence keeps its words (the bar #1).
+    const at = before.length + lead.length
+    if ((opts.locked?.() ?? []).some((sp) => at < sp.end && at + ending.length > sp.start)) return
     const ctrl = new AbortController()
     scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard }
     handle.toggleAttribute("data-scrubbing", true)
