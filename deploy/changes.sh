@@ -37,7 +37,18 @@ built=""
 for s in $images; do [ -f "services/$s/Dockerfile" ] && built="${built:+$built }$s"; done
 
 services=""
-expand() { case "$1" in matcher) echo "matcher-0 matcher-1 matcher-2" ;; *) echo "$1" ;; esac; }
+# Every service that runs an image is redeployed with it. jobs-packer runs
+# the api image (ROLE=packer) and embedder-live the embedder's; without
+# them here a rebuilt image never reached those services (jobs-packer ran
+# a 2026-12-03 12:54 image all night, so company facts were never fetched).
+expand() {
+  case "$1" in
+    matcher) echo "matcher-0 matcher-1 matcher-2" ;;
+    api) echo "api jobs-packer" ;;
+    embedder) echo "embedder embedder-live" ;;
+    *) echo "$1" ;;
+  esac
+}
 if $redeploy_all || $everything; then
   for s in $ALL_IMAGES; do services="${services:+$services }$(expand "$s")"; done
 else
