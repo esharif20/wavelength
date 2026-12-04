@@ -66,3 +66,21 @@ export function loadChoices(eventId: string): Saved | null {
 export function saveChoices(eventId: string, s: Saved) {
   try { localStorage.setItem(key(eventId), JSON.stringify(s)); } catch { /* private mode: choices live for the session */ }
 }
+
+/**
+ * The paper's sections in CV order: the parsed bullets, and any tailored bullet the profile no longer lists (or
+ * all of them, when the profile's bullets were not loaded) at the end, so every row has a line on the paper.
+ */
+export function paperOf(bullets: { id: string; section: string; text: string }[], tailored: TailoredBullet[]): { name: string; items: { id: string; text: string }[] }[] {
+  const out: { name: string; items: { id: string; text: string }[] }[] = [];
+  const at = new Map<string, number>();
+  const add = (section: string, id: string, text: string) => {
+    let k = at.get(section);
+    if (k === undefined) { k = out.length; at.set(section, k); out.push({ name: section, items: [] }); }
+    out[k]!.items.push({ id, text });
+  };
+  const seen = new Set<string>();
+  for (const b of bullets) { seen.add(b.id); add(b.section || "Experience", b.id, b.text); }
+  for (const b of tailored) if (!seen.has(b.bullet_id)) add(bullets.length ? "Also tailored" : "Experience", b.bullet_id, b.original);
+  return out;
+}
