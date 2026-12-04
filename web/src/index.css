@@ -1065,12 +1065,11 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-tray b { display: inline-block; margin-left: 0.5ch; font-weight: inherit; color: var(--ink-1); }
 .sp-tray abbr + b { margin-left: 0; }
 .sp-tray small { font-size: inherit; color: var(--ink-3); }
-.sp-tray [data-field="rate"] b, .sp-tray [data-field="latency"] b { width: 7ch; }
-.sp-tray [data-field="words"] b { width: 9ch; }
-.sp-tray [data-field="steering"] b { width: 2ch; }
-.sp-tray [data-field="calls"] b { width: 5ch; }
+/* Two readable figures and a "?" for the rest (final-5 R5); tabular figures so a count ticking up doesn't shift them. */
+.sp-tray [data-field] b { font-variant-numeric: tabular-nums; }
+.sp-tray .sp-more { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-inline: var(--gap); border: var(--hair) solid var(--ink-4); border-radius: 50%; font-size: 11px; line-height: 1; color: var(--ink-2); cursor: help; }
 .sp-status { display: contents; }
-.sp-status[data-streaming] :is([data-field="rate"] b, [data-field="latency"] b, [data-field="words"] small) { color: var(--hot); }
+.sp-status[data-streaming] [data-field="words"] b { color: var(--hot); }
 .sp-tray button {
   padding: 0 var(--gap); border: none; background: none; font: inherit; text-align: start; cursor: pointer;
   color: color-mix(in srgb, var(--ink-1) calc(var(--near, 0) * 100%), var(--ink-2));
@@ -1101,7 +1100,9 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-cursor .dot { position: absolute; top: 0; left: 0; display: none; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--ink-1); box-shadow: 0 0 0 1.5px var(--bg); translate: var(--x) var(--y); }
 .sp-cursor:is([data-zone="ahead"], [data-zone="box"]) .dot { display: block; }
 .sp-cursor:is([data-zone="ahead"], [data-zone="box"])[data-live] .dot { background: var(--hot); }
-.sp-cursor .readout { position: absolute; top: 0; left: 0; padding: 0 3px; background: var(--bg); white-space: nowrap; font-size: var(--numeral-size); line-height: 12px; color: var(--ink-3); font-family: var(--font-data); }
+/* A chip, not a bare caption: a 12 px box let the line under it show through half its glyphs ("62 words" over the
+   letter while holding: final-5 R6). Solid, bordered and a whole line tall, it reads as a tag on top of the text. */
+.sp-cursor .readout { position: absolute; top: 0; left: 0; padding: 1px 5px; background: var(--panel); border: var(--hair) solid var(--ink-5); box-shadow: var(--shadow-float); white-space: nowrap; font-size: var(--numeral-size); line-height: 16px; color: var(--ink-3); font-family: var(--font-data); }
 .sp-cursor .readout b { font-weight: inherit; color: var(--ink-1); }
 .sp-cursor .readout:empty { display: none; }
 .sp-cursor[data-steer="pulling"] .vector-label b { color: var(--hot); }
@@ -1212,8 +1213,11 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Rows sliding past each other during a re-rank cover one another instead of mixing their text (final-4 N7). */
 .bench.jobs .a-list [data-flip] { position: relative; background: var(--panel); }
 /* Profile's "What we read": each bullet beside the dial it feeds (final-4 F15). */
-.cv-read .cv-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
-.cv-read .cv-row > .pill { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* One grid per section, each row a subgrid of it, so the tag column is as wide as its longest dial name ("Research vs
+   product" was clipped in a fixed 104 px column: final-5 R6) and the bullets still start on one line. */
+.cv-read .cv-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
+.cv-read .cv-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.cv-read .cv-row > .pill { justify-self: start; white-space: nowrap; }
 /* The account menu (final-4 N9): one round initial in the header; address, access and build behind it. */
 .acct-btn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-mid); background: var(--panel); color: var(--ink-strong); cursor: pointer; }
 @media (hover: hover) { .acct-btn:hover { background: var(--tint); } }

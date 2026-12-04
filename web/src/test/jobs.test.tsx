@@ -1074,6 +1074,31 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(all()).toMatch(/^ran in production for two years/);
   }, 20000);
 
+  // final-5 R1: autoplay leaves the knob at the letter's end, where V and hold used to do nothing and Esc then closed
+  // the writer. There they scrub the last sentence, and Esc leaves only the scrubber.
+  it("Cover v2 scrubber at the letter's end: V offers endings for the last sentence; Esc keeps the writer open", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
+    await u.keyboard("{Shift}");
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    knobOf(stage).focus();
+    await u.keyboard("{End}v");
+    const panel = stage.querySelector(".sp-scrub") as HTMLElement;
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    const req = log.filter((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants").at(-1)!;
+    expect((req.body as { after: string }).after).toMatch(/[.!?]$/);
+    expect((req.body as { from: string }).from.length).toBeGreaterThan(0);
+    await u.keyboard("{Escape}");
+    expect(panel).not.toBeVisible();
+    expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
+    // Esc on the knob with nothing open still leaves the writer as it is.
+    await u.keyboard("{Escape}");
+    expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
+  }, 20000);
+
   it("Cover v2: a saved letter whose empty lists came back null (Firestore) reopens instead of crashing", async () => {
     // final-2 live check: lint, lengths, facts and a check's unsupported list were null on a saved cover, and the page
     // failed to draw ("Cannot read properties of null (reading 'length')").

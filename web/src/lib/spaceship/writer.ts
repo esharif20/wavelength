@@ -538,9 +538,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     for (let cursor: number | undefined, line; (line = layoutNextLine(layout, columnWidth(), cursor)); cursor = line.end) lines++
     if (lines === pageLines) return
     pageLines = lines
-    // Room for the letter and three lines to pull into (final-3 F7: eight spare lines and a 460 px floor left about
-    // 300 px of blank page between the body and the sign-off).
-    root.style.height = `${Math.max(300, cssOf().padT * 2 + (lines + 3) * lineHeightOf())}px`
+    // The letter's own lines and one to pull the knob into, so the sign-off follows the body. The text already holds
+    // every word generated past the knob, so no more room is needed; the page grows a line as the stream does.
+    // (final-5 R3: a 300 px floor and three spare lines left ~160 px of blank before "Kind regards" at every size.)
+    root.style.height = `${cssOf().padT * 2 + (lines + 1) * lineHeightOf()}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */
@@ -747,8 +748,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function openScrub(x: number, keyboard = false) {
     if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
     const full = stream.text
-    const before = firstWords(full, shownCount ?? 0)
-    const after = full.slice(before.length)
+    let before = firstWords(full, shownCount ?? 0)
+    let after = full.slice(before.length)
+    // The knob at the letter's end (where autoplay leaves it, and where the pulse invites a press): scrub the last
+    // sentence. It used to return here with nothing on screen, so hold and V silently did nothing (final-5 R1).
+    if (!after.trim()) [before, after] = lastSentence(full)
     const lead = after.match(/^\s*/)![0]
     const end = after.slice(lead.length).match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
     const ending = end ? end[0] : after.slice(lead.length)
@@ -872,4 +876,12 @@ export function offsetMap(full: string, shown: string) {
     } else at[i] = j
   }
   return (i: number) => at[i]
+}
+
+/** `text` split before its last sentence: [everything before it, the sentence and what trails it]. */
+export function lastSentence(text: string): [string, string] {
+  const body = text.replace(/\s+$/, "")
+  let start = 0
+  for (const m of body.matchAll(/[.!?]["')\]]*\s+/g)) if (m.index! + m[0].length < body.length) start = m.index! + m[0].length
+  return [text.slice(0, start), text.slice(start)]
 }

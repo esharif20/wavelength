@@ -284,7 +284,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, [contenteditable=true], [role=dialog], [aria-expanded=true]") || document.querySelector(".sp-focus, :popover-open")) return;
+      // The writer's knobs too: Esc there leaves the gesture (the scrubber, a held fan), never the writer (final-5 R1).
+      if (t?.closest?.("input, textarea, [contenteditable=true], [role=dialog], [aria-expanded=true], .sp-main, .sp-layer") || document.querySelector(".sp-focus, :popover-open")) return;
       setTab(view.current);
     };
     window.addEventListener("keydown", esc);

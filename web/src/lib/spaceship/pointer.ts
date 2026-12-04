@@ -258,7 +258,8 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     fieldLabel.innerHTML = label
     if (label) {
       const first = nearest!.target.rects.reduce((a, b) => (b.top < a.top ? b : a))
-      fieldLabel.style.translate = `${first.left - 3}px ${first.top - 18}px`
+      // Clear of the knob's own line: the chip is 18 px tall plus a 4 px gap.
+      fieldLabel.style.translate = `${first.left - 3}px ${first.top - 22}px`
     }
   }
 

@@ -7,8 +7,10 @@ import type { StreamActivity } from "./textstream"
 export type Status = StreamActivity & { words: number; buffer: number; steering: number; calls?: string }
 
 /**
- * Writes `status` into `element` as three zones: what the model is doing, what the text holds, and what steers it.
- * Whether the model is streaming is marked on `element`, for the readings to show it. Model and text fields are labelled by a glyph that spells out its name on hover; a field not measured yet reads as a dash.
+ * Writes `status` into `element` as two readable figures, the letter's words and today's cover calls left (final-5 R5:
+ * the tray read "»21w/s ▼54ms ¶76+0 steer 0 ◷14/16"). Rate, first-word latency, words written ahead of the knob and
+ * the steering count are behind a "?" (its title, and its label for screen readers). Whether the model is streaming
+ * is marked on `element`, for the figures to show it.
  */
 const shown = new WeakMap<HTMLElement, string>()
 
@@ -18,32 +20,27 @@ export function showStatus(element: HTMLElement, { isGenerating, firstChunkMs, w
   const key = [wordsPerSecond === undefined ? "" : Math.round(wordsPerSecond), firstChunkMs === undefined ? "" : Math.round(firstChunkMs), words, buffer, steering, calls].join("|")
   if (shown.get(element) === key) return
   shown.set(element, key)
+  const [left, limit] = (calls ?? "").split("/")
+  const more = [
+    `Writing speed: ${wordsPerSecond === undefined ? "not measured yet" : `${Math.round(wordsPerSecond)} words a second`}`,
+    `First words after: ${firstChunkMs === undefined ? "not measured yet" : `${Math.round(firstChunkMs)} ms`}`,
+    `Written ahead of the knob: ${buffer} ${buffer === 1 ? "word" : "words"}`,
+    `Dials steering it: ${steering}`,
+  ].join("\n")
+  const help = Object.assign(document.createElement("abbr"), { textContent: "?", title: more, tabIndex: 0, className: "sp-more" })
+  help.setAttribute("aria-label", more.replaceAll("\n", ". "))
   element.replaceChildren(
-    zone(
-      field("rate", glyph("»", "rate"), wordsPerSecond === undefined ? undefined : `${Math.round(wordsPerSecond)}`, "w/s"),
-      field("latency", glyph("▼", "latency to first chunk"), firstChunkMs === undefined ? undefined : `${Math.round(firstChunkMs)}`, "ms"),
-    ),
-    zone(field("words", glyph("¶", "words, + generated past the knob"), `${words}`, `+${buffer}`)),
-    zone(field("steering", "steer", `${steering}`), field("calls", glyph("◷", "cover calls left today"), calls)),
+    field("words", `${words}`, words === 1 ? " word" : " words"),
+    ...(calls ? [field("calls", left && limit ? `${left} of ${limit}` : calls, " left today")] : []),
+    help,
   )
 }
 
-function zone(...fields: HTMLElement[]) {
-  const span = document.createElement("span")
-  span.className = "zone"
-  span.append(...fields)
-  return span
-}
-
-function field(name: string, label: string | Node, value?: string, suffix?: string) {
+function field(name: string, value: string, suffix: string) {
   const span = document.createElement("span")
   span.dataset.field = name
-  const reading = Object.assign(document.createElement("b"), { textContent: value ?? "—" })
-  if (value !== undefined && suffix) reading.append(Object.assign(document.createElement("small"), { textContent: suffix }))
-  span.append(label, reading)
+  const reading = Object.assign(document.createElement("b"), { textContent: value })
+  reading.append(Object.assign(document.createElement("small"), { textContent: suffix }))
+  span.append(reading)
   return span
-}
-
-function glyph(symbol: string, name: string) {
-  return Object.assign(document.createElement("abbr"), { textContent: symbol, title: name })
 }
