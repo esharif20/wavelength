@@ -335,3 +335,25 @@ func TestJudgeRetagsTitleSeniority(t *testing.T) {
 		t.Fatalf("junior kept out: %+v", r)
 	}
 }
+
+// The embedder's stamp gives every archived job its first pipeline hop, so
+// the Live dock shows a real time for jobs never delivered; a missing or
+// backwards stamp gives none.
+func TestJobFromEventKeepsTheEmbedHop(t *testing.T) {
+	ev := func(trace string) Job {
+		t.Helper()
+		j, ok, err := JobFromEvent([]byte(`{"event_id":"j1","kind":"job","lifecycle":"opened","title":"SRE","vector":[1,0],"trace":` + trace + `}`))
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return j
+	}
+	if j := ev(`{"published_at":"2026-12-04T01:00:00.100Z","embedded_at":"2026-12-04T01:00:00.457Z"}`); j.EmbedMs == nil || *j.EmbedMs != 357 {
+		t.Fatalf("embed hop %v", j.EmbedMs)
+	}
+	for _, tr := range []string{`{}`, `{"published_at":"2026-12-04T01:00:00Z"}`, `{"published_at":"2026-12-04T01:00:01Z","embedded_at":"2026-12-04T01:00:00Z"}`} {
+		if j := ev(tr); j.EmbedMs != nil {
+			t.Fatalf("%s: embed hop %d, want none", tr, *j.EmbedMs)
+		}
+	}
+}

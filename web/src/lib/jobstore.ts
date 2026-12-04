@@ -480,11 +480,12 @@ export function createSampleStore(): JobsApi {
           event_id: j.event_id, title: j.event.title, company: co(j.event), url: j.event.url, lifecycle: j.event.lifecycle ?? "opened",
           arrived_at: j.hops?.published ?? j.event.published_at, outcome: above ? "delivered" : "below_bar",
           score: j.score, bar: p.threshold, gap: +(j.score - p.threshold).toFixed(4), ...(above ? { index_version: j.index_version } : {}),
+          ...embedOf(j.hops, j.event_id),
         };
       });
       for (const r of removed) events.push({
         event_id: r.event_id, title: r.event.title, company: co(r.event), url: r.event.url, lifecycle: "opened", arrived_at: r.event.published_at,
-        outcome: "removed", rule: r.rule, score: r.score, bar: p.threshold, gap: +(r.score - p.threshold).toFixed(4),
+        outcome: "removed", rule: r.rule, score: r.score, bar: p.threshold, gap: +(r.score - p.threshold).toFixed(4), ...embedOf(undefined, r.event_id),
       });
       // Sources sweep every 15 minutes, staggered; the countdown in the UI runs against next_due.
       const sources: SourceSweep[] = SOURCES.map(([id, , n], i) => {
@@ -833,4 +834,14 @@ export function createSampleStore(): JobsApi {
       return delay({ built: new Date().toISOString(), threshold: profile?.threshold ?? BAR, families });
     },
   };
+}
+
+/** The sample's ingest-to-embedder hop: from the job's own hops when it has them, else a fixed 280-520 ms by id
+ *  (the api's embed_ms, which every archived job carries). */
+function embedOf(h: { published?: string; embedded?: string } | undefined, id: string): { embed_ms: number } {
+  const d = h?.published && h.embedded ? Date.parse(h.embedded) - Date.parse(h.published) : NaN;
+  if (Number.isFinite(d) && d >= 0) return { embed_ms: Math.round(d) };
+  let n = 0;
+  for (const c of id) n = (n * 31 + c.charCodeAt(0)) % 241;
+  return { embed_ms: 280 + n };
 }
