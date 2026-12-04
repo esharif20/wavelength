@@ -108,7 +108,12 @@ var Intervals = map[string]time.Duration{
 	sources.Ashby:         time.Hour,
 	sources.WorkableBoard: time.Hour,
 	// A Workday poll is up to 150 ad fetches, 1 s apart, on a cold start; later polls fetch only new ads.
-	sources.Workday:  6 * time.Hour,
+	sources.Workday: 6 * time.Hour,
+	// Careers sites without a JSON API: one page per job, so polled as
+	// rarely as Workday; the sitemap's lastmod skips unchanged pages.
+	sources.JSONLD:   6 * time.Hour,
+	sources.Oracle:   6 * time.Hour,
+	sources.Amazon:   6 * time.Hour,
 	sources.Workable: 24 * time.Hour,
 	sources.HNHiring: 6 * time.Hour,
 }

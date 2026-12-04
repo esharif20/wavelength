@@ -33,6 +33,15 @@ const (
 	// Workday is one employer's Workday career site (public cxs JSON).
 	Workday  = "workday"
 	HNHiring = "hn_hiring"
+	// JSONLD is any careers site whose sitemap lists job pages carrying
+	// schema.org JobPosting JSON-LD (SuccessFactors, Phenom, iCIMS). Its
+	// slug is the site host, e.g. "jobs.bt.com".
+	JSONLD = "jsonld"
+	// Oracle is an Oracle Cloud HCM career site (public REST, no auth). Its
+	// slug is "host:siteNumber", e.g. "jpmc.fa.oraclecloud.com:CX_1001".
+	Oracle = "oracle"
+	// Amazon is amazon.jobs search.json; its slug is the ISO-3 country, "GBR".
+	Amazon = "amazon"
 )
 
 // Source is one pollable listing: a company's board, the Workable feed or the
@@ -105,6 +114,8 @@ func Board(kind, slug string, company jobs.Company) Source {
 		}
 	case WorkableBoard:
 		u = "https://apply.workable.com/api/v1/widget/accounts/" + slug + "?details=true"
+	case JSONLD:
+		u = "https://" + slug + "/robots.txt"
 	}
 	return Source{ID: kind + ":" + slug, Kind: kind, Slug: slug, Company: company, URL: u}
 }
@@ -124,8 +135,15 @@ func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time
 	if s.Kind == HNHiring {
 		return fetchHN(ctx, g, s, v, now)
 	}
-	if s.Kind == Workday {
+	switch s.Kind {
+	case Workday:
 		return fetchWorkday(ctx, g, s)
+	case JSONLD:
+		return fetchJSONLD(ctx, g, s)
+	case Oracle:
+		return fetchOracle(ctx, g, s)
+	case Amazon:
+		return fetchAmazon(ctx, g, s)
 	}
 	resp, err := g.Get(ctx, s.URL, v)
 	if err != nil {
