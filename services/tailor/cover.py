@@ -32,6 +32,8 @@ import letter
 import axes
 import research
 import fast as fastmod
+import copy
+import os
 import time
 from dataclasses import replace
 
@@ -43,6 +45,22 @@ log = logging.getLogger("tailor.cover")
 
 MAX_PREFIX = 4000
 MAX_LETTER = 8000  # a pasted-back letter (JR-52)
+# Cover v4: claim checks have their own daily count per user. On the shared per-call cover cap (16) the rewrites and
+# pre-writes of a few steers spent it, and every later check came back "not checked" with most letters left
+# (tailor logs 2026-12-04 17:06Z). A check is one cheap call per changed paragraph; the monthly money ceiling still
+# sees every one.
+DEFAULT_DAILY_CHECKS = 120
+
+
+def _check_llm(llm):
+    """The cover guard, counting checks under their own day key and ceiling (COVER_DAILY_CHECKS)."""
+    if not hasattr(llm, "_day_key") or not hasattr(llm, "cap"):
+        return llm
+    b = copy.copy(llm)
+    b.name = f"{llm.name}check"
+    b.cap = int(os.environ.get("COVER_DAILY_CHECKS", str(DEFAULT_DAILY_CHECKS)))
+    b.in_letter = False
+    return b
 MAX_KIT = 12000  # saved prompt and example letter, as the api caps them
 MAX_BULLETS = 40
 NEAR = 5  # nearest CV bullets sent per sentence, for the focus rail
@@ -319,7 +337,7 @@ class Note:
         todo = [s for s in para if key(s) not in self.known]
         if todo:
             try:
-                got = self.d.cover_llm.json(
+                got = _check_llm(self.d.cover_llm).json(
                     "CV bullets and job ad (JSON):\n" + json.dumps(self._data(), ensure_ascii=False)
                     + "\n\nSentences to check (JSON):\n"
                     + json.dumps([{"i": i, "text": s} for i, s in enumerate(todo)], ensure_ascii=False),
@@ -776,12 +794,12 @@ def stream(note: Note) -> Iterator[str]:
     para = len(paras) - 1 if continuing else len(paras)
 
     try:
-        # A letter may search (it is part of the letter). A rewrite searches only while over half the letters are
-        # left, else it uses what is cached (review cover-v3-B #3: a failed search is not cached, so each steer
-        # started a new one).
+        # A letter may search (it is part of the letter). A rewrite uses what is cached: a search per steer spent the
+        # per-call cover cap (tailor logs 17:06Z, "research: daily cover call budget spent"), and a failed search is
+        # not cached, so each steer started a new one (review cover-v3-B #3).
         company = letter.company_of(note.job)
         found = (research.find(note.d, company, str(note.job.get("title") or ""), letter.place_of(note.job))
-                 if took or _spare(note) else research.cached(note.d.store, company))
+                 if took else research.cached(note.d.store, company))
         if found is not None:
             note.facts = found["facts"]
         note.mark("research")

@@ -58,3 +58,38 @@ A cover letter has a known target (the job's requirements), known material (CV b
 
 ## Gate (replaces sample-only acceptance)
 Sample shots, plus one full live run on the e2e account (password only from Secret Manager wl-e2e-password, never printed): open, plan, write, steer twice, reopen. That costs one letter. Report what the live run showed, with shots that show no owner data.
+
+## E. Cerebras burn (owner 18:50Z: "how is it already spent?")
+Today's counters (read-only): 40 fast calls for the owner = USD 0.104 of the 0.115 user-day share, so about USD 0.0026 a call. At the USD 1/month cap that leaves roughly 13 calls a day on average.
+1. **Cut tokens per call.** Log input and output tokens per mode. A rewrite should send only the affected paragraph, its evidence bullet(s), the requirement and one fact, not the whole letter, CV and research. Keep the prefix stable so Cerebras prompt caching hits. Target at least 3x cheaper, and report before/after micro-USD per call.
+2. **No speculative spend when the share is low.** Endings and hover previews run only while more than 50% of the user-day share is left, and the margin preview only on explicit hover dwell (≥400 ms), never on pass-over.
+3. **Honest, plain messaging.**
+   - When the fast share is spent, the status row says "Live rewrites paused until 00:00 · drafts still work". Never "Daily limit reached" while letters remain.
+   - The endings chip hides rather than showing "no endings now: today's fast budget is spent".
+4. **Plain claim flags.** A flagged sentence gets one quiet underline, with "Not in your CV: evaluating business requirements" on hover. There is no red "Sentence 7: No CV bullet or line in the ad shows Applicant's…" list in the panel; the panel shows just "1 claim to check" and links to it.
+
+## The bar (owner, 19:05Z), which outranks everything above
+The owner's current workflow: paste their example letter, a prompt with the job description, and their CV into Claude, and take the draft. Wavelength must give **far more control** than that, or the real-time work is pointless. In chat, every change is a re-prompt that rewrites the whole letter, loses the good parts, can't be aimed at one sentence, and gives no idea what is true. So build controls a chat can't give, in this order:
+1. **Lock.** Click a sentence or paragraph to lock it, and no rewrite ever touches it. This is the single biggest gap versus chat.
+2. **Aim.** Select any span and choose from the evidence it could use instead (other bullets or facts for that requirement). Only that span changes, in about 0.3 s, and the rest stays byte-identical. Show the span's before/after in place.
+3. **Choose the evidence, not adjectives.** The outline and requirement cards decide which project goes where (D1 and D2).
+4. **See truth.** Grounding on hover, with checks upgrading the marks (D3).
+5. **Compare.** In-place variants for a paragraph: flip with ←/→, then accept.
+6. **The example letter is the style anchor.** The owner's own example letter (already stored per user) sets voice and structure. Show "in your style" and never genericise it.
+7. **Memory.** The owner's edits and accepted swaps persist and inform the next letter for a similar job.
+Acceptance adds: lock survives 5 steers (test); a span edit changes only that span (test); the e2e run shows lock, aim and a variant flip.
+
+## F. No AI slop, no overlap, no predefined controls (owner 19:10Z)
+- **Stop slop in the writing.** Read ~/.claude/skills/stop-slop/SKILL.md and its references/ (a user skill; read it, don't install anything). Turn its rules into:
+  - (a) a short ban list plus rules in the letter and rewrite prompts (cover.py, letter.py);
+  - (b) a cheap local post-check that flags banned patterns in any generated sentence and triggers one retry of that span only.
+  Count slop hits per letter on the sample before and after (target 0). Also apply it to UI copy you touch.
+- **No overlap, good UI principles.** Nothing is ever drawn over text or controls: no knob gauge over Style rows, no tooltip over the letter body, no wrapped and truncated labels. Use the scaffold. Add a Playwright overlap check in your shots: bounding boxes of text nodes and controls must not intersect.
+- **The red "Sentence 7" list must go** (see E4). One quiet underline per flagged claim, with plain words on hover.
+- **Nothing predefined.**
+  - Every control comes from the user's own text or the job: their highlights, evidence, requirements and research.
+  - Emphasis (Spaceship's highlight, done better): the user highlights any span in the letter, CV, job ad or research, and it becomes an emphasis chip with a strength. Later rewrites allude to it, without copying it and within the claim checker. A live embedding meter shows how much each paragraph reflects it.
+  - .tsf/research/emphasis-steering.md is coming with the mechanism; build it after lock and aim.
+
+## Sound (owner 19:20Z: "the sound effects… we're still not using them when we need to")
+Every interaction you add or touch plays a sound through the existing engine (cue() in web/src/lib/sound/engine.ts and sounds.ts; useSteerSound in jobs). Covered: drag tick and release, lock and unlock, accept and reject, a variant flip, an evidence swap, a claim flagged and cleared, a rewrite landing, and a limit reached. All gated by the header toggle, nothing on page load, at most one sound per 60 ms. Add a test that each of these handlers calls cue(). If a needed sound doesn't exist, add it to sounds.ts by synthesis, with no new audio files.
