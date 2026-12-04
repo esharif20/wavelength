@@ -538,9 +538,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     for (let cursor: number | undefined, line; (line = layoutNextLine(layout, columnWidth(), cursor)); cursor = line.end) lines++
     if (lines === pageLines) return
     pageLines = lines
-    // Room for the letter and three lines to pull into (final-3 F7: eight spare lines and a 460 px floor left about
-    // 300 px of blank page between the body and the sign-off).
-    root.style.height = `${Math.max(300, cssOf().padT * 2 + (lines + 3) * lineHeightOf())}px`
+    // The letter's own lines and one to pull the knob into, so the sign-off follows the body. The text already holds
+    // every word generated past the knob, so no more room is needed; the page grows a line as the stream does.
+    // (final-5 R3: a 300 px floor and three spare lines left ~160 px of blank before "Kind regards" at every size.)
+    root.style.height = `${cssOf().padT * 2 + (lines + 1) * lineHeightOf()}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */
