@@ -18,9 +18,10 @@ export function useScrollCue(ref: RefObject<HTMLElement | null>, key?: unknown) 
       const more = el.scrollHeight - el.clientHeight - el.scrollTop > 8 ? "1" : "0";
       if (el.dataset.more !== more) el.dataset.more = more;
     };
-    check();
     el.addEventListener("scroll", check, { passive: true });
-    if (typeof ResizeObserver === "undefined") return () => el.removeEventListener("scroll", check);
+    // Without an observer, check now; with one, its first callback (after layout) checks. Checking here read
+    // scrollHeight before layout and forced it: 19 ms of the frame the cover writer opened in, at 6x.
+    if (typeof ResizeObserver === "undefined") { check(); return () => el.removeEventListener("scroll", check); }
     const ro = new ResizeObserver(check);
     const watch = () => { ro.disconnect(); ro.observe(el); for (const c of Array.from(el.children)) ro.observe(c); };
     watch();

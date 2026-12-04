@@ -193,7 +193,6 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const listRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const orderKey = top.map((x) => x.event_id).join(",");
-  useFlip(listRef, orderKey);
   useScrollCue(listRef);
   // When a drag ends, the rows it moved flash once, so the dials read as what re-routes the list (final-3 F9).
   // Animated on the row element itself: no re-render of the memoised rows.
@@ -248,6 +247,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // the list (identity layout, owner 2026-12-04). Steer first: the dials are what move the list.
   const [tab, setTab] = useState<Stage>(tabArg ?? "dials");
   const writing = (tab === "tailor" || tab === "cover") && !!current;
+  // Rows slide to their new place; not while the writer covers the list (it is hidden, and reading every row's
+  // slot in the frame the writer opened forced a layout of the new stage: about 40 ms of the open at 6x).
+  useFlip(listRef, orderKey, 260, writing);
   const view = useRef<"fit" | "dials">(tabArg === "fit" ? "fit" : "dials");
   if (tab === "fit" || tab === "dials") view.current = tab;
   useScrollCue(stageRef, `${tab}:${current?.event_id}`);
@@ -631,7 +633,7 @@ const STAGE_HINT: Record<Stage, string> = {
   fit: "Which of your bullets and skills match each requirement of this job.",
   dials: "Drag a dial out to lean toward it; the list re-ranks as you move.",
   tailor: "Move each bullet's dial from Me toward Job, then get a PDF.",
-  cover: "Write a cover note for this job, or copy a prompt to have Claude write it.",
+  cover: "Write it live.",
 };
 
 /** The most recently delivered job that has a live route (first-fill jobs have none). */
