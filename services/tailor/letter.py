@@ -50,10 +50,15 @@ def structure(length: float) -> str:
         "the CV bullets",
         "availability for a conversation and thanks",
     )
-    lines = [f"{i + 1}. {n} ({a} to {b} words): {w}." for i, ((n, a, b), w) in enumerate(zip(r, what))]
+    # Models write short (live: paragraph 2 at 85 to 123 words against 140 to 180, paragraph 4 at 86 to 87 against
+    # 110 to 150), so each paragraph is given a sentence count and asked for the top of its range.
+    lines = [f"{i + 1}. {n} ({a} to {b} words, about {max(2, round(b / 20))} sentences; aim for {b}): {w}."
+             for i, ((n, a, b), w) in enumerate(zip(r, what))]
     return (
         f"Write only the body of the letter: exactly five paragraphs, separated by one blank line, {lo} to {hi} "
         "words in all, each inside its range:\n" + "\n".join(lines) + "\n"
+        "Paragraphs 2 and 4 are the longest; drafts usually fall short there, so give each its full sentence count, "
+        "every sentence carrying a fact, figure or named tool rather than filler.\n"
         "British English with Oxford spelling (organize, recognize, specialize; but analyse). No em dashes, en "
         "dashes or semicolons. No headings, labels, lists or markdown. No greeting, sign-off or name. Avoid stock "
         "phrases (delve, tapestry, passionate about leveraging, fast-paced world) and the 'not just X, it's Y' "
