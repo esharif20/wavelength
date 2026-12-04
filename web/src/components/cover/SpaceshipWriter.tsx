@@ -836,19 +836,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {(checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
         onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
       {facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
-      {axesData && axesData.axes.length > 0 && (
-        <section className="ov sp-leans" aria-label="What the axes lean on">
-          <h3 className="ov-eyebrow m-0">Axes</h3>
-          <dl className="kv">
-            {axesData.axes.map((a) => (
-              <div key={a.id} className="contents">
-                <dt>{a.label}</dt>
-                <dd>{a.evidence[0] ? a.evidence[0].text : "No CV line yet"}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
       </div>
     </section>
   );
@@ -978,7 +965,8 @@ function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; 
         : (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {used.map(({ f, at }, i) => (
-              <li key={i}><button type="button" className="linkbtn t-meta text-left" onClick={() => onShow(at)}>{f.text}</button></li>
+              <li key={i} className="t-meta">{f.text}{" "}
+                <button type="button" className="linkbtn t-meta" onClick={() => onShow(at)} aria-label={`Show where the letter uses: ${f.text}`}>in letter</button></li>
             ))}
           </ul>
         )}

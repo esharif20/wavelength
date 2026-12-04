@@ -1,0 +1,34 @@
+{
+ "writing": {
+  "controls": 10,
+  "texts": 30,
+  "overlaps": [],
+  "count": 0
+ },
+ "open": {
+  "controls": 9,
+  "texts": 34,
+  "overlaps": [],
+  "count": 0
+ },
+ "flagReason": "Not in your CV or the ad: \"kubernetes in production\"",
+ "flagged": {
+  "controls": 18,
+  "texts": 33,
+  "overlaps": [],
+  "count": 0
+ },
+ "steered": {
+  "controls": 14,
+  "texts": 39,
+  "overlaps": [],
+  "count": 0
+ },
+ "lockedRegion": 1,
+ "locked": {
+  "controls": 14,
+  "texts": 37,
+  "overlaps": [],
+  "count": 0
+ }
+}
