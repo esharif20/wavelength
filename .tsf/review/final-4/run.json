@@ -1,0 +1,620 @@
+{
+ "1024": {
+  "jobsFps": {
+   "fps": 60.4,
+   "worst": 16.8,
+   "long": 0
+  },
+  "jobsOverflow": {
+   "scrollW": 1024,
+   "vw": 1024,
+   "scrollH": 768,
+   "vh": 768
+  },
+  "dock": {
+   "text": "RADAR PIPELINE RADAR PIPELINE",
+   "rect": [
+    843,
+    575,
+    148,
+    28
+   ]
+  },
+  "picked": "6/8 picked today",
+  "spider": {
+   "svg": [
+    462,
+    178,
+    360,
+    300
+   ],
+   "parent": [
+    178,
+    300
+   ],
+   "sliders": [
+    [
+     "Startup vs big company",
+     279
+    ],
+    [
+     "Research vs product",
+     297
+    ],
+    [
+     "Infra",
+     343
+    ],
+    [
+     "ML and AI",
+     399
+    ],
+    [
+     "Security",
+     372
+    ],
+    [
+     "Frontend",
+     336
+    ],
+    [
+     "Data",
+     297
+    ]
+   ]
+  },
+  "errs": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "coverOpen": {
+   "fps": {
+    "fps": 60.1,
+    "worst": 16.8,
+    "long": 0
+   },
+   "words": 20,
+   "status": "»21w/s\n▼51ms\n¶20+43\nsteer0\n◷—",
+   "statusSize": "11px",
+   "statusColor": "color(srgb 0 0.137255 0.541176 / 0.64)",
+   "statusOpacity": "1",
+   "knob": [
+    14,
+    14
+   ],
+   "hit": [
+    28,
+    28
+   ],
+   "page": [
+    73,
+    878,
+    300
+   ],
+   "sec": [
+    72,
+    880,
+    494
+   ],
+   "buttons": [
+    "OWN MODEL",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Set your prompt",
+    "Tone spider",
+    "Check claims",
+    "Copy formatted",
+    "FOCUS",
+    "COPY",
+    "DOWNLOAD .TXT",
+    "DOWNLOAD .TEX"
+   ],
+   "wordsAt6s": 41
+  },
+  "coverErrs": [],
+  "search": {
+   "overflow": {
+    "scrollW": 1024,
+    "vw": 1024,
+    "scrollH": 768,
+    "vh": 768
+   },
+   "errs": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  },
+  "queue": {
+   "overflow": {
+    "scrollW": 1024,
+    "vw": 1024,
+    "scrollH": 768,
+    "vh": 768
+   },
+   "errs": []
+  },
+  "profile": {
+   "overflow": {
+    "scrollW": 1024,
+    "vw": 1024,
+    "scrollH": 1057,
+    "vh": 768
+   },
+   "errs": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ },
+ "1512": {
+  "jobsFps": {
+   "fps": 60.1,
+   "worst": 16.8,
+   "long": 0
+  },
+  "jobsOverflow": {
+   "scrollW": 1512,
+   "vw": 1512,
+   "scrollH": 982,
+   "vh": 982
+  },
+  "dock": {
+   "text": "RADAR PIPELINE RADAR PIPELINE",
+   "rect": [
+    995,
+    760,
+    148,
+    28
+   ]
+  },
+  "picked": "6/8 picked today",
+  "spider": {
+   "svg": [
+    441,
+    179,
+    581,
+    484
+   ],
+   "parent": [
+    179,
+    484
+   ],
+   "sliders": [
+    [
+     "Startup vs big company",
+     342
+    ],
+    [
+     "Research vs product",
+     372
+    ],
+    [
+     "Infra",
+     446
+    ],
+    [
+     "ML and AI",
+     535
+    ],
+    [
+     "Security",
+     492
+    ],
+    [
+     "Frontend",
+     433
+    ],
+    [
+     "Data",
+     372
+    ]
+   ]
+  },
+  "drag": {
+   "name": "Startup vs big company",
+   "before": "0",
+   "after": "-0.5",
+   "fps": {
+    "fps": 60.4,
+    "worst": 16.8,
+    "long": 0
+   }
+  },
+  "errs": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "coverOpen": {
+   "fps": {
+    "fps": 60.3,
+    "worst": 16.8,
+    "long": 0
+   },
+   "words": 21,
+   "status": "»21w/s\n▼54ms\n¶21+43\nsteer0\n◷—",
+   "statusSize": "11px",
+   "statusColor": "color(srgb 0 0.137255 0.541176 / 0.64)",
+   "statusOpacity": "1",
+   "knob": [
+    14,
+    14
+   ],
+   "hit": [
+    28,
+    28
+   ],
+   "page": [
+    149,
+    878,
+    300
+   ],
+   "sec": [
+    148,
+    880,
+    494
+   ],
+   "buttons": [
+    "OWN MODEL",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Set your prompt",
+    "Tone spider",
+    "Check claims",
+    "Copy formatted",
+    "FOCUS",
+    "COPY",
+    "DOWNLOAD .TXT",
+    "DOWNLOAD .TEX"
+   ],
+   "wordsAt6s": 42
+  },
+  "v": {
+   "hidden": false,
+   "text": "as is\n1\n2\n3\n4\n\nreaching 91% accuracy on a held-out set of 2,000 tickets, which is close to what the ad asks for in feature stores or data pipelines.\n\n← → to pick, Enter to take, Esc to keep"
+  },
+  "hold": {
+   "hidden": true,
+   "text": "as is1234reaching 91% accuracy on a held-out set of 2,000 tickets, which is close to what the ad asks for in feature stores or data pipelines. ← → to pick, Enter to take, Esc to keep"
+  },
+  "future": {
+   "futureKnobs": 1
+  },
+  "focus": {
+   "fps": {
+    "fps": 60.7,
+    "worst": 16.8,
+    "long": 0
+   }
+  },
+  "coverErrs": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "ReferenceError: Cannot access 'underAt' before initialization",
+   "ReferenceError: Cannot access 'underAt' before initialization",
+   "ReferenceError: Cannot access 'underAt' before initialization",
+   "ReferenceError: Cannot access 'underAt' before initialization"
+  ],
+  "search": {
+   "overflow": {
+    "scrollW": 1512,
+    "vw": 1512,
+    "scrollH": 982,
+    "vh": 982
+   },
+   "errs": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  },
+  "queue": {
+   "overflow": {
+    "scrollW": 1512,
+    "vw": 1512,
+    "scrollH": 982,
+    "vh": 982
+   },
+   "errs": []
+  },
+  "profile": {
+   "overflow": {
+    "scrollW": 1512,
+    "vw": 1512,
+    "scrollH": 1023,
+    "vh": 982
+   },
+   "errs": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ },
+ "1920": {
+  "jobsFps": {
+   "fps": 60.2,
+   "worst": 16.8,
+   "long": 0
+  },
+  "jobsOverflow": {
+   "scrollW": 1920,
+   "vw": 1920,
+   "scrollH": 1080,
+   "vh": 1080
+  },
+  "dock": {
+   "text": "RADAR PIPELINE RADAR PIPELINE",
+   "rect": [
+    1362,
+    843,
+    148,
+    28
+   ]
+  },
+  "picked": "6/8 picked today",
+  "spider": {
+   "svg": [
+    608,
+    179,
+    674,
+    562
+   ],
+   "parent": [
+    179,
+    562
+   ],
+   "sliders": [
+    [
+     "Startup vs big company",
+     368
+    ],
+    [
+     "Research vs product",
+     403
+    ],
+    [
+     "Infra",
+     489
+    ],
+    [
+     "ML and AI",
+     592
+    ],
+    [
+     "Security",
+     543
+    ],
+    [
+     "Frontend",
+     474
+    ],
+    [
+     "Data",
+     403
+    ]
+   ]
+  },
+  "errs": [],
+  "coverOpen": {
+   "fps": {
+    "fps": 60.2,
+    "worst": 16.8,
+    "long": 0
+   },
+   "words": 21,
+   "status": "»21w/s\n▼50ms\n¶21+43\nsteer0\n◷—",
+   "statusSize": "11px",
+   "statusColor": "color(srgb 0 0.137255 0.541176 / 0.64)",
+   "statusOpacity": "1",
+   "knob": [
+    14,
+    14
+   ],
+   "hit": [
+    28,
+    28
+   ],
+   "page": [
+    337,
+    878,
+    300
+   ],
+   "sec": [
+    336,
+    880,
+    498
+   ],
+   "buttons": [
+    "OWN MODEL",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Set your prompt",
+    "Tone spider",
+    "Check claims",
+    "Copy formatted",
+    "FOCUS",
+    "COPY",
+    "DOWNLOAD .TXT",
+    "DOWNLOAD .TEX"
+   ],
+   "wordsAt6s": 42
+  },
+  "coverErrs": [],
+  "search": {
+   "overflow": {
+    "scrollW": 1920,
+    "vw": 1920,
+    "scrollH": 1080,
+    "vh": 1080
+   },
+   "errs": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  },
+  "queue": {
+   "overflow": {
+    "scrollW": 1920,
+    "vw": 1920,
+    "scrollH": 1080,
+    "vh": 1080
+   },
+   "errs": []
+  },
+  "profile": {
+   "overflow": {
+    "scrollW": 1920,
+    "vw": 1920,
+    "scrollH": 1080,
+    "vh": 1080
+   },
+   "errs": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ },
+ "2560": {
+  "jobsFps": {
+   "fps": 60.1,
+   "worst": 16.8,
+   "long": 0
+  },
+  "jobsOverflow": {
+   "scrollW": 2560,
+   "vw": 2560,
+   "scrollH": 1440,
+   "vh": 1440
+  },
+  "dock": {
+   "text": "RADAR PIPELINE RADAR PIPELINE",
+   "rect": [
+    1956,
+    1203,
+    148,
+    28
+   ]
+  },
+  "picked": "6/8 picked today",
+  "spider": {
+   "svg": [
+    727,
+    179,
+    1106,
+    922
+   ],
+   "parent": [
+    179,
+    922
+   ],
+   "sliders": [
+    [
+     "Startup vs big company",
+     489
+    ],
+    [
+     "Research vs product",
+     546
+    ],
+    [
+     "Infra",
+     687
+    ],
+    [
+     "ML and AI",
+     857
+    ],
+    [
+     "Security",
+     776
+    ],
+    [
+     "Frontend",
+     663
+    ],
+    [
+     "Data",
+     546
+    ]
+   ]
+  },
+  "errs": [],
+  "coverOpen": {
+   "fps": {
+    "fps": 60.5,
+    "worst": 16.8,
+    "long": 0
+   },
+   "words": 22,
+   "status": "»21w/s\n▼50ms\n¶22+46\nsteer0\n◷—",
+   "statusSize": "11px",
+   "statusColor": "color(srgb 0 0.137255 0.541176 / 0.64)",
+   "statusOpacity": "1",
+   "knob": [
+    14,
+    14
+   ],
+   "hit": [
+    28,
+    28
+   ],
+   "page": [
+    634,
+    878,
+    300
+   ],
+   "sec": [
+    633,
+    880,
+    505
+   ],
+   "buttons": [
+    "OWN MODEL",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Set your prompt",
+    "Tone spider",
+    "Check claims",
+    "Copy formatted",
+    "FOCUS",
+    "COPY",
+    "DOWNLOAD .TXT",
+    "DOWNLOAD .TEX"
+   ],
+   "wordsAt6s": 43
+  },
+  "coverErrs": [],
+  "search": {
+   "overflow": {
+    "scrollW": 2560,
+    "vw": 2560,
+    "scrollH": 1440,
+    "vh": 1440
+   },
+   "errs": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  },
+  "queue": {
+   "overflow": {
+    "scrollW": 2560,
+    "vw": 2560,
+    "scrollH": 1440,
+    "vh": 1440
+   },
+   "errs": []
+  },
+  "profile": {
+   "overflow": {
+    "scrollW": 2560,
+    "vw": 2560,
+    "scrollH": 1440,
+    "vh": 1440
+   },
+   "errs": [
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ }
+}
