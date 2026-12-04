@@ -208,11 +208,16 @@ func RemoteFrom(v string) string {
 // structured hint (Workable experience) only when the title has no level
 // word: in the live archive the hint said "Entry level" for "Principal EC &
 // I Engineer" and "Associate" for "Lead Data Platform Engineer" (JR-35).
-func Seniority(hint, title string) string {
-	if s := titleSeniority(title); s != "" {
+// "Associate" is junior only in a tech field, so callers that know the
+// field use SeniorityIn.
+func Seniority(hint, title string) string { return SeniorityIn(hint, title, "") }
+
+// SeniorityIn is Seniority with the job's field, which decides "Associate".
+func SeniorityIn(hint, title, field string) string {
+	if s := jobclass.TitleSeniorityIn(title, field); s != "" {
 		return s
 	}
-	if s := seniorityHint(hint); s != "" {
+	if s := seniorityHint(hint, field); s != "" {
 		return s
 	}
 	return "unknown"
@@ -220,7 +225,7 @@ func Seniority(hint, title string) string {
 
 func titleSeniority(title string) string { return jobclass.TitleSeniority(title) }
 
-func seniorityHint(h string) string {
+func seniorityHint(h, field string) string {
 	switch n := Normalise(h); {
 	case n == "":
 		return ""
@@ -228,8 +233,13 @@ func seniorityHint(h string) string {
 		return "intern"
 	case strings.Contains(n, "entry") || strings.Contains(n, "graduate"):
 		return "grad"
-	case strings.Contains(n, "junior") || strings.Contains(n, "associate"):
+	case strings.Contains(n, "junior"):
 		return "junior"
+	case strings.Contains(n, "associate"):
+		if jobclass.IsTech(field) {
+			return "junior"
+		}
+		return ""
 	case strings.Contains(n, "mid"):
 		return "mid"
 	case strings.Contains(n, "senior") || strings.Contains(n, "executive") || strings.Contains(n, "director"):

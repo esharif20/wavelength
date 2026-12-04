@@ -385,6 +385,113 @@ func slug(name string) string {
 type count struct {
 	skill            string
 	jobs, week, prev int
+	score            float64 // lift-weighted share: see skillScore
+}
+
+// baseRates are each skill's share of every job in the window, tech or not:
+// the rate a family's own share is compared with.
+func baseRates(all []search.Job) map[string]float64 {
+	n := map[string]int{}
+	for _, j := range all {
+		seen := map[string]bool{}
+		for _, s := range j.Skills {
+			if !seen[s] {
+				seen[s] = true
+				n[s]++
+			}
+		}
+	}
+	out := make(map[string]float64, len(n))
+	for s, c := range n {
+		out[s] = float64(c) / float64(max(len(all), 1))
+	}
+	return out
+}
+
+// skillScore ranks a family's skills by how much more the family asks for
+// one than the market does: share * log(1 + share/base). Raw frequency put
+// Python, AWS and "Distributed Systems" on every family; lift keeps the
+// share term so a skill one ad names does not win on rarity.
+func skillScore(share, base float64) float64 {
+	if base <= 0 {
+		base = 1e-4
+	}
+	return share * math.Log(1+share/base)
+}
+
+// mergeCatchAll folds a family named by a bare role noun ("Engineer", "Other
+// roles"), the naming fallback for a cluster whose titles share nothing else,
+// into the nearest specific family: each of its jobs joins the family whose
+// mean embedding is closest. Jobs without a vector are dropped with it. When
+// no specific family exists the catch-all stays.
+func mergeCatchAll(byName map[string][]search.Job, order []string) []string {
+	generic := func(n string) bool {
+		f := strings.Fields(strings.ToLower(n))
+		return n == "Other roles" || (len(f) == 1 && roleNouns[f[0]])
+	}
+	cent := map[string][]float64{}
+	for n, g := range byName {
+		if !generic(n) {
+			cent[n] = meanVec(g)
+		}
+	}
+	if len(cent) == 0 {
+		return order
+	}
+	var out []string
+	for _, n := range order {
+		if !generic(n) {
+			out = append(out, n)
+			continue
+		}
+		for _, j := range byName[n] {
+			best, bs := "", -2.0
+			for m, c := range cent {
+				if s := cosine(j.Vector, c); s > bs || (s == bs && m < best) {
+					best, bs = m, s
+				}
+			}
+			if best != "" && bs > -2 && len(j.Vector) > 0 {
+				byName[best] = append(byName[best], j)
+			}
+		}
+		delete(byName, n)
+	}
+	return out
+}
+
+func meanVec(g []search.Job) []float64 {
+	var m []float64
+	for _, j := range g {
+		if len(j.Vector) == 0 {
+			continue
+		}
+		if m == nil {
+			m = make([]float64, len(j.Vector))
+		}
+		if len(j.Vector) == len(m) {
+			for i, x := range j.Vector {
+				m[i] += x
+			}
+		}
+	}
+	return m
+}
+
+func cosine(a, b []float64) float64 {
+	if len(a) == 0 || len(a) != len(b) {
+		return -2
+	}
+	var d, na, nb float64
+	for i := range a {
+		d += a[i] * b[i]
+		na += a[i] * a[i]
+		nb += b[i] * b[i]
+	}
+	if na == 0 || nb == 0 {
+		return -2
+	}
+	return d / math.Sqrt(na*nb)
 }
 
 func posted(j search.Job) time.Time {
@@ -394,7 +501,7 @@ func posted(j search.Job) time.Time {
 	return j.ArrivedAt
 }
 
-func skillCounts(group []search.Job, now time.Time) (cs []count, week, prev int) {
+func skillCounts(group []search.Job, base map[string]float64, now time.Time) (cs []count, week, prev int) {
 	by := map[string]*count{}
 	for _, j := range group {
 		recent := now.Sub(posted(j)) < WeekDays*24*time.Hour
@@ -423,9 +530,13 @@ func skillCounts(group []search.Job, now time.Time) (cs []count, week, prev int)
 		}
 	}
 	for _, c := range by {
+		c.score = skillScore(float64(c.jobs)/float64(max(len(group), 1)), base[c.skill])
 		cs = append(cs, *c)
 	}
 	sort.Slice(cs, func(a, b int) bool {
+		if cs[a].score != cs[b].score {
+			return cs[a].score > cs[b].score
+		}
 		if cs[a].jobs != cs[b].jobs {
 			return cs[a].jobs > cs[b].jobs
 		}
