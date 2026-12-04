@@ -129,13 +129,15 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
  * the writer to drop anything after them first. Aborting `signal` closes the fetch.
  */
 /** `fresh`: a Regenerate (cover v3). Without it a draft from nothing gets the stored letter back, with no model call. */
-export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh = false): AsyncGenerator<CoverEvent> {
+/** `fast` (cover v5): a first draft on Cerebras once today's letters are used; never a letter. */
+export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh = false, fast = false): AsyncGenerator<CoverEvent> {
   const kept = sentences(shownText).slice(0, fromSentence).join("");
   if (fromSentence > 0 || shownText) yield { type: "cancel", from: fromSentence };
   // POST: the kept text is the owner's letter, and URLs end up in request logs (e2e-live #9).
   const round = (v: number) => Math.round(v * 100) / 100;
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}), ...(fresh ? { fresh: true } : {}),
+      ...(fast && !kept ? { fast: true } : {}),
       // The bar #7: a first draft hears which CV lines the owner chose in earlier letters.
       ...(!kept && preferred().length ? { prefer: preferred() } : {}),
       ...(!kept && planFor(eventId) ? { plan: planFor(eventId) } : {}),
@@ -181,6 +183,7 @@ export function letterOf(v: unknown): CoverLetterFrame | null {
   return { header: strs(l.header), salutation: l.salutation, sign_off: strs(l.sign_off), words: Number(l.words ?? 0), lint: strs(l.lint),
     ...(Array.isArray(l.facts) ? { facts: factsOf(l.facts) } : {}),
     ...(l.style === "example" || l.style === "prompt" || l.style === "default" ? { style: l.style } : {}),
+    ...(l.fast_draft === true ? { fast_draft: true } : {}),
     ...(Array.isArray(l.lengths) ? { lengths: l.lengths.map((x) => ({ para: Number(x.para), name: String(x.name), words: Number(x.words), min: Number(x.min), max: Number(x.max), ok: !!x.ok })) } : {}) };
 }
 

@@ -237,6 +237,8 @@ class CoverIn(BaseModel):
     plan: list[dict] = []
     # F emphasis: the owner's themes ({span, gist, source, weight, low, high}), at most 6; gist/meter modes.
     themes: list[dict] = []
+    # Cover v5: a first draft on Cerebras when today's letters are spent (mode note, no prefix). Never a letter.
+    fast: bool = False
 
 
 @app.post("/cover/stream")
@@ -257,7 +259,7 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
                           fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence,
-                          prefer=body.prefer, plan=body.plan, themes=body.themes)
+                          prefer=body.prefer, plan=body.plan, themes=body.themes, fast=body.fast)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
@@ -265,6 +267,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
         # The first event runs the cap check and the model's first token, so a spent cap or a
         # dead model is an HTTP error the api can map, not a half-open stream.
         first = next(events)
+    except fastmod.Fallback:
+        return error(429, "fast_unavailable", "the fast model's share for today is spent")
     except deps.MonthlyBudgetExceeded:
         return error(429, "budget_exhausted", "this month's model budget is spent")
     except deps.LettersSpent as e:

@@ -50,7 +50,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
     // POST with the dials and from in the body, as the api takes it (e2e-live #9).
     http.post(`${base}/cover/:id/stream`, async ({ request, params }) => {
-      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number };
+      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number; fresh?: boolean; fast?: boolean };
       log?.("POST", `/cover/${params.id}/stream`, b);
       const dials = { warmth: b.warmth ?? 0.5, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
       const kept = b.from ?? "";
@@ -59,7 +59,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" || b.mode === "lean" ? b.mode : null;
       const events = (mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after, para: b.para, axis: b.axis, pull: b.pull }, request.signal)
-        : store().cover(String(params.id), dials, kept, from, request.signal))[Symbol.asyncIterator]();
+        : store().cover(String(params.id), dials, kept, from, request.signal, b.fresh, b.fast))[Symbol.asyncIterator]();
       // The first event is pulled before answering, so a refusal (the letters 429) is a status, as the api sends it.
       let first: IteratorResult<Awaited<ReturnType<typeof events.next>>["value"]>;
       try { first = await events.next(); } catch (e) {

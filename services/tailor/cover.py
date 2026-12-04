@@ -209,7 +209,8 @@ class Note:
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
                  after: str = "", arrived: float | None = None, fresh: bool = False,
                  para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = "",
-                 prefer: list[str] | None = None, plan: list[dict] | None = None, themes: list[dict] | None = None):
+                 prefer: list[str] | None = None, plan: list[dict] | None = None, themes: list[dict] | None = None,
+                 fast: bool = False):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -268,6 +269,10 @@ class Note:
         self.facts: list[dict] | None = hit["facts"] if hit else None
         # Which model wrote this stream, why the fast one was not used, and how long it took (Cover v2 part 4).
         self.provider, self.fallback, self.timing = "gemini", None, None
+        # Cover v5: a first draft on the fast model when today's letters are spent. It takes no letter, its claims are
+        # checked on Gemini within COVER_DAILY_CHECKS, and its Cerebras spend is summed here for cover-spend.md.
+        self.fast_draft = bool(fast) and self.mode == "note" and not self.prefix.strip()
+        self.fast_cost: dict = {}
         self._req_vecs: list[list[float]] | None = None  # self.reqs embedded, on first use
         self.mark("setup")
 
@@ -504,6 +509,10 @@ def _done(note: Note, text: str) -> str:
            "letter": _letter(note, text), "provider": note.provider}
     if note.fallback:
         out["fallback"] = note.fallback
+    if note.fast_draft:
+        out["fast_draft"] = True
+        out["letter"]["fast_draft"] = True
+        out["fast_micro_usd"] = int(note.fast_cost.get("micro_usd", 0))
     if note.timing:
         out["timing"] = note.timing
     return _sse("done", out)
@@ -596,7 +605,8 @@ def _fast_stream(note: Note, gate, prompt: str, max_output: int):
     """The fast model's pieces for this note, redacted, at its mode's priority (raises fastmod.Fallback)."""
     c = letter.contact(note._cv_tex)
     sent = fastmod.redact(prompt, c)
-    pieces = gate.stream(sent, fastmod.redact(SYSTEM, c), max_output, uid=note.uid, priority=_priority(note))
+    pieces = gate.stream(sent, fastmod.redact(SYSTEM, c), max_output, uid=note.uid, priority=_priority(note),
+                         **({"cost": note.fast_cost} if note.fast_draft else {}))
     return _logged(note, pieces, len(sent.encode()) + len(SYSTEM.encode()))
 
 
@@ -635,6 +645,21 @@ def _write(note: Note, prompt: str, max_output: int):
             return (p for p in ()), got  # a generator: the stream closes it like any model's
     live = note.mode in ("sentence", "prefetch", "aim", "alts", "gist") or (note.mode == "note" and bool(note.prefix.strip()))
     gate = getattr(note.d, "fast", None)
+    if note.fast_draft:
+        # No Gemini fallback: the letters are spent, which is why the owner asked for a fast draft. A spent share or a
+        # dead fast model is the api's 429 "fast_spent" (the card then says "Back at 00:00").
+        if gate is None:
+            raise fastmod.Fallback("off")
+        try:
+            pieces = _fast_stream(note, gate, prompt, max_output)
+            first = next(pieces, "")
+        except LLMError as e:
+            log.warning("cover fast draft first piece: %s", e)
+            raise fastmod.Fallback("error") from None
+        note.provider = "cerebras"
+        note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
+        note.mark("first_token")
+        return pieces, first
     if live and gate is not None:
         try:
             pieces = _fast_stream(note, gate, prompt, max_output)
@@ -1168,8 +1193,11 @@ def stream(note: Note) -> Iterator[str]:
         if not note.fresh and str(note.saved.get("text") or "").strip():
             yield from _serve_saved(note)
             return
-        _take_letter(note)  # raises LettersSpent before any event: the api answers 429
-        took = True
+        if note.fast_draft:
+            took = False  # never a letter; research uses only what is cached (a search is Gemini)
+        else:
+            _take_letter(note)  # raises LettersSpent before any event: the api answers 429
+            took = True
     else:
         took = False
     # A draft checks each paragraph as it ends (the checks are part of the letter). A rewrite past the knob does not:
@@ -1291,4 +1319,6 @@ def stream(note: Note) -> Iterator[str]:
     _finish_timing(note)
     if note.slop["hits"]:
         log.info("cover slop %s__%s: %s", note.uid, note.event_id, note.slop)
+    if note.fast_draft:
+        log.info("cover fast draft micro_usd=%d", int(note.fast_cost.get("micro_usd", 0)))
     yield _done(note, (note.prefix + "".join(written)).strip())

@@ -9,6 +9,7 @@ import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHand
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
+import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
@@ -40,7 +41,7 @@ export function sentenceSpans(text: string): Span[] {
 }
 
 /** `fresh`: a Regenerate. The first draft of a letter with nothing saved asks without it (the api then serves a stored one). */
-type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean) => AsyncIterable<CoverEvent>;
+type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean, fast?: boolean) => AsyncIterable<CoverEvent>;
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
@@ -346,6 +347,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [stopped, setStopped] = useState<"ended" | "failed" | "stalled" | null>(null);
   /** Cover v4 E3: today's fast-model share is spent (endings or a lean said so): said once, plainly. */
   const [fastSpent, setFastSpent] = useState(false);
+  // Cover v5: the next draft from nothing goes to the fast model (the limit card's "Write a fast draft"); fastOut is
+  // its share spent too.
+  const fastNext = useRef(false);
+  const [fastOut, setFastOut] = useState(false);
   /** Cover v3: today's letters, as the last done said, and the refusal when they ran out. */
   const [letters, setLetters] = useState<Cap | null>(null);
   const [limited, setLimited] = useState<{ limit: number | null } | null>(null);
@@ -630,7 +635,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         async *complete(prefix, steering, signal) {
           // A draft from nothing over a letter that was shown (a saved one, or a pass that wrote words) is a Regenerate:
           // a new letter. The writer's own retry of a pass that wrote nothing is not (review cover-v3-B #1).
-          const fresh = !prefix && (wrote.current || !!initial);
+          const fast = !prefix && fastNext.current;
+          fastNext.current = false;
+          const fresh = !prefix && (wrote.current || !!initial || fast);
           window.clearTimeout(settle.current);
           setError(null);
           setChecked(null);
@@ -652,7 +659,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             return t;
           };
           try {
-            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh)) {
+            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh, fast || undefined)) {
               if (signal.aborted) return;
               if (e.type === "token") {
                 measureLive();
@@ -699,6 +706,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
             if (isCap(err)) (err as { final?: boolean }).final = true;
             if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
+            if (err instanceof ApiRequestError && String(err.code) === "fast_spent") { setFastOut(true); setLimited((l) => l ?? { limit: null }); cues.limitReached(xOfEl(root.current)); }
             if (isCap(err)) cues.limitReached(xOfEl(root.current));
             throw err;
           } finally {
@@ -785,7 +793,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     <section ref={frame} className={`sp${focus ? " sp-focus" : ""}`} aria-label="Cover note">
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note{(frameOf?.style === "example" || frameOf?.style === "prompt") && (
-          <span className="pill match ml-2" title={frameOf.style === "example" ? "Your example letter sets the voice and structure; none of its facts are used." : "Your own instructions set the structure and style."}>In your style</span>)}</h2>
+          <span className="pill match ml-2" title={frameOf.style === "example" ? "Your example letter sets the voice and structure; none of its facts are used." : "Your own instructions set the structure and style."}>In your style</span>)}{frameOf?.fast_draft && <FastDraftPill />}</h2>
         <div className="relative flex gap-1">
           {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
           {menu && <MenuButton label={menu.label} open={menuOpen} onOpen={setMenuOpen}>{menu.body}</MenuButton>}
@@ -873,6 +881,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             )}
             <div className="flex flex-wrap justify-center gap-2">
               {!limited && !capLine(error ?? "", letters) && <button type="button" className="btn t-tab" onClick={() => { setError(null); writer.current?.retry(); }}>Try again</button>}
+              {limited && <FastDraftActions spent={fastOut} x={() => xOfEl(root.current)} onFast={() => { fastNext.current = true; setError(null); setLimited(null); writer.current?.retry(); }} />}
               {menu && <button type="button" className={`btn t-tab${limited ? "" : " ghost"}`} onClick={() => setMenuOpen(true)}>Use own model</button>}
               {limited && onWriteSelf && <button type="button" className="btn ghost t-tab" onClick={() => { setMenuOpen(true); onWriteSelf(); }}>Write it myself</button>}
             </div>

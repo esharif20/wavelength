@@ -416,3 +416,31 @@ func TestStreamCoverRestoreTakesAWholeLetter(t *testing.T) {
 	}
 }
 
+
+// Cover v5: a fast draft forwards fast, stores the letter with its "Fast draft" mark, and a spent share is fast_spent.
+func TestStreamCoverFastDraftForwardsStoresItsMarkAndMapsASpentShare(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: chunk\ndata: {\"text\":\"Hello.\",\"para\":0}\n\n" +
+		"event: done\ndata: {\"text\":\"Hello.\",\"dials\":{},\"checks\":[],\"model\":\"qwen-3.8-27b\",\"fast_draft\":true," +
+		"\"letter\":{\"header\":[],\"salutation\":\"Dear team,\",\"sign_off\":[],\"words\":1,\"lint\":[],\"fast_draft\":true}}\n\n"
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Fresh: true, Fast: true}, func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Cover.Calls[0]; !c.Fast || !c.Fresh {
+		t.Fatalf("request %+v", c)
+	}
+	tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1"))
+	if tl.Cover == nil || tl.Cover.Letter == nil || !tl.Cover.Letter.FastDraft {
+		t.Fatalf("stored %+v", tl.Cover)
+	}
+	for _, bad := range []core.CoverEdit{{Fast: true, Mode: "sentence"}, {Fast: true, Prefix: "Kept text."}} {
+		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	e.Cover.Err = tailor.ErrFastSpent
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Fresh: true, Fast: true}, func(string, []byte) error { return nil }); code(err) != "fast_spent" {
+		t.Fatalf("%v", err)
+	}
+}
