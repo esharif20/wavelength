@@ -50,7 +50,7 @@ func TestLexiconReadsTheQuery(t *testing.T) {
 		{q: "go engineer", terms: "go engineer"},
 	} {
 		p := lx.Read(c.q)
-		if p.Shown != c.shown || p.Company != c.company || p.City != c.city || p.Country != c.country || p.Remote != c.remote || join(p.Terms) != c.terms {
+		if p.Shown != c.shown || p.Company != c.company || p.City != c.city || p.Country != c.country || (p.Mode == "remote") != c.remote || join(p.Terms) != c.terms {
 			t.Errorf("%q read as %+v", c.q, p)
 		}
 	}
@@ -181,5 +181,35 @@ func TestLexiconRelatedNeedsTheHead(t *testing.T) {
 	}
 	if lx.Related(lx.Read("graduate"), nil) != nil {
 		t.Fatal("a level word alone gated the query")
+	}
+}
+
+// Places are read through the gazetteer and work modes from ingest's tag:
+// an archived "city" that is not a place is never one, a short country
+// code counts only last or after "in", and hybrid or onsite filter like
+// remote.
+func TestLexiconReadsPlacesThroughTheGazetteer(t *testing.T) {
+	lx := NewLexicon([]Job{
+		{EventID: "a", Title: "AI Engineer", Location: &Location{City: "London"}, Attrs: map[string]string{"country": "GB", "remote": "hybrid"}},
+		{EventID: "b", Title: "Engineer", Location: &Location{City: "Deliveroo"}, Attrs: map[string]string{"country": "AI", "remote": "onsite"}},
+		{EventID: "c", Title: "Engineer", Location: &Location{City: "Berlin"}, Attrs: map[string]string{"country": "DE", "remote": "remote"}},
+	})
+	for _, c := range []struct{ q, city, country, mode, terms string }{
+		{q: "ai engineer london", city: "london", terms: "ai engineer"},
+		{q: "engineer deliveroo", terms: "engineer deliveroo"},
+		// "ai" is Anguilla's code and the archive has a job there, but it
+		// is not last in the query.
+		{q: "ai engineer", terms: "ai engineer"},
+		{q: "data engineer uk", country: "GB", terms: "data engineer"},
+		{q: "engineer united kingdom", country: "GB", terms: "engineer"},
+		{q: "engineer in de", country: "DE", terms: "engineer"},
+		{q: "engineer germany", country: "DE", terms: "engineer"},
+		{q: "ai engineer hybrid", mode: "hybrid", terms: "ai engineer"},
+		{q: "engineer onsite", mode: "onsite", terms: "engineer"},
+	} {
+		p := lx.Read(c.q)
+		if p.City != c.city || p.Country != c.country || p.Mode != c.mode || join(p.Terms) != c.terms {
+			t.Errorf("%q read as city %q country %q mode %q terms %v", c.q, p.City, p.Country, p.Mode, p.Terms)
+		}
 	}
 }

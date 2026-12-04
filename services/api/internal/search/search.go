@@ -361,6 +361,8 @@ type Read struct {
 	City    string `json:"city,omitempty"`
 	Country string `json:"country,omitempty"`
 	Remote  bool   `json:"remote,omitempty"`
+	// Mode is the work mode the query named: remote, hybrid or onsite.
+	Mode string `json:"mode,omitempty"`
 	// RoleType is the level the query named: it is allowed for this
 	// search even when its chip is off, and the page lights the chip.
 	RoleType string `json:"role_type,omitempty"`
@@ -372,7 +374,7 @@ type Read struct {
 
 // readOf is the page's view of plan p.
 func readOf(p Plan) *Read {
-	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Remote,
+	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Mode == "remote", Mode: p.Mode,
 		RoleType: p.RoleType, Chips: p.Chips()}
 }
 
@@ -513,9 +515,12 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		d := set.SubDots(base)
 		res.Dots = &d
 	}
-	for _, j := range jobs {
+	byID := make(map[string]int, len(jobs))
+	for i, j := range jobs {
 		vecs[j.EventID] = j.Vector
+		byID[j.EventID] = i
 	}
+	spokeFields := core.SpokeFields(v.Sub.Spokes)
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
 		return Response{}, err
@@ -576,7 +581,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 				d := set.EventDots(e, base)
 				r.Dots = &d
-				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
+				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, RetagJob(jobs[byID[r.EventID]])["field"])
 			}
 			if e := vecs[r.EventID]; len(e) == len(base) {
 				r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
@@ -678,7 +683,6 @@ func looseNote(p Plan, n int) string {
 	}
 	return fmt.Sprintf("%s %s %s %s; showing all %s", count, strings.Join(p.Terms, " "), noun, where, all)
 }
-
 
 // SortPay is Query.Sort for highest stated pay first.
 const SortPay = "pay"
