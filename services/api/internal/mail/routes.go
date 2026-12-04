@@ -39,6 +39,9 @@ type Accounts interface {
 	// accounts) or its token header (the fallback).
 	EmailIngestCaller(ctx context.Context, authorization, token string) (uid, accountID string, err error)
 	RecordDryRun(ctx context.Context, uid, accountID, label string) (store.MailCounts, error)
+	// EmailAccountLive: the owner set the account to read its mail, so its
+	// dry-run posts are read like live ones.
+	EmailAccountLive(ctx context.Context, uid, accountID string) (bool, error)
 	ResetDryRun(ctx context.Context, uid, accountID string) error
 }
 
@@ -61,7 +64,7 @@ type Routes struct {
 const TokenHeader = "X-Wavelength-Token"
 
 // DryRunHeader set to "1" makes POST /mail/events count what the rules make
-// of a mail and keep nothing else.
+// of a mail and keep nothing else, unless the owner set the account live.
 const DryRunHeader = "X-Wavelength-Dry-Run"
 
 // maxMailBytes bounds one posted mail; the script cuts text to 8000 chars.
@@ -453,7 +456,20 @@ func (rt *Routes) events(w http.ResponseWriter, r *http.Request) {
 	if m.Date.IsZero() {
 		m.Date = rt.now()
 	}
-	if r.Header.Get(DryRunHeader) == "1" {
+	dry := r.Header.Get(DryRunHeader) == "1"
+	if dry && rt.Topic != nil {
+		// A copy set up in counting mode keeps sending the dry-run header;
+		// once its owner presses "Start reading" the api reads those posts
+		// instead. The script labels each mail it posted, and records are
+		// keyed by message id, so nothing is read twice.
+		live, err := rt.Accounts.EmailAccountLive(r.Context(), uid, acct)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		dry = !live
+	}
+	if dry {
 		v, ok := Rules(m)
 		label := ""
 		if ok {

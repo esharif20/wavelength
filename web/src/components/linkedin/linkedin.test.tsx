@@ -14,8 +14,10 @@ const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let log: { m: string; path: string }[];
 const sent = (m: string, path: string) => log.filter((c) => c.m === m && c.path === path);
 
-async function profile(search = "") {
+async function profile(search = "", gmail = true) {
   const store: JobsApi = createSampleStore();
+  // A connected Gmail script already forwards alerts, which hides this setup: these tests start without one.
+  if (!gmail) store.emailAccounts = async () => ({ max: 3, accounts: [] });
   log = [];
   server.use(...jobHandlers(API, () => store, (m, path) => log.push({ m, path })));
   history.replaceState(null, "", `/${search}#/profile`);
@@ -26,7 +28,7 @@ describe("LinkedIn alerts (JR-34)", () => {
   afterEach(() => history.replaceState(null, "", "/"));
 
   it("makes a token, shows the 6 setup steps, rotates it and turns it off", async () => {
-    await profile();
+    await profile("", false);
     await userEvent.setup().click(await screen.findByRole("button", { name: "Set up the Gmail script" }));
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Make token" }));
@@ -59,7 +61,7 @@ describe("LinkedIn alerts (JR-34)", () => {
   });
 
   it("has no axe violations with the token and steps shown (contrast needs a real browser)", async () => {
-    const { container } = await profile();
+    const { container } = await profile("", false);
     await userEvent.setup().click(await screen.findByRole("button", { name: "Set up the Gmail script" }));
     await userEvent.setup().click(await screen.findByRole("button", { name: "Make token" }));
     await screen.findByLabelText("Email-ingest token");

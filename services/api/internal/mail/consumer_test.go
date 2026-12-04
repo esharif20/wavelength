@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -284,5 +285,62 @@ func TestLiveMailGoesThroughTheTopicAndNothingKeepsTheText(t *testing.T) {
 	}
 	if len(r.recs.All()) != 0 {
 		t.Error("records outlived the profile")
+	}
+}
+
+// "Start reading": a copy still in counting mode sends the dry-run header,
+// and once the owner sets its account live the api reads those posts. A
+// repeated post or a push redelivery makes one record, and the resend list
+// still names what the model could not read.
+func TestALiveAccountReadsItsDryRunPostsOnce(t *testing.T) {
+	r := newRig(t)
+	acct := r.add(t, "uni")
+	dry := map[string]string{mail.TokenHeader: acct.Token, mail.DryRunHeader: "1"}
+	post := func(id string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(map[string]string{"message_id": id, "from": "Wonka <careers@wonka.com>", "subject": "Next steps", "text": wonkaText})
+		return r.do("POST", "/mail/events", b, dry)
+	}
+	if w := post("m1"); w.Code != 200 || len(r.topic.msgs) != 0 {
+		t.Fatalf("counting only: %d, published %d", w.Code, len(r.topic.msgs))
+	}
+	live := func(on bool) {
+		b, _ := json.Marshal(map[string]bool{"live": on})
+		if w := r.do("PATCH", "/email-ingest/accounts/"+acct.Account.ID, b, alice); w.Code != 200 || strings.Contains(w.Body.String(), `"live":true`) != on {
+			t.Fatalf("live %v: %d %s", on, w.Code, w.Body)
+		}
+	}
+	live(true)
+	for range 2 {
+		if w := post("m2"); w.Code != 202 {
+			t.Fatalf("live dry post: %d %s", w.Code, w.Body)
+		}
+	}
+	if len(r.topic.msgs) != 2 {
+		t.Fatalf("published %d", len(r.topic.msgs))
+	}
+	r.model.err = errors.New("boom")
+	for i, b := range r.topic.msgs {
+		env, _ := json.Marshal(map[string]any{"message": map[string]any{"data": base64.StdEncoding.EncodeToString(b), "messageId": fmt.Sprint("p", i)}})
+		if w := r.do("POST", "/push/mail", env, nil); w.Code != 204 {
+			t.Fatalf("push %d", w.Code)
+		}
+	}
+	if all := r.recs.All(); len(all) != 1 || all[0].MessageID != "m2" || all[0].AccountID != acct.Account.ID {
+		t.Fatalf("records %+v", all)
+	}
+	var out struct {
+		MessageIDs []string `json:"message_ids"`
+	}
+	if w := r.do("GET", "/mail/retry", nil, map[string]string{mail.TokenHeader: acct.Token}); json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.MessageIDs) != 1 {
+		t.Fatalf("retry %d %s", w.Code, w.Body)
+	}
+	for _, a := range r.list(t).Accounts {
+		if a.ID == acct.Account.ID && (a.DryRun == nil || a.DryRun.Received != 1) {
+			t.Errorf("live posts changed the dry count: %+v", a.DryRun)
+		}
+	}
+	live(false)
+	if w := post("m3"); w.Code != 200 || len(r.topic.msgs) != 2 {
+		t.Errorf("back to counting: %d, published %d", w.Code, len(r.topic.msgs))
 	}
 }
