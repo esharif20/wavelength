@@ -1,0 +1,151 @@
+"""Cover v3 C2+C3: the letter's steering axes come from the job, not a fixed list.
+
+Themes are the job's requirements and its cached research facts. Each is an embedding direction from a FIXED job
+centre (the mean of its themes, set once per job, as the api's BulletDials centres on the archive mean), never from
+the moving letter, so a bar cannot drift while the owner watches. An axis is offered only where a CV bullet evidences
+it (see EVIDENCE_SPEC); a theme with none is a "gap", shown and never steered, so a steer cannot invite an invented
+claim. Labels are at most three words taken from the theme's own text, chosen by the embedder. No hand lists and no
+LLM call: one embedder call builds a job's axes, one more measures a letter (.tsf/research/cover-axes-signal.md).
+"""
+import math
+import re
+
+from tailoring import _cos, doc_id
+
+# A bullet evidences a theme when it is this much closer to it than to the job's average theme (cosine). Calibrated on
+# bge-small-en-v1.5 with a fictional job (cover-axes-signal.md): true evidence scored +0.104 to +0.240, themes the CV
+# lacks +0.005 and +0.036; a raw cosine floor could not separate them (a lacking theme scored 0.599, true on-call
+# evidence 0.568), because a bullet that is close to everything is close to every theme.
+EVIDENCE_SPEC = 0.08
+MAX_AXES, MAX_GAPS, MAX_THEMES = 4, 2, 10
+LABEL_WORDS = 3
+LABEL_SLACK = 0.05
+# A change smaller than this (in units of the axis's job emphasis) is within what a no-op paraphrase moves: shown as no
+# change (cover-axes-signal.md: no-op sd 0.0068 at letter level, about 2 sd as a share of a typical emphasis).
+DEAD_BAND = 0.05
+VERSION = 1
+
+
+def _unit(v):
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v]
+
+
+def _sub(a, b):
+    return [x - y for x, y in zip(a, b)]
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _mean(vs):
+    return [sum(c) / len(vs) for c in zip(*vs)]
+
+
+def _windows(text: str) -> list[str]:
+    """Every run of one to three words in the theme's text, as written (the label is taken from it, never made up)."""
+    words = re.findall(r"[A-Za-z0-9][\w+#./-]*", text)
+    every = [" ".join(words[i:i + n]) for n in range(1, LABEL_WORDS + 1) for i in range(len(words) - n + 1)]
+    # A label does not start or end on a short lowercase joining word (the shape of "and", "with", "at"; a shape
+    # rule, not a list): "Kubernetes operations", never "operations at".
+    joint = lambda w: len(w) <= 3 and w.islower()  # noqa: E731
+    kept = [w for w in every if not joint(w.split()[0]) and not joint(w.split()[-1])]
+    return kept or every
+
+
+def build(note) -> dict:
+    """The job's themes, their directions from the fixed centre, their emphasis, evidence and labels. One embedder
+    call (themes and their label windows together); the bullet vectors are the stored ones where they line up."""
+    themes = [(t, "requirement") for t in note.reqs] + [(f["text"], "research") for f in (note.facts or [])]
+    themes = [(t.strip(), s) for t, s in themes if t and t.strip()][:MAX_THEMES]
+    if len(themes) < 2:
+        return {"version": VERSION, "themes": [], "centre": []}
+    wins = [_windows(t) for t, _ in themes]
+    flat = [w for ws in wins for w in ws]
+    vecs = note.d.embedder.embed([t for t, _ in themes] + flat)
+    tv, wv = vecs[:len(themes)], vecs[len(themes):]
+    centre = _mean(tv)
+    bullets = note.bullet_vectors()
+    # cos(theme, bullet), and each bullet's mean over the themes: specificity is how much this theme stands out.
+    cos = [[_cos(t, b) for _, _, b in bullets] for t in tv]
+    mean_b = [sum(cos[i][j] for i in range(len(tv))) / len(tv) for j in range(len(bullets))]
+    out, k = [], 0
+    for i, ((text, source), ws) in enumerate(zip(themes, wins)):
+        wvi = wv[k:k + len(ws)]
+        k += len(ws)
+        # The shortest window within LABEL_SLACK of the best one's closeness to its theme: a word that adds no meaning
+        # is dropped (bge-small on a fictional job: "Distributed systems", "Kubernetes operations", "carbon-aware").
+        if ws:
+            own = [_cos(w, tv[i]) for w in wvi]
+            best = max(own)
+            label = min((k for k in range(len(ws)) if own[k] >= best - LABEL_SLACK),
+                        key=lambda k: (len(ws[k].split()), -own[k]))
+            label = ws[label]
+        else:
+            label = text[:30]
+        d = _sub(tv[i], centre)
+        spec = sorted(((cos[i][j] - mean_b[j], j) for j in range(len(bullets))), reverse=True)
+        ev = [{"bullet_id": bullets[j][0], "text": bullets[j][1]} for s, j in spec[:2] if s >= EVIDENCE_SPEC]
+        out.append({"id": i, "label": label[:1].upper() + label[1:], "source": source, "text": text[:300],
+                    "dir": _unit(d), "emphasis": math.sqrt(_dot(d, d)), "evidence": ev})
+    return {"version": VERSION, "themes": out, "centre": centre, "chosen": None}
+
+
+def cached(note) -> dict:
+    """The job's axes, built once and kept on its tailoring (deleted with the profile)."""
+    t = note.d.store.get_tailoring(doc_id(note.uid, note.event_id)) or {}
+    got = t.get("cover_axes")
+    if isinstance(got, dict) and got.get("version") == VERSION and got.get("themes"):
+        return got
+    got = build(note)
+    if got["themes"]:
+        note.d.store.merge_tailoring(note.uid, doc_id(note.uid, note.event_id), {"cover_axes": got})
+    return got
+
+
+def _paras(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+
+
+def _sents(para: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", para.strip()) if s]
+
+
+def measure(note, ax: dict, text: str) -> dict:
+    """Where the letter sits on each axis (one embedder call over its sentences), ranked by headroom: the job's
+    emphasis on the theme minus the letter's projection. The set of axes is chosen once per job (the first measure)
+    and only re-ranked after; themes with no evidence are gaps. Each axis names the paragraph a steer would rewrite
+    (the body paragraph already furthest along it) and its sentences, for the rule beside them."""
+    paras = _paras(text)
+    sents = [(pi, s) for pi, p in enumerate(paras) for s in _sents(p)]
+    if not sents or not ax.get("themes"):
+        return {"axes": [], "gaps": []}
+    sv = note.d.embedder.embed([s for _, s in sents])
+    centre = ax["centre"]
+    letter_v = _unit(_mean(sv))
+    rows = []
+    for th in ax["themes"]:
+        p = _dot(_sub(letter_v, centre), th["dir"])
+        em = th["emphasis"] or 1.0
+        per = [_dot(_sub(v, centre), th["dir"]) for v in sv]
+        by_para: dict[int, list[float]] = {}
+        for (pi, _), x in zip(sents, per):
+            by_para.setdefault(pi, []).append(x)
+        body = [pi for pi in by_para if pi > 0] or list(by_para)
+        target = max(body, key=lambda pi: sum(by_para[pi]) / len(by_para[pi]))
+        rows.append({"id": th["id"], "label": th["label"], "source": th["source"],
+                     "evidence": th["evidence"], "value": round(p / em, 3), "headroom": round((em - p) / em, 3),
+                     "para": target, "sentences": [i for i, (pi, _) in enumerate(sents) if pi == target],
+                     "para_value": round(sum(by_para[target]) / len(by_para[target]) / em, 3)})
+    steer = [r for r in rows if r["evidence"]]
+    chosen = ax.get("chosen")
+    if not chosen:
+        chosen = [r["id"] for r in sorted(steer, key=lambda r: -r["headroom"])[:MAX_AXES]]
+        ax["chosen"] = chosen
+        note.d.store.merge_tailoring(note.uid, doc_id(note.uid, note.event_id), {"cover_axes": {"chosen": chosen}})
+    axes = sorted((r for r in steer if r["id"] in chosen), key=lambda r: -r["headroom"])
+    gaps = sorted((r for r in rows if not r["evidence"]), key=lambda r: -next(
+        t["emphasis"] for t in ax["themes"] if t["id"] == r["id"]))[:MAX_GAPS]
+    return {"axes": axes, "gaps": [{"id": g["id"], "label": g["label"], "source": g["source"]} for g in gaps],
+            "dead_band": DEAD_BAND}
