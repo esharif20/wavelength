@@ -103,7 +103,8 @@ deploy_service() {
       ch=()
       g secrets describe COMPANIES_HOUSE_API_KEY >/dev/null 2>&1 &&
         ch=(--set-secrets COMPANIES_HOUSE_API_KEY=COMPANIES_HOUSE_API_KEY:latest)
-      deploy ingest --port 8003 --cpu 1 --memory 512Mi --max-instances 2 --concurrency 10 --timeout 900 \
+      # 1Gi (was 512Mi): the Workable feed spools 148 MB gzip, then parses with a 333 MB peak (2026-12-04).
+      deploy ingest --port 8003 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 10 --timeout 900 \
         $(gcs_mount snapshot assets/snapshot /snapshot) ${ch[@]+"${ch[@]}"}
       ;;
     latex)
