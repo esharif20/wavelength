@@ -31,6 +31,10 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
   const [letter, setLetter] = useState("");
   const [checks, setChecks] = useState<SentenceCheck[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // final-5: seven controls showed at once. Two steps instead: send (the two copies, with prompt and tone one toggle
+  // away), then bring the letter back (its box and actions open on "Paste its letter").
+  const [tune, setTune] = useState(false);
+  const [back, setBack] = useState(false);
   const ids = { prompt: useId(), example: useId(), file: useId(), doc: useId(), letter: useId() };
 
   useEffect(() => { api.coverKit().then(setKit, () => {}); }, [api]);
@@ -74,15 +78,20 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
   return (
     <section aria-label="Own model" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Help label="the copy">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only. Paste the letter your model writes below to check its claims.</Help>
+        <Help label="the copy">One copy holds your prompt, example letter, CV and this job. It goes from this page to your clipboard only. Paste the letter your model writes back here to check its claims.</Help>
         {MODELS.map((m) => (
           <button key={m.name} type="button" className="btn t-tab" onClick={() => void handOff(m.url, m.name)}>Copy for {m.name}</button>
         ))}
-        <button type="button" className="btn t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
-          {kit.prompt ? "Edit prompt" : "Set your prompt"}
-        </button>
-        <button type="button" className="btn t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Tone spider"}</button>
+        <button type="button" className="btn ghost t-tab" aria-expanded={tune} onClick={() => setTune((v) => !v)}>Prompt and tone</button>
       </div>
+      {tune && (
+        <div className="flex flex-wrap items-center gap-2 border-l pl-3" style={{ borderColor: "var(--line-soft)" }}>
+          <button type="button" className="btn t-tab" aria-expanded={!!draft} onClick={() => setDraft(draft ? null : { ...kit })}>
+            {kit.prompt ? "Edit prompt" : "Set your prompt"}
+          </button>
+          <button type="button" className="btn t-tab" aria-pressed={spider} onClick={() => setSpider((v) => !v)}>{spider ? "Hide spider" : "Tone spider"}</button>
+        </div>
+      )}
       {spider && (
         <div className="flex flex-col gap-2">
           <FitRadar concepts={coverSpokes(job)} weights={weights} room={110}
@@ -116,14 +125,18 @@ export function CoverHandoff({ api, eventId, job, onRelease }: {
           <div><button type="submit" className="btn t-tab">Save</button></div>
         </form>
       )}
+      {!back ? (
+        <div><button type="button" className="btn t-tab" aria-expanded={false} onClick={() => setBack(true)}>Paste its letter</button></div>
+      ) : (<>
       <label htmlFor={ids.letter} className="t-label">Paste letter</label>
-      <textarea id={ids.letter} className="field t-body" rows={6} value={letter} onChange={(e) => { setLetter(e.target.value); setChecks(null); }} />
+      <textarea id={ids.letter} className="field t-body" rows={6} value={letter} autoFocus onChange={(e) => { setLetter(e.target.value); setChecks(null); }} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn t-tab" disabled={busy || !letter.trim()} onClick={() => void check()}>{busy ? "Checking" : "Check claims"}</button>
         {kit.doc_template && <a className="btn t-tab" href={docCopyUrl(kit.doc_template)} target="_blank" rel="noopener noreferrer">Open template</a>}
         <button type="button" className="btn t-tab" disabled={!letter.trim()}
           onClick={() => copy(letter.trim(), letterHtml(letter)).then(() => setSaid("Copied with paragraphs. Paste it into the Doc."), fail)}>Copy formatted</button>
       </div>
+      </>)}
       {checks && (
         <div role="status" className="flex flex-col gap-1">
           <p className="t-body m-0">{flagged.length === 0 ? `All ${checks.length} sentences are backed by your CV or the ad.` : `${flagged.length} of ${checks.length} sentences are not backed by your CV or the ad:`}</p>

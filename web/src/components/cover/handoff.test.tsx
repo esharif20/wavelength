@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JobsApi, CoverKit } from "../../lib/jobsapi";
 import type { JobEvent } from "../../lib/jobtypes";
@@ -64,9 +64,18 @@ describe("CoverHandoff (JR-52)", () => {
     open.mockRestore();
   });
 
+  // final-5: seven controls showed at once; now the two copies, one toggle for prompt and tone, and one to paste back.
+  it("opens with four controls: the two copies, prompt and tone, and paste its letter", () => {
+    render(<CoverHandoff api={fakeApi()} eventId="ev1" job={job} />);
+    const section = screen.getByRole("region", { name: "Own model" });
+    expect(within(section).getAllByRole("button").map((b) => b.textContent).filter((t) => t !== "?")).toEqual(["Copy for Claude", "Copy for ChatGPT", "Prompt and tone", "Paste its letter"]);
+    expect(within(section).queryByRole("textbox")).toBeNull();
+  });
+
   it("checks a pasted letter and lists the unsupported sentence", async () => {
     const u = userEvent.setup();
     render(<CoverHandoff api={fakeApi()} eventId="ev1" job={job} />);
+    await u.click(screen.getByRole("button", { name: "Paste its letter" }));
     await u.type(screen.getByLabelText("Paste letter"), "I built a Go service. I led a team at Google.");
     await u.click(screen.getByRole("button", { name: "Check claims" }));
     expect(await screen.findByText("1 of 2 sentences are not backed by your CV or the ad:")).toBeInTheDocument();
@@ -78,6 +87,7 @@ describe("CoverHandoff (JR-52)", () => {
     const u = userEvent.setup();
     const setCoverKit = vi.fn(async (k: CoverKit) => k);
     render(<CoverHandoff api={fakeApi({ setCoverKit })} eventId="ev1" job={job} />);
+    await u.click(screen.getByRole("button", { name: "Prompt and tone" }));
     await u.click(await screen.findByRole("button", { name: "Edit prompt" }));
     await u.type(screen.getByLabelText("Example letter"), "Dear team,");
     await u.click(screen.getByRole("button", { name: "Save" }));
@@ -109,6 +119,7 @@ describe("cover spider (JR-52)", () => {
     const check = vi.spyOn(api, "checkCover"), save = vi.spyOn(api, "setCoverKit"), cv = vi.spyOn(api, "cvSource");
     const released: unknown[] = [];
     render(<CoverHandoff api={api} eventId="ev1" job={job} onRelease={(w) => released.push(w)} />);
+    await u.click(screen.getByRole("button", { name: "Prompt and tone" }));
     await screen.findByRole("button", { name: "Edit prompt" });
     await u.click(screen.getByRole("button", { name: "Tone spider" }));
     screen.getByRole("slider", { name: "Kubernetes" }).focus();

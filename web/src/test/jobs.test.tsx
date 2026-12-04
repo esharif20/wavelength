@@ -360,6 +360,7 @@ describe("Job workbench", () => {
     expect(within(stage()).queryByRole("tablist", { name: "Stage view" })).toBeNull();
     // Esc typed in the letter box (in the Own model menu) stays in the letter.
     await u.click(await within(stage()).findByRole("button", { name: "Own model" }, { timeout: 4000 }));
+    await u.click(await within(stage()).findByRole("button", { name: "Paste its letter" }));
     const box = await within(stage()).findByRole("textbox", { name: "Paste letter" });
     box.focus();
     await u.keyboard("{Escape}");
@@ -1046,6 +1047,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
     expect(coverStreams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Own model" }));
+    await u.click(within(stage).getByRole("button", { name: "Prompt and tone" }));
     await u.click(within(stage).getByRole("button", { name: "Tone spider" }));
     const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? "") && el.getAttribute("type") !== "range")!;
     req.focus();
@@ -1246,6 +1248,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Own model" }));
+    await u.click(await within(stage).findByRole("button", { name: "Prompt and tone" }));
     await u.click(await within(stage).findByRole("button", { name: "Set your prompt" }));
     expect(within(stage).getByText(/^Private\. The claim check still holds/)).toBeInTheDocument();
     await u.upload(within(stage).getByLabelText("Upload example"), new File(["Dear team,\r\n\r\nI like ledgers."], "mine.txt", { type: "text/plain" }));
