@@ -22,6 +22,7 @@ func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
 			FirstPublished string                  `json:"first_published"`
 			Deadline       *string                 `json:"application_deadline"`
 			Departments    []struct{ Name string } `json:"departments"`
+			PayRanges      []payInputRange         `json:"pay_input_ranges"`
 		} `json:"jobs"`
 	}
 	if err := decode(r, &body); err != nil {
@@ -48,6 +49,7 @@ func parseGreenhouse(r io.Reader, s Source) ([]jobs.Posting, error) {
 		for _, d := range j.Departments {
 			p.Category += d.Name + " "
 		}
+		p.Salary = greenhousePay(j.PayRanges)
 		if j.Deadline != nil {
 			if t := parseTime([]string{time.RFC3339, "2006-01-02"}, *j.Deadline); !t.IsZero() {
 				p.ClosesAt = &t
@@ -81,6 +83,7 @@ func parseLever(r io.Reader, s Source) ([]jobs.Posting, error) {
 			Min      float64 `json:"min"`
 			Max      float64 `json:"max"`
 			Currency string  `json:"currency"`
+			Interval string  `json:"interval"`
 		} `json:"salaryRange"`
 		CreatedAt int64  `json:"createdAt"`
 		HostedURL string `json:"hostedUrl"`
@@ -126,8 +129,13 @@ func parseLever(r io.Reader, s Source) ([]jobs.Posting, error) {
 			PublishedAt: time.UnixMilli(j.CreatedAt).UTC(),
 			URL:         j.HostedURL, ApplyURL: j.ApplyURL,
 		}
-		if j.SalaryRange != nil {
-			p.Salary = &jobs.Salary{Min: f64(j.SalaryRange.Min), Max: f64(j.SalaryRange.Max), Currency: jobs.Str(j.SalaryRange.Currency)}
+		if r := j.SalaryRange; r != nil {
+			// Lever sends per-hour-wage and per-month-salary too; without the
+			// interval an hourly rate would be stored as a yearly salary.
+			// An interval it names but we cannot map (one-time) is not salary.
+			if per := jobs.PeriodOf(r.Interval); per != "" || r.Interval == "" {
+				p.Salary = jobs.NewPay(r.Min, r.Max, r.Currency, per, jobs.PayStructured, "lever.salaryRange")
+			}
 		}
 		out = append(out, p)
 	}
@@ -156,12 +164,11 @@ func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
 			ApplyURL        string `json:"applyUrl"`
 			DescriptionHTML string `json:"descriptionHtml"`
 			Compensation    *struct {
-				SummaryComponents []struct {
-					CompensationType string   `json:"compensationType"`
-					MinValue         *float64 `json:"minValue"`
-					MaxValue         *float64 `json:"maxValue"`
-					CurrencyCode     string   `json:"currencyCode"`
-				} `json:"summaryComponents"`
+				SummaryComponents []ashbyComponent `json:"summaryComponents"`
+				Tiers             []struct {
+					Title      string           `json:"title"`
+					Components []ashbyComponent `json:"components"`
+				} `json:"compensationTiers"`
 			} `json:"compensation"`
 		} `json:"jobs"`
 	}
@@ -196,13 +203,12 @@ func parseAshby(r io.Reader, s Source) ([]jobs.Posting, error) {
 			PublishedAt: parseTime([]string{time.RFC3339Nano}, j.PublishedAt),
 			URL:         j.JobURL, ApplyURL: j.ApplyURL,
 		}
-		if j.Compensation != nil {
-			for _, c := range j.Compensation.SummaryComponents {
-				if c.CompensationType == "Salary" {
-					p.Salary = &jobs.Salary{Min: c.MinValue, Max: c.MaxValue, Currency: jobs.Str(c.CurrencyCode)}
-					break
-				}
+		if c := j.Compensation; c != nil {
+			var tiers [][]ashbyComponent
+			for _, t := range c.Tiers {
+				tiers = append(tiers, t.Components)
 			}
+			p.Salary = ashbyPay(append(tiers, c.SummaryComponents))
 		}
 		out = append(out, p)
 	}

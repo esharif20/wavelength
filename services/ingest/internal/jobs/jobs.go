@@ -21,14 +21,34 @@ type Section struct {
 	Items   []string
 }
 
-// Salary is the structured pay range when a source gives one.
+// Salary is the pay record: the range the posting states, or (only in
+// Event.PayEstimate) an estimate. Min, Max, Currency and Period keep their
+// original meaning so older readers still work; the rest is additive.
 type Salary struct {
 	Min      *float64 `json:"min"`
 	Max      *float64 `json:"max"`
 	Currency *string  `json:"currency"`
-	// Period is year|month|week|day|hour when known; sources with
-	// structured pay do not say, and the ad text parse sets it.
+	// Period is year|month|week|day|hour as stated; nil reads as year.
 	Period *string `json:"period,omitempty"`
+	// Layer is stated_structured (an ATS or JSON-LD field), stated_text (the
+	// ad's own words) or estimated. "none" is never stored: no pay is a nil
+	// Salary, with Event.PayDisclosed false when the ad says "competitive".
+	Layer string `json:"layer,omitempty"`
+	// AnnualMin and AnnualMax are Min and Max times the period's yearly
+	// factor, so pay in different periods sorts on one scale.
+	AnnualMin *float64 `json:"annual_min,omitempty"`
+	AnnualMax *float64 `json:"annual_max,omitempty"`
+	// Source names the field or method: "lever.salaryRange", "text", "knn".
+	Source string `json:"source,omitempty"`
+	// Confidence is high|medium|low.
+	Confidence string `json:"confidence,omitempty"`
+	// Variable marks pay with a bonus, commission or OTE part; Min and Max
+	// stay base pay.
+	Variable bool `json:"variable,omitempty"`
+	// ProRata marks a full-time figure paid pro rata.
+	ProRata bool `json:"pro_rata,omitempty"`
+	// N is how many stated postings an estimate rests on.
+	N int `json:"n,omitempty"`
 }
 
 type ATS struct {
@@ -92,8 +112,14 @@ type Event struct {
 	Field       string    `json:"field,omitempty"`
 	// RoleType is jobclass.RoleType of the title and level (JR-51); the
 	// matcher drops it for profiles whose role_types do not list it.
-	RoleType         string   `json:"role_type,omitempty"`
-	Salary           *Salary  `json:"salary"`
+	RoleType string  `json:"role_type,omitempty"`
+	Salary   *Salary `json:"salary"`
+	// PayDisclosed is false when the ad says pay is "competitive" or "DOE"
+	// and states no figure; nil when it says nothing either way.
+	PayDisclosed *bool `json:"pay_disclosed,omitempty"`
+	// PayEstimate is never stated pay; it lives apart from Salary so
+	// nothing that sorts or filters on stated pay picks it up by mistake.
+	PayEstimate      *Salary  `json:"pay_estimate,omitempty"`
 	ClosesAt         *string  `json:"closes_at"`
 	ApplyURL         *string  `json:"apply_url"`
 	ATS              *ATS     `json:"ats"`

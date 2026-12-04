@@ -94,7 +94,7 @@ func Board(kind, slug string, company jobs.Company) Source {
 	var u string
 	switch kind {
 	case Greenhouse:
-		u = "https://boards-api.greenhouse.io/v1/boards/" + slug + "/jobs?content=true"
+		u = "https://boards-api.greenhouse.io/v1/boards/" + slug + "/jobs?content=true&pay_transparency=true"
 	case Lever:
 		u = "https://api.lever.co/v0/postings/" + slug + "?mode=json"
 	case Ashby:
