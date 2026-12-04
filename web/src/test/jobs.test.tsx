@@ -602,6 +602,24 @@ describe("Job workbench", () => {
   });
 });
 
+describe("Profile: gap answers (cover v5)", () => {
+  it("lists the owner's answers and deletes one, then all", async () => {
+    await at("#/profile", async (s) => {
+      await s.putGapAnswer({ text: "Ran the on-call rota", requirement: "On-call" });
+      await s.putGapAnswer({ text: "JLPT N2", requirement: "Japanese" });
+    });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: /^Your answers/ }));
+    const box = await screen.findByRole("region", { name: "Your answers" });
+    expect(await within(box).findByText("Ran the on-call rota")).toBeInTheDocument();
+    await u.click(within(box).getByRole("button", { name: "Delete answer: Ran the on-call rota" }));
+    await waitFor(() => expect(within(box).queryByText("Ran the on-call rota")).toBeNull());
+    expect(sent("DELETE", "/profile/evidence").length).toBe(1);
+    await u.click(within(box).getByRole("button", { name: "Delete all answers" }));
+    expect(await within(box).findByText("No answers yet.")).toBeInTheDocument();
+  });
+});
+
 describe("Tailor editor", () => {
   const [id, t] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready" && x.bullets.some((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok)))!;
   const bi = t.bullets.findIndex((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok));

@@ -8,6 +8,8 @@ export type Remote = "onsite" | "hybrid" | "remote" | "unknown";
 export type JobSource = "greenhouse" | "lever" | "ashby" | "workable" | "hn_hiring" | "paste";
 
 export interface Bullet { id: string; section: string; text: string }
+/** Cover v5: one answer to a gap question (profile_evidence/{uid}). */
+export interface GapAnswer { id: string; text: string; requirement: string; section?: string; created_at: string }
 
 /** `role_types` (JR-51): allow-list of internship|placement|graduate|junior|unstated; empty allows all. */
 export interface Rules { country?: string; seniority_max?: Seniority; visa_needed?: boolean; remote_ok?: boolean; fields?: string[]; role_types?: RoleType[] }

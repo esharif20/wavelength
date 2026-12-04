@@ -20,6 +20,8 @@ type Mem struct {
 	evs   map[string]Event
 	runs  map[string]Run
 	profs map[string]Profile
+	// evidence is profile_evidence: uid -> answer id -> answer (cover v5).
+	evidence map[string]map[string]EvidenceAnswer
 	// addrs is email_addresses: Gmail address -> the uid that claimed it.
 	addrs map[string]EmailClaim
 	// ReleaseFails makes the next n ReleaseEmailAddress calls fail (tests).

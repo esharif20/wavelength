@@ -96,9 +96,11 @@ def cached(note) -> dict:
     """The job's axes, built once and kept on its tailoring (deleted with the profile)."""
     t = note.d.store.get_tailoring(doc_id(note.uid, note.event_id)) or {}
     got = t.get("cover_axes")
-    if isinstance(got, dict) and got.get("version") == VERSION and got.get("themes"):
+    # Cover v5: answers are evidence too, so a new or deleted answer builds the axes again (ids only; no text kept).
+    answers = ",".join(sorted(a["id"] for a in getattr(note, "answers", [])))
+    if isinstance(got, dict) and got.get("version") == VERSION and got.get("themes") and got.get("answers", "") == answers:
         return got
-    got = build(note)
+    got = {**build(note), "answers": answers}
     if got["themes"]:
         note.d.store.merge_tailoring(note.uid, doc_id(note.uid, note.event_id), {"cover_axes": got})
     return got

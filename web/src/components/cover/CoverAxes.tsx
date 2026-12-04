@@ -5,6 +5,8 @@
 import { useEffect, useState } from "react";
 import { PullBar } from "../bits/PullBar";
 import { canLeanAway, type CoverAxes as Axes, type Dials } from "../../lib/cover";
+import { fromOf } from "../../lib/gapanswers";
+import { GapQuestion } from "./GapQuestion";
 
 const STYLE: { key: keyof Dials; label: string; hint: string }[] = [
   { key: "warmth", label: "Tone", hint: "formal to warm" },
@@ -40,7 +42,7 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
   const hintOf = (a: Axes["axes"][number]) => {
     const e = a.evidence.find((x) => !named.has(x.bullet_id)) ?? a.evidence[0];
     if (e) named.add(e.bullet_id);
-    return e ? `from your CV: ${e.text}` : undefined;
+    return e ? `${fromOf(e.bullet_id)}: ${e.text}` : undefined;
   };
   return (
     <section className="sp-axes" aria-label="Steer this letter">
@@ -92,6 +94,7 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
         <article key={`gap-${g.id}`} className="ov sp-req" aria-label={g.label}>
           <div className="ov-head"><span className="t-body m-0 font-semibold">{g.label}</span><span className="pill below">Not in your CV</span></div>
           <p className="t-meta m-0">The letter does not claim it.</p>
+          <GapQuestion requirement={g.label} />
         </article>
       ))}
       {onBase && (

@@ -9,7 +9,7 @@ import type { SubDots } from "./rescore";
 import type { OwnSpoke } from "./jobtypes";
 import type { Baselines } from "../components/baselines/types";
 import type { Loops } from "../components/loops/types";
-import type { Activity, CheckNow, DiscoverResult, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, SteerResult, Tailoring } from "./jobtypes";
+import type { Activity, CheckNow, DiscoverResult, SearchRequest, SearchResult, AppState, Application, ApplicationRow, Inbox, InboxItem, JobEvent, SearchHit, Market, MarketNext, MarketScope, Profile, RenderResult, Rules, SkipReason, SteerResult, Tailoring, GapAnswer } from "./jobtypes";
 import type { Route, Weights } from "./types";
 import type { CvEditorApi } from "../components/editor/client";
 
@@ -43,6 +43,11 @@ export interface JobsApi {
   tailoring(eventId: string): Promise<Tailoring>;
   /** `alts`: which of the chosen rung's alternatives, per bullet (absent = the rung's first). */
   render(eventId: string, choices: Record<string, number>, alts?: Record<string, number>): Promise<RenderResult>;
+  /** Cover v5 gap answers: the owner's own, evidence for later letters. */
+  gapAnswers(): Promise<GapAnswer[]>;
+  putGapAnswer(b: { id?: string; text: string; requirement: string; section?: string }): Promise<GapAnswer>;
+  /** One answer by id, or every answer without one. */
+  deleteGapAnswer(id?: string): Promise<void>;
   /** Tailor v2's live row on the fast model; a draft that passes both checks prints as choice -1 (LIVE). */
   steer(eventId: string, bulletId: string, requirement: number, mode: "steer" | "shorten"): Promise<SteerResult>;
   /** GET /profile/cv (lane profile): the stored .tex, for the editor's source view. */
@@ -304,6 +309,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     applications: () => call<ApplicationRow[] | null>("GET", "/applications").then((rows) => list(rows).map((r) => ({ ...r, event: normEvent(r.event) }))),
     tailoring: (id) => call<Tailoring>("GET", `/tailorings/${enc(id)}`).then(normTailoring),
     render: (id, choices, alts) => call("POST", `/tailorings/${enc(id)}/render`, alts && Object.keys(alts).length ? { choices, alts } : { choices }),
+    gapAnswers: () => call<{ answers: GapAnswer[] | null }>("GET", "/profile/evidence").then((r) => list(r.answers)),
+    putGapAnswer: (b) => call<GapAnswer>("PUT", "/profile/evidence", b),
+    deleteGapAnswer: (id) => call("DELETE", id ? `/profile/evidence?id=${enc(id)}` : "/profile/evidence"),
     steer: (id, bullet_id, requirement, mode) => call<SteerResult>("POST", `/tailorings/${enc(id)}/steer`, { bullet_id, requirement, mode }).then((r) => ({
       ...r, guard: { ...r.guard, reasons: r.guard?.reasons ?? [] } })),
     cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
