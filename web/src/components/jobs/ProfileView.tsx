@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { aimOf, stretchText } from "../../lib/aim";
+import { dialConcepts } from "../../lib/live";
 import type { Profile } from "../../lib/jobtypes";
 import { href, useRoute } from "../../lib/route";
 import { Mark, Scrub } from "../bits";
@@ -496,60 +497,35 @@ export function PdfSheet({ title, url, pages }: { title: string; url: string; pa
   );
 }
 
-/** The own dial a bullet speaks to, by shared words (the api sends no per-bullet axis); nothing when none does. */
-export function axisOf(text: string, spokes: { label: string }[]): string | null {
-  const t = text.toLowerCase();
-  let best: [string, number] | null = null;
-  for (const sp of spokes) {
-    const ws = sp.label.toLowerCase().split(/\s+/).filter((x) => x.length > 2).map((x) => x.replace(/(ing|ers|er|s)$/, ""));
-    const n = ws.filter((x) => t.includes(x)).length;
-    if (n > 0 && (!best || n > best[1])) best = [sp.label, n];
-  }
-  return best ? best[0] : null;
-}
-
-/** The radar's own dials, by the words a CV bullet uses for that kind of work (the api sends no per-bullet axis).
- *  Startup vs big company is about the employer, not the work, so no bullet is tagged with it. */
-const DIAL_WORDS: [string, RegExp][] = [
-  ["ML and AI", /\b(ml|ai|llms?|pytorch|tensorflow|models?|classifiers?|training|inference|embeddings?|machine learning|nlp|gpus?)\b/i],
-  ["Infra", /\b(kubernetes|k8s|helm|docker|terraform|cloud|aws|gcp|azure|infra\w*|platforms?|ci|cd|deploy\w*|on-call|prometheus|grafana|grpc|services?|latency)\b/i],
-  ["Data", /\b(data|pipelines?|sql|postgres\w*|warehouse|analytics|etl|spark|kafka|migrations?|dashboards?)\b/i],
-  ["Frontend", /\b(react|typescript|javascript|css|html|ui|frontend|browser|web)\b/i],
-  ["Security", /\b(security|auth\w*|vulnerabilit\w*|threat|encrypt\w*|detection)\b/i],
-  ["Research", /\b(research|papers?|publish\w*|experiments?|benchmarks?)\b/i],
-];
-
-/** The dial a bullet feeds: the owner's own interest when one fits (more specific), else the radar dial whose words
- *  it uses most. */
-export function dialOf(text: string, own: { label: string }[]): string | null {
-  const mine = axisOf(text, own);
-  if (mine) return mine;
-  let best: [string, number] | null = null;
-  for (const [name, re] of DIAL_WORDS) {
-    const n = (text.match(new RegExp(re.source, "gi")) ?? []).length;
-    if (n > 0 && (!best || n > best[1])) best = [name, n];
-  }
-  return best ? best[0] : null;
-}
-
-/** What we read, as the radar sees it (final-3/4 F15): how many bullets feed each dial, then each bullet beside its dial. */
+/** What we read, as the radar sees it (F15): how many bullets feed each dial, then each bullet beside its dial. The
+ *  tags are the api's (GET /profile/bullet-dials: each bullet's vector against each dial's), named as the spider
+ *  names its dials; a bullet near no dial shows "–". No word lists: the owner rejects hardcoded tables. */
 function Bullets({ p }: { p: Profile }) {
+  const { api } = useJobs();
+  const cv = p.bullets.map((b) => b.id).join(",");
+  const [dials, setDials] = useState<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (!api) return;
+    let live = true;
+    const names = new Map(dialConcepts(p.own_spokes ?? []).map((c) => [c.id, c.name]));
+    api.bulletDials().then((xs) => { if (live) setDials(new Map(xs.map((x) => [x.bullet_id, names.get(x.dial) ?? x.name]))); }, () => { if (live) setDials(new Map()); });
+    return () => { live = false; };
+  }, [api, cv]); // eslint-disable-line react-hooks/exhaustive-deps
   const sections = [...new Set(p.bullets.map((b) => b.section))];
-  const tags = new Map(p.bullets.map((b) => [b.id, dialOf(b.text, p.own_spokes ?? [])]));
-  const counts = [...tags.values()].reduce((m, t) => (t ? m.set(t, (m.get(t) ?? 0) + 1) : m), new Map<string, number>());
+  const counts = [...(dials?.values() ?? [])].reduce((m, t) => m.set(t, (m.get(t) ?? 0) + 1), new Map<string, number>());
   return (
     <div className="paper cv-read mx-auto max-w-[80ch]">
-      <p className="t-meta m-0">{p.bullets.length} bullets<Help label="what we read">Read from your CV. Each bullet is matched against job requirements on its own; the tag is the dial on your radar it speaks to.</Help></p>
-      <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Bullets per dial">
+      <p className="t-meta m-0">{p.bullets.length} bullets<Help label="what we read">Read from your CV. Each bullet is matched against job requirements on its own; the tag is the dial on your radar its meaning is nearest.</Help></p>
+      <ul className="m-0 mt-2 flex min-h-[22px] list-none flex-wrap gap-1 p-0" aria-label="Bullets per dial">
         {[...counts].sort((a, b) => b[1] - a[1]).map(([t, n]) => <li key={t} className="pill match t-label"><span className="t-data mr-1">{n}</span>{t}</li>)}
       </ul>
       {sections.map((s) => (
         <section key={s} aria-labelledby={`sec-${s}`} className="mt-4">
           <h3 id={`sec-${s}`} className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
           <ul className="m-0 mt-1 flex list-none flex-col p-0">
-            {p.bullets.filter((b) => b.section === s).map((b) => { const tag = tags.get(b.id); return (
+            {p.bullets.filter((b) => b.section === s).map((b) => { const tag = dials?.get(b.id); return (
               <li key={b.id} className="cv-row">
-                <span className={tag ? "pill match t-label" : "t-meta"} title={tag ? "The dial this bullet feeds" : "No dial: it still counts for matching"}>{tag ?? "–"}</span>
+                <span className={tag ? "pill match t-label" : "t-meta"} title={tag ? "The dial this bullet's meaning is nearest" : dials ? "Near no dial: it still counts for matching" : undefined}>{tag ?? (dials ? "–" : "")}</span>
                 <span className="t-body">{b.text}</span>
               </li>
             ); })}

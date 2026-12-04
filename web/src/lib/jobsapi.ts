@@ -14,6 +14,9 @@ import type { Route, Weights } from "./types";
 import type { CvEditorApi } from "../components/editor/client";
 
 /** JR-52: the owner's cover routine, private like the CV. doc_template is a Google Docs document id. */
+/** A CV bullet's nearest radar dial (curated or the owner's own spoke): centred cosine of their vectors (api core.BulletDials). */
+export interface BulletDial { bullet_id: string; dial: string; name: string; cos: number }
+
 export interface CoverKit { prompt: string; example: string; doc_template: string; /** The uploaded file the example came from. */ example_file?: string }
 export interface SentenceCheck { text: string; supported: boolean; unsupported: string[] }
 
@@ -42,6 +45,8 @@ export interface JobsApi {
   render(eventId: string, choices: Record<string, number>, alts?: Record<string, number>): Promise<RenderResult>;
   /** GET /profile/cv (lane profile): the stored .tex, for the editor's source view. */
   cvSource(): Promise<string>;
+  /** GET /profile/bullet-dials: each CV bullet's nearest radar dial by its vector (bullets near none are absent). */
+  bulletDials(): Promise<BulletDial[]>;
   /** JR-42: the owner's own .tex compiled as it prints; the link is signed and lasts 10 minutes. */
   cvPdf(): Promise<{ pdf_url: string; pages: number }>;
   /** JR-20: recent job events with their outcome, plus the sources' sweep status. */
@@ -285,6 +290,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     tailoring: (id) => call<Tailoring>("GET", `/tailorings/${enc(id)}`).then(normTailoring),
     render: (id, choices, alts) => call("POST", `/tailorings/${enc(id)}/render`, alts && Object.keys(alts).length ? { choices, alts } : { choices }),
     cvSource: () => call<{ tex: string }>("GET", "/profile/cv").then((r) => r.tex),
+    bulletDials: () => call<{ bullets: BulletDial[] | null }>("GET", "/profile/bullet-dials").then((r) => r.bullets ?? []),
     cvPdf: () => call("POST", "/profile/cv/pdf"),
     activity: () => call<Activity>("GET", "/activity").then(normActivity),
     activitySummary: () => call<ActivitySummary>("GET", "/activity/summary").then((s) => ({ ...s, removed_by_reason: s.removed_by_reason ?? {} })),

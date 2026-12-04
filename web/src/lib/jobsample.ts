@@ -129,6 +129,20 @@ export const SAMPLE_TEX: string = String.raw`\documentclass[letterpaper,11pt]{ar
 \end{document}
 `;
 
+/** What GET /profile/bullet-dials returns for the sample CV: measured with bge-small and the tech radar's directions
+ *  (radars/vectors/tech), bullets centred on the mean of the radar's own ad lines, floor 0.15. Two bullets (webhook
+ *  retries, dashboards) are near no dial and get none. */
+export const SAMPLE_BULLET_DIALS: { bullet_id: string; dial: string; name: string; cos: number }[] = [
+  { bullet_id: "5e08f7a2c91b", dial: "platform", name: "Infrastructure and platform", cos: 0.306 },
+  { bullet_id: "c37d1b9e40f6", dial: "platform", name: "Infrastructure and platform", cos: 0.208 },
+  { bullet_id: "7b2e45c0a1d9", dial: "ml_ai", name: "Machine learning and AI", cos: 0.242 },
+  { bullet_id: "e4d93a16bf70", dial: "data", name: "Data engineering and analytics", cos: 0.236 },
+  { bullet_id: "2f6c80b7d3e5", dial: "frontend", name: "Frontend and web", cos: 0.342 },
+  { bullet_id: "d815a9e2c64f", dial: "data", name: "Data engineering and analytics", cos: 0.249 },
+  { bullet_id: "63b0f4d79a1c", dial: "platform", name: "Infrastructure and platform", cos: 0.386 },
+  { bullet_id: "b9e71c35084a", dial: "research", name: "Research vs product", cos: 0.195 },
+];
+
 export const SAMPLE_BULLETS: Bullet[] = [
   { id: "a1c94e07b3d2", section: "Experience", text: "Built a Go service that batches and retries webhook deliveries, cutting failed deliveries by 35% across 12 partner integrations" },
   { id: "5e08f7a2c91b", section: "Experience", text: "Moved three internal services onto Kubernetes with Helm charts, reducing deploy time from 25 minutes to 6" },

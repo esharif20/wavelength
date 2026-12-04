@@ -644,6 +644,7 @@ func (s *Service) forgetBullets(uid string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.bvecs, uid)
+	delete(s.dials, uid)
 }
 
 // explain returns the contributions for an event against a cached
