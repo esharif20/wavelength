@@ -100,14 +100,34 @@ export function CantApply({ items, onShow }: { items: Blocked[]; onShow(id: stri
 }
 
 const SYM: Record<string, string> = { GBP: "£", USD: "$", EUR: "€" };
-const PERIOD: Record<string, string> = { year: "a year", month: "a month", week: "a week", day: "a day", hour: "an hour" };
-/** "£35k to £60k a year" for the pay an ad states; null when it states none. */
+const PERIOD: Record<string, string> = { month: "a month", week: "a week", day: "a day", hour: "an hour" };
+/** "£32–38k" for yearly pay, "£15–18 an hour" otherwise; "up to £40k" or "from £30k" when only one end is stated; null when there is none. The k sits once on the high end when both ends are thousands. */
 export function payText(p: Pay | undefined): string | null {
   if (!p || (p.min == null && p.max == null)) return null;
   const sym = SYM[p.currency ?? "GBP"] ?? `${p.currency} `;
-  const f = (n: number) => (n >= 10000 ? `${sym}${Math.round(n / 1000)}k` : `${sym}${n}`);
-  const range = p.min != null && p.max != null && p.min !== p.max ? `${f(p.min)} to ${f(p.max)}` : f((p.max ?? p.min)!);
-  return `${range} ${PERIOD[p.period ?? "year"] ?? ""}`.trim();
+  const big = (n: number) => n >= 10000;
+  const k = (n: number) => `${Math.round(n / 1000)}`;
+  const f = (n: number) => (big(n) ? `${sym}${k(n)}k` : `${sym}${n}`);
+  let range: string;
+  if (p.min != null && p.max != null && p.min !== p.max) range = big(p.min) && big(p.max) ? `${sym}${k(p.min)}–${k(p.max)}k` : `${f(p.min)}–${f(p.max).replace(sym, "")}`;
+  else if (p.min == null) range = `up to ${f(p.max!)}`;
+  // A min alone is a floor ("from £30k") in a layered record; older records used it for a single figure.
+  else if (p.max == null && p.layer) range = `from ${f(p.min)}`;
+  else range = f(p.min);
+  return `${p.layer === "estimated" ? "~" : ""}${range} ${PERIOD[p.period ?? "year"] ?? ""}`.trim();
+}
+
+/** Stated pay as text; an estimate adds an "est." badge whose title names what it rests on. */
+export function PayLabel({ pay }: { pay?: Pay }) {
+  const text = payText(pay);
+  if (!text) return null;
+  if (pay?.layer !== "estimated") return <span className="flex-none">{text}</span>;
+  const basis = pay.source === "ashe" ? "ONS ASHE (Open Government Licence v3.0)" : `${pay.n ?? 0} similar postings with stated pay`;
+  return (
+    <span className="flex-none" title={`Estimated ${text.replace("~", "")}: 20th to 80th percentile of ${basis}`}>
+      {text} <span className="rounded-sm border border-rule px-1 text-[0.85em]">est.</span>
+    </span>
+  );
 }
 
 /** Pay as stated, else "pay not stated" (only when the api says it checked: pay_stated false). Skills you want to learn that the job uses. */
@@ -117,7 +137,7 @@ export function VerdictNotes({ verdict, pay, clip }: { verdict?: Verdict; pay?: 
   if (!stated && verdict?.pay_stated !== false && !learn.length) return null;
   return (
     <span className={`t-meta flex items-center gap-x-3 gap-y-1 ${clip ? "min-w-0 max-w-full flex-nowrap" : "flex-wrap"}`}>
-      {stated ? <span className="flex-none">{stated}</span> : verdict?.pay_stated === false ? <span className="flex-none">pay not stated</span> : null}
+      {stated ? <PayLabel pay={pay} /> : verdict?.pay_stated === false ? <span className="flex-none">pay not stated</span> : null}
       {learn.length > 0 && <span className={clip ? "min-w-0 truncate" : undefined} title={clip ? `uses ${learn.join(", ")}, which you want to learn` : undefined}>uses {learn.join(", ")}, which you want to learn</span>}
     </span>
   );

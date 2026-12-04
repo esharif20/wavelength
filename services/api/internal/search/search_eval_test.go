@@ -358,8 +358,8 @@ func TestSearchEvalLive(t *testing.T) {
 			}
 			ids = kept
 		}
-		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Remote {
-			t.Logf("hybrid read %q: terms %v company %q city %q country %q remote %v shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Remote, p.Shown)
+		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Mode != "" {
+			t.Logf("hybrid read %q: terms %v company %q city %q country %q mode %q shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Mode, p.Shown)
 		}
 		byID := make(map[string]Job, len(jobs))
 		for _, j := range jobs {

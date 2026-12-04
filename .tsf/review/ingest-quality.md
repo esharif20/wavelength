@@ -67,3 +67,14 @@ Unknown Workable slugs answer 200 with 0 jobs, so a hit needs a job count.
 | DeepMind | Google careers (own site and API); not Greenhouse. A scraper of google.com/about/careers. |
 | Bloomberg | Own careers site (bloomberg.avature.net, Avature): an Avature adapter. |
 | Ocado Technology | Covered by Ocado Group's board above (Technology roles share it). |
+
+## Workday (2026-12-04)
+Adapter: kind `workday`, slug `tenant.wdN.site`; list by paged POST (20 a page), one GET per new ad (cached per path in memory, at most
+150 per poll, a 429 stops the poll and leaves it not Complete so nothing closes), polled every 6 h. Workday answers HTML unless the
+request has `Accept: application/json`; the client now sets it on `/wday/cxs/` URLs. Boards list every country, so the matcher's country
+rule does the UK filtering. Ads that Capture (paste a job URL) cannot refetch: Workday is not in `api/internal/capture` yet.
+Rows added to seed/graduate-employers.json (jobs on the board 2026-12-04): Barclays 455, Lloyds Banking Group 108, NatWest Group 122,
+Kainos 116, Rolls-Royce (Intern_Graduate site) 81, Dyson 288.
+Checked and left out: Sky (25 jobs, mostly Milan), Santander (968, mostly non-UK), Thales (2,000, mostly France), Nationwide (empty answer).
+Not found: Arm, HSBC, BAE Systems, BT, Vodafone are not in the public Workday tenant list and their career pages link no Workday site;
+Leonardo UK was rate limited when probed (`leonardocompany.wd3.leonardocareersite`, unverified).

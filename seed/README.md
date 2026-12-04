@@ -6,6 +6,9 @@ slug was checked on 2026-12-02 against the public board endpoints:
 - Greenhouse: `https://boards-api.greenhouse.io/v1/boards/{slug}/jobs`
 - Lever: `https://api.lever.co/v0/postings/{slug}?mode=json`
 - Ashby: `https://api.ashbyhq.com/posting-api/job-board/{slug}`
+- Workday (`workday`, slug `tenant.wdN.site`): POST `https://{tenant}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs`
+  (needs `Accept: application/json`, and answers 429 after a few dozen calls from one address, so probe one call at a time).
+  Tenants and sites come from kalil0321/ats-scrapers `ats-companies/workday.csv` (MIT) and the company's own career links.
 - Workable account (`workable_board`): `https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true`. An unknown
   slug answers 200 with no jobs, so check the job count. Starling Bank is the first.
 

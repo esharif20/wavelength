@@ -3,7 +3,9 @@ package search
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 )
@@ -50,7 +52,7 @@ func TestLexiconReadsTheQuery(t *testing.T) {
 		{q: "go engineer", terms: "go engineer"},
 	} {
 		p := lx.Read(c.q)
-		if p.Shown != c.shown || p.Company != c.company || p.City != c.city || p.Country != c.country || p.Remote != c.remote || join(p.Terms) != c.terms {
+		if p.Shown != c.shown || p.Company != c.company || p.City != c.city || p.Country != c.country || (p.Mode == "remote") != c.remote || join(p.Terms) != c.terms {
 			t.Errorf("%q read as %+v", c.q, p)
 		}
 	}
@@ -181,5 +183,74 @@ func TestLexiconRelatedNeedsTheHead(t *testing.T) {
 	}
 	if lx.Related(lx.Read("graduate"), nil) != nil {
 		t.Fatal("a level word alone gated the query")
+	}
+}
+
+// Places are read through the gazetteer and work modes from ingest's tag:
+// an archived "city" that is not a place is never one, a short country
+// code counts only last or after "in", and hybrid or onsite filter like
+// remote.
+func TestLexiconReadsPlacesThroughTheGazetteer(t *testing.T) {
+	lx := NewLexicon([]Job{
+		{EventID: "a", Title: "AI Engineer", Location: &Location{City: "London"}, Attrs: map[string]string{"country": "GB", "remote": "hybrid"}},
+		{EventID: "b", Title: "Engineer", Location: &Location{City: "Deliveroo"}, Attrs: map[string]string{"country": "AI", "remote": "onsite"}},
+		{EventID: "c", Title: "Engineer", Location: &Location{City: "Berlin"}, Attrs: map[string]string{"country": "DE", "remote": "remote"}},
+	})
+	for _, c := range []struct{ q, city, country, mode, terms string }{
+		{q: "ai engineer london", city: "london", terms: "ai engineer"},
+		{q: "engineer deliveroo", terms: "engineer deliveroo"},
+		// "ai" is Anguilla's code and the archive has a job there, but it
+		// is not last in the query.
+		{q: "ai engineer", terms: "ai engineer"},
+		{q: "data engineer uk", country: "GB", terms: "data engineer"},
+		{q: "engineer united kingdom", country: "GB", terms: "engineer"},
+		{q: "engineer in de", country: "DE", terms: "engineer"},
+		{q: "engineer germany", country: "DE", terms: "engineer"},
+		{q: "ai engineer hybrid", mode: "hybrid", terms: "ai engineer"},
+		{q: "engineer onsite", mode: "onsite", terms: "engineer"},
+	} {
+		p := lx.Read(c.q)
+		if p.City != c.city || p.Country != c.country || p.Mode != c.mode || join(p.Terms) != c.terms {
+			t.Errorf("%q read as city %q country %q mode %q terms %v", c.q, p.City, p.Country, p.Mode, p.Terms)
+		}
+	}
+}
+
+// A lexicon extended with new jobs reads and ranks them as a full build
+// would, and leaves the lexicon it came from as it was.
+func TestLexiconExtend(t *testing.T) {
+	base := lexJobs()
+	for i := 0; i < 40; i++ { // one new job is under a twentieth
+		base = append(base, Job{EventID: fmt.Sprintf("f%d", i), Title: "Analyst"})
+	}
+	lx := NewLexicon(base)
+	more := append(slices.Clone(base), Job{EventID: "new", Title: "Compiler Engineer", Company: Company{Name: "Nordwind"},
+		Location: &Location{City: "Leeds"}, Attrs: map[string]string{"country": "GB"}})
+	ext, ok := lx.extend(more, time.Now())
+	if !ok || ext == lx {
+		t.Fatal("not extended")
+	}
+	full := NewLexicon(more)
+	for _, q := range []string{"compiler engineer", "nordwind compiler", "compiler engineer leeds"} {
+		a, b := ext.Read(q), full.Read(q)
+		if a.Company != b.Company || a.City != b.City || join(a.Terms) != join(b.Terms) {
+			t.Errorf("%q: extended %+v, full %+v", q, a, b)
+		}
+		ids, _ := ext.Hybrid(a, nil)
+		if !slices.Contains(ids, "new") {
+			t.Errorf("%q: new job not ranked: %v", q, ids)
+		}
+	}
+	if _, ok := lx.pos["new"]; ok || lx.n != len(base) || lx.df["compiler"] != 0 {
+		t.Fatal("extend changed the lexicon it came from")
+	}
+	if same, ok := ext.extend(more, time.Now()); !ok || same != ext {
+		t.Fatal("nothing new should reuse the lexicon")
+	}
+	if _, ok := lx.extend(more, time.Now().Add(lexMaxAge+time.Minute)); ok {
+		t.Fatal("an old lexicon should be built in full")
+	}
+	if _, ok := lx.extend(append(slices.Clone(base), Job{EventID: "a1"}, Job{EventID: "a2"}, Job{EventID: "a3"}), time.Now()); ok {
+		t.Fatal("over a twentieth new should be built in full")
 	}
 }

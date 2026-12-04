@@ -420,3 +420,14 @@ lane jobs: after gmail-connect, cover-v3 (.tsf/briefs/cover-v3.md); lane jobs no
 lane search: search-quality amended 13:00Z (chips, RRF, read-as-you-type).
 lane panes: after panes, ingest-quality (.tsf/briefs/ingest-quality.md); owns services/ingest/**, libs/go/jobclass/**, services/matcher/internal/snapshot/rules.go, families code.
 - 60 FPS exception (panes): splitter drag start/release frames 67-117 ms at 6x (one freeze + one relayout); mid-drag 16.8 ms.
+review (afternoon): cover-v3 B (spend gate rewrite) before it lands.
+lane ingest: ingest-v2 I1-I4 (.tsf/briefs/ingest-v2.md). Owns services/ingest/**, libs/go/** (additive), pay display + Sweep web components, api sources/health route, deploy topics. Seat: lane-builder (Opus: data + pipeline).
+
+## Contract: ingest events for the search index (2026-12-04, lanes ingest + search)
+- Topic `job.upserted` (ordering key `source|job_ref`): {job_id: sha1(source|board|ats_id), source, board, ats_id, content_hash, title, company, location:{city,country,work_mode}, level, field, posted_at, valid_through?, pay?:{layer,annual_min,annual_max,currency,period,source,confidence}, url, vector_ref?}. Published only when content_hash changes.
+- Topic `job.closed`: {job_id, source, reason: absent_2_runs|http_404_410|valid_through, closed_at}.
+- Each has a DLQ `<topic>.dlq`; consumers are idempotent on (job_id, content_hash) and (job_id) respectively.
+- The search index (lane search, engine spike) subscribes to both; until it does, the Go archive path keeps serving.
+lane jobs: after cover-v3 C2, tailor-v2 (.tsf/briefs/tailor-v2.md); TailorEditor.tsx, lib/spider.ts, tailor endpoints. Shared PullBar component lives in web/src/components/bits/.
+lane search (now also UI): owns InboxView.tsx, WhyJob.tsx, Dial.tsx, LiveDock.tsx, web/src/components/shell/** (moved from lanes jobs/panes). Queue: pay passthrough -> hot-stage fix -> Jobs redesign (after design tokens scaffold) -> Meilisearch spike.
+Design language: one token scaffold (type scale, spacing, panel, key/value rows, PullBar) committed before Cover C3 / Tailor v2 / Jobs redesign build their views (.tsf/research/protocol-explorer.md + jobs-design.md).

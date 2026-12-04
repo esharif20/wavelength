@@ -10,6 +10,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 func TestRemovedEveryRule(t *testing.T) {
@@ -355,5 +356,33 @@ func TestJobFromEventKeepsTheEmbedHop(t *testing.T) {
 		if j := ev(tr); j.EmbedMs != nil {
 			t.Fatalf("%s: embed hop %d, want none", tr, *j.EmbedMs)
 		}
+	}
+}
+
+// Stated pay keeps its layer and source; an estimate shows on the Result
+// marked estimated, never as stated pay to the verdict or the salary sort.
+func TestPayLayersReachTheResult(t *testing.T) {
+	ev := func(pay string) Job {
+		t.Helper()
+		j, ok, err := JobFromEvent([]byte(`{"event_id":"j1","kind":"job","lifecycle":"opened","title":"SRE","vector":[1,0],` + pay + `}`))
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return j
+	}
+	j := ev(`"salary":{"min":50000,"max":60000,"currency":"GBP","period":"year","layer":"stated_structured","source":"lever.salaryRange"}`)
+	if r := judge(j, []float64{1, 0}, 0, verdict.WithGate(nil, nil)); r.Pay == nil || r.Pay.Layer != "stated_structured" || r.Pay.Source != "lever.salaryRange" || !r.Verdict.PayStated {
+		t.Fatalf("stated pay %+v", r.Pay)
+	}
+	j = ev(`"salary":null,"pay_estimate":{"min":40000,"max":48000,"currency":"GBP","layer":"estimated","source":"knn","n":12,"confidence":"medium"}`)
+	if j.Pay != nil {
+		t.Fatalf("estimate read as stated: %+v", j.Pay)
+	}
+	r := judge(j, []float64{1, 0}, 0, verdict.WithGate(nil, nil))
+	if r.Pay == nil || r.Pay.Layer != "estimated" || r.Pay.N != 12 || r.Pay.Source != "knn" || r.Verdict.PayStated {
+		t.Fatalf("estimate on result %+v, pay stated %v", r.Pay, r.Verdict.PayStated)
+	}
+	if yearly(r.Pay) != -1 {
+		t.Fatal("salary sort read an estimate")
 	}
 }

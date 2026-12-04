@@ -1,0 +1,49 @@
+{
+ "items": [
+  {
+   "TotalJobsCount": 3,
+   "requisitionList": [
+    {
+     "Id": "210794875",
+     "Title": "Asset Servicing - Corporate Action Analyst",
+     "PostedDate": "2026-12-04",
+     "PostingEndDate": null,
+     "PrimaryLocation": "BOURNEMOUTH, DORSET, United Kingdom",
+     "PrimaryLocationCountry": "GB",
+     "WorkplaceType": "",
+     "JobFamily": "Trading Services",
+     "JobFunction": "Operations",
+     "ShortDescriptionStr": "Support end-to-end corporate action processing, reconciliations, and risk-controlled client service across multiple markets.",
+     "secondaryLocations": []
+    },
+    {
+     "Id": "210802423",
+     "Title": "Internal Auditor - Associate",
+     "PostedDate": "2026-12-04",
+     "PostingEndDate": null,
+     "PrimaryLocation": "BOURNEMOUTH, DORSET, United Kingdom",
+     "PrimaryLocationCountry": "GB",
+     "WorkplaceType": "",
+     "JobFamily": "Auditing",
+     "JobFunction": "Internal Audit",
+     "ShortDescriptionStr": "Engage in audits to enhance the Securities Services control environment with the EMEA Securities Services Internal Audit team",
+     "secondaryLocations": []
+    },
+    {
+     "Id": "210737199",
+     "Title": "Lead Software Engineer (Databricks & AWS)",
+     "PostedDate": "2026-12-04",
+     "PostingEndDate": null,
+     "PrimaryLocation": "Dublin, Ireland",
+     "PrimaryLocationCountry": "IE",
+     "WorkplaceType": "",
+     "JobFamily": "Software Engineering",
+     "JobFunction": "Technology",
+     "ShortDescriptionStr": "Lead teams building secure, scalable data solutions that support workforce technology.",
+     "secondaryLocations": []
+    }
+   ],
+   "locationsFacet": []
+  }
+ ]
+}

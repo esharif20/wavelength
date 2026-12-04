@@ -3,10 +3,12 @@ package search
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -227,6 +229,11 @@ func GateRules(rules *store.Rules, g *core.Gate) *store.Rules {
 }
 
 func judge(j Job, q []float64, bar float64, vj *verdict.Judge) Result {
+	return judgeWith(j, q, bar, vj.Judge(j.VerdictJob()))
+}
+
+// judgeWith is judge with the job's verdict already made.
+func judgeWith(j Job, q []float64, bar float64, v verdict.Verdict) Result {
 	r := Result{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL,
 		PublishedAt: j.PublishedAt, Skills: j.Skills, Bar: bar}
 	if len(j.Vector) == len(q) && len(q) > 0 {
@@ -234,7 +241,11 @@ func judge(j Job, q []float64, bar float64, vj *verdict.Judge) Result {
 	}
 	r.Gap = round(r.Score - bar)
 	r.Pay = j.Pay
-	v := vj.Judge(j.VerdictJob())
+	if r.Pay == nil && j.PayEstimate != nil {
+		e := *j.PayEstimate
+		e.Layer = "estimated" // whatever ingest wrote, it is not stated
+		r.Pay = &e
+	}
 	r.Verdict, r.Eligibility = &v, &v.Eligibility
 	switch {
 	case j.Lifecycle == "closed":
@@ -277,6 +288,7 @@ type Service struct {
 	cacheOnce sync.Once
 	results   *lru[Response]
 	vectors   *lru[[]float64]
+	verdicts  *lru[*verdictMemo]
 
 	// lex is the archive's lexicon at lexVersion (hybrid.go), rebuilt when
 	// the archive moves.
@@ -347,6 +359,8 @@ type Response struct {
 	// Unrelated counts jobs in the window that passed the query's company
 	// and place but not its role (Lexicon.Related): left out even with All.
 	Unrelated int `json:"unrelated,omitempty"`
+	// Stages is where the time went, for the Server-Timing header.
+	Stages []Stage `json:"-"`
 	// Read is how the query was read (hybrid.go): the corrected words the
 	// page shows as "Searching for: ...", and the company and place it named.
 	Read *Read `json:"read,omitempty"`
@@ -361,6 +375,8 @@ type Read struct {
 	City    string `json:"city,omitempty"`
 	Country string `json:"country,omitempty"`
 	Remote  bool   `json:"remote,omitempty"`
+	// Mode is the work mode the query named: remote, hybrid or onsite.
+	Mode string `json:"mode,omitempty"`
 	// RoleType is the level the query named: it is allowed for this
 	// search even when its chip is off, and the page lights the chip.
 	RoleType string `json:"role_type,omitempty"`
@@ -370,9 +386,27 @@ type Read struct {
 	Note  string `json:"note,omitempty"`
 }
 
+// Stage is one step of a search and how long it took.
+type Stage struct {
+	Name string
+	Ms   float64
+}
+
+// stageClock records the time since its last mark under each name.
+type stageClock struct {
+	last time.Time
+	out  []Stage
+}
+
+func (c *stageClock) mark(name string) {
+	now := time.Now()
+	c.out = append(c.out, Stage{Name: name, Ms: float64(now.Sub(c.last).Microseconds()) / 1000})
+	c.last = now
+}
+
 // readOf is the page's view of plan p.
 func readOf(p Plan) *Read {
-	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Remote,
+	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Mode == "remote", Mode: p.Mode,
 		RoleType: p.RoleType, Chips: p.Chips()}
 }
 
@@ -383,23 +417,27 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 	s.cacheOnce.Do(func() {
 		s.results = newLRU[Response](resultsCacheSize, resultsTTL)
 		s.vectors = newLRU[[]float64](embedCacheSize, 0)
+		s.verdicts = newLRU[*verdictMemo](verdictMemos, 0)
 	})
 	q.Text = strings.TrimSpace(q.Text)
 	q.Weights = roundWeights(q.Weights)
 	if q.Days == 0 {
 		q.Days = RecentDays
 	}
+	clock := &stageClock{last: t0}
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("profile")
 	version := s.Archive.Version()
 	key := resultsKey(uid, v.Sub.IndexVersion, version, q) + factsKey(v.Profile.Facts)
 	if res, ok := s.results.get(key, t0); ok {
-		res.Cached, res.TookMs = true, time.Since(t0).Milliseconds()
+		clock.mark("cache")
+		res.Cached, res.TookMs, res.Stages = true, time.Since(t0).Milliseconds(), clock.out
 		return res, nil
 	}
-	res, err := s.search(ctx, v, q)
+	res, err := s.search(ctx, v, q, clock)
 	if err != nil {
 		return res, err
 	}
@@ -418,7 +456,9 @@ func (s *Service) Search(ctx context.Context, uid string, q Query) (Response, er
 			}(context.WithoutCancel(ctx))
 		}
 	}
+	res.Stages = nil
 	s.results.put(key, res, t0)
+	res.Stages = clock.out
 	res.TookMs = time.Since(t0).Milliseconds()
 	return res, nil
 }
@@ -440,7 +480,7 @@ func (s *Service) embedQuery(ctx context.Context, text string) ([]float64, error
 	return vs[0], nil
 }
 
-func (s *Service) search(ctx context.Context, v View, q Query) (Response, error) {
+func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock) (Response, error) {
 	if q.Text == "" {
 		return Response{}, &core.Error{Code: "invalid", Message: "text is required"}
 	}
@@ -468,14 +508,17 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("archive")
 	// The query is read against the archive first (hybrid.go): misspellings
 	// fixed and places out before it is embedded.
 	lx := s.lexicon(jobs, version)
 	plan := lx.Read(q.Text).Adjust(q.Drop, q.Confirm)
+	clock.mark("lexicon")
 	qvec, err := s.embedQuery(ctx, plan.Text)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("embed")
 	base, qv := qvec, qvec
 	if set != nil {
 		qv, _ = set.Steer(base, q.Weights)
@@ -513,22 +556,27 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		d := set.SubDots(base)
 		res.Dots = &d
 	}
-	for _, j := range jobs {
+	byID := make(map[string]int, len(jobs))
+	for i, j := range jobs {
 		vecs[j.EventID] = j.Vector
+		byID[j.EventID] = i
 	}
+	spokeFields := core.SpokeFields(v.Sub.Spokes)
 	mean, err := s.Archive.Mean(ctx, RecentDays)
 	if err != nil {
 		return Response{}, err
 	}
+	clock.mark("setup")
 	// The gate follows the query's weights: a spoke dragged to zero or
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
-	ranked := dedupeResults(RankJudged(jobs, qv, v.Sub.Threshold, vj), now)
+	ranked := scoreAll(jobs, qv, vj, s.verdictMemo(v, q, rules, lx), now, lx)
+	clock.mark("judge")
 	// The bar is the query's own: its k-th best of the month, the bar
 	// "Watch this" would push at (core.calibrate). Raw cosines differ per
 	// query, so the profile's bar meant nothing here (2026-12-03: best
 	// .682 against .69, never "above").
-	if bar, n := kthBest(ranked, jobs, core.DefaultSearchPickK, now); n > 0 {
+	if bar, n := kthScored(ranked, jobs, core.DefaultSearchPickK, now); n > 0 {
 		res.Bar = bar
 	}
 	// collect fills the result lists for plan p. The query decides the
@@ -544,31 +592,28 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		for n, id := range hybridIDs {
 			place[id] = n
 		}
-		for _, r := range ranked {
-			r.Bar, r.Gap = res.Bar, round(r.Score-res.Bar)
-			if r.Outcome == OutcomeAbove || r.Outcome == OutcomeBelow {
-				r.Outcome = OutcomeBelow
-				if r.Score >= res.Bar {
-					r.Outcome = OutcomeAbove
-				}
-			}
-			if r.Outcome == OutcomeRemoved && (r.Rule == RuleAvoid || r.Rule == RuleEligible) {
+		for _, sj := range ranked {
+			j := &jobs[sj.i]
+			if !sj.v.Show && (sj.v.Reason == RuleAvoid || sj.v.Reason == RuleEligible) {
 				if out.HiddenBy == nil {
 					out.HiddenBy = map[string]int{}
 				}
-				out.HiddenBy[r.Rule]++
+				out.HiddenBy[sj.v.Reason]++
 			}
-			if _, ok := place[r.EventID]; !ok {
+			if _, ok := place[j.EventID]; !ok {
 				continue // outside the company or place the query named
 			}
+			var matched []string
 			if related != nil {
-				m, ok := related[r.EventID]
+				m, ok := related[j.EventID]
 				if !ok {
 					out.Unrelated++
 					continue
 				}
-				r.Matched = m
+				matched = m
 			}
+			r := judgeWith(*j, qv, res.Bar, *sj.v)
+			r.Gap, r.Matched = round(r.Score-res.Bar), matched
 			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 				out.Hidden++
 				continue
@@ -576,7 +621,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 				d := set.EventDots(e, base)
 				r.Dots = &d
-				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights)
+				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, RetagJob(jobs[byID[r.EventID]])["field"])
 			}
 			if e := vecs[r.EventID]; len(e) == len(base) {
 				r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
@@ -592,6 +637,7 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		}
 		return out
 	}
+	clock.mark("bar")
 	res = collect(plan)
 	// A guessed place or company that leaves (almost) nothing is dropped
 	// and said so; one typed as "in London" or confirmed stays.
@@ -622,12 +668,14 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 			return cmp.Compare(y.Score, x.Score)
 		})
 	}
+	clock.mark("collect")
 	byPlace(res.Results)
 	byPlace(res.Older)
 	if q.Sort == SortPay {
 		byPay(res.Results)
 		byPay(res.Older)
 	}
+	clock.mark("sort")
 	return res, nil
 }
 
@@ -679,7 +727,6 @@ func looseNote(p Plan, n int) string {
 	return fmt.Sprintf("%s %s %s %s; showing all %s", count, strings.Join(p.Terms, " "), noun, where, all)
 }
 
-
 // SortPay is Query.Sort for highest stated pay first.
 const SortPay = "pay"
 
@@ -687,7 +734,7 @@ var perYear = map[string]float64{"": 1, "year": 1, "month": 12, "week": 52, "day
 
 // yearly is a stated pay's top yearly amount (max, else min), or -1.
 func yearly(p *Pay) float64 {
-	if p == nil {
+	if p == nil || p.Layer == "estimated" { // sorts on stated pay only
 		return -1
 	}
 	x := p.Max
@@ -720,7 +767,8 @@ func RankGated(jobs []Job, q []float64, bar float64, rules *store.Rules, g *core
 func RankJudged(jobs []Job, q []float64, bar float64, vj *verdict.Judge) []Result {
 	out := make([]Result, 0, len(jobs))
 	for _, j := range jobs {
-		if r := judge(j, q, bar, vj); r.Outcome != OutcomeClosed {
+		r := judge(j, q, bar, vj)
+		if r.Outcome != OutcomeClosed {
 			out = append(out, r)
 		}
 	}
@@ -728,14 +776,90 @@ func RankJudged(jobs []Job, q []float64, bar float64, vj *verdict.Judge) []Resul
 	return out
 }
 
-// lexicon returns the archive's lexicon for jobs read at version, building
-// it when the archive has moved (about 50 ms for 22k titles).
+// verdictMemos is how many owners' rule sets keep their verdicts.
+const verdictMemos = 8
+
+// verdictMemo is one owner's verdicts under one set of rules, dials and
+// facts, by job. A verdict does not depend on the query text, and judging
+// every job was 17-40 ms of each keystroke's search (2026-12-04).
+type verdictMemo struct {
+	mu    sync.Mutex
+	byPos []*verdict.Verdict           // by lexicon position (Lexicon.at); the memo lives as long as the positions
+	m     map[memoKey]*verdict.Verdict // jobs the lexicon does not hold as they are
+}
+
+func (m *verdictMemo) get(pos int, j *Job) *verdict.Verdict {
+	if pos >= 0 {
+		if pos < len(m.byPos) {
+			return m.byPos[pos]
+		}
+		return nil
+	}
+	return m.m[memoKey{j.EventID, j.ArrivedAt.UnixNano()}]
+}
+
+func (m *verdictMemo) put(pos int, j *Job, v *verdict.Verdict) {
+	if pos < 0 {
+		m.m[memoKey{j.EventID, j.ArrivedAt.UnixNano()}] = v
+		return
+	}
+	if pos >= len(m.byPos) {
+		m.byPos = append(m.byPos, make([]*verdict.Verdict, pos+1-len(m.byPos))...)
+	}
+	m.byPos[pos] = v
+}
+
+// memoKey is a job as it arrived: an edit arrives again.
+type memoKey struct {
+	id string
+	at int64
+}
+
+// verdictMemo is the memo for v's rules as this query applies them. It
+// lives for the lexicon's full build (Lexicon.built, at most lexMaxAge):
+// the gate measures from the archive mean, which each arriving job moves
+// by about 1/22,000, so a memo outlives a few arrivals and no more.
+func (s *Service) verdictMemo(v View, q Query, rules *store.Rules, lx *Lexicon) *verdictMemo {
+	if s.verdicts == nil {
+		return nil
+	}
+	rj, _ := json.Marshal(rules)
+	key := fmt.Sprintf("%s|%d|%d|%s|%s|%v", v.Sub.ID, v.Sub.IndexVersion, lx.built.UnixNano(), rj, weightsKey(q.Weights), s.Hide) + factsKey(v.Profile.Facts)
+	now := time.Now()
+	if m, ok := s.verdicts.get(key, now); ok {
+		return m
+	}
+	m := &verdictMemo{m: map[memoKey]*verdict.Verdict{}}
+	s.verdicts.put(key, m, now)
+	return m
+}
+
+func weightsKey(w map[string]float64) string {
+	ids := slices.Sorted(maps.Keys(w))
+	var b strings.Builder
+	for _, k := range ids {
+		fmt.Fprintf(&b, "%s=%.2f,", k, w[k])
+	}
+	return b.String()
+}
+
+// lexicon returns the archive's lexicon for jobs read at version. When the
+// archive has moved it adds the new jobs (Lexicon.extend) and builds in
+// full only when extend says so (80-90 ms for 22k titles).
 func (s *Service) lexicon(jobs []Job, version uint64) *Lexicon {
 	s.lexMu.Lock()
 	defer s.lexMu.Unlock()
-	if s.lex == nil || s.lexVersion != version {
-		s.lex, s.lexVersion = NewLexicon(jobs), version
+	switch {
+	case s.lex == nil:
+		s.lex = NewLexicon(jobs)
+	case s.lexVersion != version:
+		if lx, ok := s.lex.extend(jobs, time.Now()); ok {
+			s.lex = lx
+		} else {
+			s.lex = NewLexicon(jobs)
+		}
 	}
+	s.lexVersion = version
 	return s.lex
 }
 

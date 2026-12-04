@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { server } from "./server";
 import { http, HttpResponse } from "msw";
 import { ApiRequestError } from "../lib/api";
+import type { InboxItem } from "../lib/jobtypes";
 import { API } from "./fixtures";
 import { App } from "../App";
 import { SessionProvider } from "../lib/session";
@@ -220,6 +221,26 @@ describe("Job workbench", () => {
       expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(fit.length);
     }
     expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
+  });
+
+  it("shows no interest label the api withheld for a field mismatch, and guesses one only for an item without dots", async () => {
+    for (const dotted of [true, false]) {
+      await at("#/jobs", async (s) => {
+        const { spoke } = await s.addSpoke("robotics");
+        await s.patchProfile({ weights: { ...(await s.getProfile()).weights, [spoke.id]: 0.5 } });
+        const inbox = s.inbox.bind(s);
+        // As the api for a QA role: the robotics spoke adds to the score but its fields leave out software, so no label.
+        const strip = (x: InboxItem): InboxItem => ({ ...x, matched_spoke: undefined, matched_interest: undefined,
+          contributions: { ...x.contributions, [spoke.id]: 0.2 }, dots: dotted ? x.dots ?? { ed: [], bd: [] } as unknown as InboxItem["dots"] : undefined });
+        s.inbox = async () => { const i = await inbox(); return { ...i, top: i.top.map(strip), below: { ...i.below, items: i.below.items.map(strip) } }; };
+      });
+      const u = userEvent.setup();
+      await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
+      await within(await screen.findByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+      if (dotted) expect(screen.queryByTestId("interest")).toBeNull();
+      else expect(await screen.findByTestId("interest")).toHaveTextContent("robotics");
+      cleanup();
+    }
   });
 
   it("says the list is re-ranking from a Stretch release until the api's list lands (lag trace: ~4 s on live)", async () => {

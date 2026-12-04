@@ -2,11 +2,14 @@ package search
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
+	"github.com/esharif20/wavelength/libs/go/geo"
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
@@ -29,7 +32,21 @@ type Lexicon struct {
 	companies map[string]string // collapsed name -> name as archived
 	cities    map[string]string // collapsed city names from archived locations -> name as archived
 	countries map[string]bool   // country codes present in the archive
+	modes     map[string]bool   // work modes ingest tagged (attrs.remote: remote, hybrid, onsite)
 	grams     []gram            // completions (suggest.go)
+
+	// For extend: each job's position, the title words in all, jobs per
+	// city key, and when the lexicon was built in full.
+	pos   map[string]int
+	total int
+	// Per job, for scoreAll: dedupe's posting keys as ids into keyID, and
+	// the posted date parsed once (postedOK: a date at all).
+	keyID    map[string]int32
+	keyIDs   [][]int32
+	postedAt []time.Time
+	postedOK []bool
+	cityN    map[string]int
+	built    time.Time
 }
 
 type lexDoc struct {
@@ -50,16 +67,6 @@ const (
 // company or city name: "Data" or "Elastic" as a company, or "Intern" as a
 // mis-parsed city, must not swallow the word.
 const commonTitleDF = 25
-
-// countryWords are the names people type for the countries the archive
-// holds (codes from ingest's location parse). Only codes present in the
-// archive are recognised.
-var countryWords = map[string]string{
-	"uk": "GB", "united kingdom": "GB", "england": "GB", "scotland": "GB", "wales": "GB", "britain": "GB", "great britain": "GB", "gb": "GB",
-	"us": "US", "usa": "US", "united states": "US", "america": "US",
-	"ireland": "IE", "germany": "DE", "france": "FR", "spain": "ES", "netherlands": "NL", "canada": "CA",
-	"india": "IN", "singapore": "SG", "australia": "AU", "japan": "JP", "portugal": "PT", "poland": "PL",
-}
 
 // words lower-cases s and splits it into words: letters and digits, with
 // + and # kept inside (c++, c#).
@@ -88,54 +95,153 @@ func stem(w string) string {
 
 // NewLexicon indexes jobs (in the order rankings will refer to).
 func NewLexicon(jobs []Job) *Lexicon {
-	lx := &Lexicon{jobs: jobs, docs: make([]lexDoc, len(jobs)), df: map[string]int{}, n: len(jobs),
-		companies: map[string]string{}, cities: map[string]string{}, countries: map[string]bool{}}
-	total := 0
-	cityN := map[string]int{}
-	for i, j := range jobs {
-		d := lexDoc{title: tokens(j.Title), company: tokens(j.Company.Name)}
-		lx.docs[i] = d
-		total += len(d.title)
-		seen := map[string]bool{}
-		for _, w := range d.title {
-			if !seen[w] {
-				seen[w] = true
-				lx.df[w]++
-			}
-		}
-		if c := strings.Join(d.company, " "); c != "" {
-			lx.companies[c] = strings.Join(strings.Fields(j.Company.Name), " ")
-		}
-		if j.Location != nil && j.Location.City != "" {
-			c := strings.Join(tokens(j.Location.City), " ")
-			lx.cities[c] = strings.Join(strings.Fields(j.Location.City), " ")
-			cityN[c]++
-		}
-		if c := j.Attrs["country"]; c != "" {
-			lx.countries[c] = true
-		}
-	}
-	if len(jobs) > 0 {
-		lx.avgLen = float64(total) / float64(len(jobs))
+	lx := &Lexicon{df: map[string]int{}, companies: map[string]string{}, cities: map[string]string{},
+		countries: map[string]bool{}, modes: map[string]bool{}, pos: make(map[string]int, len(jobs)),
+		cityN: map[string]int{}, built: time.Now()}
+	lx.jobs, lx.docs = make([]Job, 0, len(jobs)), make([]lexDoc, 0, len(jobs))
+	lx.keyID, lx.keyIDs = make(map[string]int32, len(jobs)*2), make([][]int32, 0, len(jobs))
+	lx.postedAt, lx.postedOK = make([]time.Time, 0, len(jobs)), make([]bool, 0, len(jobs))
+	for _, j := range jobs {
+		lx.add(j)
 	}
 	// A company or city named like a common title word is not recognised as
 	// one: a location parsed as "Intern" turned "ai engineer intern" into a
 	// search for a town called Intern.
 	for c := range lx.companies {
-		if !strings.Contains(c, " ") && lx.df[c] > commonTitleDF {
+		if !lx.isCompany(c) {
 			delete(lx.companies, c)
 		}
 	}
-	// A real city often named in titles ("Engineer - London") is a location
-	// far more often still, so only a word titles use more than locations do
-	// stops being a place.
-	for c := range lx.cities {
-		if !strings.Contains(c, " ") && lx.df[c] > commonTitleDF && lx.df[c] > cityN[c] {
+	for c, name := range lx.cities {
+		if !lx.isCity(c, name) {
 			delete(lx.cities, c)
 		}
 	}
 	lx.grams = buildGrams(jobs, lx)
 	return lx
+}
+
+// add indexes one job at the end of the lexicon; the caller filters the
+// company and city names it added (isCompany, isCity).
+func (lx *Lexicon) add(j Job) {
+	d := lexDoc{title: tokens(j.Title), company: tokens(j.Company.Name)}
+	lx.pos[j.EventID] = len(lx.jobs)
+	lx.jobs, lx.docs = append(lx.jobs, j), append(lx.docs, d)
+	var ids []int32
+	for _, k := range postingKeys(j.URL, j.Company.Name, j.Title) {
+		id, ok := lx.keyID[k]
+		if !ok {
+			id = int32(len(lx.keyID))
+			lx.keyID[k] = id
+		}
+		ids = append(ids, id)
+	}
+	lx.keyIDs = append(lx.keyIDs, ids)
+	at, ok := Posted(j.PublishedAt, farFuture)
+	lx.postedAt, lx.postedOK = append(lx.postedAt, at), append(lx.postedOK, ok)
+	lx.n = len(lx.jobs)
+	lx.total += len(d.title)
+	lx.avgLen = float64(lx.total) / float64(lx.n)
+	seen := map[string]bool{}
+	for _, w := range d.title {
+		if !seen[w] {
+			seen[w] = true
+			lx.df[w]++
+		}
+	}
+	if c := strings.Join(d.company, " "); c != "" {
+		lx.companies[c] = strings.Join(strings.Fields(j.Company.Name), " ")
+	}
+	if j.Location != nil && j.Location.City != "" {
+		c := strings.Join(tokens(j.Location.City), " ")
+		lx.cities[c] = strings.Join(strings.Fields(j.Location.City), " ")
+		lx.cityN[c]++
+	}
+	if c := j.Attrs["country"]; c != "" {
+		lx.countries[c] = true
+	}
+	if m := j.Attrs["remote"]; m != "" {
+		lx.modes[m] = true
+	}
+}
+
+// isCompany: a one-word company that is a common title word ("Data") is
+// not read as a company.
+func (lx *Lexicon) isCompany(c string) bool {
+	return strings.Contains(c, " ") || lx.df[c] <= commonTitleDF
+}
+
+// isCity: a city is a place the gazetteer knows: 218 of 505 archived city
+// strings were not ("Deliveroo", "Dublin or Paris", "Hybrid Toronto"),
+// from jobs stored before ingest checked them (ingest-quality.md). A real
+// city often named in titles ("Engineer - London") is a location far more
+// often still, so only a word titles use more than locations do stops
+// being a place.
+func (lx *Lexicon) isCity(c, name string) bool {
+	if len(geo.Cities(name)) == 0 {
+		return false
+	}
+	return strings.Contains(c, " ") || lx.df[c] <= commonTitleDF || lx.df[c] <= lx.cityN[c]
+}
+
+// lexExtendShare and lexMaxAge bound extend: past a twentieth new jobs, or
+// a quarter of an hour, the lexicon is built again in full, which also
+// catches edited titles and drops closed jobs.
+const (
+	lexExtendShare = 20
+	lexMaxAge      = 15 * time.Minute
+)
+
+// extend is the lexicon with jobs it lacks added at the end, sharing what
+// it already holds. Every arriving job moves the archive version, and a
+// full build is 80-90 ms of a search (2026-12-04), so between full builds
+// only the new jobs are indexed. Completions (grams) wait for the next
+// full build. ok is false when a full build is due.
+func (lx *Lexicon) extend(jobs []Job, now time.Time) (*Lexicon, bool) {
+	if now.Sub(lx.built) > lexMaxAge {
+		return nil, false
+	}
+	var fresh []Job
+	for _, j := range jobs {
+		if _, ok := lx.pos[j.EventID]; !ok {
+			fresh = append(fresh, j)
+		}
+	}
+	if len(fresh) == 0 {
+		return lx, true
+	}
+	if len(fresh)*lexExtendShare > lx.n {
+		return nil, false
+	}
+	nl := *lx
+	// Appends copy, never writing lx's arrays.
+	nl.jobs, nl.docs, nl.keyIDs = slices.Clip(lx.jobs), slices.Clip(lx.docs), slices.Clip(lx.keyIDs)
+	nl.postedAt, nl.postedOK, nl.keyID = slices.Clip(lx.postedAt), slices.Clip(lx.postedOK), maps.Clone(lx.keyID)
+	nl.df, nl.pos, nl.cityN = maps.Clone(lx.df), maps.Clone(lx.pos), maps.Clone(lx.cityN)
+	nl.companies, nl.cities = maps.Clone(lx.companies), maps.Clone(lx.cities)
+	nl.countries, nl.modes = maps.Clone(lx.countries), maps.Clone(lx.modes)
+	known := func(m map[string]string) map[string]bool {
+		out := make(map[string]bool, len(m))
+		for k := range m {
+			out[k] = true
+		}
+		return out
+	}
+	hadCo, hadCity := known(lx.companies), known(lx.cities)
+	for _, j := range fresh {
+		nl.add(j)
+	}
+	for c := range nl.companies {
+		if !hadCo[c] && !nl.isCompany(c) {
+			delete(nl.companies, c)
+		}
+	}
+	for c, name := range nl.cities {
+		if !hadCity[c] && !nl.isCity(c, name) {
+			delete(nl.cities, c)
+		}
+	}
+	return &nl, true
 }
 
 // Plan is what a query was read as.
@@ -145,11 +251,12 @@ type Plan struct {
 	// swapped in and place words left out.
 	Terms []string
 	Text  string
-	// Company, City, Country and Remote are filters the query named.
+	// Company, City, Country and Mode are filters the query named; Mode is
+	// a work mode as ingest tags it (remote, hybrid, onsite).
 	Company string
 	City    string
 	Country string
-	Remote  bool
+	Mode    string
 	// CityName is City as the archive spells it ("Paris"; City is "pari").
 	CityName string
 	// Shown is "Searching for: ..." when a word was corrected.
@@ -167,7 +274,7 @@ const (
 	KindCompany  = "company"
 	KindCity     = "city"
 	KindCountry  = "country"
-	KindRemote   = "remote"
+	KindMode     = "work_mode"
 	KindRoleType = "role_type"
 )
 
@@ -210,9 +317,7 @@ func (p Plan) Chips() []Chip {
 		add(KindCity, p.CityName)
 	}
 	add(KindCountry, p.Country)
-	if p.Remote {
-		add(KindRemote, "remote")
-	}
+	add(KindMode, p.Mode)
 	add(KindRoleType, p.RoleType)
 	return out
 }
@@ -244,8 +349,8 @@ func (p Plan) without(drop func(kind string) bool) Plan {
 	if drop(KindCountry) {
 		p.Country = ""
 	}
-	if drop(KindRemote) {
-		p.Remote = false
+	if drop(KindMode) {
+		p.Mode = ""
 	}
 	if drop(KindRoleType) {
 		p.RoleType = ""
@@ -263,7 +368,7 @@ func (p Plan) Loose(n int) (Plan, bool) {
 			return false
 		}
 		had = had || (k == KindCompany && p.Company != "") || (k == KindCity && p.City != "") ||
-			(k == KindCountry && p.Country != "") || (k == KindRemote && p.Remote)
+			(k == KindCountry && p.Country != "") || (k == KindMode && p.Mode != "")
 		return true
 	})
 	return q, had
@@ -290,14 +395,14 @@ func (lx *Lexicon) Read(q string) Plan {
 		}
 	}
 	// Longest match first, up to four words: "united kingdom", "jane street".
-	match := func(set func(string) bool) (string, int, bool) {
+	match := func(set func(s string, i, n int) bool) (string, int, bool) {
 		for n := min(4, len(ws)); n >= 1; n-- {
 			for i := 0; i+n <= len(ws); i++ {
 				if anyUsed(used[i : i+n]) {
 					continue
 				}
 				s := strings.Join(ws[i:i+n], " ")
-				if set(s) {
+				if set(s, i, n) {
 					for k := i; k < i+n; k++ {
 						used[k] = true
 					}
@@ -307,20 +412,35 @@ func (lx *Lexicon) Read(q string) Plan {
 		}
 		return "", 0, false
 	}
-	if s, i, ok := match(func(s string) bool { _, ok := lx.companies[s]; return ok }); ok {
+	if s, i, ok := match(func(s string, _, _ int) bool { _, ok := lx.companies[s]; return ok }); ok {
 		p.Company = lx.companies[s]
 		pattern(i, KindCompany, "at")
 	}
-	if s, i, ok := match(func(s string) bool { _, ok := lx.cities[s]; return ok }); ok {
+	if s, i, ok := match(func(s string, _, _ int) bool { _, ok := lx.cities[s]; return ok }); ok {
 		p.City, p.CityName = s, lx.cities[s]
 		pattern(i, KindCity, "in", "near")
 	}
-	if s, i, ok := match(func(s string) bool { c, ok := countryWords[s]; return ok && lx.countries[c] }); ok {
-		p.Country = countryWords[s]
+	// Countries by the gazetteer's names and codes, present in the archive.
+	// A code of three letters or fewer is also a word ("ai" is Anguilla,
+	// "it" Italy), so it counts only last in the query or after "in".
+	var code string
+	country := func(s string, i, n int) bool {
+		c := geo.Country(strings.Join(raw[i:i+n], " "))
+		if c == "" || !lx.countries[c] {
+			return false
+		}
+		if len(s) <= 3 && i+n != len(ws) && (i == 0 || ws[i-1] != "in") {
+			return false
+		}
+		code = c
+		return true
+	}
+	if _, i, ok := match(country); ok {
+		p.Country = code
 		pattern(i, KindCountry, "in")
 	}
-	if _, _, ok := match(func(s string) bool { return s == "remote" }); ok {
-		p.Remote = true
+	if s, _, ok := match(func(s string, _, n int) bool { return n == 1 && lx.modes[s] }); ok {
+		p.Mode = s
 	}
 	corrected, placed := false, false
 	var shown, text []string
@@ -513,7 +633,7 @@ func (lx *Lexicon) allows(p Plan, j Job, i int) bool {
 	if p.Country != "" && j.Attrs["country"] != p.Country {
 		return false
 	}
-	if p.Remote && j.Attrs["remote"] != "remote" {
+	if p.Mode != "" && j.Attrs["remote"] != p.Mode {
 		return false
 	}
 	return true
@@ -577,8 +697,8 @@ func (lx *Lexicon) Hybrid(p Plan, q []float64) ([]string, []float64) {
 			idx = append(idx, i)
 		}
 	}
-	if len(idx) == 0 && (p.Company != "" || p.City != "" || p.Country != "" || p.Remote) {
-		p.Company, p.City, p.Country, p.Remote = "", "", "", false
+	if len(idx) == 0 && (p.Company != "" || p.City != "" || p.Country != "" || p.Mode != "") {
+		p.Company, p.City, p.Country, p.Mode = "", "", "", ""
 		return lx.Hybrid(p, q)
 	}
 	// Positions into idx throughout: plain slices, no maps, so a keystroke
