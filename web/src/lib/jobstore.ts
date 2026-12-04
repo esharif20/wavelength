@@ -796,6 +796,14 @@ export function createSampleStore(): JobsApi {
         yield { type: "done" as const, cap: coverCap() };
         return;
       }
+      if (edit.mode === "alts") {
+        // The bar #5 in the sample: the paragraph's sentences in other orders (no model).
+        await new Promise((r) => setTimeout(r, 250));
+        const ss = (edit.para ?? "").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+        const alts = ss.length > 1 ? [[...ss.slice(1), ss[0]], [ss.at(-1)!, ...ss.slice(0, -1)], [...ss].reverse()].map((x) => x.join(" ")).filter((t, k, all) => all.indexOf(t) === k) : [];
+        yield { type: "done" as const, alts, provider: "cerebras" as const, ...(alts.length ? {} : { refused: "empty" }) };
+        return;
+      }
       if (edit.mode === "aim") {
         // Cover v4 aim in the sample: the span becomes the chosen bullet (or fact), lower-cased, at the fast model's pace.
         await new Promise((r) => setTimeout(r, 250));

@@ -203,6 +203,8 @@ export interface CoverLetterFrame {
   lengths?: { para: number; name: string; words: number; min: number; max: number; ok: boolean }[];
   /** The company facts the letter could use, listed after it with their sources. */
   facts?: CompanyFact[];
+  /** Cover v4, the bar #6: what set the voice: the owner's example letter, their own prompt, or the default. */
+  style?: "example" | "prompt" | "default";
 }
 
 export interface SavedCover {

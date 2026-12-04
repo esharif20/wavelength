@@ -332,7 +332,15 @@ func TestStreamCoverAimForwardsAndIsNeverStored(t *testing.T) {
 	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
 		t.Fatalf("an aim was stored: %+v", tl.Cover)
 	}
-	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}} {
+	// The bar #5: three versions of one paragraph, asked for by the owner; never stored either.
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "alts", Para: "In my last role I built Go services."},
+		func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("alts were stored: %+v", tl.Cover)
+	}
+	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}, {Mode: "alts"}} {
 		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
 			t.Fatalf("%+v: %v", bad, err)
 		}

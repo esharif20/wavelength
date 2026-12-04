@@ -41,7 +41,7 @@ export type Ghost = {
   pull: number;
 };
 
-export function MarginHandles({ paras, column, width, top, away, ghost, ruleFor, onLean, onUse, onUndo, onClose }: {
+export function MarginHandles({ paras, column, width, top, away, ghost, ruleFor, onLean, onUndo, onClose }: {
   paras: Paragraph[];
   column: { left: number; right: number };
   width: number;
@@ -54,7 +54,6 @@ export function MarginHandles({ paras, column, width, top, away, ghost, ruleFor,
   ruleFor: number | null;
   /** Lean paragraph `i` on the top axis; `preview` asks without putting it in. */
   onLean: (i: number, pull: number, preview: boolean) => void;
-  onUse: () => void;
   onUndo: () => void;
   onClose: () => void;
 }) {
@@ -72,7 +71,6 @@ export function MarginHandles({ paras, column, width, top, away, ghost, ruleFor,
   }, [ghost, onUndo, onClose]);
 
   const x = Math.min(column.right + 16, width - 72);
-  const g = ghost && paras[ghost.i];
   const rule = ruleFor !== null ? paras[ruleFor] : undefined;
   return (
     <div className="sp-margin">
@@ -90,27 +88,34 @@ export function MarginHandles({ paras, column, width, top, away, ghost, ruleFor,
             onClick={() => onLean(i, -0.5, false)}>−</button>}
         </div>
       ))}
-      {ghost && g && (
-        <div ref={keepPointer} className="sp-ghost" role="status" data-state={ghost.state}
-          style={{ transform: `translate(${Math.round(column.left)}px, ${Math.round(g.bottom + 6)}px)`, width: Math.round(column.right - column.left) }}
-          onPointerDown={(e) => e.stopPropagation()}>
-          {ghost.state === "loading" ? <p className="sp-ghost-msg">rewriting this paragraph…</p>
-            : ghost.state === "refused" ? <p className="sp-ghost-msg">Not rewritten: {ghost.reason}.</p>
-            : (
-              <p className="sp-ghost-diff">
-                {folded(ghost.old, ghost.next ?? "").map((part, k) => part.kind === "same"
-                  ? <span key={k}>{part.text} </span>
-                  : part.kind === "ins" ? <ins key={k}>{part.text} </ins> : <del key={k}>{part.text} </del>)}
-              </p>
-            )}
-          <p className="sp-ghost-acts">
-            {ghost.state === "applied" && <button type="button" className="btn ghost t-tab" onClick={onUndo}>Undo</button>}
-            {ghost.state === "preview" && <button type="button" className="btn t-tab" onClick={onUse}>Use this</button>}
-            {ghost.state !== "loading" && ghost.state !== "applied" && <button type="button" className="btn ghost t-tab" onClick={onClose}>Close</button>}
-            <span className="t-meta">{ghost.state === "applied" ? "Put in. Esc undoes." : ghost.state === "preview" ? "Preview. Esc closes." : ""}</span>
-          </p>
-        </div>
-      )}
     </div>
+  );
+}
+
+
+/**
+ * Cover v4 F: the lean's preview, its result or its refusal, in the side panel beside the letter. It was drawn over
+ * the text under the paragraph; nothing is drawn over the letter now.
+ */
+export function GhostPanel({ ghost, onUse, onUndo, onClose }: { ghost: Ghost; onUse: () => void; onUndo: () => void; onClose: () => void }) {
+  return (
+    <section className="ov sp-ghost" role="status" aria-label="Paragraph rewrite" data-state={ghost.state}>
+      <h3 className="ov-eyebrow m-0">Paragraph {ghost.i + 1}</h3>
+      {ghost.state === "loading" ? <p className="sp-ghost-msg">rewriting this paragraph…</p>
+        : ghost.state === "refused" ? <p className="sp-ghost-msg">Not rewritten: {ghost.reason}.</p>
+        : (
+          <p className="sp-ghost-diff">
+            {folded(ghost.old, ghost.next ?? "").map((part, k) => part.kind === "same"
+              ? <span key={k}>{part.text} </span>
+              : part.kind === "ins" ? <ins key={k}>{part.text} </ins> : <del key={k}>{part.text} </del>)}
+          </p>
+        )}
+      <p className="sp-ghost-acts">
+        {ghost.state === "applied" && <button type="button" className="btn ghost t-tab" onClick={onUndo}>Undo</button>}
+        {ghost.state === "preview" && <button type="button" className="btn t-tab" onClick={onUse}>Use this</button>}
+        {ghost.state !== "loading" && ghost.state !== "applied" && <button type="button" className="btn ghost t-tab" onClick={onClose}>Close</button>}
+        <span className="t-meta">{ghost.state === "applied" ? "Put in. Esc undoes." : ghost.state === "preview" ? "Preview. Esc closes." : ""}</span>
+      </p>
+    </section>
   );
 }
