@@ -78,4 +78,34 @@ describe("Cover v3 C2+C3 axes", () => {
     await waitFor(() => expect(document.querySelector(".sp-ghost")).toHaveTextContent("Not rewritten: nothing here to lean away from."));
     expect(text()).toMatch(/In my last role I ran a fleet of Go services\. I would like/);
   });
+
+  it("QA 15:30: the axes show while the letter is still being written, not only once it is done", async () => {
+    const axes = vi.fn(async () => READ(0.3));
+    const words = "I am applying for the Platform role at Example Co. In my last role I ran a fleet of Go services for card payments. ".split(" ");
+    const write = async function* () {
+      for (const w of words) { yield { type: "token" as const, text: w + " " }; await new Promise((r) => setTimeout(r, 5)); }
+      await new Promise(() => {}); // still writing
+    };
+    render(<SpaceshipWriter write={write} base={BASE} axes={axes} lean={async () => ({})} />);
+    const panel = await screen.findByRole("region", { name: "Steer this letter" });
+    expect(await within(panel).findByRole("slider", { name: "Go services" }, { timeout: 4000 })).toBeInTheDocument();
+    expect(axes).toHaveBeenCalled();
+  });
+
+  it("QA 15:30: a failed axes call says so, opens Style, and Retry reads them", async () => {
+    const u = userEvent.setup();
+    let fail = true;
+    const axes = vi.fn(async () => { if (fail) throw new Error("503"); return READ(0.3); });
+    // eslint-disable-next-line require-yield
+    const write = async function* () { throw new Error("no write in this test"); };
+    render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} axes={axes} lean={async () => ({})} onBase={() => {}} />);
+    const panel = await screen.findByRole("region", { name: "Steer this letter" });
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(/Couldn't read this job's themes/);
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Style" })).toHaveAttribute("aria-expanded", "true"));
+    expect(within(panel).getByRole("slider", { name: "Tone" })).toBeInTheDocument();
+    fail = false;
+    await u.click(within(panel).getByRole("button", { name: "Retry" }));
+    expect(await within(panel).findByRole("slider", { name: "Go services" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
 });
