@@ -103,8 +103,12 @@ export function steerWhy(code: string): string {
 }
 
 /** Why a live draft cannot be accepted, or null when both checks cleared. */
-export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; unsupported?: string[] }): string | null {
+export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; unsupported?: string[]; reasons?: string[] }): string | null {
   if (!g.ok && g.new_tokens?.length) return `adds ${g.new_tokens.slice(0, 3).join(", ")}, which your bullet does not say`;
+  // Live 2026-12-04: the tailor marks a failed claim check as ok false with reason "claim_check"; say which check.
+  if (!g.ok && (g.claim_ok === false || g.reasons?.includes("claim_check"))) {
+    return g.unsupported?.length ? `the claim check could not back "${g.unsupported[0]}"` : "the claim check did not clear it";
+  }
   if (!g.ok) return "it did not pass the local check";
   if (g.claim_ok !== true) return g.unsupported?.length ? `the claim check could not back "${g.unsupported[0]}"` : "the claim check did not clear it";
   return null;
