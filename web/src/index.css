@@ -970,6 +970,19 @@ pre.sp-frame { white-space: pre-wrap; }
   transition: opacity var(--fast), border-color var(--settle), --buffer var(--settle);
 }
 .sp .sp-main::before { content: ""; position: absolute; inset: calc(50% - 1px); border-radius: 50%; background: var(--ink-1); }
+/* final-4 N3: on a wide column the letter keeps its width and its readings (checks, lengths, company facts, flagged
+   claims) sit beside it, sticky, instead of under it with empty canvas either side. */
+.cover-col { container-type: inline-size; }
+.cover-note { max-width: 880px; }
+.sp-aside { display: flex; flex-direction: column; gap: 8px; }
+@container (min-width: 1300px) {
+  .cover-note { max-width: 1280px; }
+  .cover-note .sp:not(:popover-open) { display: grid; grid-template-columns: minmax(0, 880px) minmax(280px, 1fr); column-gap: 8px; align-items: start; }
+  .cover-note .sp:not(:popover-open) > * { grid-column: 1; }
+  .cover-note .sp:not(:popover-open) > .sp-head { grid-column: 1 / -1; }
+  .cover-note .sp:not(:popover-open) > .sp-aside { grid-column: 2; grid-row: 2 / span 8; position: sticky; top: 16px; padding: 12px 0 12px 16px; border-left: var(--hair) solid var(--ink-5); }
+  .cover-note .sp:not(:popover-open) > .sp-aside :is(.px-4, .sp-facts) { padding-inline: 0; }
+}
 /* final-3 F5: the own-model tools, one quiet panel under the head's menu button. */
 .sp-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(560px, 90vw); max-height: 70vh; overflow: auto;
   padding: 12px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); text-align: start; }

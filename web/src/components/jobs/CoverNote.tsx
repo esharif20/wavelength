@@ -46,7 +46,8 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
     setDials(next);
   }} />;
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
+    <div className="cover-col w-full">
+    <div className="cover-note mx-auto flex w-full flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
       {started && (
@@ -67,6 +68,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             return { variants: [] };
           }} />
       )}
+    </div>
     </div>
   );
 }
