@@ -9,12 +9,12 @@ import { Radar, RADAR_H, RADAR_W } from "./Radar";
 export function FitRadar({ room = 130, ...props }: { concepts: Concept[]; weights: Weights; onChange(w: Weights): void; onDragEnd?(w?: Weights): void; /** Chip room per side, px. */ room?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [s, setS] = useState(0.4);
+  // Sized from the observer's own measurement, taken after layout: reading clientWidth here forced a layout of the
+  // whole page in the frame this mounts (Cover opening, where Why shows this radar: 17 ms forced at 6x).
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const fit = () => setS(Math.max(0.3, Math.min(1, (el.clientWidth - room * 2) / 392)));
-    fit();
-    const ro = new ResizeObserver(fit);
+    if (!el || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(([e]) => setS(Math.max(0.3, Math.min(1, (e.contentRect.width - room * 2) / 392))));
     ro.observe(el);
     return () => ro.disconnect();
   }, [room]);
