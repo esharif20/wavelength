@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useClickCue } from "../../lib/sound/useClickCue";
 import { age, daysLeft, useLoad } from "../../lib/jobs";
 import { STATE_LABEL, type AppState, type ApplicationRow, type MailProposals } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
@@ -22,6 +23,7 @@ const active = (s: AppState) => s !== "applied" && s !== "interview" && s !== "s
 
 export function QueueView() {
   const { api, profile } = useJobs();
+  const cue = useClickCue();
   const [rows, reloadRows, setRows] = useLoad<ApplicationRow[]>((a) => a.applications(), api);
   const [said, setSaid] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function QueueView() {
     .sort((a, b) => Date.parse(closing(a)!) - Date.parse(closing(b)!));
 
   return (
-    <div className="bench board">
+    <div className="bench board" {...cue}>
       <section aria-labelledby="queue-title" className="panel min-h-0">
         <div className="panel-head">
           <h2 id="queue-title" className="t-panel">Apply queue</h2>

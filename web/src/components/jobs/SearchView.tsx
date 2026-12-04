@@ -1,4 +1,5 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useClickCue } from "../../lib/sound/useClickCue";
 import { CoverageLine } from "./CoverageLine";
 import { RoleFamilies } from "./RoleFamilies";
 import { aimOf } from "../../lib/aim";
@@ -110,6 +111,7 @@ const QueryBox = memo(function QueryBox({ value, onType, onSettle, onEnter }: { 
 
 export function SearchView() {
   const { api, profile, sample } = useJobs();
+  const cue = useClickCue();
   const p = profile.state === "ready" ? profile.data : null;
   // text: what the page last heard from the box (a pause or Enter); textRef: the box's latest keystroke, for Search.
   const [text, setText] = useState("");
@@ -239,7 +241,7 @@ export function SearchView() {
   const missed = hits.filter((h) => h.outcome !== "above_bar").length;
 
   return (
-    <div className="bench search">
+    <div className="bench search" {...cue}>
       <Panel area="a-list" title="Search jobs" titleId="search-title">
         <SampleLine />
         <div className="scroll flex flex-1 flex-col">
