@@ -352,7 +352,8 @@ export interface EmailAccounts { accounts: EmailAccount[]; max: number }
 
 /** JR-59. `reason` is why a job is hidden (avoid, interest, eligibility, or a rule name); `pay_stated` false reads "pay not stated". */
 export interface Verdict { show?: boolean; reason?: string; avoided?: string; eligibility?: Eligibility; learn?: string[]; pay_stated?: boolean }
-export interface Pay { min?: number; max?: number; currency?: string; period?: "year" | "month" | "week" | "day" | "hour" }
+/** `layer` says where pay came from: the posting (stated_*) or an estimate, which carries `n` postings it rests on and is never shown as stated. */
+export interface Pay { min?: number; max?: number; currency?: string; period?: "year" | "month" | "week" | "day" | "hour"; layer?: "stated_structured" | "stated_text" | "estimated"; annual_min?: number; annual_max?: number; source?: string; n?: number; confidence?: "high" | "medium" | "low"; variable?: boolean }
 
 /** JR-70. `deadline` is RFC3339 or null; `deadline_found` false reads "deadline not found". The link is shown as its host and is never fetched. */
 export interface MailInfo { deadline: string | null; deadline_found: boolean; deadline_sentence?: string; platform?: string; link: string | null; link_host?: string; sentence: string; label: string; at: string }

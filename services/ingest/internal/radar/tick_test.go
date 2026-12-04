@@ -64,10 +64,10 @@ type rewrite struct {
 
 func (r rewrite) Get(ctx context.Context, u string, v fetch.Validators) (*fetch.Response, error) {
 	for host, path := range map[string]string{
-		"https://boards-api.greenhouse.io/v1/boards/gocardless/jobs?content=true":          "/greenhouse.json",
-		"https://api.lever.co/v0/postings/palantir?mode=json":                              "/lever.json",
-		"https://api.ashbyhq.com/posting-api/job-board/synthesia?includeCompensation=true": "/ashby.json",
-		"https://www.workable.com/boards/workable.xml":                                     "/workable.xml",
+		"https://boards-api.greenhouse.io/v1/boards/gocardless/jobs?content=true&pay_transparency=true": "/greenhouse.json",
+		"https://api.lever.co/v0/postings/palantir?mode=json":                                           "/lever.json",
+		"https://api.ashbyhq.com/posting-api/job-board/synthesia?includeCompensation=true":              "/ashby.json",
+		"https://www.workable.com/boards/workable.xml":                                                  "/workable.xml",
 	} {
 		if u == host {
 			return r.c.Get(ctx, r.base+path, v)

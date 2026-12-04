@@ -53,7 +53,11 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	// The ad's own years ask beats an entry word in the title or tag.
 	e.RoleType = jobclass.WithStatedYears(jobs.RoleType(e.Title, e.Seniority), reqs.MinYears(e.Stated))
 	if e.Salary == nil {
-		e.Salary = reqs.Pay(c.Lines)
+		pr := reqs.Pay(c.Lines)
+		e.Salary = pr.Salary
+		if pr.Undisclosed && pr.Salary == nil {
+			e.PayDisclosed = jobs.Bool(false)
+		}
 	}
 	e.FullText = clip(c.Visible, jobs.MaxFullText)
 	if p.ClosesAt != nil {
