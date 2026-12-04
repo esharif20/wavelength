@@ -82,9 +82,13 @@ func TestLifecycleOpenedUnchangedEditedClosed(t *testing.T) {
 		t.Fatalf("edit %+v", got)
 	}
 
+	// One complete poll without it is not enough to close it.
+	if run(t, pl, gh, true, a2); len(pub.take()) != 0 {
+		t.Fatal("closed after one missed poll")
+	}
 	run(t, pl, gh, true, a2)
 	got = pub.take()
-	if len(got) != 1 || got[0].Lifecycle != "closed" || got[0].Title != "Data Engineer" {
+	if len(got) != 1 || got[0].Lifecycle != "closed" || got[0].Title != "Data Engineer" || got[0].CloseReason != CloseAbsent {
 		t.Fatalf("close %+v", got)
 	}
 	// Closed once only.

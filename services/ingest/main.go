@@ -44,6 +44,23 @@ func (p psPublisher) Publish(ctx context.Context, data []byte) error {
 	return err
 }
 
+// indexPublisher sends job.upserted and job.closed with ordering keys.
+type indexPublisher map[string]*pubsub.Publisher
+
+func (ix indexPublisher) PublishOrdered(ctx context.Context, topic, key string, data []byte) error {
+	p := ix[topic]
+	if p == nil {
+		return nil
+	}
+	_, err := p.Publish(ctx, &pubsub.Message{Data: data, OrderingKey: key}).Get(ctx)
+	if err != nil {
+		// A failed ordered publish pauses its key; resume so the next poll
+		// can send it again.
+		p.ResumePublish(key)
+	}
+	return err
+}
+
 type server struct {
 	pub     replay.Publisher
 	events  []replay.Event
@@ -314,6 +331,19 @@ func main() {
 	getter := fetch.New(env("INGEST_USER_AGENT", "wavelength-job-radar/1.0"))
 	s := &server{pub: psPublisher{p}, runs: map[string]bool{}}
 	pl := &pipeline.Pipeline{Pub: psPublisher{p}, Store: store.Events{C: fs}, Skills: tax, Now: time.Now}
+	// The search index topics are on only when deploy names them: a poll
+	// fails if a publish fails, so a topic that does not exist yet must
+	// not be published to.
+	if up, cl := os.Getenv("JOB_UPSERTED_TOPIC"), os.Getenv("JOB_CLOSED_TOPIC"); up != "" && cl != "" {
+		ix := indexPublisher{}
+		for name, t := range map[string]string{pipeline.TopicUpserted: up, pipeline.TopicClosed: cl} {
+			ip := client.Publisher(t)
+			ip.EnableMessageOrdering = true
+			defer ip.Stop()
+			ix[name] = ip
+		}
+		pl.Index = ix
+	}
 	pl.FirstEng = func(ctx context.Context, e jobs.Event) error {
 		_, _, err := emit.Emit(ctx, signals.Signal{Type: signals.FirstEngPost, Source: signals.SrcIngest,
 			EvidenceURL: e.URL, At: time.Now(), Title: "First engineering job: " + e.Title, Company: e.Company, Key: e.EventID})

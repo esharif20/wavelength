@@ -67,6 +67,9 @@ type Result struct {
 	// CloseLimit is the largest share of the source's open jobs one poll
 	// may close (pipeline's circuit breaker); 0 turns the breaker off.
 	CloseLimit float64
+	// Gone are SourceIDs whose own page answered 404 or 410 this poll:
+	// closed even when the listing is not complete.
+	Gone []string
 	// Report, when set, receives the poll's open and closing counts (the
 	// ticker keeps them to set the next CloseLimit).
 	Report *PollReport

@@ -155,6 +155,7 @@ func readJSONLD(ctx context.Context, g Getter, s Source, limit int) (jsonldResul
 
 	complete := true
 	fetched := 0
+	var gone []string
 	var out []jobs.Posting
 	ids := map[string]bool{}
 	keep := func(p jobs.Posting) {
@@ -189,13 +190,20 @@ func readJSONLD(ctx context.Context, g Getter, s Source, limit int) (jsonldResul
 			}
 			continue
 		}
+		if fetch.Gone(err) {
+			// The sitemap still lists a job whose page is gone: it closes.
+			jsonldSeen.Delete(key)
+			if prev.job {
+				gone = append(gone, prev.p.SourceID)
+			}
+			continue
+		}
 		if err != nil {
 			if errors.Is(err, fetch.ErrRateLimited) {
 				complete = false
 				break
 			}
-			// A page that will not load (404 for a job the sitemap still
-			// lists) is left out of this poll, not the board.
+			// A page that will not load is left out of this poll, not the board.
 			complete = false
 			continue
 		}
@@ -211,7 +219,7 @@ func readJSONLD(ctx context.Context, g Getter, s Source, limit int) (jsonldResul
 			keep(p)
 		}
 	}
-	return jsonldResult{Result{Postings: out, Complete: complete}, len(pages)}, nil
+	return jsonldResult{Result{Postings: out, Complete: complete, Gone: gone}, len(pages)}, nil
 }
 
 type jsonldResult struct {

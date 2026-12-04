@@ -50,7 +50,7 @@ for group in events deliveries briefing_visitors; do
 done
 
 log "Pub/Sub topics"
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq job.upserted job.upserted.dlq job.closed job.closed.dlq ingest.dlq; do
   g pubsub topics describe "$t" >/dev/null 2>&1 || g pubsub topics create "$t"
 done
 

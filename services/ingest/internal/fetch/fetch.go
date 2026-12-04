@@ -133,8 +133,23 @@ func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Respons
 	default:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
-		return nil, fmt.Errorf("GET %s: %d %s", rawURL, resp.StatusCode, b)
+		return nil, &StatusError{URL: rawURL, Code: resp.StatusCode, Body: string(b)}
 	}
+}
+
+// StatusError is a GET answered with a status other than 200, 304 or 429.
+type StatusError struct {
+	URL  string
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("GET %s: %d %s", e.URL, e.Code, e.Body) }
+
+// Gone reports a 404 or 410 for one page: the thing it showed is gone.
+func Gone(err error) bool {
+	var se *StatusError
+	return errors.As(err, &se) && (se.Code == http.StatusNotFound || se.Code == http.StatusGone)
 }
 
 // Post sends a JSON body, spaced per host like Get. There are no validators:

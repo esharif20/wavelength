@@ -3,7 +3,7 @@
 set -e
 E=http://pubsub:8085/v1/projects/wavelength-local
 until curl -sf "$E/topics" >/dev/null; do sleep 1; done
-for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq; do
+for t in events.raw events.embedded matches matches.dlq lab.runs tailor.requests tailor.dlq signals profile.fill profile.fill.dlq mail.events mail.events.dlq job.upserted job.upserted.dlq job.closed job.closed.dlq ingest.dlq; do
   curl -s -X PUT "$E/topics/$t" >/dev/null
 done
 push() { # name topic endpoint [dlq]

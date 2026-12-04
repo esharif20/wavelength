@@ -268,7 +268,7 @@ func eventDoc(s pipeline.Stored) map[string]any {
 		"lifecycle": s.Lifecycle, "ingest_scope": s.Scope, "simhash": s.SimHash, "simhash_bands": s.Bands,
 		"company": map[string]any{"id": s.Company.ID, "name": s.Company.Name},
 		"remote":  s.Remote, "seniority": s.Seniority, "field": s.Field, "ingest_at": s.IngestAt,
-		"location": s.Location, "loc_v": s.LocVersion, "stated_v": s.StatedVersion,
+		"location": s.Location, "loc_v": s.LocVersion, "stated_v": s.StatedVersion, "missed": s.Missed,
 	}
 	if !s.FirstSeen.IsZero() {
 		doc["first_seen"] = s.FirstSeen

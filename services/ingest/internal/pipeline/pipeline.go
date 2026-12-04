@@ -108,6 +108,9 @@ type Pipeline struct {
 	// a board that has been polled before and had no engineering job in
 	// the events kept. Nil turns the signal off.
 	FirstEng func(ctx context.Context, e jobs.Event) error
+	// Index receives job.upserted and job.closed (the search index
+	// contract); nil turns them off.
+	Index IndexPublisher
 }
 
 // engFields are the fields counted as engineering for FirstEng.
@@ -198,6 +201,16 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		if ok {
 			before = &prev
 		}
+		if expired(e, pl.Now()) {
+			// Still listed but past its own closing date: closed, not new.
+			if ok && open(prev) {
+				if err := pl.close(ctx, prev, CloseValidThrough, res.Report); err != nil {
+					return n, err
+				}
+				n++
+			}
+			continue
+		}
 		switch {
 		case !ok:
 			other, dup, err := dedupe(ctx, pl.Store, e, src.ID, b.h)
@@ -232,6 +245,12 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		case !open(prev):
 			e.Lifecycle = "opened"
 		case prev.ContentHash == e.ContentHash && !cardFixed(prev, e):
+			if prev.Missed > 0 {
+				prev.Missed = 0
+				if err := pl.Store.Put(ctx, prev); err != nil {
+					return n, err
+				}
+			}
 			continue
 		case prev.ContentHash == e.ContentHash:
 			// Same ad, but its card was wrong (e2e F9: Workable jobs with no
@@ -260,26 +279,59 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 	}
 
-	if !res.Complete {
-		return n, nil
+	gone := make(map[string]bool, len(res.Gone))
+	for _, id := range res.Gone {
+		gone[id] = true
 	}
 	for _, s := range inScope {
 		if present[s.EventID] || !open(s) {
 			continue
 		}
-		e := closedEvent(s)
-		if err := pl.publish(ctx, e); err != nil {
+		var reason string
+		switch {
+		case gone[s.SourceID]:
+			reason = CloseGone
+		case !res.Complete:
+			continue
+		case s.Missed+1 < CloseAfterMisses:
+			// One complete listing without the job is not proof it closed
+			// (a board's cache, a page cut short): count it and wait.
+			s.Missed++
+			if err := pl.Store.Put(ctx, s); err != nil {
+				return n, err
+			}
+			continue
+		default:
+			reason = CloseAbsent
+		}
+		if err := pl.close(ctx, s, reason, res.Report); err != nil {
 			return n, err
 		}
 		n++
-		res.Report.Count(e.Lifecycle)
-		s.Lifecycle = "closed"
-		s.IngestAt = pl.Now().UTC()
-		if err := pl.Store.Put(ctx, s); err != nil {
-			return n, err
-		}
 	}
 	return n, nil
+}
+
+// Close reasons (contract: job.closed reason).
+const (
+	CloseAbsent       = "absent_2_runs"
+	CloseGone         = "http_404_410"
+	CloseValidThrough = "valid_through"
+)
+
+// CloseAfterMisses is how many complete polls in a row must miss an open
+// job before it closes.
+const CloseAfterMisses = 2
+
+func (pl *Pipeline) close(ctx context.Context, s Stored, reason string, rep *PollReport) error {
+	e := closedEvent(s, reason)
+	if err := pl.publish(ctx, e); err != nil {
+		return err
+	}
+	rep.Count(e.Lifecycle)
+	s.Lifecycle, s.Missed = "closed", 0
+	s.IngestAt = pl.Now().UTC()
+	return pl.Store.Put(ctx, s)
 }
 
 func deref(s *string) string {
@@ -298,7 +350,17 @@ func (pl *Pipeline) publish(ctx context.Context, e jobs.Event) error {
 	if err := pl.Pub.Publish(ctx, data); err != nil {
 		return fmt.Errorf("publish %s: %w", e.EventID, err)
 	}
-	return nil
+	return pl.index(ctx, e)
+}
+
+// expired reports a job whose own closing date (validThrough, Greenhouse
+// application_deadline) has passed.
+func expired(e jobs.Event, now time.Time) bool {
+	if e.ClosesAt == nil {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, *e.ClosesAt)
+	return err == nil && t.Before(now)
 }
 
 // cardFixed reports a job whose ad is unchanged but whose card is better

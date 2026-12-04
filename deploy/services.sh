@@ -91,6 +91,10 @@ deploy_service() {
       # /tick polls job boards for up to TICK_BUDGET and the daily Workable
       # feed download can run past it, so the request timeout is 15 min.
       ENV_EXTRA="|EVENTS_TOPIC=events.raw|SIGNALS_TOPIC=signals|SNAPSHOT_EVENTS=/snapshot/events.jsonl|TICK_BUDGET=4m"
+      # Search index contract (job.upserted, job.closed): set only once
+      # bootstrap.sh has made the topics, since a failed publish fails the poll.
+      g pubsub topics describe job.upserted >/dev/null 2>&1 && g pubsub topics describe job.closed >/dev/null 2>&1 &&
+        ENV_EXTRA+="|JOB_UPSERTED_TOPIC=job.upserted|JOB_CLOSED_TOPIC=job.closed"
       # Two instances so a Lab replay is not queued behind a tick, which
       # pins one instance's CPU; a Firestore lease keeps one tick at a time.
       # Companies House filings are read only once its key is a secret.
