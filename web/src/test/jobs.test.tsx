@@ -834,6 +834,30 @@ describe("Search, sweep and market", () => {
     expect(screen.getAllByTestId("matched")[0]).toHaveTextContent("Title has engineer");
   });
 
+  it("shows the query's reading and completions as it is typed, and removing a guessed place re-searches without it", async () => {
+    await at("#/search", async (s) => {
+      s.searchRead = async (q) => ({ read: { text: q, chips: [{ kind: "city", value: "London", source: "inferred", applied: true }] }, suggestions: ["ai engineer london", "ai engineer intern"] });
+      const search = s.search.bind(s);
+      s.search = async (b) => {
+        const r = await search(b);
+        const dropped = (b as { drop?: string[] }).drop?.includes("city");
+        return { ...r, read: { text: "ai engineer", note: dropped ? undefined : "No ai engineer roles in London; showing all places",
+          chips: [{ kind: "city", value: "London", source: "inferred", applied: false }] } } as typeof r;
+      };
+    });
+    await screen.findByRole("table", { name: /Search results/ });
+    fireEvent.change(screen.getByLabelText("What are you looking for?"), { target: { value: "ai engineer lon" } });
+    const list = await screen.findByRole("list", { name: "Suggestions" });
+    expect(list).toHaveTextContent("ai engineer london");
+    await waitFor(() => expect(screen.getByTestId("searching-for")).toHaveTextContent("No ai engineer roles in London; showing all places"));
+    const before = sent("POST", "/search").length;
+    fireEvent.click(screen.getByRole("button", { name: "Remove London" }));
+    await waitFor(() => expect(sent("POST", "/search").length).toBeGreaterThan(before));
+    expect((sent("POST", "/search").at(-1)!.body as { drop?: string[] }).drop).toEqual(["city"]);
+    fireEvent.click(screen.getByRole("button", { name: "ai engineer intern" }));
+    await waitFor(() => expect((sent("POST", "/search").at(-1)!.body as { text: string }).text).toBe("ai engineer intern"));
+  });
+
   it("puts the company's size and hiring chip on job rows, from one fetch", async () => {
     await at("#/search", async (s) => {
       const real = s.companySignals.bind(s);

@@ -24,6 +24,7 @@ import { RoleChips } from "./RoleChips";
 import { clock, getCached, newSince, putCached, searchKey } from "../../lib/searchcache";
 import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 import type { RoleType } from "../../lib/roletype";
+import type { SearchChip, SearchReadAnswer } from "../../lib/jobsapi";
 
 // Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
 const DAYS = ["3", "7", "14", "30"] as const;
@@ -37,7 +38,33 @@ export function sortHits(hits: SearchHit[], by: SortBy): SearchHit[] {
 type StageTab = "results" | "dials" | "more";
 /** What the api adds to a search for the query itself: the level it named (role_type), how many jobs in the place were
  *  another role (unrelated), and each row's query words found in its title (matched). */
-type QueryRead = { read?: { role_type?: RoleType }; unrelated?: number };
+type QueryRead = { read?: { role_type?: RoleType; chips?: SearchChip[]; note?: string }; unrelated?: number };
+/** How long typing pauses before the box's reading is asked for: shorter than a search, it costs no embedding. */
+export const READ_PAUSE_MS = 80;
+const CHIP_LABEL: Record<SearchChip["kind"], string> = { company: "at", city: "in", country: "in", remote: "", role_type: "level" };
+
+/** The query's readings as chips. A guess (inferred) can be confirmed, making it a hard filter; any reading can be
+ *  removed. A guess the api dropped because it left almost nothing shows struck through. Completions fill the box. */
+function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: SearchChip[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
+  if (!chips.length && !suggestions.length) return null;
+  return (
+    <div className="flex flex-col gap-2" data-testid="reading">
+      {chips.length > 0 && <div role="group" aria-label="Read as" className="flex flex-wrap items-center gap-1">
+        <span className="t-label mr-1">Read as</span>
+        {chips.map((c) => (
+          <span key={c.kind} className={`chip t-tab ${c.applied ? "" : "line-through text-soft"}`}>
+            {CHIP_LABEL[c.kind] && <span className="text-soft">{CHIP_LABEL[c.kind]} </span>}{c.value}
+            {c.source === "inferred" && c.applied && <button type="button" className="linkbtn ml-1" onClick={() => onConfirm(c.kind)} aria-label={`Keep ${c.value} as a filter`}>guess, keep</button>}
+            <button type="button" className="linkbtn ml-1" onClick={() => onDrop(c.kind)} aria-label={`Remove ${c.value}`}>×</button>
+          </span>
+        ))}
+      </div>}
+      {suggestions.length > 0 && <ul aria-label="Suggestions" className="m-0 flex list-none flex-wrap gap-1 p-0">
+        {suggestions.map((x) => <li key={x}><button type="button" className="chip t-tab" onClick={() => onPick(x)}>{x}</button></li>)}
+      </ul>}
+    </div>
+  );
+}
 type Matched = { matched?: string[] };
 /** The chips with the level the query named lit: the api allowed it for this search. An empty list allows every type. */
 export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
@@ -53,11 +80,12 @@ export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
 export const TYPE_PAUSE_MS = 150;
 
 /** What the api read the query as: the corrected words, and the company and place it filtered to. */
-function ReadLine({ read }: { read: SearchRead }) {
+function ReadLine({ read }: { read: SearchRead & { note?: string } }) {
   const place = [read.city && read.city.replace(/\b\w/g, (c) => c.toUpperCase()), read.country, read.remote && "remote"].filter(Boolean).join(", ");
-  if (!read.shown && !read.company && !place) return null;
+  if (!read.shown && !read.company && !place && !read.note) return null;
   return (
     <p className="t-meta m-0" data-testid="searching-for">
+      {read.note && <>{read.note}{read.shown || read.company || place ? " · " : ""}</>}
       {read.shown && <>Searching for: <strong className="text-ink-strong">{read.shown}</strong></>}
       {read.company && <>{read.shown ? " · " : ""}at <strong className="text-ink-strong">{read.company}</strong></>}
       {place && <>{read.shown || read.company ? " · " : ""}in <strong className="text-ink-strong">{place}</strong></>}
@@ -99,6 +127,12 @@ export function SearchView() {
   const [roles, setRoles] = useState<RoleType[] | null>(null);
   const rolesRef = useRef(roles);
   rolesRef.current = roles;
+  // The box's reading as typed (GET /search/read), and the chip kinds the owner removed or confirmed.
+  const [reading, setReading] = useState<SearchReadAnswer | null>(null);
+  const [chipEdits, setChipEdits] = useState<{ drop: string[]; confirm: string[] }>({ drop: [], confirm: [] });
+  const chipRef = useRef(chipEdits);
+  chipRef.current = chipEdits;
+  const readTimer = useRef(0);
   const [w, setW] = useState<Weights>({});
   const wRef = useRef(w);
   wRef.current = w;
@@ -128,8 +162,9 @@ export function SearchView() {
   // the list re-ranks under the owner's typing instead of blinking.
   const run = async (q = textRef.current, d = days, weights = wRef.current, everything = showAll, quiet = false) => {
     const n = ++seq.current;
-    const body = { text: q, weights, days: Number(d), all: everything, ...(sortRef.current === "pay" ? { sort: "pay" as const } : {}), ...(rolesRef.current ? { role_types: rolesRef.current } : {}) };
-    const key = searchKey(body);
+    const body = { text: q, weights, days: Number(d), all: everything, ...(sortRef.current === "pay" ? { sort: "pay" as const } : {}), ...(rolesRef.current ? { role_types: rolesRef.current } : {}),
+      ...(chipRef.current.drop.length ? { drop: chipRef.current.drop } : {}), ...(chipRef.current.confirm.length ? { confirm: chipRef.current.confirm } : {}) };
+    const key = searchKey(body) + JSON.stringify([chipRef.current.drop, chipRef.current.confirm]);
     // Stale-while-revalidate: the last answer to this question shows at once; only a cold search shows the loader.
     const hit = getCached(key);
     setFresh(null);
@@ -168,9 +203,16 @@ export function SearchView() {
 
   // Live search: the results follow the typing, one request per pause, newest answer wins (seq). The box's callbacks
   // are stable (it is memoised) and reach the current run through a ref.
-  const latest = useRef({ run, setText });
-  latest.current = { run, setText };
-  const onType = useCallback((v: string) => { textRef.current = v; }, []);
+  const latest = useRef<{ run: typeof run; setText: typeof setText; readBox(v: string): void }>({ run, setText, readBox: () => {} });
+  const readBox = (v: string) => {
+    window.clearTimeout(readTimer.current);
+    if (v.trim().length < 2) { setReading(null); return; }
+    readTimer.current = window.setTimeout(() => {
+      api.searchRead(v).then((a) => { if (textRef.current === v) setReading(a); }, () => {});
+    }, READ_PAUSE_MS);
+  };
+  latest.current = { run, setText, readBox };
+  const onType = useCallback((v: string) => { textRef.current = v; latest.current.readBox(v); }, []);
   const onSettle = useCallback((v: string) => { latest.current.setText(v); if (v.trim().length >= 2) void latest.current.run(v, undefined, undefined, undefined, true); }, []);
   const onEnter = useCallback((v: string) => { textRef.current = v; latest.current.setText(v); void latest.current.run(v); }, []);
 
@@ -201,6 +243,11 @@ export function SearchView() {
           <form className="flex flex-col gap-3 p-4" role="search" aria-label="Search jobs" onSubmit={(e) => { e.preventDefault(); void run(); if (innerWidth < 900) requestAnimationFrame(() => stageRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })); }}>
             <label htmlFor="job-q" className="t-label">What are you looking for?</label>
             <QueryBox value={text} onType={onType} onSettle={onSettle} onEnter={onEnter} />
+            {/* The search's own chips (with what it applied) once it lands; the box's reading before then. */}
+            <Reading chips={(res.data as QueryRead | undefined)?.read?.chips ?? reading?.read.chips ?? []} suggestions={reading?.suggestions ?? []}
+              onDrop={(k) => { const e = { drop: [...chipEdits.drop.filter((x) => x !== k), k], confirm: chipEdits.confirm.filter((x) => x !== k) }; setChipEdits(e); chipRef.current = e; void run(); }}
+              onConfirm={(k) => { const e = { drop: chipEdits.drop.filter((x) => x !== k), confirm: [...chipEdits.confirm.filter((x) => x !== k), k] }; setChipEdits(e); chipRef.current = e; void run(); }}
+              onPick={(x) => { textRef.current = x; setText(x); setReading(null); void run(x); }} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(textRef.current, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
             <RoleChips label="Role types" value={litRoles(roles ?? p?.rules?.role_types ?? [], res.data as QueryRead | undefined)}

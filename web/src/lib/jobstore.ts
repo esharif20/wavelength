@@ -502,6 +502,10 @@ export function createSampleStore(): JobsApi {
       });
       return delay<Activity>({ events: events.sort((a, b) => b.arrived_at.localeCompare(a.arrived_at)).slice(0, 50), sources, deliveries: [] });
     },
+    // Sample mode reads nothing into the query and offers no completions.
+    async searchRead(q) {
+      return { read: { text: q.trim() }, suggestions: [] };
+    },
     async search({ text, weights, days = 30, all = false, role_types, sort }) {
       const p = need();
       const w = weights ?? p.weights;
