@@ -132,6 +132,21 @@ func (s *Server) getCV(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"tex": tex})
 }
 
+// bulletDials is each CV bullet's nearest radar dial, by vector (Profile's
+// "What we read" tags; core.BulletDials).
+func (s *Server) bulletDials(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	tags, err := s.Core.BulletDials(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"bullets": tags})
+}
+
 // cvPDF compiles the owner's own .tex and returns a short-lived link (JR-42).
 func (s *Server) cvPDF(w http.ResponseWriter, r *http.Request) {
 	uid, ok := s.owner(w, r)

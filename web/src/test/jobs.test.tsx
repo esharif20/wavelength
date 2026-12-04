@@ -1444,8 +1444,12 @@ describe("JR-42 CV as it prints", () => {
     expect(chip.title).toMatch(/did not compile/);
     expect(chip).toHaveTextContent(/No PDF: .*did not compile/);
     expect(screen.getByText(/^\d+ bullets$/)).toBeTruthy();
-    // F15: each bullet sits beside the dial it feeds, and the head counts them per dial.
-    expect(within(screen.getByRole("list", { name: "Bullets per dial" })).getAllByRole("listitem").length).toBeGreaterThan(0);
+    // F15: each bullet sits beside the dial its vector is nearest (the api's tags, named as the spider names them),
+    // and the head counts them per dial; a bullet near none shows "–".
+    const perDial = screen.getByRole("list", { name: "Bullets per dial" });
+    await waitFor(() => expect(within(perDial).getAllByRole("listitem").length).toBeGreaterThan(0));
+    expect(within(perDial).getByText("Infra")).toBeInTheDocument();
+    expect(sent("GET", "/profile/bullet-dials")).toHaveLength(1);
   });
   it("uses the signed-URL compile when the api has no cache route", async () => {
     await at("#/profile", async (s) => { s.cvPdf = async () => ({ pdf_url: "https://files.test/cv.pdf", pages: 1 }); });

@@ -125,6 +125,9 @@ type Service struct {
 	// reqs caches requirement vectors by text.
 	bvecs map[string]bulletVecs
 	reqs  map[string][]float64
+	// dials caches each profile's bullet-to-dial tags (BulletDials) by
+	// the key of the CV, spokes and day they were worked out for.
+	dials map[string]cachedDials
 
 	Events    Publisher // events.raw: pasted jobs
 	TailorReq Publisher // tailor.requests: shortlisted jobs

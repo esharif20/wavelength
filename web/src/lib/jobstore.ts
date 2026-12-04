@@ -16,7 +16,7 @@ import { parseBullets } from "./tex";
 import { TIERS, parseAim } from "./aim";
 import { mockTaste, mockWhatIf } from "./whatif";
 import { placement } from "./placement";
-import { SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS, SAMPLE_TEX, hoursAgo } from "./jobsample";
+import { SAMPLE_BULLET_DIALS, SAMPLE_JOBS, SAMPLE_PROFILE, SAMPLE_TAILORINGS, SAMPLE_TEX, hoursAgo } from "./jobsample";
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const notFound = (what: string) => new ApiRequestError(404, "not_found", `${what} not found.`);
@@ -472,6 +472,7 @@ export function createSampleStore(): JobsApi {
       return delay({ pdf_url: null, pages: 1, overflow_lines: over }, 600);
     },
     async cvSource() { need(); return delay(tex); },
+    async bulletDials() { const p = need(); const ids = new Set(p.bullets.map((b) => b.id)); return delay(SAMPLE_BULLET_DIALS.filter((d) => ids.has(d.bullet_id))); },
     async activity() {
       const p = need();
       const co = (j: { company?: { id: string; name: string } }) => j.company ?? { id: "", name: "" };
