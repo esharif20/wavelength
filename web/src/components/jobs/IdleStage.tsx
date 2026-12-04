@@ -143,7 +143,9 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {moves.map((m) => (
                   <li key={m.id} className="mover"><span className="truncate" title={m.title}>{m.title}</span>
-                    <span className={`rank-chip ${m.to < m.from ? "up" : "down"}`} style={{ animation: "none" }}>{m.from + 1} → {m.to + 1}</span></li>
+                    {/* Words, not an arrow glyph: the bundled font subsets lack one, and the system fallback it pulled in cost a
+                        150 ms layout at 6x on the first move (trace 2026-12-04). */}
+                    <span className={`rank-chip ${m.to < m.from ? "up" : "down"}`}>{m.from + 1} to {m.to + 1}</span></li>
                 ))}
               </ul>
             </section>

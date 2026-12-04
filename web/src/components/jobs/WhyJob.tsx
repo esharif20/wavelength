@@ -182,20 +182,35 @@ const MODE: Record<string, string> = { remote: "Remote", hybrid: "Hybrid", onsit
 
 /**
  * A folded section on the scaffold's .expand (grid rows 0fr to 1fr): no height is measured and the panel ends where
- * its content does. Closed, the body is inert and hidden from screen readers.
+ * its content does. The body is mounted only while open or animating: a closed body kept in the layout re-rendered
+ * and laid out on every move of a dial drag (6x trace, 2026-12-04). `want` is what the owner asked for, and what
+ * screen readers get at once; `open` follows a frame later so the rows can animate from 0fr.
  */
 export function Expand({ label, summary, children, start = false }: { label: string; summary?: ReactNode; children: ReactNode; start?: boolean }) {
+  const [want, setWant] = useState(start);
   const [open, setOpen] = useState(start);
+  const [mounted, setMounted] = useState(start);
   const id = useId();
+  useEffect(() => {
+    if (want) {
+      setMounted(true);
+      const f = requestAnimationFrame(() => setOpen(true));
+      return () => cancelAnimationFrame(f);
+    }
+    setOpen(false);
+    // Unmount once the fold has closed (the scaffold's --d-mid is .42 s; 0 under reduced motion).
+    const t = window.setTimeout(() => setMounted(false), 450);
+    return () => window.clearTimeout(t);
+  }, [want]);
   return (
     <div className="ov-fold">
-      <button type="button" className="fold-btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        <span aria-hidden="true" className={`fold-chev ${open ? "is-open" : ""}`}>›</span>
+      <button type="button" className="fold-btn" aria-expanded={want} aria-controls={id} onClick={() => setWant(!want)}>
+        <span aria-hidden="true" className={`fold-chev ${want ? "is-open" : ""}`}>›</span>
         <span className="t-label">{label}</span>
-        {summary && !open && <span className="t-meta truncate"><span className="sr-only">: </span>{summary}</span>}
+        {summary && !want && <span className="t-meta truncate"><span className="sr-only">: </span>{summary}</span>}
       </button>
       <div className="expand" data-open={open}>
-        <div id={id} inert={!open} aria-hidden={!open}><div className="pb-3 pt-1">{children}</div></div>
+        <div id={id} inert={!want} aria-hidden={!want}>{(mounted || want) && <div className="pb-3 pt-1">{children}</div>}</div>
       </div>
     </div>
   );

@@ -1403,9 +1403,8 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .mover { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; font: 400 13px/1.45 var(--font-text); }
 .mover-bar { grid-column: 1 / -1; height: 4px; background: var(--line-soft); }
 .mover-bar > span { display: block; height: 100%; background: var(--active); transform-origin: left; transform: scaleX(var(--k, 0)); transition: transform var(--d-fast) var(--ease-out); }
-.rank-chip { display: inline-flex; padding: 0 6px; border-radius: 2px; font: 700 11.5px/1.6 var(--font-data); animation: chip-life 1s var(--ease-out) both; }
+.rank-chip { display: inline-flex; padding: 0 6px; border-radius: 2px; font: 700 11.5px/1.6 var(--font-data); }
 .rank-chip.up { background: var(--match-tint); color: var(--match-text); } .rank-chip.down { background: var(--fault-tint); color: var(--fault-text); }
-@keyframes chip-life { 0% { opacity: 0; transform: translateY(2px); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 /* fx (components/fx): all off under reduced motion. */
 .shiny { background: linear-gradient(110deg, currentColor 40%, color-mix(in srgb, currentColor 30%, white) 50%, currentColor 60%) 0 0 / 250% 100%;
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shiny 1.6s linear 2; }
@@ -1425,3 +1424,5 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* The overview ends where its content does (no void under it on a tall screen); a long one still scrolls inside. */
 @media (min-width: 1024px) { .bench.jobs:not(.writing) > .a-details { align-self: start; max-height: 100%; } }
 .rank-slot:empty { display: none; }
+/* A held dial owns the frames (lib/held.ts): decorative repaints pause. */
+html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-state: paused; }

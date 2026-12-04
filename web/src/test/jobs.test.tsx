@@ -1858,6 +1858,8 @@ describe("Eligibility (JR-60)", () => {
     // Facts unanswered: the Backend job's years check is "not checked" and says so with the ad's words.
     const card = (await screen.findAllByText("Backend Engineer (Go)"))[0];
     await userEvent.setup().click(card);
+    // The fold's body mounts when opened (Expand).
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Can you apply/ }));
     const block = await screen.findByTestId("eligibility");
     expect(block).toHaveTextContent("Not checked");
     expect(block).toHaveTextContent("At least 3 years of experience building backend services.");
