@@ -100,17 +100,17 @@ export function CoverHandoff({ api, eventId, job, onRelease, paste = 0 }: {
           <FitRadar concepts={coverSpokes(job)} weights={weights} room={110}
             onChange={(w) => { wRef.current = w; setWeights(w); }}
             onDragEnd={() => onRelease?.(wRef.current)} />
-          <p className="t-label m-0">Copied instructions</p>
+          <p className="t-eyebrow m-0">Copied instructions</p>
           <pre className="t-meta m-0 whitespace-pre-wrap" aria-live="polite" data-testid="instruction-block">{instructionBlock(kit.prompt, weights, job)}</pre>
           <div><button type="button" className="btn ghost t-tab" onClick={() => { wRef.current = {}; setWeights({}); onRelease?.({}); }}>Reset spider</button></div>
         </div>
       )}
       {draft && (
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <label htmlFor={ids.prompt} className="t-label">Your prompt</label>
+          <label htmlFor={ids.prompt} className="t-eyebrow">Your prompt</label>
           <textarea id={ids.prompt} className="field t-body" rows={4} value={draft.prompt} aria-describedby={`${ids.prompt}-hint`} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
           <p id={`${ids.prompt}-hint`} className="t-meta m-0">Private. The claim check still holds.</p>
-          <label htmlFor={ids.example} className="t-label">Example letter</label>
+          <label htmlFor={ids.example} className="t-eyebrow">Example letter</label>
           <textarea id={ids.example} className="field t-body" rows={5} value={draft.example} onChange={(e) => setDraft({ ...draft, example: e.target.value })} />
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor={ids.file} className="btn ghost t-tab" title=".txt, .md or .docx">Upload example</label>
@@ -123,7 +123,7 @@ export function CoverHandoff({ api, eventId, job, onRelease, paste = 0 }: {
               </>
             )}
           </div>
-          <label htmlFor={ids.doc} className="t-label">Docs template</label>
+          <label htmlFor={ids.doc} className="t-eyebrow">Docs template</label>
           <input id={ids.doc} className="field t-data" value={draft.doc_template} placeholder="https://docs.google.com/document/d/..." onChange={(e) => setDraft({ ...draft, doc_template: e.target.value })} />
           <div><button type="submit" className="btn t-tab">Save</button></div>
         </form>
@@ -131,7 +131,7 @@ export function CoverHandoff({ api, eventId, job, onRelease, paste = 0 }: {
       {!back ? (
         <div><button type="button" className="btn t-tab" aria-expanded={false} onClick={() => setBack(true)}>Paste its letter</button></div>
       ) : (<>
-      <label htmlFor={ids.letter} className="t-label">Paste letter</label>
+      <label htmlFor={ids.letter} className="t-eyebrow">Paste letter</label>
       <textarea id={ids.letter} className="field t-body" rows={6} value={letter} autoFocus onChange={(e) => { setLetter(e.target.value); setChecks(null); }} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn t-tab" disabled={busy || !letter.trim()} onClick={() => void check()}>{busy ? "Checking" : "Check claims"}</button>

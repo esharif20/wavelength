@@ -253,7 +253,7 @@ const Versions = memo(function Versions({ list, viewing, busy, onView, onRestore
   return (
     <section className="cv-versions" aria-label="Saved versions">
       <button type="button" className="cv-versions-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="t-label">Versions</span>
+        <span className="t-eyebrow">Versions</span>
         <span className="t-meta">{n === 0 ? "none saved yet" : `${n} saved · the last 50 are kept`}</span>
       </button>
       {open && n > 0 && (

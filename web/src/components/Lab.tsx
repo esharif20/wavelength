@@ -199,7 +199,7 @@ function RunForm({ owner, api, active }: { owner: boolean; api: ReturnType<typeo
     <div className="flex flex-col gap-4">
       {!owner && <p className="t-meta m-0" role="note" id="runs-need">Starting runs needs an allowlisted account. The runs shown were recorded by the owner.</p>}
       <fieldset disabled={off} className="m-0 flex flex-col gap-4 border-0 p-0" aria-describedby={!owner ? "runs-need" : undefined}>
-        <label className="flex flex-col gap-1"><span className="t-label">Mode</span>
+        <label className="flex flex-col gap-1"><span className="t-eyebrow">Mode</span>
           <select value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as LabForm["mode"] })} className="field">
             {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
@@ -207,10 +207,10 @@ function RunForm({ owner, api, active }: { owner: boolean; api: ReturnType<typeo
         </label>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3">
           {(form.mode === "nearest-k" || form.mode === "bounded") && (
-            <><span className="t-label">k (of 16)</span><Scrub label="k" suffix="" value={form.k} min={1} max={16} step={1} disabled={off} onChange={(k) => setForm({ ...form, k: Math.round(k) })} /></>
+            <><span className="t-eyebrow">k (of 16)</span><Scrub label="k" suffix="" value={form.k} min={1} max={16} step={1} disabled={off} onChange={(k) => setForm({ ...form, k: Math.round(k) })} /></>
           )}
-          <span className="t-label">Rate</span><Scrub label="Rate" suffix="/s" value={form.rate_per_s} min={1} max={200} step={1} disabled={off} onChange={(v) => setForm({ ...form, rate_per_s: Math.round(v) })} />
-          <span className="t-label">Count</span><Scrub label="Count" suffix="" value={form.count} min={1} max={5000} step={10} disabled={off} onChange={(v) => setForm({ ...form, count: Math.round(v) })} />
+          <span className="t-eyebrow">Rate</span><Scrub label="Rate" suffix="/s" value={form.rate_per_s} min={1} max={200} step={1} disabled={off} onChange={(v) => setForm({ ...form, rate_per_s: Math.round(v) })} />
+          <span className="t-eyebrow">Count</span><Scrub label="Count" suffix="" value={form.count} min={1} max={5000} step={10} disabled={off} onChange={(v) => setForm({ ...form, count: Math.round(v) })} />
         </div>
         <div className="flex flex-col gap-2">
           <span className="t-label text-ink-strong">Faults, applied at run start</span>

@@ -77,7 +77,7 @@ function WhyTab({ item, concepts }: { item: FeedItem; concepts: Concept[] }) {
         <p className="t-meta m-0 pb-1 text-right">bar {item.threshold.toFixed(2)}<br />{diff >= 0 ? "+" : "−"}{Math.abs(diff).toFixed(2)} {diff >= 0 ? "over" : "under"}</p>
       </div>
 
-      <h4 className="t-label m-0 mb-1 mt-4 text-ink-strong">Contributions</h4>
+      <h4 className="t-eyebrow m-0 mb-1 mt-4 text-ink-strong">Contributions</h4>
       <ul className="m-0 list-none p-0" aria-label="Contributions">
         {rows.map((r, i) => (
           <li key={r.key} className="py-[5px]" style={{ borderTop: i ? "1px solid var(--line-soft)" : undefined }}>

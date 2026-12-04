@@ -31,7 +31,7 @@ export function EligibilityBlock({ e, onAbout }: { e: Eligibility | undefined; o
   const unchecked = (e.checks ?? []).some((c) => c.status === "unknown");
   return (
     <div className="flex flex-col gap-1" data-testid="eligibility">
-      <span className="t-label">Can you apply</span>
+      <span className="t-eyebrow">Can you apply</span>
       {/* The band is the answer; the sentence behind it sits behind "?" (owner: far less text). */}
       <p className="t-body m-0"><span className={`pill ${BAND_CLASS[e.band]} t-label`}>{BAND_LABEL[e.band]}</span>
         <Help label={BAND_LABEL[e.band]}>{e.band === "blocked" ? "The ad states a must-have your answers don't meet." : e.band === "have_a_chance" ? "Something the ad asks for is just out of reach; it may still be worth a try." : e.band === "eligible" ? "Nothing the ad states rules you out." : (e.checks?.length ? "Your answers don't yet cover what the ad states." : "The ad states nothing we could check.")}</Help></p>

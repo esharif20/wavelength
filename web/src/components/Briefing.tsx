@@ -98,7 +98,7 @@ export function Briefing({ sub, factory, demo, concepts: given }: { sub: Subscri
             </div>
             <div role="log" tabIndex={0} aria-live="polite" aria-label="Briefing text" className="briefing-text scroll min-h-[200px] flex-1 px-4 py-4">
               {state.tokens.length === 0 && !exhausted && state.status === "idle" && (
-                last ? <><p className="t-label m-0 mb-2">Last briefing</p><p className="m-0 whitespace-pre-wrap text-soft">{last}</p></>
+                last ? <><p className="t-eyebrow m-0 mb-2">Last briefing</p><p className="m-0 whitespace-pre-wrap text-soft">{last}</p></>
                   : <p className="m-0 text-soft">Write a briefing to stream text about this Subscription's recent deliveries, then drag a spoke to steer it.</p>
               )}
               {exhausted && state.cachedText && <p className="m-0 whitespace-pre-wrap">{state.cachedText}</p>}
