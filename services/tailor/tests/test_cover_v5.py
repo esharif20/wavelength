@@ -130,3 +130,20 @@ def test_answers_are_outline_evidence_and_a_new_answer_rebuilds_the_axes(env):
     assert vecs[-1][0] == ref
     again = axes.cached(note)
     assert again["answers"] == ref and first.get("answers", "") == ""
+
+
+def test_axes_embed_in_batches_the_embedder_accepts(env):
+    import axes
+
+    class Capped:
+        def __init__(self, inner):
+            self.inner, self.sizes = inner, []
+
+        def embed(self, texts):
+            self.sizes.append(len(texts))
+            if not texts or len(texts) > axes.EMBED_BATCH:
+                raise RuntimeError("400 texts must have 1..256 items")
+            return self.inner.embed(texts)
+    cap = Capped(env.embedder)
+    got = axes._embed(cap, [f"text {i}" for i in range(600)])
+    assert len(got) == 600 and cap.sizes == [256, 256, 88]

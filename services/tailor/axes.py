@@ -54,6 +54,18 @@ def _windows(text: str) -> list[str]:
     return kept or every
 
 
+EMBED_BATCH = 256  # the embedder's MAX_TEXTS per request
+
+
+def _embed(embedder, texts: list[str]) -> list[list[float]]:
+    """In batches: ten long requirements make several hundred label windows, and one request over the embedder's 256
+    answered 400 (live 2026-12-04 18:29 and 23:45, "cover axes: HTTPStatusError" on every job with long requirements)."""
+    out: list[list[float]] = []
+    for i in range(0, len(texts), EMBED_BATCH):
+        out += embedder.embed(texts[i:i + EMBED_BATCH])
+    return out
+
+
 def build(note) -> dict:
     """The job's themes, their directions from the fixed centre, their emphasis, evidence and labels. One embedder
     call (themes and their label windows together); the bullet vectors are the stored ones where they line up."""
@@ -63,7 +75,7 @@ def build(note) -> dict:
         return {"version": VERSION, "themes": [], "centre": []}
     wins = [_windows(t) for t, _ in themes]
     flat = [w for ws in wins for w in ws]
-    vecs = note.d.embedder.embed([t for t, _ in themes] + flat)
+    vecs = _embed(note.d.embedder, [t for t, _ in themes] + flat)
     tv, wv = vecs[:len(themes)], vecs[len(themes):]
     centre = _mean(tv)
     bullets = note.bullet_vectors()
