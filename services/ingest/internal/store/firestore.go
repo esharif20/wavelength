@@ -92,10 +92,10 @@ func (f *Firestore) loadCompanies(ctx context.Context) error {
 	return nil
 }
 
-// pollable are the ATS kinds polled per company. Workday is in: a tenant that
-// answers 429 trips its source breaker and backs off (2026-12-04). Workable
-// boards stay out; the Workable feed covers them.
-var pollable = map[string]bool{"greenhouse": true, "lever": true, "ashby": true, "jsonld": true, "oracle": true, "amazon": true, "workday": true}
+// pollable are the ATS kinds polled per company. Workday stays out: all six
+// seeded tenants answer 429 on the list POST from GCP, and their retries
+// crowded every tick (2026-12-04). Workable boards: the Workable feed covers them.
+var pollable = map[string]bool{"greenhouse": true, "lever": true, "ashby": true, "jsonld": true, "oracle": true, "amazon": true}
 
 // PollableCompanies are companies with an ATS board that someone watches
 // or that the seed tagged as tech.

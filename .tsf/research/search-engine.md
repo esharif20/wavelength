@@ -142,3 +142,23 @@ The "exact" kind is 0.10 for every ranker. Descriptions add noise.
 3. **Re-run this harness after both.** Adopt Meilisearch only if Go still trails on P@10 or the latency target. Then use the shape in section (b): sidecar in the same Cloud Run service, snapshot in GCS, Go fallback while warming.
 
 Probe: `services/api/internal/search/zz_meili_test.go`, kept out of the repo and saved in the lane's scratchpad. Query vectors are cached in the scratchpad.
+
+### Re-run after the Go fixes (lane search 2f971f9, ceb854f; local, not yet deployed)
+- **What changed:**
+  - 2f971f9: Hybrid and Related share one pass of dot products (`Lexicon.Retrieve`) with four running sums, split across the CPUs. Related's top-200 floor comes from a heap. Hybrid merges the lexical hits into the vector order instead of sorting every job. The output matches the old code exactly: same ids, scores and related sets on all 26 eval queries, each also with "london" and "remote" added.
+  - ceb854f: the last query word, typed in part, completes to the most common title word it begins. A word already in 5 or more titles stays as typed. The eval set gains these 10 prefix queries (kind `prefix`).
+- **Same harness, 22,461 open jobs, M1 Pro:**
+
+| | eval P@10 (26) | prefix (10) | x-typo (6) | Retrieval p50 / p95 |
+|---|---|---|---|---|
+| Go before (live path) | 0.865 | 0.63 | 0.83 | 44.5 / 47.8 ms |
+| **Go now** | **0.865** | **1.00** | 0.83 | **8.2 ms** (Retrieve); 10.8 / 14.1 ms with Hybrid and Related called apart |
+| Meili raw, lexical only | 0.846 | 0.94 | 0.82 | 1.0 / 1.5 ms |
+| Go read + Meili, 0.3 | 0.885 | 0.99 | 0.83 | 1.1 / 2.7 ms |
+
+- **Where the 8.2 ms goes:** dot products 1.4 ms (was 12.7 ms each, twice), hybrid ranking 5.3 ms, related 1.5 ms.
+- **Verdict stands: do not adopt.**
+  - The Meilisearch setup that wins on the core set (Go read + Meili, 0.3) wins by 0.02 P@10, and only on role+company and role+place.
+  - Go now leads on prefix queries.
+  - What is left between the two is about 7 ms a query, against a sidecar, a daily snapshot and a second cold start.
+- **To do:** re-sample live p50/p95 once the lane deploys. Expect collect (121 ms live p50) to drop by most of its retrieval share.
