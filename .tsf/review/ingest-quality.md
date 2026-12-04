@@ -54,3 +54,16 @@ Already seeded: Wise and Graphcore (Greenhouse). Not covered, probed 2026-12-04:
 | Arm, big UK graduate employers | Workday `wday/cxs/{tenant}/{site}/jobs` (POST, per-tenant, 422 on a bare probe) | Per-tenant adapter with site and facet ids, unversioned; high value for UK graduate roles, high upkeep. |
 | DeepMind, Checkout.com | Not on Greenhouse, Lever, Ashby, Workable or SmartRecruiters under the obvious slugs | Own career sites. |
 | Teamtailor, Personio, Recruitee | Teamtailor and Personio publish XML or need a key; Recruitee `{co}.recruitee.com/api/offers/` is JSON | Each is one adapter per ATS; no seeded UK company is known on them. |
+
+## Sources follow-up (2026-12-04)
+Added: Starling Bank (new kind `workable_board`, Workable widget, 91 jobs) and Ocado Group (Greenhouse `ocadogroup`, 62 jobs,
+Hatfield and London heavy). Already seeded and left as is: Wise, Monzo, Palantir, Wayve, ElevenLabs, Synthesia.
+Probed on Greenhouse, Lever, Ashby and Workable with the obvious slugs and not found: Revolut, Arm, DeepMind, Bloomberg.
+Unknown Workable slugs answer 200 with 0 jobs, so a hit needs a job count.
+| Employer | Needs |
+|---|---|
+| Revolut | Own careers site (revolut.com/careers): a scraper or its JSON feed, not on a supported ATS. |
+| Arm | Workday tenant: per-tenant POST adapter (`wday/cxs/arm/...`) with its site and facet ids. |
+| DeepMind | Google careers (own site and API); not Greenhouse. A scraper of google.com/about/careers. |
+| Bloomberg | Own careers site (bloomberg.avature.net, Avature): an Avature adapter. |
+| Ocado Technology | Covered by Ocado Group's board above (Technology roles share it). |

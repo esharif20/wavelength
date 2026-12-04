@@ -351,6 +351,32 @@
     "tech",
     "graduate"
    ]
+  },
+  {
+   "name": "Ocado Group",
+   "domain": "ocadogroup.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "ocadogroup"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Starling Bank",
+   "domain": "starlingbank.com",
+   "ats": {
+    "type": "workable_board",
+    "slug": "starling-bank"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
   }
  ]
 }

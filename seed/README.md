@@ -6,6 +6,8 @@ slug was checked on 2026-12-02 against the public board endpoints:
 - Greenhouse: `https://boards-api.greenhouse.io/v1/boards/{slug}/jobs`
 - Lever: `https://api.lever.co/v0/postings/{slug}?mode=json`
 - Ashby: `https://api.ashbyhq.com/posting-api/job-board/{slug}`
+- Workable account (`workable_board`): `https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true`. An unknown
+  slug answers 200 with no jobs, so check the job count. Starling Bank is the first.
 
 Larger slug lists live in two MIT-licensed repositories. They are not copied
 here; point `-slugs` at a checkout to load them (same JSON shape, or Workable
@@ -21,7 +23,7 @@ with graduate, intern or junior tech roles on a public board: the boards in
 913 graduate jobs in 30 days came from the Workable feed). Each slug was
 checked on 2026-12-03 and returned jobs. Many are quant and trading firms,
 whose graduate intake runs on these boards; DeepMind, G-Research, Citadel,
-Revolut, Checkout.com, Starling, Arm, Kainos, BJSS and Softwire have no
+Revolut, Checkout.com, Arm, Kainos, BJSS and Softwire have no
 public Greenhouse, Lever or Ashby board. Quantinuum is left out: its board
 is only on Lever's EU host, which ingest does not read.
 

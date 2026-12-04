@@ -103,11 +103,12 @@ type Pipeline interface {
 // them hourly is cheap; the Workable feed answers 429 to a second download
 // within an hour and is one large file, and the HN thread changes slowly.
 var Intervals = map[string]time.Duration{
-	sources.Greenhouse: time.Hour,
-	sources.Lever:      time.Hour,
-	sources.Ashby:      time.Hour,
-	sources.Workable:   24 * time.Hour,
-	sources.HNHiring:   6 * time.Hour,
+	sources.Greenhouse:    time.Hour,
+	sources.Lever:         time.Hour,
+	sources.Ashby:         time.Hour,
+	sources.WorkableBoard: time.Hour,
+	sources.Workable:      24 * time.Hour,
+	sources.HNHiring:      6 * time.Hour,
 }
 
 // Ticker holds the dependencies of a tick.

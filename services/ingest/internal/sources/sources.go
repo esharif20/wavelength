@@ -27,7 +27,10 @@ const (
 	Lever      = "lever"
 	Ashby      = "ashby"
 	Workable   = "workable"
-	HNHiring   = "hn_hiring"
+	// WorkableBoard is one company's own Workable account (the public widget
+	// API), as opposed to Workable, the shared UK feed.
+	WorkableBoard = "workable_board"
+	HNHiring      = "hn_hiring"
 )
 
 // Source is one pollable listing: a company's board, the Workable feed or the
@@ -94,6 +97,8 @@ func Board(kind, slug string, company jobs.Company) Source {
 		u = "https://api.lever.co/v0/postings/" + slug + "?mode=json"
 	case Ashby:
 		u = "https://api.ashbyhq.com/posting-api/job-board/" + slug + "?includeCompensation=true"
+	case WorkableBoard:
+		u = "https://apply.workable.com/api/v1/widget/accounts/" + slug + "?details=true"
 	}
 	return Source{ID: kind + ":" + slug, Kind: kind, Slug: slug, Company: company, URL: u}
 }
@@ -126,6 +131,8 @@ func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time
 		ps, err = parseLever(resp.Body, s)
 	case Ashby:
 		ps, err = parseAshby(resp.Body, s)
+	case WorkableBoard:
+		ps, err = parseWorkableBoard(resp.Body, s)
 	case Workable:
 		ps, err = ParseWorkable(resp.Body, s)
 	default:
