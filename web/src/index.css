@@ -842,7 +842,9 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 }
 .sp [data-dimmed] { opacity: var(--dimmed); }
 .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; font-family: var(--font-text); }
-.sp-page { position: relative; height: 460px; padding: 0 16px; overflow: visible; touch-action: none; contain: size layout style; }
+.sp-page { position: relative; height: 460px; flex-shrink: 0; padding: 0 16px; overflow: visible; touch-action: none; contain: size layout style; }
+/* flex-shrink 0: in focus the writer is a viewport-high flex column, which squeezed a long letter's page to fit and let
+   the text run under the sign-off and the facts (final-2 live check). The popover scrolls instead. */
 .sp-text {
   width: clamp(30ch, 100% - 2 * 16ch, 72ch); margin-inline: auto; padding-block: 24px;
   white-space: pre; line-height: var(--line); font: var(--text-size) / var(--line) var(--font-data); color: var(--ink-1);

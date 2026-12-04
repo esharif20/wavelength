@@ -75,6 +75,48 @@ def facts_of(got: dict) -> dict:
     return {"facts": facts[:MAX_FACTS], "unverified": unverified[:MAX_FACTS]}
 
 
+REDIRECT = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
+_DOMAIN = re.compile(r"^(?:[a-z0-9-]+\.)+[a-z]{2,}$", re.I)
+
+
+def _follow(url: str, timeout: float = 3.0) -> str:
+    """The Location a grounding redirect points at. Only Google's redirect host is asked (never the publisher), the
+    body is never read, and nothing about the owner is sent."""
+    import httpx
+    with httpx.Client(timeout=timeout, follow_redirects=False) as c:
+        with c.stream("GET", url) as r:
+            return r.headers.get("location", "") if r.is_redirect else ""
+
+
+def resolve(out: dict, follow=_follow, budget: int = 12) -> dict:
+    """Each grounding-redirect source swapped, once and at research time, for the page it points to (the redirects
+    expire, the cache keeps facts 7 days). An unresolved one falls back to the publisher's home page when its title
+    is a domain, else it stays as it is."""
+    from concurrent.futures import ThreadPoolExecutor
+    urls = list(dict.fromkeys(s["url"] for f in out.get("facts", []) for s in f.get("sources", []) if s["url"].startswith(REDIRECT)))[:budget]
+    if not urls:
+        return out
+
+    def one(u: str) -> str:
+        try:
+            loc = follow(u)
+        except Exception as e:  # noqa: BLE001 - a dead redirect is not an error for the letter
+            log.info("research redirect: %s", type(e).__name__)
+            return ""
+        return loc if loc.startswith("https://") and len(loc) <= 2048 and not loc.startswith(REDIRECT) else ""
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        got = dict(zip(urls, ex.map(one, urls)))
+    for f in out.get("facts", []):
+        for src in f.get("sources", []):
+            if not src["url"].startswith(REDIRECT):
+                continue
+            if got.get(src["url"]):
+                src["url"] = got[src["url"]]
+            elif _DOMAIN.match(src["title"]):
+                src["url"] = f"https://{src['title'].lower()}/"
+    return out
+
+
 def cached(store, company: str, now=None) -> dict | None:
     """The company's facts if searched in the last seven days (a read, no model call)."""
     if not company.strip():
@@ -113,7 +155,7 @@ def find(d, company: str, role: str, place: str, now=None) -> dict | None:
     except Exception as e:  # the cap or the monthly ceiling: the letter goes on without facts
         log.warning("research %s: %s", key, type(e).__name__)
         return {"facts": [], "unverified": [], "error": "budget"}
-    out = facts_of(got)
+    out = resolve(facts_of(got), _follow)
     try:
         d.store.put_research(key, {**out, "company": company[:200], "created_at": now.isoformat()})
     except Exception as e:

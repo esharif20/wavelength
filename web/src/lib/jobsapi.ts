@@ -1,3 +1,4 @@
+import { ApiRequestError } from "./api";
 import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
@@ -210,6 +211,9 @@ export function normProfile(p: Profile): Profile {
     ...(p.rules ? { rules: { ...p.rules, ...(p.rules.role_types === null ? { role_types: [] } : {}), ...(p.rules.fields === null ? { fields: [] } : {}) } } : {}) };
 }
 
+/** Session flag: Google connections are not set up on this api (see googleConnections). */
+const GOOGLE_OFF = "wl.google.off";
+
 export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {
   return {
     base,
@@ -217,7 +221,18 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     addPushDevice: (fcm_token) => call("POST", "/push/devices", { fcm_token }),
     removePushDevice: (fcm_token) => call("DELETE", "/push/devices", { fcm_token }),
     deleteCalendarToken: () => call("DELETE", "/calendar/token"),
-    googleConnections: () => call<GoogleConnections>("GET", "/google/connections").then((r) => ({ ...r, connections: r.connections ?? [] })),
+    // Off (not configured) is asked once a session: the api answers {"off": true}, or an older one 404s, and either
+    // is kept so the Profile page sends no request (and the console logs no failure) on every load.
+    googleConnections: () => {
+      if (sessionStorage.getItem(GOOGLE_OFF)) return Promise.reject(new ApiRequestError(404, "not_found", "Google connections are not set up"));
+      return call<GoogleConnections & { off?: boolean }>("GET", "/google/connections").then((r) => {
+        if (r.off) { sessionStorage.setItem(GOOGLE_OFF, "1"); throw new ApiRequestError(404, "not_found", "Google connections are not set up"); }
+        return { ...r, connections: r.connections ?? [] };
+      }, (e) => {
+        if (e instanceof ApiRequestError && e.status === 404) sessionStorage.setItem(GOOGLE_OFF, "1");
+        throw e;
+      });
+    },
     connectGoogle: (code) => call("POST", "/google/connections", { code }),
     useGoogleCalendar: (id) => call("POST", `/google/connections/${encodeURIComponent(id)}/calendar`),
     setGoogleTemplate: (id, file_id) => call("POST", `/google/connections/${encodeURIComponent(id)}/template`, { file_id }),
