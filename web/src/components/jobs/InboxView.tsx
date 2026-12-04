@@ -386,9 +386,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [keeping, setKeeping] = useState(false);
   // Why's middle (final-4 N5/N4): the selected job's cover preview (lane mail's), which opens the writer. Not while
   // the writer is open, and not on a phone (Why is a drawer there).
-  const coverSlot = current && !writing ? (
-    <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} onOpen={() => openTab("cover")} /></div>
+  const coverFor = (compact: boolean) => current && !writing ? (
+    <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} compact={compact} onOpen={() => openTab("cover")} /></div>
   ) : null;
+  const coverSlot = coverFor(false);
   const openTab = (t: Stage) => {
     chose.current = true;
     setTab(t);

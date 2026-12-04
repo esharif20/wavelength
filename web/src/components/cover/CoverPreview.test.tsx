@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { CoverPreview, frameText } from "./CoverPreview";
+import { CoverPreview, fitType, frameTail, frameText } from "./CoverPreview";
 
 const tailoring = vi.fn();
 vi.mock("../jobs/JobRadar", () => ({ useJobs: () => ({ api: { tailoring } }) }));
@@ -35,6 +35,28 @@ describe("CoverPreview", () => {
     expect(button).not.toHaveAttribute("data-saved");
     expect(tailoring).toHaveBeenCalledTimes(1);
   }, 12000);
+  // final-6 F2: the stage's small copy at 1024 was cut before the subject; it types from the subject on.
+  it("frameTail: the subject and greeting only, no blank lines", () => {
+    const t = frameTail(frameText(job as never, new Date(2026, 11, 4)));
+    expect(t.split("\n")[0]).toMatch(/^Subject:/);
+    expect(t.split("\n").at(-1)).toMatch(/^Dear /);
+    expect(t).not.toMatch(/\n\n/);
+  });
+
+  // final-6 F2: type fitted to the box by counting (no layout): bigger in a tall box, never past 18 or under 14 px.
+  it("fitType: the largest size at which the text fits, between 14 and 18 px", () => {
+    const frame = "4 December 2026\n\nHiring Manager\nFerrous Labs\n\nSubject: Application for ML Platform Engineer\n\nDear Hiring Manager,";
+    expect(fitType(frame, 340, 900)).toBe(18);
+    expect(fitType(frame, 340, 120)).toBe(14);
+    const mid = fitType(frame, 340, 250);
+    expect(mid).toBeGreaterThan(14);
+    expect(mid).toBeLessThan(18);
+    // What it returns fits: lines at that size times 1.6 em stay in the box.
+    const per = Math.floor(340 / (0.6 * mid));
+    const lines = frame.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / per)), 0);
+    expect(lines * 1.6 * mid).toBeLessThanOrEqual(250);
+  });
+
   it("frameText: date, recipient, subject and greeting, no blank header lines", () => {
     const t = frameText(job as never, new Date(2026, 11, 4));
     expect(t.split("\n")[0]).toBe("4 December 2026");

@@ -1224,6 +1224,13 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .why-preview { margin-top: 16px; flex: 1 1 auto; min-height: 150px; display: flex; }
 .why-preview > .hide-phone { display: flex; flex: 1; min-width: 0; }
 .why-preview .cover-preview { flex: 1; }
+/* final-6 F2: the type is fitted to the free height (CoverPreview fitType, 14 to 18 px), and the box is its text: past
+   18 px what is left stays plain panel above Keep and Skip, not a bordered void. Only text that overflows at 14 px is
+   cut, with the fade. */
+.why-preview > .hide-phone { align-items: flex-start; }
+.why-preview .cover-preview { max-height: 100%; }
+.why-preview .cover-preview-text { flex: 0 1 auto; min-height: 0; font-size: var(--fit, 14px); line-height: 1.6; }
+.why-preview .cover-preview:not([data-over]) .cover-preview-text { -webkit-mask-image: none; mask-image: none; }
 /* Where Why is a drawer (main under 1368 px), the same preview, compact, in the stage's lower left (final-5 R2). */
 .stage-cover { display: none; }
 @media (min-width: 900px) { @container main (max-width: 1367px) {
