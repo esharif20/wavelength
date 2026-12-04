@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
@@ -40,6 +41,10 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 			Period   *string  `json:"period"`
 		} `json:"salary"`
 		FullText string `json:"full_text"`
+		Trace    struct {
+			PublishedAt string `json:"published_at"`
+			EmbeddedAt  string `json:"embedded_at"`
+		} `json:"trace"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return Job{}, false, err
@@ -62,6 +67,7 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 	if e.Lifecycle != "closed" {
 		j.Vector = e.Vector
 	}
+	j.EmbedMs = hopMs(e.Trace.PublishedAt, e.Trace.EmbeddedAt)
 	if e.Company != nil {
 		j.Company = *e.Company
 	}
@@ -90,4 +96,16 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 		put("sponsor", strconv.FormatBool(*e.Sponsor))
 	}
 	return j, true, nil
+}
+
+// hopMs is to minus from in whole milliseconds, nil when either time is
+// missing or unreadable or the hop runs backwards (clock skew).
+func hopMs(from, to string) *int {
+	a, err1 := time.Parse(time.RFC3339Nano, from)
+	b, err2 := time.Parse(time.RFC3339Nano, to)
+	if err1 != nil || err2 != nil || b.Before(a) {
+		return nil
+	}
+	ms := int(b.Sub(a).Milliseconds())
+	return &ms
 }

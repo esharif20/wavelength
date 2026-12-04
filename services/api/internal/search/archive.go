@@ -47,6 +47,11 @@ type Job struct {
 	// Pay is the ad's stated pay, nil when it states none (JR-59: sort and
 	// a "pay not stated" label only; never estimated).
 	Pay *Pay `json:"pay,omitempty"`
+	// EmbedMs is the pipeline's first hop for this job: ingest published it
+	// to the embedder's stamp (trace.embedded_at), nil when either is
+	// missing. The Live dock's pipeline shows it for every job that arrives,
+	// not only the few the owner is delivered.
+	EmbedMs *int `json:"embed_ms,omitempty"`
 	// FullText is the uncut ad. Put writes it to its own object
 	// (fullTextName) and never into the job object or a pack, so the
 	// in-memory archive stays the size it was.
