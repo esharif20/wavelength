@@ -72,7 +72,9 @@ deploy_service() {
       ;;
     embedder)
       ENV_EXTRA="|EMBEDDED_TOPIC=events.embedded|SNAPSHOT_DIR=/snapshot"
-      deploy embedder --port 8001 --cpu 1 --memory 2Gi --max-instances 2 --concurrency 4 --cpu-boost \
+      # max 6 (was 2): each ingest tick pushed thousands of events at a scaled-to-zero pair and 429ed
+      # most of them into Pub/Sub backoff (ingest to embedder p50 106-489 s, 2026-12-04). Same work, no idle cost.
+      deploy embedder --port 8001 --cpu 1 --memory 2Gi --max-instances 6 --concurrency 4 --cpu-boost \
         $(gcs_mount snapshot assets/snapshot /snapshot)
       ;;
     embedder-live)
