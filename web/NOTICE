@@ -32,3 +32,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+React Bits (https://github.com/DavidHDev/react-bits, MIT License): web/src/components/fx/CountUp.tsx,
+ShinyText.tsx, TextType.tsx, AnimatedList.tsx and FadeContent.tsx are modelled on the components of the same
+names. They were written here from scratch without its dependencies (plain CSS and requestAnimationFrame).

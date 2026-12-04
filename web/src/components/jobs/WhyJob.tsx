@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { aimOf, stretchText } from "../../lib/aim";
-import { BAND_LABEL, EligibilityBlock } from "./Eligibility";
-import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Profile, type SkipReason } from "../../lib/jobtypes";
+import { BAND_LABEL, EligibilityBlock, PayLabel, payText } from "./Eligibility";
+import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Pay, type Profile, type SkipReason } from "../../lib/jobtypes";
 
 /** JR-59 one-taps beside the api's skip reasons: each skips the job, labels it, and offers the follow-up (an avoid phrase, or sorting by pay). */
 export type ExtraSkip = "wrong_industry" | "pay_too_low";
 const EXTRA_SKIP: [ExtraSkip, string][] = [["wrong_industry", "Wrong industry"], ["pay_too_low", "Pay too low"]];
 import type { Weights } from "../../lib/types";
 import { FitRadar } from "../FitRadar";
-import { Fold, Help } from "../bits/Help";
-import { matchLabel, reasons } from "../../lib/scorewords";
+import { Help } from "../bits/Help";
+import { reasons } from "../../lib/scorewords";
+import { age, postedKnown } from "../../lib/jobs";
+import { matchLevel, type MatchLevel } from "../bits/CompanyMark";
+import { roleType, ROLE_LABEL, type RoleType } from "../../lib/roletype";
+import { CountUp } from "../fx/CountUp";
+import { FadeContent } from "../fx/FadeContent";
 import { phraseConcepts } from "../../lib/live";
 import { Check, Close, External } from "../shell/Icons";
 import { Panel } from "../shell/Panel";
@@ -66,66 +71,36 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const state = it?.application?.state;
   const kept = state && state !== "new" && state !== "skipped";
 
+  const level = it ? matchLevel(it.score, it.threshold) : "below";
+  const pill = PILL[level];
+  const ev = it?.event;
+  const place = ev?.location?.city || ev?.location?.raw || "";
+  const pay = (it as { pay?: Pay } | null)?.pay ?? (ev?.salary ? ev.salary as Pay : undefined);
+  const role = ev ? roleType(ev.title, ev.seniority) : "unstated";
+
   return (
-    <Panel area="a-details" title="Why" titleId="why-job-title" drawer="Why">
-      <div className="scroll flex flex-1 flex-col gap-4 p-4">
-        {it ? (
-          <div key={it.event_id} className="why-flow swap-in flex-1">
-            <div>
-            <p className="m-0 flex items-baseline gap-2" data-testid="match-label">
-              <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
+    <Panel area="a-details" title="Job overview" titleId="why-job-title" drawer="Job">
+      <div className="scroll flex flex-col">
+        {it && ev ? (
+          <FadeContent k={it.event_id} className="ov">
+            <span className="ov-eyebrow">{ev.company?.name ?? "Company not given"}</span>
+            <h2 className="ov-title ov-title-job">{ev.title}</h2>
+            <p className="m-0 flex flex-wrap items-center gap-2">
+              <span className={`pill ${pill.cls}`} data-testid="match-label">{pill.word}</span>
+              {matched && <span className="pill t-label" data-testid="interest" title={matched}>{matched}</span>}
+              {matched && nearest.length > 0 && <Help label={matched}><span className="flex flex-col gap-1">{nearest.map((r) => <span key={r}>{r}</span>)}</span></Help>}
             </p>
-            <ul className="why-chips m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Why this score">
-              {/* Three-word chips; the sentence in the tooltip and for screen readers (final-4 N5). */}
-              {why.slice(0, 2).map((r) => <li key={r.text} title={r.text} className={`pill t-label ${r.sign === "+" ? "match" : "below"}`}><span aria-hidden="true"><span className="mr-1">{r.sign}</span>{r.short}</span><span className="sr-only">{r.text}</span></li>)}
-            </ul>
-            </div>
-            {/* The band is the chip; the ad's sentences and the checks wait one click (owner: far less text). */}
-            {it.eligibility && <Fold label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Fold>}
-            {matched && <p className="t-meta m-0" data-testid="interest"><span className="pill match t-label" title={matched}>{matched}</span>{nearest.length > 0 && <Help label={matched}><span className="flex flex-col gap-1">{nearest.map((r) => <span key={r}>{r}</span>)}</span></Help>}</p>}
-            {/* Two reasons up front; the rest, the evidence and the maths wait one click each (spaceship-gap #4),
-                stacked as one ruled list of folds. */}
-            <div className="flex flex-col">
-            {(why.length > 2 || evidence.length > 0) && (
-              <Fold label="More reasons and evidence">
-                {why.length > 2 && (
-                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="More reasons">
-                    {why.slice(2).map((r) => <li key={r.text} className="t-body"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
-                  </ul>
-                )}
-                {evidence.length > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <span className="t-label">Your strongest evidence</span>
-                    <ol className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Your strongest evidence">
-                      {evidence.map((t) => <li key={t} className="t-meta">{t}</li>)}
-                    </ol>
-                  </div>
-                )}
-              </Fold>
-            )}
-            <Fold label="The maths" summary={`${it.score.toFixed(2)} against a bar of ${it.threshold.toFixed(2)}`}>
-              <div className="flex flex-col gap-3">
-                <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
-                  <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
-                </p>
-            <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
-                <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
-                  {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
-                    <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
-                      <span className="t-body">{partName(k)}</span>
-                      <span className="t-data">{v >= 0 ? "+" : "−"}{Math.abs(v).toFixed(3)}</span>
-                      <span className="col-span-2 mt-1 block h-[4px] bg-tint" aria-hidden="true">
-                        <span className="block h-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: BASE.includes(k) ? "var(--primary)" : v >= 0 ? "var(--active)" : "var(--ink-faint)" }} />
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </Fold>
-            </div>
-            {preview && <div className="why-preview" data-slot="cover-preview">{preview}</div>}
-            <div className="why-actions mt-auto">
-              {kept ? <span className="pill match t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
+            {why[0] && <p className="ov-text m-0">{why[0].text}.</p>}
+            <dl className="kv" aria-label="About this job">
+              {role !== "unstated" && <><dt>Level</dt><dd>{role === "experienced" ? "Experienced" : ROLE_LABEL[role as RoleType] ?? role}</dd></>}
+              {place && <><dt>Place</dt><dd>{place}</dd></>}
+              {ev.remote && ev.remote !== "unknown" && <><dt>Work mode</dt><dd>{MODE[ev.remote]}</dd></>}
+              <dt>Pay</dt><dd>{payText(pay) ? <PayLabel pay={pay} /> : <span className="text-soft">Not stated</span>}</dd>
+              <dt>Posted</dt><dd>{postedKnown(ev.published_at) ? age(ev.published_at) : <span className="text-soft">No date</span>}</dd>
+              <dt>Match</dt><dd><CountUp to={it.score} className="t-num text-ink-strong" /> <span className="text-soft">bar {it.threshold.toFixed(2)}</span></dd>
+            </dl>
+            <div className="why-actions">
+              {kept ? <span className="pill t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
                 : <button type="button" className="btn primary t-tab" onClick={onKeep} disabled={busy}><Check />Keep</button>}
               {kept && onApplied && state !== "applied" && state !== "interview" && <button type="button" className={`btn t-tab ${tailoring ? "show-phone" : ""}`} onClick={onApplied} disabled={busy}>Mark applied</button>}
               {!skipping ? (
@@ -139,19 +114,54 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                   <button type="button" className="btn icon" aria-label="Don't skip" onClick={() => setSkipping(false)}><Close /></button>
                 </div>
               )}
-              {(it.event.apply_url || it.event.url) && (
-                <a className="btn ghost t-tab no-underline" href={it.event.apply_url || it.event.url} target="_blank" rel="noreferrer">Posting <External /></a>
+              {(ev.apply_url || ev.url) && (
+                <a className="btn ghost t-tab no-underline" href={ev.apply_url || ev.url} target="_blank" rel="noreferrer">Posting <External /></a>
               )}
             </div>
-          </div>
-        ) : <p className="t-meta m-0">Pick a job to see why it scored what it did.</p>}
+            {preview && <div className="why-preview" data-slot="cover-preview"><span className="ov-eyebrow">Cover note · click to edit</span>{preview}</div>}
+            <div className="ov-folds">
+              {it.eligibility && <Expand label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Expand>}
+              {(why.length > 0 || evidence.length > 0) && (
+                <Expand label="Reasons and evidence">
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
+                    {why.map((r) => <li key={r.text} className="ov-text"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
+                  </ul>
+                  {evidence.length > 0 && (
+                    <ol className="steps mt-3" aria-label="Your strongest evidence">
+                      {evidence.map((t, i) => <li key={t} className="step" style={{ ["--i" as string]: i }}><span className="step-n" aria-hidden="true">{i + 1}</span><span className="step-s text-ink">{t}</span></li>)}
+                    </ol>
+                  )}
+                </Expand>
+              )}
+              <Expand label="The maths" summary={`${it.score.toFixed(2)} against a bar of ${it.threshold.toFixed(2)}`}>
+                <div className="flex flex-col gap-3">
+                  <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
+                    <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
+                  </p>
+                  <p className="t-meta m-0">Bar {it.threshold.toFixed(2)} · {it.score >= it.threshold ? `${(it.score - it.threshold).toFixed(2)} over` : `${(it.threshold - it.score).toFixed(2)} under`}</p>
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
+                    {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
+                      <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
+                        <span className="t-body">{partName(k)}</span>
+                        <span className="t-data">{v >= 0 ? "+" : "−"}{Math.abs(v).toFixed(3)}</span>
+                        <span className="col-span-2 mt-1 block h-[4px] bg-tint" aria-hidden="true">
+                          <span className="block h-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: BASE.includes(k) ? "var(--primary)" : v >= 0 ? "var(--active)" : "var(--ink-faint)" }} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </Expand>
+            </div>
+          </FadeContent>
+        ) : <p className="ov-text m-0 p-4">Pick a job to see why it scored what it did.</p>}
 
         {/* One dial surface per tab (spaceship-gap #2): while Steer or Tailor is open the stage holds the dials,
             so the mini-radar and Stretch step aside here. */}
         {profile && !steering && !tailoring && (
-          <div className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
+          <div className="flex flex-col gap-3 border-t p-4" style={{ borderColor: "var(--line-soft)" }}>
             <div className="flex items-center justify-between">
-              <span className="t-label">Dials</span>
+              <span className="ov-eyebrow">Dials</span>
               {(profile.own_spokes?.length ?? 0) >= 3 && <button type="button" className="linkbtn t-meta" aria-pressed={fine} onClick={() => setFine((v) => !v)}>{fine ? "Hide fine-tune" : "Fine-tune"}</button>}
             </div>
             <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
@@ -161,5 +171,32 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
         )}
       </div>
     </Panel>
+  );
+}
+
+/** The verdict as one pill: Good, Stretch or Not a fit (strong and good both read Good; the number is in Match). */
+const PILL: Record<MatchLevel, { word: string; cls: string }> = {
+  strong: { word: "Good", cls: "" }, good: { word: "Good", cls: "" }, stretch: { word: "Stretch", cls: "warn" }, below: { word: "Not a fit", cls: "bad" },
+};
+const MODE: Record<string, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On site" };
+
+/**
+ * A folded section on the scaffold's .expand (grid rows 0fr to 1fr): no height is measured and the panel ends where
+ * its content does. Closed, the body is inert and hidden from screen readers.
+ */
+export function Expand({ label, summary, children, start = false }: { label: string; summary?: ReactNode; children: ReactNode; start?: boolean }) {
+  const [open, setOpen] = useState(start);
+  const id = useId();
+  return (
+    <div className="ov-fold">
+      <button type="button" className="fold-btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true" className={`fold-chev ${open ? "is-open" : ""}`}>›</span>
+        <span className="t-label">{label}</span>
+        {summary && !open && <span className="t-meta truncate"><span className="sr-only">: </span>{summary}</span>}
+      </button>
+      <div className="expand" data-open={open}>
+        <div id={id} inert={!open} aria-hidden={!open}><div className="pb-3 pt-1">{children}</div></div>
+      </div>
+    </div>
   );
 }

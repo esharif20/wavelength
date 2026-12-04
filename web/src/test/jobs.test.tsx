@@ -183,7 +183,7 @@ describe("tex helpers", () => {
 
 describe("Job workbench", () => {
   const rows = () => within(screen.getByRole("list", { name: "Picked for you" })).queryAllByRole("button");
-  const why = () => screen.getByRole("region", { name: "Why" });
+  const why = () => screen.getByRole("region", { name: "Job overview" });
   const stage = () => screen.getByRole("region", { name: "Job stage" });
   /** The first pick nobody has kept or skipped yet. */
   const fresh = async () => {
@@ -212,14 +212,9 @@ describe("Job workbench", () => {
     expect(within(screen.getByRole("list", { name: "Below the line" })).getAllByRole("button")).toHaveLength(inbox.below.items.length);
     // The first pick opens on Steer; the Fit tab maps each requirement to the bullet that meets it.
     await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Why it fits" }));
-    // Met first; the unmet fold behind "N not met" (FitMap tests cover the order and the fold).
+    // Every requirement is a numbered row with its state (FitMap tests cover the order and the three states).
     const fit = inbox.top[0].requirement_fit!;
-    const metN = fit.filter((f) => f.score >= 0.6).length;
-    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(metN || fit.length);
-    if (metN && metN < fit.length) {
-      await userEvent.setup().click(within(stage()).getByRole("button", { name: `${fit.length - metN} not met` }));
-      expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(fit.length);
-    }
+    expect(within(stage()).getByRole("list", { name: "Requirements" }).children).toHaveLength(fit.length);
     expect(within(stage()).getByRole("heading", { name: "Not covered by your CV" })).toBeInTheDocument();
   });
 
@@ -236,7 +231,7 @@ describe("Job workbench", () => {
       });
       const u = userEvent.setup();
       await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
-      await within(await screen.findByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+      await within(await screen.findByRole("region", { name: "Job overview" })).findByRole("slider", { name: "Stretch" });
       if (dotted) expect(screen.queryByTestId("interest")).toBeNull();
       else expect(await screen.findByTestId("interest")).toHaveTextContent("robotics");
       cleanup();
@@ -247,7 +242,7 @@ describe("Job workbench", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     await u.click(await within(await screen.findByRole("region", { name: "Job stage" })).findByRole("tab", { name: "Why it fits" }));
-    const whyPanel = await screen.findByRole("region", { name: "Why" });
+    const whyPanel = await screen.findByRole("region", { name: "Job overview" });
     const dial = await within(whyPanel).findByRole("slider", { name: "Stretch" });
     dial.focus();
     await u.keyboard("{ArrowRight}");
@@ -272,7 +267,7 @@ describe("Job workbench", () => {
     await waitFor(() => expect(document.querySelectorAll("li[data-flip]").length).toBeGreaterThan(2));
     const before = scores();
     hold = true;
-    const dial = await within(screen.getByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+    const dial = await within(screen.getByRole("region", { name: "Job overview" })).findByRole("slider", { name: "Stretch" });
     dial.focus();
     await u.keyboard("{End}");
     // The PATCH never answers here, so any change on screen came from the browser's own re-rank.
@@ -294,7 +289,7 @@ describe("Job workbench", () => {
     await waitFor(() => expect(open()).toBeTruthy());
     const first = open();
     hold = true;
-    const dial = await within(screen.getByRole("region", { name: "Why" })).findByRole("slider", { name: "Stretch" });
+    const dial = await within(screen.getByRole("region", { name: "Job overview" })).findByRole("slider", { name: "Stretch" });
     dial.focus();
     await u.keyboard("{End}");
     await waitFor(() => expect(dial).toHaveAttribute("aria-busy", "true"));
@@ -315,7 +310,7 @@ describe("Job workbench", () => {
     const was = open();
     expect(first()).toBe(was);
     await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
-    const why = await screen.findByRole("region", { name: "Why" });
+    const why = await screen.findByRole("region", { name: "Job overview" });
     // Pull Why's dials down one by one until the list has a new #1 (each release saves, and the api's list lands).
     for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
       dial.focus();
@@ -338,7 +333,7 @@ describe("Job workbench", () => {
     const was = today();
     expect(Number(fig("Good fits")) + Number(fig("Removed"))).toBeLessThanOrEqual(Number(was));
     await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
-    const why = await screen.findByRole("region", { name: "Why" });
+    const why = await screen.findByRole("region", { name: "Job overview" });
     for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
       for (const key of ["{Home}", "{End}"]) {
         dial.focus();
@@ -354,12 +349,14 @@ describe("Job workbench", () => {
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
-    const whyPanel = await screen.findByRole("region", { name: "Why" });
-    // JR-62: a word and plain sentences first; the numbers are behind "The maths".
-    expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/Strong|Good|Stretch|Below your bar/);
-    expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
+    const whyPanel = await screen.findByRole("region", { name: "Job overview" });
+    // Jobs redesign: the verdict as one pill, then the job's facts; the reasons and numbers one click each.
+    expect(await within(whyPanel).findByTestId("match-label")).toHaveTextContent(/^(Good|Stretch|Not a fit)$/);
+    expect(within(whyPanel).getByLabelText("About this job")).toHaveTextContent(/Match.*bar/);
+    expect(within(whyPanel).queryByRole("list", { name: "Why this score" })).toBeNull();
     // JR-67: the three CV bullets that back the job, one click away (spaceship-gap #4).
-    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /More reasons and evidence/ }));
+    await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /Reasons and evidence/ }));
+    expect(within(whyPanel).getByRole("list", { name: "Why this score" })).toBeInTheDocument();
     expect(within(whyPanel).getByRole("list", { name: "Your strongest evidence" }).children).toHaveLength(3);
     await userEvent.setup().click(within(whyPanel).getByRole("button", { name: /^The maths/ }));
     const sum = await within(whyPanel).findByLabelText(/^Score \d/);
@@ -380,7 +377,7 @@ describe("Job workbench", () => {
     expect(screen.queryByRole("region", { name: "First run" })).toBeNull();
     expect(screen.getByRole("region", { name: "Live" })).toBeInTheDocument();
     const bench = document.querySelector(".bench.jobs")!;
-    await u.click(await within(stage()).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage()).findByRole("button", { name: "Write note" }));
     expect(bench).toHaveClass("writing");
     expect(within(stage()).queryByRole("tablist", { name: "Stage view" })).toBeNull();
     // Esc typed in the letter box (in the Own model menu) stays in the letter.
@@ -397,16 +394,15 @@ describe("Job workbench", () => {
     expect(within(stage()).getByRole("tab", { name: "Steer" })).toHaveAttribute("aria-selected", "true");
   });
 
-  // final-4 N5: Why's chips are three words (the sentence in a tooltip), and its middle holds the cover slot.
-  it("Why: three-word chips, and the cover preview in the middle opens the writer", async () => {
+  // Jobs redesign: the overview is one recipe (company, title, verdict pill, one line, facts), and the cover
+  // preview under it opens the writer.
+  it("Job overview: one verdict pill and the facts, and the cover preview opens the writer", async () => {
     await at("#/jobs");
-    const panel = await screen.findByRole("region", { name: "Why" });
-    const chips = within(await within(document.body).findByRole("list", { name: "Why this score" })).getAllByRole("listitem");
-    for (const c of chips) {
-      expect(c.querySelector("[aria-hidden]")!.textContent!.replace(/^[+−]/, "").trim().split(/\s+/).length).toBeLessThanOrEqual(3);
-      expect(c.title.length).toBeGreaterThan(0);
-    }
-    expect(panel).toBeTruthy();
+    const panel = await screen.findByRole("region", { name: "Job overview" });
+    expect(await within(panel).findAllByTestId("match-label")).toHaveLength(1);
+    const facts = within(panel).getByLabelText("About this job");
+    for (const k of ["Pay", "Posted", "Match"]) expect(within(facts).getByText(k)).toBeInTheDocument();
+    expect(within(panel).getByText("Cover note · click to edit")).toBeInTheDocument();
     await userEvent.setup().click(await within(panel).findByRole("button", { name: "Open the cover note" }));
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
     expect(screen.queryByRole("button", { name: "Open the cover note" })).toBeNull();
@@ -436,10 +432,10 @@ describe("Job workbench", () => {
     const job = await fresh();
     await pick(job.event.title);
     await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
-    fireEvent.click(await within(stage()).findByRole("button", { name: "Cover note" }));
+    fireEvent.click(await within(stage()).findByRole("button", { name: "Write note" }));
     expect(within(stage()).getAllByText(/Keeping this job and writing your tailored bullets/).length).toBeGreaterThan(0);
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
-    await waitFor(() => expect(within(stage()).getByRole("button", { name: "Cover note" })).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(within(stage()).getByRole("button", { name: "Write note" })).toHaveAttribute("aria-pressed", "true"));
     // Cover opens straight into the writer, drafting (final-3 F1/F5).
     expect(await within(stage()).findByTestId("cover-text")).toBeInTheDocument();
     expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toBeEnabled();
@@ -993,7 +989,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   // arrows move a word; moving back and resting writes everything past the knob again.
   const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
   const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout });
     knobOf(stage).focus();
     await u.keyboard("{End}");
@@ -1012,7 +1008,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     }));
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     const alert = await within(stage).findByRole("alert");
     expect(alert).toHaveTextContent(/^Daily limit reached/);
     within(alert).getByRole("button", { name: "About the limit" });
@@ -1030,7 +1026,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(coverStreams()).toHaveLength(1);
     // The writer closes back to the list, then opens again.
     await u.click(within(stage).getByRole("button", { name: "Close and show the list" }));
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     const back = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
     // A saved letter opens with all of it shown and its check said.
     await waitFor(() => expect(back.textContent!.replace(/\s+/g, " ")).toBe(written));
@@ -1108,7 +1104,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
     expect(coverStreams()).toHaveLength(1);
@@ -1133,7 +1129,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     // A new draft plays itself; any key on the knob stops it, here before it has moved.
     (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
     await u.keyboard("{Shift}");
@@ -1168,7 +1164,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
     await u.keyboard("{Shift}");
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
@@ -1200,7 +1196,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     expect(await within(stage).findByText("Dear Hiring Manager,")).toBeInTheDocument();
     expect(within(stage).getByText(/No CV bullet or line in the ad shows this claim/)).toBeInTheDocument();
     expect(screen.queryByText(/failed to draw/)).toBeNull();
@@ -1210,7 +1206,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     // No pre-screen: no Write button, no hand-off on the page, no hint sentence; the draft starts at once.
     expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
     expect(within(stage).queryByRole("button", { name: "Copy for Claude" })).toBeNull();
@@ -1241,7 +1237,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     const header = await within(stage).findByTestId("cover-header");
     expect(header).toHaveAttribute("data-draft");
     expect(header).toHaveTextContent(/Subject: Application for /);
@@ -1256,7 +1252,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     const head = (await within(stage).findByText("Cover note", { selector: "h2" })).parentElement!;
     expect([...head.querySelectorAll(".btn.primary")].map((b) => b.textContent)).toEqual(["Focus"]);
     expect(within(head).queryByRole("button", { name: "Copy" })).toBeNull();
@@ -1272,7 +1268,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     // Autoplay stopped at once (any key on the knob), so the whole draft lies past the knob.
     const knob = await within(stage).findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
@@ -1312,7 +1308,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     await u.click(await within(stage).findByRole("button", { name: "Own model" }));
     await u.click(await within(stage).findByRole("button", { name: "Prompt and tone" }));
     await u.click(await within(stage).findByRole("button", { name: "Set your prompt" }));
@@ -1609,7 +1605,7 @@ describe("JR-46 Search tabs", () => {
 describe("JR-50 phone path", () => {
   it("marks a kept job applied from the Why panel", async () => {
     await at("#/jobs");
-    const why = await screen.findByRole("region", { name: "Why" }).catch(() => null);
+    const why = await screen.findByRole("region", { name: "Job overview" }).catch(() => null);
     const btn = await screen.findByRole("button", { name: "Mark applied" });
     expect(why === null || why).toBeTruthy();
     await userEvent.setup().click(btn);

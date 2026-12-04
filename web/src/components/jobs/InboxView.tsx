@@ -18,6 +18,9 @@ import { dialToK, kToDial, perDay, PICK_DEFAULT, PICK_MANUAL, pickOf } from "./p
 import { SpokeChips } from "./SpokeChips";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
+import { useSteerSound } from "../../lib/sound/useSteerSound";
+import { ShinyText } from "../fx/ShinyText";
+import { KeysSheet, useJobKeys } from "./JobKeys";
 import { WhyJob } from "./WhyJob";
 import { useFlip } from "../../lib/flip";
 import { useScrollCue } from "../../lib/scrollcue";
@@ -341,6 +344,38 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   }, [data]);
 
   // JR-59: "wrong industry" and "pay too low" skip the job (reason: other), say why to the labelled set (POST /labels), and offer one tap on from there.
+  // Rank moves while steering (jobs-redesign: deltas beside the chart, a +2/−1 chip on the row for 1 s). `start` is
+  // the order before the drag; each order change gives the rows it moved a chip, keyed so it replays.
+  const snd = useSteerSound();
+  const dragStart = useRef<string[] | null>(null);
+  const prevOrder = useRef<string[]>(orderKey.split(","));
+  useEffect(() => {
+    const now = orderKey.split(",");
+    const was = prevOrder.current;
+    prevOrder.current = now;
+    if (!steering) { dragStart.current = null; return; }
+    if (!dragStart.current) dragStart.current = was;
+    // Written into each moved row's chip slot, not React state: a state change here re-rendered the whole page on
+    // every reorder of a drag. Restarting the CSS animation replays the 1 s chip.
+    const pos = new Map(was.map((id, j) => [id, j]));
+    now.forEach((id, i) => {
+      const j = pos.get(id);
+      if (j === undefined || j === i) return;
+      const el = listRef.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(id)}"] .rank-slot`);
+      if (!el) return;
+      el.textContent = j > i ? `+${j - i}` : `−${i - j}`;
+      el.className = `rank-slot rank-chip ${j > i ? "up" : "down"}`;
+      el.style.animation = "none";
+      void el.offsetWidth;
+      el.style.animation = "";
+    });
+  }, [orderKey, steering]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moves = useMemo(() => {
+    const start = dragStart.current;
+    if (!steering || !start) return [];
+    return top.map((x, i) => ({ id: x.event_id, title: x.event.title, from: start.indexOf(x.event_id), to: i }))
+      .filter((m) => m.from >= 0 && m.from !== m.to).sort((a, b) => Math.abs(b.from - b.to) - Math.abs(a.from - a.to)).slice(0, 3);
+  }, [orderKey, steering]); // eslint-disable-line react-hooks/exhaustive-deps
   const skipWith = async (it: InboxItem, r: SkipReason | ExtraSkip) => {
     if (r !== "wrong_industry" && r !== "pay_too_low") { void act(it, "skipped", r); return; }
     if (!(await act(it, "skipped", "other"))) return;
@@ -400,6 +435,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const coverSlot = coverFor(false);
   const openTab = (t: Stage) => {
     chose.current = true;
+    if (t !== tab) { if (t === "cover" || t === "tailor") snd.writer(innerWidth / 2); else snd.tab(t === "dials" ? 0 : 1, innerWidth / 2); }
     if ((t === "cover" || t === "tailor") && t !== tab) setOpening(0);
     setTab(t);
     if ((t === "tailor" || t === "cover") && current && !canTailor && !keeping) {
@@ -416,13 +452,23 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // A new spoke starts at +0.25 (a phrase at +0.5 replaced the whole top 10 for the owner), keeping the other weights.
   const addSpoke = async (label: string) => {
     const { spoke } = await api.addSpoke(label);
+    snd.added(innerWidth / 2);
     await patchProfile({ weights: { ...(p?.weights ?? {}), [spoke.id]: NEW_SPOKE_WEIGHT } });
     reloadProfile(); reload();
   };
   const removeSpoke = async (id: string) => {
-    try { await api.removeSpoke(id); reloadProfile(); reload(); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't remove it."); }
+    try { await api.removeSpoke(id); snd.removed(innerWidth / 2); reloadProfile(); reload(); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't remove it."); }
   };
 
+  // First visit: the Write note label shines twice, once (jobs-design.md: the entry should read as a promise).
+  const [shine] = useState(() => { try { return !localStorage.getItem("wl.shine.write"); } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("wl.shine.write", "1"); } catch { /* private mode */ } }, []);
+  // J/K through the list, 1/2/3 the stage, ? the sheet (not while typing or writing).
+  const [keysOpen, setKeysOpen] = useState(false);
+  useJobKeys({
+    off: writing, ids: [...topShown, ...(fold ? below : [])].map((x) => x.event_id), current: current?.event_id ?? null,
+    onSelect: select, onTab: (n) => openTab((["dials", "fit", "cover"] as const)[n]), onKeys: () => setKeysOpen((v) => !v),
+  });
   if (profile.state === "error") return <ProfileError load={profile} />;
 
   return (
@@ -518,7 +564,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             {/* The job's actions: the writer first. On a job not kept yet the click keeps it (JR-64). */}
             {current && (
               <div role="group" aria-label="Write for this job" className="write-acts hide-phone ml-auto flex flex-none items-center gap-2">
-                <button type="button" className={`btn t-tab ${tab === "cover" ? "" : "primary"}`} aria-pressed={tab === "cover"} onClick={() => openTab("cover")}>Cover note</button>
+                <button type="button" className={`btn t-tab ${tab === "cover" ? "" : "primary"}`} aria-pressed={tab === "cover"} onClick={() => openTab("cover")}><ShinyText on={shine}>Write note</ShinyText></button>
                 <button type="button" className="btn ghost t-tab" aria-pressed={tab === "tailor"} onClick={() => openTab("tailor")}>Tailor CV</button>
               </div>
             )}
@@ -532,7 +578,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} />{coverSlot && <div className="stage-cover">{coverFor(true)}</div>}</div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} moves={moves} sound={snd} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} />{coverSlot && <div className="stage-cover">{coverFor(true)}</div>}</div>
               : tab === "cover" && canTailor && opening < 1 ? <div className="hide-phone flex min-h-full flex-col"><div className="cover-col w-full"><div className="cover-note mx-auto w-full"><div className="sp sp-shell" aria-busy="true" /></div></div></div>
               : tab === "cover" && canTailor ? <div className="hide-phone flex min-h-full flex-col"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
@@ -543,11 +589,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       </section>
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
-        onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
+        onKeep={() => { if (!current) return; snd.keep(innerWidth - 160); void act(current, "shortlist"); }} onApplied={() => current && void act(current, "applied")} onSkip={(r) => { if (!current) return; snd.skip(innerWidth - 160); void skipWith(current, r); }}
         onWeights={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials" || (writing && opening < 2)} tailoring={tab === "tailor" && canTailor}
         preview={coverSlot} />
 
       <JobsTour ready={!!data && !!p} />
+      {keysOpen && <KeysSheet onClose={() => setKeysOpen(false)} />}
 
       <StillDock items={dockItems} picked={pickedKey} steered={steered} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
@@ -603,7 +650,7 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
   const ka = Object.keys(a.it) as (keyof InboxItem)[];
   return ka.length === Object.keys(b.it).length && ka.every((k) => k === "score" || k === "contributions" || a.it[k] === b.it[k]);
 }
-const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: { it: InboxItem; on: boolean; onSelect(id: string): void; onHover?(it: InboxItem | null): void; below?: boolean }) {
+const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: RowProps) {
   const fits = it.requirement_fit ?? [];
   const st = it.application?.state;
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
@@ -627,6 +674,8 @@ const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: { it: 
         <span className="t-body clamp-2 mt-1 font-semibold text-ink-strong">{it.event.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
+          {/* A drag's rank move (+2, −1) for 1 s, written by the page straight into this slot. */}
+          <span className="rank-slot" aria-hidden="true" />
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
           {/* final-3 F14: on every card only match, eligibility, deadline and the owner's own state; the rest, and
               the notes, on the selected card (the name above still speaks all of it). */}
