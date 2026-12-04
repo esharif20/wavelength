@@ -126,7 +126,7 @@ func TestSearchEvalSetIsWellFormed(t *testing.T) {
 			t.Errorf("%q has no rule", q.Q)
 		}
 	}
-	for _, k := range []string{"role", "typo", "role+place", "role+company", "exact"} {
+	for _, k := range []string{"role", "typo", "role+place", "role+company", "exact", "prefix"} {
 		if kinds[k] < 2 {
 			t.Errorf("kind %s: %d queries", k, kinds[k])
 		}

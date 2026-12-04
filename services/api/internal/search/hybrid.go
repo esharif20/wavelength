@@ -461,7 +461,14 @@ func (lx *Lexicon) Read(q string) Plan {
 			continue
 		}
 		out := raw[i]
-		if c := lx.correct(w); c != w {
+		c := ""
+		if i == len(ws)-1 {
+			c = lx.completeWord(w)
+		}
+		if c == "" {
+			c = lx.correct(w)
+		}
+		if c != w {
 			w, out, corrected = c, c, true
 		}
 		p.Terms = append(p.Terms, w)
@@ -614,6 +621,33 @@ func anyUsed(bs []bool) bool {
 	return false
 }
 
+// completeWord is the title word the last word of a query starts, when it
+// was typed only in part: the archive's most common title word that
+// begins with w. "" when w is itself a word of prefixMinDF titles or more,
+// or nothing common begins with it. Search runs as the owner types, so
+// "machine learn" is a search for machine learning (typo correction read
+// it as "lean"), while "infra" stays infra: completing every word sent
+// "app" to "applied" and "street" to "streetwork".
+func (lx *Lexicon) completeWord(w string) string {
+	if len(w) < 3 || lx.df[w] >= prefixMinDF {
+		return ""
+	}
+	best, bestDF := "", 0
+	for c, df := range lx.df {
+		if len(c) > len(w) && strings.HasPrefix(c, w) && (df > bestDF || df == bestDF && c < best) {
+			best, bestDF = c, df
+		}
+	}
+	if bestDF < prefixMinDF {
+		return ""
+	}
+	return best
+}
+
+// prefixMinDF is how many titles make a word a word: one typed whole is
+// left as it is, and a completion must be in at least as many.
+const prefixMinDF = 5
+
 // correct returns w, or the archive's most common title word within one
 // edit (two for long words) when w is in no title. Short words and numbers
 // are left alone: "ai", "go", "c#".
@@ -630,7 +664,9 @@ func (lx *Lexicon) correct(w string) string {
 		if abs(len(c)-len(w)) > maxD {
 			continue
 		}
-		if d := editDistance(w, c, maxD); d <= maxD && (df > bestDF) {
+		// Ties go to the first in order: map order made a tied query read
+		// differently from one search to the next.
+		if d := editDistance(w, c, maxD); d <= maxD && (df > bestDF || df == bestDF && c < best) {
 			best, bestDF = c, df
 		}
 	}

@@ -371,7 +371,7 @@ type Response struct {
 
 // Read is Plan as the page sees it.
 type Read struct {
-	// Shown is set only when a word was corrected.
+	// Shown is set only when a word was corrected, or the last one completed.
 	Shown   string `json:"shown,omitempty"`
 	Text    string `json:"text"`
 	Company string `json:"company,omitempty"`

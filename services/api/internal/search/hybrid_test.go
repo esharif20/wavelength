@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,5 +328,37 @@ func TestRetrieveIsPlainFusion(t *testing.T) {
 		if want := lx.Related(p, q); !maps.EqualFunc(rel, want, slices.Equal) || (rel == nil) != (want == nil) {
 			t.Errorf("%q: Retrieve's related is not Related's", text)
 		}
+	}
+}
+
+// The last word, typed in part, reads as the title word it starts; a word
+// already in titles stays as typed, and only the last word is completed.
+func TestReadCompletesTheLastWord(t *testing.T) {
+	var jobs []Job
+	add := func(title string, n int) {
+		for i := 0; i < n; i++ {
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("%s%d", title, i), Title: title, Company: Company{Name: "Acme"}})
+		}
+	}
+	add("Machine Learning Engineer", 20)
+	add("Lean Manufacturing Lead", 6)
+	add("Infra Engineer", 6)
+	add("Infrastructure Engineer", 30)
+	add("Data Analyst", 8)
+	lx := NewLexicon(jobs)
+	for q, want := range map[string]string{
+		"machine learn": "machine learning", // not corrected to "lean"
+		"infra":         "infra",            // a word of its own
+		"data analy":    "data analyst",
+		"learn machine": "lean machine", // not last: typo correction as before
+		"ml":            "ml",           // too short to complete
+	} {
+		p := lx.Read(q)
+		if got := strings.Join(p.Terms, " "); got != want {
+			t.Errorf("%q read %q, want %q", q, got, want)
+		}
+	}
+	if p := lx.Read("machine learn"); p.Text != "machine learning" || p.Shown != "machine learning" {
+		t.Errorf("completion not embedded and shown: text %q shown %q", p.Text, p.Shown)
 	}
 }
