@@ -7,6 +7,10 @@ import { handlePoint, Radar, RADAR_H, RADAR_W } from "../Radar";
 import { dragged } from "./FirstRun";
 import { cardsFor } from "./idle";
 import { DialEffects } from "./DialEffects";
+import type { SteerSound } from "../../lib/sound/useSteerSound";
+
+/** A job the drag moved in the list: its place before the drag and now (0 is the top). */
+export interface RankMove { id: string; title: string; from: number; to: number }
 
 /** The radar's floor in px (its ring is 392/720 of this). */
 const MIN_W = 360;
@@ -15,7 +19,10 @@ const MIN_W = 360;
  * The Jobs stage when no job is open: the Research radar's dial ring with its callout boxes, bound to your real
  * dial weights, or to the contributions of the inbox row under the pointer. Dragging a spoke saves the dial.
  */
-export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = [], onAddSpoke, onRemoveSpoke }: {
+export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = [], onAddSpoke, onRemoveSpoke, moves = [], sound }: {
+  /** The jobs the drag has moved most, shown beside the chart. */
+  moves?: RankMove[];
+  sound?: SteerSound;
   weights: Weights; hovered: InboxItem | null;
   /** Every change of a spoke while it is dragged: the list re-ranks from it at once. */
   onChange(w: Weights): void;
@@ -34,11 +41,19 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   useEffect(() => { if (!undo) return; const t = window.setTimeout(() => setUndo(null), 8000); return () => window.clearTimeout(t); }, [undo]);
   // The last weights a move sent: the page applies moves once per frame, so the prop can be a move behind at release.
   const sent = useRef<Weights | null>(null);
-  const change = (w: Weights) => { if (!before.current) before.current = latest.current; sent.current = w; onChange(w); };
+  const change = (w: Weights) => {
+    if (!before.current) { before.current = latest.current; sound?.grab(innerWidth / 2); }
+    sent.current = w;
+    sound?.spoke(w, innerWidth / 2);
+    onChange(w);
+  };
+  const movedRef = useRef(false);
+  movedRef.current = moves.length > 0;
   const commit = (w: Weights) => {
     const prev = before.current;
     before.current = null;
     sent.current = null;
+    sound?.release(movedRef.current, innerWidth / 2);
     onCommit(w);
     dragged();
     if (prev) setUndo(prev);
@@ -76,15 +91,18 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const narrow = box.cw > 0 && box.cw < 600;
   const strip = fill && narrow ? 44 : 0;
   const cards = narrow ? [] : cardsFor(hovered, weights);
-  // Polish: the dial callouts are one compact list, never boxes with leaders over the spoke labels: one line above
-  // the radar at every size (final-3 F9: a corner card on some sizes and a row on others read as two features).
-  const top = cards.length > 0 ? 36 : 0;
+  // Jobs redesign: on a wide stage the dial effects and the rank moves sit in a rail beside the chart, where the
+  // eye already is while dragging; the radar takes the rest of the width. Narrower, the effects stay one line above.
+  const rail = box.cw >= 760;
+  const railW = rail ? Math.min(280, box.cw * 0.26) + 24 : 0;
+  const top = cards.length > 0 && !rail ? 36 : 0;
   // The radar fits the stage's height down to MIN_W (final-3 F3: a 640 floor clipped it at 1024x768 and 1280x800);
   // only a stage shorter than that scrolls.
-  const fit = Math.min(box.cw - 24, (box.ch - room - strip - top - 12) * aspect);
-  const w = Math.max(0, Math.max(fit, Math.min(box.cw - 24, MIN_W)));
+  const cw = box.cw - railW;
+  const fit = Math.min(cw - 24, (box.ch - room - strip - top - 12) * aspect);
+  const w = Math.max(0, Math.max(fit, Math.min(cw - 24, MIN_W)));
   const h = w / aspect, s = w / RADAR_W;
-  const ox = (box.cw - w) / 2;
+  const ox = (cw - w) / 2;
   const oy = Math.max(12 + strip + top, (box.ch - room - strip - top - h) / 2 + 12 + strip + top);
   const need = Math.ceil(oy + h + room);
   return (
@@ -103,7 +121,36 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
         return <span aria-hidden="true" className="ghost-drag" onAnimationEnd={ghost.done}
           style={{ left: ox + p.x * s, top: oy + p.y * s, ["--gx" as string]: `${Math.cos(p.a) * 40}px`, ["--gy" as string]: `${Math.sin(p.a) * 40}px` }} />;
       })()}
-      {cards.length > 0 && (
+      {rail && (
+        <aside className="steer-rail" aria-label="What your dials do">
+          <section className="flex flex-col gap-2">
+            <h3 className="ov-eyebrow m-0">{hovered ? "Dials on this job" : "Your strongest dials"}</h3>
+            {cards.length === 0 ? <p className="ov-text m-0">All dials at zero. Drag one out to steer.</p> : (
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {cards.map((c) => {
+                  const v = Number(c.value.replace("−", "-"));
+                  return (
+                    <li key={c.id} className="mover"><span className="truncate">{c.title}</span><span className="t-data text-ink-strong">{c.value}</span>
+                      <span className="mover-bar" aria-hidden="true"><span style={{ ["--k" as string]: Math.min(1, Math.abs(v) / (hovered ? 0.3 : 1)) }} /></span></li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          {moves.length > 0 && (
+            <section className="flex flex-col gap-2" aria-live="polite">
+              <h3 className="ov-eyebrow m-0">Rank moves</h3>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {moves.map((m) => (
+                  <li key={m.id} className="mover"><span className="truncate" title={m.title}>{m.title}</span>
+                    <span className={`rank-chip ${m.to < m.from ? "up" : "down"}`} style={{ animation: "none" }}>{m.from + 1} → {m.to + 1}</span></li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </aside>
+      )}
+      {cards.length > 0 && !rail && (
         <ul className="dial-list row m-0 list-none p-0" style={{ top: 12 + strip }}
           aria-label={hovered ? `What each dial added to ${hovered.event.title}` : "Your strongest dials"}>
           {cards.map((c) => (

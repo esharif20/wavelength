@@ -110,6 +110,9 @@ func factsKey(f *store.Facts) string {
 func resultsKey(uid string, subVersion int, archiveVersion uint64, q Query) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s|%d|%d|%s|%d|%t|%s|", uid, subVersion, archiveVersion, normText(q.Text), q.Days, q.All, q.Sort)
+	if q.IncludeEstimates {
+		b.WriteString("est|")
+	}
 	if q.RoleTypes == nil {
 		b.WriteString("rt:profile|")
 	} else {

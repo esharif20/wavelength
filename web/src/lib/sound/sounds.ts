@@ -74,4 +74,28 @@ export const sounds = {
     if (!cue("jobArrived")) return;
     at(x, [{ f: note(5 + Math.round(clamp01(score) * 10)), index: 1.2, decay: 0.04, gain: 0.06 }]);
   },
+
+  /** A tab or stage switched (Spaceship's menu sector): pitch by the tab's index. */
+  sector(index: number, x: number) {
+    if (!cue("sector")) return;
+    at(x, [click(1400 + index * 260, 0.08, { decay: 0.006 })]);
+  },
+
+  /** Something opened or added (a dial, the writer): a short rising pair. */
+  spawn(x: number) {
+    if (!cue("spawn")) return;
+    at(x, [{ f: note(8), attack: 0.002, decay: 0.05, gain: 0.05 }, { f: note(10), attack: 0.002, decay: 0.08, gain: 0.05, delay: 0.04 }]);
+  },
+
+  /** Something removed or skipped: a short falling pair. */
+  remove(x: number) {
+    if (!cue("remove")) return;
+    at(x, [{ f: note(8), attack: 0.002, decay: 0.05, gain: 0.045 }, { f: note(5), attack: 0.002, decay: 0.08, gain: 0.045, delay: 0.04 }]);
+  },
+
+  /** A handle is taken or let go (Spaceship's knob latch): softer on release. */
+  latch(down: boolean, x: number) {
+    if (!cue(down ? "grab" : "release")) return;
+    at(x, [click(down ? 900 : 700, down ? 0.07 : 0.045, { decay: 0.004 })]);
+  },
 };

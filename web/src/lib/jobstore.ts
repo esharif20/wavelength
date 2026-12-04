@@ -115,6 +115,10 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
   ];
 }
 
+/** A hit's pay sort key, as the api's: an estimate counts only with include_estimates. */
+export const payKey = (h: Pick<SearchHit, "pay">, includeEstimates: boolean): number =>
+  !h.pay || (h.pay.layer === "estimated" && !includeEstimates) ? -1 : (h.pay.max ?? h.pay.min ?? -1);
+
 export function createSampleStore(): JobsApi {
   let kit: CoverKit = { prompt: "", example: "", doc_template: "" };
   let profile: Profile | null = clone(SAMPLE_PROFILE);
@@ -570,7 +574,7 @@ export function createSampleStore(): JobsApi {
     async searchRead(q) {
       return { read: { text: q.trim() }, suggestions: [] };
     },
-    async search({ text, weights, days = 30, all = false, role_types, sort }) {
+    async search({ text, weights, days = 30, all = false, role_types, sort, include_estimates }) {
       const p = need();
       const w = weights ?? p.weights;
       const words = text.toLowerCase().split(/\W+/).filter((x) => x.length > 1);
@@ -600,7 +604,7 @@ export function createSampleStore(): JobsApi {
       // As the api: rules apply unless `all`, and the window is the posting's own date.
       const results: SearchHit[] = [], older: SearchHit[] = [];
       let hidden = 0, avoided = 0;
-      const byPay = (h: SearchHit) => (h.pay?.max ?? -1);
+      const byPay = (h: SearchHit) => payKey(h, !!include_estimates);
       for (const h of scored.filter((x) => x.outcome !== "closed").sort((a, b) => (sort === "pay" ? byPay(b) - byPay(a) || b.score - a.score : b.score - a.score))) {
         if (!all && h.verdict?.reason === "avoid") { avoided++; continue; }
         const allow: string[] = role_types ?? p.rules?.role_types ?? [];

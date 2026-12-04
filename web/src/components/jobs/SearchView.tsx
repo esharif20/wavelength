@@ -120,6 +120,9 @@ export function SearchView() {
   const startSort = (() => { try { const v = localStorage.getItem("wl.jobs.sort"); if (v) localStorage.removeItem("wl.jobs.sort"); return v === "pay" ? "pay" as const : "score" as const; } catch { return "score" as const; } })();
   const [sortBy, setSortBy] = useState<SortBy>(startSort);
   const sortRef = useRef<SortBy>(startSort);
+  // Estimated pay sorts beside stated pay only when asked; it stays labelled "est." either way.
+  const [withEst, setWithEst] = useState(false);
+  const estRef = useRef(false);
   const stageRef = useRef<HTMLElement>(null); // on a phone, Search brings the results into view (e2e-live #15)
   const [oldFold, setOldFold] = useState(false);
   const hb = useHideBlocked();
@@ -162,7 +165,7 @@ export function SearchView() {
   // the list re-ranks under the owner's typing instead of blinking.
   const run = async (q = textRef.current, d = days, weights = wRef.current, everything = showAll, quiet = false) => {
     const n = ++seq.current;
-    const body = { text: q, weights, days: Number(d), all: everything, ...(sortRef.current === "pay" ? { sort: "pay" as const } : {}), ...(rolesRef.current ? { role_types: rolesRef.current } : {}),
+    const body = { text: q, weights, days: Number(d), all: everything, ...(sortRef.current === "pay" ? { sort: "pay" as const, ...(estRef.current ? { include_estimates: true } : {}) } : {}), ...(rolesRef.current ? { role_types: rolesRef.current } : {}),
       ...(chipRef.current.drop.length ? { drop: chipRef.current.drop } : {}), ...(chipRef.current.confirm.length ? { confirm: chipRef.current.confirm } : {}) };
     const key = searchKey(body) + JSON.stringify([chipRef.current.drop, chipRef.current.confirm]);
     // Stale-while-revalidate: the last answer to this question shows at once; only a cold search shows the loader.
@@ -285,6 +288,7 @@ export function SearchView() {
                 onLanded={() => void run(res.asked, days, wRef.current, showAll)} />
             )}
             {tab === "results" && <Segment label="Sort" value={sortBy} onChange={(v) => { const was = sortRef.current; setSortBy(v as SortBy); sortRef.current = v as SortBy; if (v === "pay" || was === "pay") void run(); }} items={[{ value: "score", label: "Best match" }, { value: "newest", label: "Newest" }, { value: "pay", label: "Pay" }]} />}
+            {tab === "results" && sortBy === "pay" && <label className="flex items-center gap-2 t-body"><input type="checkbox" checked={withEst} onChange={(e) => { setWithEst(e.target.checked); estRef.current = e.target.checked; void run(); }} />Include estimates</label>}
             {asking && <button type="button" className="chip t-tab" onClick={() => setAsking(null)} aria-label={`Show all results, not only ${asking.skill}`}>{asking.skill} ×</button>}
           </div>
           {/* Every tab's panel stays mounted once opened and is only hidden, so switching tabs costs no fetch and no remount. */}

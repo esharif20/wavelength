@@ -35,6 +35,7 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
     let last = set(at(e.clientX));
     let major = majorOf((last - min) / (max - min));
     setLive(true);
+    sounds.latch(true, e.clientX + scrollX);
     const move = (ev: PointerEvent) => {
       last = set(at(ev.clientX));
       // A click as the thumb crosses a numbered graduation (Spaceship's ruler); a stepped dial's owner sounds its steps.
@@ -42,7 +43,7 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
       if (m !== major && !steps) sounds.step(m, 4, ev.clientX + scrollX);
       major = m;
     };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); setLive(false); onCommit?.(last); };
+    const up = (ev: PointerEvent) => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); setLive(false); sounds.latch(false, ev.clientX + scrollX); onCommit?.(last); };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
   };
@@ -54,7 +55,13 @@ export function Dial({ id, label, help, ghost, onGhostDone, value, onChange, onC
       PageUp: value + big, PageDown: value - big, Home: min, End: max,
     };
     // set() must run even without onCommit; an optional call would skip evaluating its argument.
-    if (e.key in map) { e.preventDefault(); const v = set(map[e.key]); onCommit?.(v); }
+    if (e.key in map) {
+      e.preventDefault();
+      const v = set(map[e.key]);
+      // The same click a pointer crossing makes (a11y parity); a stepped dial's owner sounds its steps.
+      if (!steps && v !== value) sounds.step(majorOf((v - min) / (max - min)), 4, innerWidth / 2);
+      onCommit?.(v);
+    }
   };
 
   return (
