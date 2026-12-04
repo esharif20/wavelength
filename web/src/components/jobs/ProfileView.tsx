@@ -522,7 +522,7 @@ function Bullets({ p }: { p: Profile }) {
       {sections.map((s) => (
         <section key={s} aria-labelledby={`sec-${s}`} className="mt-4">
           <h3 id={`sec-${s}`} className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
-          <ul className="m-0 mt-1 flex list-none flex-col p-0">
+          <ul className="cv-rows m-0 mt-1 list-none p-0">
             {p.bullets.filter((b) => b.section === s).map((b) => { const tag = dials?.get(b.id); return (
               <li key={b.id} className="cv-row">
                 <span className={tag ? "pill match t-label" : "t-meta"} title={tag ? "The dial this bullet's meaning is nearest" : dials ? "Near no dial: it still counts for matching" : undefined}>{tag ?? (dials ? "–" : "")}</span>
