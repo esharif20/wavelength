@@ -44,7 +44,14 @@ def test_lengths_flag_paragraphs_outside_their_range():
 
 
 def test_lint_names_stock_phrases():
-    assert letter.lint("I want to delve into it. It is not just code, it's craft.") == ["delve", "not just X, it's Y"]
+    assert letter.lint("I want to delve into it. It is not just code, it's craft.") == ["delve", "not just X, it's Y", "jargon", "adverb"]
+
+
+def test_cover_v4_slop_names_each_pattern_and_passes_plain_prose():
+    assert letter.slop("I am writing to express my interest in the role.") == ["generic opener", "express interest"]
+    assert letter.slop("I truly leverage robust systems \u2014 moreover.") == ["jargon", "adverb", "em dash"]
+    assert letter.slop("Moreover, I like it.") == ["filler joiner"]
+    assert letter.slop("At Kestrel I moved billing to queues and cut costs by a third.") == []
 
 
 def test_frame_puts_padded_board_fields_on_one_line():

@@ -962,6 +962,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (index === scrub.index) return
     scrub.index = index
     sounds.candidate(index, mainAt.x)
+    sounds.variantFlip(index, mainAt.x) // cover v4 Sound: the flip itself, beside the slot's pitch
     drawScrub()
   }
 
@@ -975,6 +976,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     placeChips()
     const chosen = take && s.list && s.index > 0 ? s.list[s.index - 1] : undefined
     if (!chosen) return
+    sounds.accept(mainAt.x)
     // Taken in place: the words before the knob and the sentences after this one stay as they are.
     const glue = /^\s/.test(chosen.text) || !s.before || /\s$/.test(s.before) ? "" : " "
     stream.restore(s.before + glue + chosen.text + s.rest)

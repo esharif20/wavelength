@@ -34,14 +34,15 @@ describe("Cover v3 C2+C3 axes", () => {
     const u = userEvent.setup();
     const { leans, kept, lean } = setup();
     const panel = await screen.findByRole("region", { name: "Steer this letter" });
-    const bar = await within(panel).findByRole("slider", { name: "Go services" });
-    expect(within(panel).getByText("Japanese")).toBeInTheDocument();
-    expect(within(panel).getByText("gap")).toBeInTheDocument();
-    expect(within(panel).queryByRole("slider", { name: "Japanese" })).toBeNull();
-    bar.focus();
-    await u.keyboard("{ArrowRight}");
+    // Cover v4 D2: a card per requirement (in the letter, with its CV line), gaps named and never steered.
+    const card = await within(panel).findByRole("article", { name: "Go services" });
+    expect(within(card).getByText("In letter")).toBeInTheDocument();
+    expect(within(card).getByText("from your CV: Built a Go job scheduler.")).toBeInTheDocument();
+    const gap = within(panel).getByRole("article", { name: "Japanese" });
+    expect(within(gap).getByText("gap")).toBeInTheDocument();
+    expect(within(gap).queryByRole("button")).toBeNull();
     expect(lean).not.toHaveBeenCalled();
-    await u.keyboard("{Enter}");
+    await u.click(within(card).getByRole("button", { name: "More" }));
     await waitFor(() => expect(lean).toHaveBeenCalledTimes(1));
     expect(leans[0]).toEqual({ before: "I am applying for the Platform role at Example Co.\n\n", para: "In my last role I ran a fleet of Go services.",
       after: "\n\nI would like to bring that to Example Co.", axis: 0, pull: 0.5 });
@@ -88,7 +89,7 @@ describe("Cover v3 C2+C3 axes", () => {
     };
     render(<SpaceshipWriter write={write} base={BASE} axes={axes} lean={async () => ({})} />);
     const panel = await screen.findByRole("region", { name: "Steer this letter" });
-    expect(await within(panel).findByRole("slider", { name: "Go services" }, { timeout: 4000 })).toBeInTheDocument();
+    expect(await within(panel).findByRole("article", { name: "Go services" }, { timeout: 4000 })).toBeInTheDocument();
     expect(axes).toHaveBeenCalled();
   });
 
@@ -106,7 +107,7 @@ describe("Cover v3 C2+C3 axes", () => {
     fail = false;
     await u.click(within(panel).getByRole("button", { name: "Retry" }));
     // Cover v4: a retry waits out the 3 s floor between readings.
-    expect(await within(panel).findByRole("slider", { name: "Go services" }, { timeout: 6000 })).toBeInTheDocument();
+    expect(await within(panel).findByRole("article", { name: "Go services" }, { timeout: 6000 })).toBeInTheDocument();
     expect(within(panel).queryByRole("alert")).toBeNull();
   });
 });

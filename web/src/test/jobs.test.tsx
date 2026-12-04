@@ -1223,7 +1223,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const written = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
-    expect(written).toMatch(/^I am applying/);
+    expect(written).toMatch(/^The .+ matches what I have built so far/);
     expect(coverStreams()).toHaveLength(1);
     // The writer closes back to the list, then opens again.
     await u.click(within(stage).getByRole("button", { name: "Close and show the list" }));
@@ -1243,7 +1243,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const text = await writeNote(stage, u);
     // The sample note is written for this job, from this CV.
     const job = (await jobInbox()).top[0];
-    expect(text.textContent!.replace(/\s+/g, " ")).toMatch(new RegExp(`^I am applying for the ${job.event.title} role at ${job.event.company!.name}\\.`));
+    expect(text.textContent!.replace(/\s+/g, " ")).toMatch(new RegExp(`^The ${job.event.title} role at ${job.event.company!.name} matches what I have built so far\\.`));
     // Cover v4 E4: one line, "1 claim to check", and the claim's words as a quiet link (its reason on hover).
     const checks = within(stage).getByRole("region", { name: "Checks" });
     expect(within(checks).getByText("1 claim to check")).toBeInTheDocument();
@@ -1294,7 +1294,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const text = await writeNote(stage, u, 8000);
-    expect(text.textContent!.replace(/\s+/g, " ")).toMatch(/^I am applying for the .+ role at [^.]+\. In my last role/);
+    expect(text.textContent!.replace(/\s+/g, " ")).toMatch(/^The .+ role at [^.]+ matches what I have built so far\. In my last role/);
     // StrictMode's second mount must not mark the letter stale and cut the first pass for a second one.
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(1);
@@ -1340,7 +1340,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
     await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
     const req = log.find((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants")!;
-    expect(req.body).toMatchObject({ mode: "variants", from: "", after: expect.stringMatching(/^I am applying for the .+\.$/) });
+    expect(req.body).toMatchObject({ mode: "variants", from: "", after: expect.stringMatching(/^The .+ matches what I have built so far\.$/) });
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
     // The fourth names a company the CV never mentions: its slot and line say so, and the diff marks the swap.
     expect(panel.querySelector("[aria-current]")).toHaveTextContent("4");

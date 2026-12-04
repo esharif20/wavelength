@@ -24,6 +24,37 @@ PARAS = (
 TOTAL = (400, 500)  # the body, at length 0.5
 
 STOCK = ("delve", "tapestry", "passionate about leveraging", "fast-paced world", "testament to")
+
+# Cover v4 F (stop-slop, references/phrases.md and structures.md, as they apply to a cover letter): the patterns a
+# generated sentence must not have. Named by what the owner would see, checked locally (no model call).
+SLOP: tuple[tuple[str, re.Pattern], ...] = tuple((name, re.compile(rx, re.I)) for name, rx in (
+    ("generic opener", r"\bI am (?:writing|excited|thrilled|delighted|eager) (?:to|about)\b|\bI(?: would|'d) like to (?:express|apply)\b|"
+                       r"\bplease accept (?:this|my)\b|\bI am applying for\b"),
+    ("express interest", r"\bexpress(?:ing)? my (?:strong |keen |genuine )?interest\b"),
+    ("throat-clearing", r"\bhere'?s (?:the thing|what|why|how)\b|\bthe truth is\b|\bit turns out\b|\blet me be clear\b"),
+    ("not X but Y", r"\bnot (?:just|only|merely|simply) [^.,;]{1,60}[,;]? (?:but|it'?s|it is)\b"),
+    ("jargon", r"\b(?:leverag(?:e|es|ed|ing)|synerg\w*|spearhead\w*|game[- ]changer|deep dive|landscape|navigat(?:e|ing) "
+               r"(?:the )?challenges?|cutting[- ]edge|seamless(?:ly)?|robust|dynamic team|fast[- ]paced|proven track record|"
+               r"unwavering|delve\w*|tapestry|testament to|resonat\w*|align(?:s|ed)? (?:perfectly |closely )?with my)\b"),
+    ("passion words", r"\b(?:passionate|passion for|thrilled|excited to|eager to|love to)\b"),
+    ("adverb", r"\b(?:truly|deeply|really|genuinely|incredibly|extremely|highly|particularly|especially|very|just|"
+               r"actually|certainly|definitely|absolutely|seamlessly)\b"),
+    ("filler joiner", r"(?:^|[.!?]\s+)(?:Moreover|Furthermore|Additionally|In addition|Ultimately|Notably|Importantly),"),
+    ("em dash", r"\u2014|\s--\s"),
+))
+
+# The rules a letter and every rewrite get (the system prompt): short, so every call carries them cheaply.
+STYLE = (
+    "Write like a person, not a template: no generic opener (never 'I am writing to', 'I am excited to apply', "
+    "'express my interest'); no adverbs such as truly, deeply, really, very or just; no jargon such as leverage, "
+    "synergy, robust, cutting-edge, seamless, fast-paced or passionate; no 'not X but Y' contrasts; no Moreover, "
+    "Furthermore or Additionally; no em dashes; active voice with the applicant as the subject; vary sentence length."
+)
+
+
+def slop(text: str) -> list[str]:
+    """The SLOP patterns `text` has, by name (empty when clean)."""
+    return [name for name, rx in SLOP if rx.search(text)]
 _NOT_JUST = re.compile(r"\bnot (?:just|only|merely) [^.,]{1,60}[,;]? (?:it'?s|it is|but)\b", re.I)
 
 
@@ -52,11 +83,15 @@ def structure(length: float) -> str:
     """The built-in letter instructions (used unless the owner saved their own prompt)."""
     r = ranges(length)
     lo, hi = (int(round(x * scale(length) / 10) * 10) for x in TOTAL)
+    # Cover v4 C: the owner's five-part structure, kept; what changed is that no paragraph restates research on its
+    # own and the letter never opens with a stock line. Each company fact used is tied to the applicant's evidence.
     what = (
-        "the role applied for and, in one line, why the applicant fits it",
-        "the company: one of its projects or products in depth, with the real figures the company facts give, and "
-        "how it differs from competitors the facts name. Nothing about the applicant's own projects here",
-        "what the role involves and why it appeals, from the ad. No own projects here",
+        "open with the strongest match between the applicant's evidence and this job: a named result from the CV "
+        "bullets that answers the ad's main requirement, and the role applied for. Never open with 'I am writing to' "
+        "or any stock line",
+        "the company: one project or product from the company facts, with at most one of its figures, and what the "
+        "applicant would bring to it, from a named CV bullet",
+        "what the role involves, from the ad, and which of the applicant's own results it builds on",
         "the ad's requirements matched to the applicant: every skill backed by a named tool, project or number from "
         "the CV bullets",
         "availability for a conversation and thanks",
@@ -115,7 +150,8 @@ def lint(body: str) -> list[str]:
     found = [p for p in STOCK if p in low]
     if _NOT_JUST.search(body):
         found.append("not just X, it's Y")
-    return found
+    # The SLOP names the stock list does not already say ("not X but Y" is the not-just line above).
+    return found + [n for n in slop(body) if n not in found and n != "not X but Y"]
 
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")

@@ -221,3 +221,103 @@ describe("the bar #2: Aim", () => {
     await waitFor(() => expect(kept.at(-1)).toBe(LETTER));
   }, 20000);
 });
+
+describe("cover v4 D2: requirement cards", () => {
+  it("Swap evidence rewrites the requirement's paragraph with the chosen CV line, the rest unchanged", async () => {
+    const LETTER = "The Platform role at Example Co matches my work.\n\nIn my last role I ran a fleet of Go services.\n\nI would like to talk.";
+    const axes = vi.fn(async (): Promise<CoverAxes> => ({ axes: [{ id: 0, label: "Go services", source: "requirement", value: 0.2, headroom: 0.8, para: 1, para_value: 0.3,
+      evidence: [{ bullet_id: "b1", text: "Built a Go job scheduler." }, { bullet_id: "b2", text: "Ran 40 Go services on Kubernetes." }] }], gaps: [], dead_band: 0.05 }));
+    const sent: { span: string; evidence: string }[] = [];
+    const aim = vi.fn(async (_d: Dials, _b: string, span: string, _a: string, evidence: string) => {
+      sent.push({ span, evidence });
+      return { text: "In my last role I ran 40 Go services on Kubernetes." };
+    });
+    const kept: string[] = [];
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} axes={axes} aim={aim} lean={async () => ({})} keep={async (t) => { kept.push(t); }} filename="swap-test" />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const card = await screen.findByRole("article", { name: "Go services" });
+    await u.click(within(card).getByRole("button", { name: "Swap evidence" }));
+    await u.click(within(card).getByRole("button", { name: "Ran 40 Go services on Kubernetes." }));
+    await waitFor(() => expect(kept).toHaveLength(1));
+    expect(sent[0]).toEqual({ span: "In my last role I ran a fleet of Go services.", evidence: "bullet:b2" });
+    expect(kept[0]).toBe("The Platform role at Example Co matches my work.\n\nIn my last role I ran 40 Go services on Kubernetes.\n\nI would like to talk.");
+    expect(within(screen.getByRole("region", { name: "Swapped" })).getByText("In my last role I ran a fleet of Go services.")).toBeInTheDocument();
+  });
+});
+
+describe("cover v4 D3: grounding on hover", () => {
+  it("names the flag first, else the CV line and requirement, else the fact and its source", async () => {
+    const { groundOf } = await import("../components/cover/SpaceshipWriter");
+    const facts = [{ text: "Fernhill serves 4 billion lookups a day.", sources: [{ title: "example.com", url: "https://example.com/a" }] }];
+    expect(groundOf(0, [[0, 'Not in your CV or the ad: "Rust"']], { bullet: "Built X." }, facts, "s")).toMatch(/Rust/);
+    expect(groundOf(1, [], { bullet: "Built a Go job scheduler.", req: "Go services" }, facts, "I built a scheduler.")).toBe("From your CV: Built a Go job scheduler.\nAnswers: Go services");
+    expect(groundOf(2, [], undefined, facts, "Fernhill serves 4 billion lookups a day, which I would help scale.")).toMatch(/^Company fact: .*\(example\.com\)$/);
+    expect(groundOf(3, [], { bullet: null }, [], "Hello there.")).toBe("No CV line found close to this sentence.");
+  });
+});
+
+describe("cover v4 Sound: each cover action calls cue()", () => {
+  const SPACE = 80; // over the 60 ms spacing, so each cue is heard on its own
+  const pause = () => new Promise((r) => setTimeout(r, SPACE));
+
+  it("lock, unlock, evidence swap, reject (undo), claim flagged, rewrite landed, limit reached", async () => {
+    const { heard } = await import("../lib/sound/engine");
+    await pause(); // past the spacing window of the previous test's last cue
+    heard.length = 0;
+    const LETTER = "I ship Go services. At Kestrel I ran a team. I enjoy clear docs.";
+    const axes = vi.fn(async (): Promise<CoverAxes> => ({ axes: [{ id: 0, label: "Queues", source: "requirement", value: 0.2, headroom: 0.8, para: 0, para_value: 0.2,
+      evidence: [{ bullet_id: "b7", text: "Moved billing to queues." }] }], gaps: [], dead_band: 0.05 }));
+    const aim = vi.fn(async () => ({ text: "At Kestrel I moved billing to queues.", checks: [{ supported: true, unsupported: [] }] }));
+    let pass = 0;
+    const write = async function* (): AsyncGenerator<CoverEvent> {
+      pass++;
+      if (pass === 1) {
+        yield { type: "token", text: " I would like to talk." };
+        yield { type: "claim", sentence: 3, ok: false, reason: 'Not in your CV or the ad: "talk"' };
+        await pause();
+        yield { type: "done" };
+        return;
+      }
+      throw new ApiRequestError(429, "letters", "all 15 of today's letters are used");
+    };
+    render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} axes={axes} aim={aim} keep={async () => {}} filename="sound-test"
+      initialChecks={[{ supported: true, unsupported: [] }, { supported: false, unsupported: ["a team"] }, { supported: true, unsupported: [] }]} />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    knob.focus();
+    await u.keyboard("{ArrowLeft}".repeat(5) + "l");
+    await pause();
+    await u.keyboard("l");
+    await pause();
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    await u.click(await within(pick).findByRole("button", { name: /Moved billing to queues/ }));
+    await waitFor(() => expect(heard).toContain("evidenceSwap"));
+    await pause();
+    await u.click(within(pick).getByRole("button", { name: "Undo" }));
+    await pause();
+    // A rewrite past the knob lands; the next one hits the letters limit.
+    const chip = document.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
+    knob.focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(chip.hidden).toBe(false));
+    chip.click();
+    await waitFor(() => expect(heard).toContain("rewriteLanded"), { timeout: 4000 });
+    await pause();
+    knob.focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(chip.hidden).toBe(false));
+    chip.click();
+    await waitFor(() => expect(heard).toContain("limitReached"), { timeout: 4000 });
+    const got = heard.filter((n) => n !== "word"); for (const name of ["lock", "unlock", "evidenceSwap", "reject", "claimFlagged", "rewriteLanded", "limitReached"]) expect(got).toContain(name);
+  }, 20000);
+
+  it("the spacing gate: two cover cues within 60 ms are one sound", async () => {
+    const { heard } = await import("../lib/sound/engine");
+    const { sounds } = await import("../lib/spaceship/sounds");
+    heard.length = 0;
+    await pause();
+    sounds.lock(0);
+    sounds.unlock(0);
+    expect(heard.filter((n) => n === "lock" || n === "unlock")).toEqual(["lock"]);
+  });
+});

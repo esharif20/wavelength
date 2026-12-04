@@ -128,6 +128,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const want = selText.trim();
     const k = want && want !== sentence.trim() ? sentence.indexOf(want) : -1;
     const a = k >= 0 ? sp.start + k : sp.start, b = k >= 0 ? a + want.length : sp.end;
+    await aimRange(a, b, evidence, i);
+  };
+  /** Rewrites letter[a, b) with `evidence`; `i` is the sentence whose check the answer carries (-1: a paragraph). */
+  const aimRange = async (a: number, b: number, evidence: string, i: number) => {
+    const w = writer.current;
+    if (!w || !aim) return;
+    const full = w.text();
     aimCtl.current?.abort();
     const ac = new AbortController();
     aimCtl.current = ac;
@@ -141,19 +148,22 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         if (got.refused === "cap") setFastSpent(true);
         return;
       }
-      // Only the span changes: every other byte of the letter is the one it was.
-      const next = full.slice(0, a) + got.text + full.slice(b);
-      w.replaceParagraph(a, b, got.text);
+      // Only the span changes: every other byte of the letter is the one it was (and a locked sentence inside a
+      // paragraph-wide swap is put back word for word).
+      const put = i < 0 ? keepLocked(full.slice(a, b), got.text, locks.current) : got.text;
+      const next = w.replaceParagraph(a, b, put);
       void keep?.(next).catch(() => {});
-      setAimed({ at: a, old: full.slice(a, b), next: got.text });
+      setAimed({ at: a, old: full.slice(a, b), next: put });
       setSelText("");
-      const c = got.checks?.[0];
+      // The swap's own cue first: within the 60 ms spacing a claim cue after it is not heard (one sound per action).
+      cues.evidenceSwap(xOfEl(root.current));
+      const c = i >= 0 ? got.checks?.[0] : undefined;
+      if (i < 0) settleRef.current(); // a paragraph swap is checked once the letter settles
       if (c && !unchecked(c)) {
         if (c.supported) { claims.current.delete(i); backed.current.add(i); cues.claimCleared(xOfEl(root.current)); }
         else { claims.current.set(i, reasonOf(c.unsupported)); backed.current.delete(i); cues.claimFlagged(xOfEl(root.current)); }
         setFlagged([...claims.current.entries()].sort((x, y) => x[0] - y[0]));
       }
-      cues.evidenceSwap(xOfEl(root.current));
       w.mark();
       measureMargin();
       measureAxes();
@@ -162,6 +172,16 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     } finally {
       if (aimCtl.current === ac) { aimCtl.current = null; setAiming(null); }
     }
+  };
+  /** Cover v4 D2: a requirement card's Swap evidence, an aim over its paragraph. */
+  const swapPara = (axis: number, bullet: string) => {
+    const w = writer.current, ax = axesData?.axes.find((x) => x.id === axis);
+    if (!w || !ax) return;
+    const sp = spansOf(w.text())[ax.para];
+    if (!sp) return;
+    if (sentences(sp.text).every((x) => locks.current.has(x.trim()))) { cues.reject(xOfEl(root.current)); return; }
+    setPicked(null);
+    void aimRange(sp.start, sp.end, `bullet:${bullet}`, -1);
   };
   const undoAim = () => {
     const w = writer.current, g = aimed;
@@ -226,8 +246,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [checking, setChecking] = useState(false);
   const checkNow = useRef<() => void>(() => {});
   /** The flagged sentence under the pointer gives its reason as the text's title (one read per pointer move). */
+  // Cover v4 D3: what each sentence stands on (the stream's draws: its nearest CV line and the requirement it answers
+  // most), for the hover; the claim check's flag, when there is one, is said first.
+  const grounds = useRef(new Map<number, { bullet: string | null; req?: string }>());
+  const reqNames = useRef<string[]>([]);
   const hoverReason = (el: HTMLElement, x: number, y: number) => {
-    const why = flagged.length ? reasonAt(el, x, y, flagged) : null;
+    const i = sentenceAt(el, x, y);
+    const why = i < 0 ? null : groundOf(i, flagged, grounds.current.get(i), facts?.facts ?? [], sentences(el.textContent ?? "")[i] ?? "");
     if (why) el.title = why; else el.removeAttribute("title");
   };
   /** Brings the page to a sentence the side panel names (a flag, a fact's use). */
@@ -335,6 +360,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     settleRef.current();
     measureMargin();
     setGhost({ i, state: "applied", old: from, next: to, axis: id, pull });
+    cues.accept(xOfEl(root.current));
     setRequested((r) => ({ ...r, [id]: pull }));
     // The bar moves by the changed paragraph's measure (cover-axes-signal: about 3.5x the letter's); within the dead
     // band it reads "no change", so a paraphrase never looks like a steer.
@@ -355,6 +381,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     settleRef.current();
     measureMargin();
     setGhost(null);
+    cues.reject(xOfEl(root.current));
     setRequested((r) => ({ ...r, [g.axis]: 0 }));
     setDeltas((x) => ({ ...x, [g.axis]: null }));
     measureAxes();
@@ -463,7 +490,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       },
       autoplay: !initial,
       // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
-      onFastSpent: () => setFastSpent(true),
+      onFastSpent: () => { setFastSpent(true); cues.limitReached(xOfEl(root.current)); },
       onStopped: (why) => { setStopped(why); measureAxes(); measureMargin(); },
       onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
@@ -517,13 +544,20 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 showSource(e.provider);
               } else if (e.type === "facts") {
                 setFacts({ facts: e.facts, unverified: e.unverified, ...(e.error ? { error: e.error } : {}) });
+              } else if (e.type === "draws") {
+                const best = e.reqs?.length ? e.reqs.indexOf(Math.max(...e.reqs)) : -1;
+                grounds.current.set(e.sentence, { bullet: e.bullet, ...(best >= 0 && reqNames.current[best] ? { req: reqNames.current[best] } : {}) });
+              } else if (e.type === "requirements") {
+                reqNames.current = e.list;
               } else if (e.type === "cancel") {
+                for (const k of [...grounds.current.keys()]) if (k >= e.from) grounds.current.delete(k);
                 for (const k of [...claims.current.keys()]) if (k >= e.from) claims.current.delete(k);
                 for (const k of [...backed.current]) if (k >= e.from) backed.current.delete(k);
                 flag();
               } else if (e.type === "claim") {
-                if (e.ok) { claims.current.delete(e.sentence); backed.current.add(e.sentence); }
-                else { claims.current.set(e.sentence, e.reason ?? "Not in your CV or the ad."); backed.current.delete(e.sentence); }
+                const was = claims.current.has(e.sentence);
+                if (e.ok) { claims.current.delete(e.sentence); backed.current.add(e.sentence); if (was) cues.claimCleared(xOfEl(root.current)); }
+                else { claims.current.set(e.sentence, e.reason ?? "Not in your CV or the ad."); backed.current.delete(e.sentence); if (!was) cues.claimFlagged(xOfEl(root.current)); }
                 flag();
                 w.mark();
               } else if (e.type === "done") {
@@ -531,6 +565,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 if (rest) { wrote.current = true; yield lead(rest); }
                 if (e.cap) { cap.current = e.cap; setLetters(e.cap); }
                 setLimited(null);
+                if (prefix) cues.rewriteLanded(xOfEl(root.current));
                 // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
                 if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
@@ -544,6 +579,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
             if (isCap(err)) (err as { final?: boolean }).final = true;
             if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
+            if (isCap(err)) cues.limitReached(xOfEl(root.current));
             throw err;
           } finally {
             setWriting(false);
@@ -689,7 +725,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
       {axes && !empty && (
-        <CoverAxes data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
+        <CoverAxes onSwap={aim ? swapPara : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
           onLean={(id, pull) => {
             const a = axesData?.axes.find((x) => x.id === id);
@@ -713,6 +749,16 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           onLock={() => picked !== null && toggleLock(picked)} onClose={() => { setPicked(null); setAimed(null); }}
           span={selText.trim()} options={aim ? evidenceOptions(axesData, facts?.facts ?? []) : []} aiming={aiming} aimed={aimed}
           onAim={(ev) => picked !== null && void runAim(picked, ev)} onUndoAim={undoAim} />
+      )}
+      {aimed && picked === null && (
+        <section className="ov sp-aimed" aria-label="Swapped">
+          <h3 className="ov-eyebrow m-0">Evidence swap</h3>
+          {aimed.refused ? <p className="t-meta m-0" role="status">{aimed.refused}</p> : <>
+            <p className="t-meta m-0"><del>{aimed.old.trim()}</del></p>
+            <p className="t-meta m-0"><ins>{aimed.next.trim()}</ins></p>
+            <button type="button" className="linkbtn t-meta self-start" onClick={undoAim}>Undo</button>
+          </>}
+        </section>
       )}
       {fastSpent && <p className="t-meta m-0 px-4" role="status">{PAUSED}</p>}
       {stopped && !writing && (
@@ -884,12 +930,6 @@ function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; 
   );
 }
 
-/** The reason of the flagged sentence at a point in the shown text, or null. */
-function reasonAt(el: HTMLElement, x: number, y: number, flagged: [number, string][]): string | null {
-  const i = sentenceAt(el, x, y);
-  return flagged.find(([j]) => j === i)?.[1] ?? null;
-}
-
 /** The index of the sentence at a point in the shown text, or -1. */
 function sentenceAt(el: HTMLElement, x: number, y: number): number {
   const doc = document as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
@@ -981,4 +1021,21 @@ export function keepLocked(old: string, next: string, locked: Set<string>): stri
     else out.splice(Math.min(k, out.length), 0, s);
   }
   return out.join(" ");
+}
+
+/**
+ * Cover v4 D3: one sentence's grounding, in plain words: its flag (the claim check found no support), else the CV line
+ * it draws on and the requirement it answers, else the company fact it uses and where that came from, else that no CV
+ * line was found near it.
+ */
+export function groundOf(i: number, flagged: [number, string][], g: { bullet: string | null; req?: string } | undefined, facts: CompanyFact[], sentence: string): string | null {
+  const flag = flagged.find(([j]) => j === i)?.[1];
+  if (flag) return flag;
+  const fact = facts.find((f) => factSentence(f.text, sentence) === 0);
+  const parts: string[] = [];
+  if (g?.bullet) parts.push(`From your CV: ${g.bullet}`);
+  if (g?.req) parts.push(`Answers: ${g.req}`);
+  if (fact) parts.push(`Company fact: ${fact.text} (${fact.sources.map((s) => s.title).join(", ")})`);
+  if (parts.length) return parts.join("\n");
+  return g ? "No CV line found close to this sentence." : null;
 }

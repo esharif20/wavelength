@@ -105,14 +105,15 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
   const gap = (fit.length ? fit[fit.length - 1].requirement : "the stack you use").replace(/\s+in production$/i, "");
   return [
     // The opening and close follow the warmth band, as the real prompt's tone does (the dwell prefetch shows it).
-    { text: warmth < 0.34 ? `I write to apply for the ${title} position at ${co}. ` : warmth > 0.66 ? `I was really glad to see the ${title} role at ${co}. ` : `I am applying for the ${title} role at ${co}. ` },
+    // Cover v4 C and F: no stock opener and no slop words in the sample either.
+    { text: warmth < 0.34 ? `The ${title} position at ${co} matches the work I have done. ` : warmth > 0.66 ? `I was glad to see the ${title} role at ${co}: it matches what I have built so far. ` : `The ${title} role at ${co} matches what I have built so far. ` },
     { text: `In my last role I ${lower(bullet(0))}. ` },
     { text: `I also ${lower(bullet(1))}, which is close to what the ad asks for in ${fit[0]?.requirement.toLowerCase() ?? "this area"}. ` },
     { text: `I have run ${gap.toLowerCase()} in production for years. `, unsupported: `No CV bullet shows ${gap.toLowerCase()} in production` },
     // ?heavy=1 (a dense profile): a letter as long as a real one, five paragraphs of 400 to 500 words, so focus mode
     // and the fact-check boxes are seen at full length.
     ...(p.bullets.length >= 20 ? p.bullets.slice(2, 22).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
-    { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would love to bring that to ${co} and learn from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
+    { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would enjoy bringing that to ${co} and learning from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
   ];
 }
 
