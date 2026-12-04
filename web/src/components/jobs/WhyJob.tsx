@@ -73,14 +73,14 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             <p className="m-0 flex items-baseline gap-2" data-testid="match-label">
               <span className={`t-lede ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{matchLabel(it.score, it.threshold)}</span>
             </p>
-            <ul className="m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Why this score">
+            <ul className="why-chips m-0 mt-2 flex list-none flex-wrap gap-1 p-0" aria-label="Why this score">
               {/* Three-word chips; the sentence in the tooltip and for screen readers (final-4 N5). */}
               {why.slice(0, 2).map((r) => <li key={r.text} title={r.text} className={`pill t-label ${r.sign === "+" ? "match" : "below"}`}><span aria-hidden="true"><span className="mr-1">{r.sign}</span>{r.short}</span><span className="sr-only">{r.text}</span></li>)}
             </ul>
             </div>
             {/* The band is the chip; the ad's sentences and the checks wait one click (owner: far less text). */}
             {it.eligibility && <Fold label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Fold>}
-            {matched && <p className="t-meta m-0" data-testid="interest"><span className="pill match t-label">{matched}</span>{nearest.length > 0 && <Help label={matched}><span className="flex flex-col gap-1">{nearest.map((r) => <span key={r}>{r}</span>)}</span></Help>}</p>}
+            {matched && <p className="t-meta m-0" data-testid="interest"><span className="pill match t-label" title={matched}>{matched}</span>{nearest.length > 0 && <Help label={matched}><span className="flex flex-col gap-1">{nearest.map((r) => <span key={r}>{r}</span>)}</span></Help>}</p>}
             {/* Two reasons up front; the rest, the evidence and the maths wait one click each (spaceship-gap #4),
                 stacked as one ruled list of folds. */}
             <div className="flex flex-col">

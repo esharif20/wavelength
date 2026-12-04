@@ -1220,3 +1220,6 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .acct-btn:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 .acct-pop { position: absolute; top: calc(100% + 8px); right: 0; width: max-content; max-width: min(420px, 90vw); z-index: var(--z-popover); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; white-space: nowrap; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
 .acct-pop[hidden] { display: none; }
+/* Why's chips stay one line each: .pill is 22 px tall, so a wrapped chip spilled over the row below (live-final,
+   1512). A long own interest name ends in an ellipsis; the reason chips carry the whole sentence as their title. */
+.why-flow .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
