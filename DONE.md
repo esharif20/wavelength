@@ -162,3 +162,25 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - **Owner to do / decide:**
   - Run `bash deploy/bootstrap.sh` (new Pub/Sub topics; the agent was not permitted).
   - Decide: Cerebras first drafts when the letters run out; Cerebras for tailoring (TAILOR_FAST); letters per day.
+
+## 2026-12-04 evening: cover v4, tailor v3, type pass, Workable live
+- **Cover v4.** The bar: more control than pasting an example letter, the job description and the CV into Claude.
+  - Controls: lock (sentence or paragraph, survives steers and reopen), aim (select a span and choose a CV line or fact; only that span changes, with Undo), outline before prose (requirement → CV line → one fact; reorder, swap, drop), requirement cards (in letter / evidence unused / gap), grounding on hover, paragraph versions (3 in one call on request, ←/→, Use), "in your style" from the example letter, device memory of accepted swaps, highlight-to-emphasise (closed loop, 0.7 decay, fact/angle licence, 4-gram copy check).
+  - Writing: stop-slop ban list plus a local post-check that rewrites only the offending sentence; no stock opener; one fact per paragraph tied to evidence.
+  - Fixes:
+    - the duplicated opening (splice guard);
+    - unchecked sentences shown as failures;
+    - checks and research starved by the old per-call cap (now COVER_DAILY_CHECKS 120 and COVER_DAILY_RESEARCH 20, inside the Gemini ceiling);
+    - the 429 client loop;
+    - axes 503 (embedder-live max 3, retry and cache);
+    - the JSON echo from the fast model (plain-text prompts and unwrap);
+    - restore 400 on letters over 4000 B (edits were lost on reopen).
+  - Cost: rewrite prompts 12.4 KB → 3.3 KB, about 2.8x cheaper per call; endings and prewrites only above 50% of the day share; quiet underline flags; plain "Live rewrites paused until 00:00 · drafts still work".
+  - Live e2e on the e2e account: write, check, lock, aim, steer, versions and reopen all clean (.tsf/review/cover-v4/live.md). 60 FPS on a prod build, with 0 overlaps in 6 states.
+- **Tailor v3.** The CV page is the stage and changes live as you steer, with changed words highlighted; one status line; fills 2560; sounds.
+- **Type pass.** One set of text roles, ≤3-word labels derived from the source text (lib/shortlabel.ts), contrast ≥4.5:1 in light and dark, a 13 px floor, click sounds on Search, Queue and Profile.
+- **Workable proof PASS** after three fixes: 10 min body budget, spool-then-parse, and due ordering. 7,760 jobs; 177 opened, 0 wrongly closed; zero dates 5,967 → under 3,000. Ingest at 1Gi.
+- **Pub/Sub v2 topics live** (owner ran bootstrap). Workday tenants stay off (all 429 from GCP).
+- **Search live:** p50 281 / p95 430 ms (was 551/654). Meilisearch tested and not adopted.
+- **Cerebras cap USD 3/month (~£2.40),** owner's call.
+- **Owner to decide:** Cerebras first drafts when letters run out; Cerebras for tailoring (TAILOR_FAST); gap questions that store answers.
