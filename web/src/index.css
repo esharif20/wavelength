@@ -585,24 +585,19 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .statusstrip b { font-weight: 500; color: var(--ink-strong); }
 .statusstrip small { margin-left: 2px; font-size: 12px; color: var(--ink-soft); }
 .statusstrip[data-live] [data-field="rate"] b { font-weight: 700; box-shadow: inset 0 -2px 0 var(--active); }
-/* The job dock holds the Live radar, so it is a row taller than the research dock. */
-@media (min-width: 1100px) { .bench.jobs { --dock-h: 272px; } }
-@media (min-width: 1100px) and (min-height: 900px) { .bench.jobs { --dock-h: 316px; } }
 /* With the sound switch in the top bar, the tour's step bar gives way below 1280px; its count stays. */
 @media (max-width: 1279px) { .tourcard > .flex { display: none; } }
 /* The market dock holds the skills table and, beside it, What if I add a skill (JR-28). */
 .market-split { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); }
 @media (max-width: 1099px) { .market-split { grid-template-columns: minmax(0, 1fr); } }
 
-@media (min-width: 1100px) { .bench.jobs:not(.no-dock) { --dock-h: 380px; } }
-/* Short screens (1512x982): the Why panel runs the full height so its dial radar fits; the dock sits under the stage only. */
-@media (min-width: 1100px) and (max-height: 999px) {
-  .bench.jobs:not(.no-dock) { --dock-h: 300px; }
+/* Identity layout (owner 2026-12-04): the Live dock is always open, under the stage, with the Why panel running the
+   full height beside both. Its height follows the window's (30%), so the stage keeps the rest at every size. */
+@media (min-width: 900px) {
+  .bench.jobs { --dock-h: clamp(200px, 30vh, 480px); }
   .bench.jobs:not(.no-dock) > .a-details { grid-row: 1 / -1; }
   .bench.jobs:not(.no-dock) > .a-dock { grid-column: 2; }
 }
-@media (min-width: 1100px) and (min-height: 1100px) { .bench.jobs:not(.no-dock) { --dock-h: 440px; } }
-@media (min-width: 2000px) and (min-height: 1200px) { .bench.jobs:not(.no-dock) { --dock-h: 480px; } }
 .boxpop { position: fixed; left: 50%; top: 38%; z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 16px; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--match); border-radius: var(--r-struct); pointer-events: none; max-width: 92vw; animation: boxpop-out 2600ms var(--ease-out) both; }
 .boxpop-box { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--route); animation: boxpop-in 360ms var(--ease-out) both; }
 @keyframes boxpop-in { from { opacity: 0; transform: translateY(14px) scale(.8); } to { opacity: 1; transform: none; } }
@@ -705,14 +700,17 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @property --dock-h { syntax: "<length>"; inherits: true; initial-value: 232px; }
 .bench.jobs { transition: --dock-h var(--d-panel) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .bench.jobs { transition: none; } }
+/* Short windows (1024x768, 1280x800): the always-open dock is 30% of the height, so its figures pack tighter. */
+@media (min-width: 900px) and (max-height: 899px) {
+  .bench.jobs .live { min-height: 0; }
+  .bench.jobs .live-stats { gap: 8px; padding-block: 8px; }
+  .bench.jobs .live-stats dd { font-size: 24px; }
+}
+/* The writer (Cover note, Tailor CV) opens wide: over the list and the dock, full height, with Why beside it. */
 @media (min-width: 900px) {
-  .bench.jobs.dock-folded:not(.no-dock):has(> .a-dock) { --dock-h: 46px; }
-  .bench.jobs.dock-folded > .a-dock > :not(.panel-head) { display: none; }
-  .bench.jobs.dock-folded > .a-dock > .panel-head { border-bottom: 0; }
-  .bench.jobs.dock-folded > .a-dock > .panel-head > div > :not(.dock-fold) { display: none; }
-  /* Folded, the Why panel always runs the full height beside the stage. */
-  .bench.jobs.dock-folded:not(.no-dock) > .a-details { grid-row: 1 / -1; }
-  .bench.jobs.dock-folded:not(.no-dock) > .a-dock { grid-column: 2; }
+  .bench.jobs.writing { grid-template-rows: minmax(0, 1fr); }
+  .bench.jobs.writing > .a-list, .bench.jobs.writing > .a-dock { display: none; }
+  .bench.jobs.writing > .a-stage { grid-column: 1 / 3; grid-row: 1; }
 }
 /* Jobs gives the stage more and the list less than the other benches, still following the window (no steps). */
 @media (min-width: 1100px) { .bench.jobs:not(.no-dock) { --list-w: var(--jobs-list-w); --details-w: var(--jobs-details-w); } }

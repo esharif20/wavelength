@@ -209,7 +209,7 @@ describe("Job workbench", () => {
     await userEvent.setup().click(fold);
     expect(fold).toHaveAttribute("aria-expanded", "true");
     expect(within(screen.getByRole("list", { name: "Below the line" })).getAllByRole("button")).toHaveLength(inbox.below.items.length);
-    // The kept first pick opens on Tailor; the Fit tab maps each requirement to the bullet that meets it.
+    // The first pick opens on Steer; the Fit tab maps each requirement to the bullet that meets it.
     await userEvent.setup().click(within(stage()).getByRole("tab", { name: "Why it fits" }));
     // Met first; the unmet fold behind "N not met" (FitMap tests cover the order and the fold).
     const fit = inbox.top[0].requirement_fit!;
@@ -302,15 +302,46 @@ describe("Job workbench", () => {
     expect(why()).toHaveTextContent("Bar 0.69");
   });
 
-  it("keeps a job: POSTs shortlist and the stage switches to the tailor editor", async () => {
+  // Identity layout (owner 2026-12-04): from a cold load, Steer is on the stage, the Live dock runs below, and the
+  // writer is the job's action, one click, wide; no TRY row explains it.
+  it("identity layout: Steer first, no TRY row, and the writer opens wide and closes on Esc (not from a text field)", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    await screen.findByRole("region", { name: "Job stage" });
+    expect(await within(stage()).findByRole("tab", { name: "Steer" })).toHaveAttribute("aria-selected", "true");
+    expect(within(stage()).queryByRole("tab", { name: "Cover note" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "First run" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Live" })).toBeInTheDocument();
+    const bench = document.querySelector(".bench.jobs")!;
+    await u.click(await within(stage()).findByRole("button", { name: "Cover note" }));
+    expect(bench).toHaveClass("writing");
+    expect(within(stage()).queryByRole("tablist", { name: "Stage view" })).toBeNull();
+    // Esc typed in the letter box stays in the letter.
+    const box = await within(stage()).findByRole("textbox", {}, { timeout: 4000 });
+    box.focus();
+    await u.keyboard("{Escape}");
+    expect(bench).toHaveClass("writing");
+    (document.activeElement as HTMLElement).blur();
+    await u.keyboard("{Escape}");
+    expect(bench).not.toHaveClass("writing");
+    // Back on the view the owner had.
+    expect(within(stage()).getByRole("tab", { name: "Steer" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps a job: POSTs shortlist, the list stays, and Tailor CV opens the editor wide", async () => {
     await at("#/jobs");
     const job = await fresh();
     await pick(job.event.title);
     await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
-    expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toBeEnabled();
-    await userEvent.setup().click(within(why()).getByRole("button", { name: "Keep" }));
+    expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toBeEnabled();
+    const u = userEvent.setup();
+    await u.click(within(why()).getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
-    await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true"));
+    // Keeping is triage: the list stays, and the writer is one click away (identity layout).
+    expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "false");
+    await u.click(await within(stage()).findByRole("button", { name: "Tailor CV" }));
+    expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
     expect(await within(stage()).findByText("Writing tailored bullets for this job")).toBeInTheDocument();
     // The ladder dial is held with a ready ring until the tailoring lands.
     expect(within(stage()).getByRole("slider", { name: "Me ↔ Job" })).toHaveAttribute("aria-busy", "true");
@@ -321,12 +352,12 @@ describe("Job workbench", () => {
     const job = await fresh();
     await pick(job.event.title);
     await waitFor(() => expect(location.hash).toBe(`#/jobs/${job.event_id}`));
-    fireEvent.click(within(stage()).getByRole("tab", { name: "Cover note" }));
+    fireEvent.click(await within(stage()).findByRole("button", { name: "Cover note" }));
     expect(within(stage()).getAllByText(/Keeping this job and writing your tailored bullets/).length).toBeGreaterThan(0);
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
-    await waitFor(() => expect(within(stage()).getByRole("tab", { name: "Cover note" })).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(within(stage()).getByRole("button", { name: "Cover note" })).toHaveAttribute("aria-pressed", "true"));
     expect(await within(stage()).findByRole("button", { name: "Write a cover note" })).toBeInTheDocument();
-    expect(within(stage()).getByRole("tab", { name: "Tailor CV" })).toBeEnabled();
+    expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toBeEnabled();
   });
 
   it("skips with a one-tap reason, removes the row, and Undo brings it back", async () => {
@@ -375,18 +406,20 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("GET", "/activity")).toHaveLength(2));
   });
 
-  it("the Live dock: a radar of today's jobs with three figures, each job a link, and the same jobs down the pipeline", async () => {
+  it("the Live dock: open on load, today's jobs down the pipeline with three figures, each job a link, and the same jobs as a radar", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const dock = await screen.findByRole("region", { name: "Live" });
+    // Identity layout: the dock is open from a cold load (no fold) and starts on the pipeline.
+    expect(within(dock).queryByRole("button", { name: /^(Show|Hide)$/ })).toBeNull();
     // jsdom has no canvas: the dock is its label, its figures and its list of links.
-    const radar = await within(dock).findByRole("img", { name: /^Radar: \d+ jobs today, \d+ above your bar, \d+ removed$/ });
+    const pipe = await within(dock).findByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ });
     const stats = within(dock).getByLabelText("Today");
     for (const w of ["Today", "Above bar", "Removed"]) expect(within(stats).getByText(w)).toBeInTheDocument();
-    const n = Number(/(\d+) jobs today/.exec(radar.getAttribute("aria-label")!)![1]);
+    const n = Number(/(\d+) jobs today/.exec(pipe.getAttribute("aria-label")!)![1]);
     expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
-    await u.click(within(dock).getByRole("radio", { name: "Pipeline" }));
-    expect(within(dock).getByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ })).toBeInTheDocument();
+    await u.click(within(dock).getByRole("radio", { name: "Radar" }));
+    expect(within(dock).getByRole("img", { name: /^Radar: \d+ jobs today, \d+ above your bar, \d+ removed$/ })).toBeInTheDocument();
     expect(within(dock).getByLabelText("Today")).toBeInTheDocument();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);
@@ -511,7 +544,7 @@ describe("Tailor editor", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    expect(within(stage).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true");
+    expect(await within(stage).findByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true");
     await u.click(await within(stage).findByRole("button", { name: new RegExp(`Bullet ${bi + 1}$`) }));
     const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
     expect(dial).toHaveAttribute("aria-valuetext", "Step 1 of 5, closest to you");
@@ -815,7 +848,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   // arrows move a word; moving back and resting writes everything past the knob again.
   const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
   const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout });
     knobOf(stage).focus();
@@ -831,8 +864,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const written = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
     expect(written).toMatch(/^I am applying/);
     expect(coverStreams()).toHaveLength(1);
-    await u.click(within(stage).getByRole("tab", { name: "Why it fits" }));
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    // The writer closes back to the list, then opens again.
+    await u.click(within(stage).getByRole("button", { name: "Close and show the list" }));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     const back = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
     // A saved letter opens with all of it shown and its check said.
     await waitFor(() => expect(back.textContent!.replace(/\s+/g, " ")).toBe(written));
@@ -911,7 +945,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
@@ -935,7 +969,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
@@ -975,7 +1009,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     expect(await within(stage).findByText("Dear Hiring Manager,")).toBeInTheDocument();
     expect(within(stage).getByText(/No CV bullet or line in the ad shows this claim/)).toBeInTheDocument();
     expect(screen.queryByText(/failed to draw/)).toBeNull();
@@ -1000,7 +1034,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Set your prompt" }));
     expect(within(stage).getByText(/^Private\. Replaces the built-in letter structure/)).toBeInTheDocument();
     await u.upload(within(stage).getByLabelText("Upload example (.txt, .md, .docx)"), new File(["Dear team,\r\n\r\nI like ledgers."], "mine.txt", { type: "text/plain" }));

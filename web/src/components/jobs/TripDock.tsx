@@ -20,7 +20,9 @@ export function TripDock({ it, activity, sample, latestLive, open = true, onFold
   items?: InboxItem[];
   /** Folded, the dock is only its header; onFold switches it (wide screens only, see .dock-folded). */
   open?: boolean; onFold?(): void; it: InboxItem | null; activity: Load<Activity>; sample: boolean; ready?: number; profile?: Profile | null }) {
-  const [mode, setMode] = useState<LiveMode>("radar");
+  // Pipeline first (identity layout, owner 2026-12-04): the distributed system, counted hop by hop, is what the dock is
+  // for; the Steer stage beside it already draws a radar.
+  const [mode, setMode] = useState<LiveMode>("pipeline");
   // JR-57: a live arrival pops its boxes over the stage, then they settle into the dock; the radar pings it.
   const arrivedId = latestLive?.event_id ?? null;
   const seen = useRef<string | null>(arrivedId);

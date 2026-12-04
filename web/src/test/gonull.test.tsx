@@ -135,7 +135,8 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     for (const name of [/Below the line/, /Older, still open/, /^\+\d+ more/]) await click(screen.queryByRole("button", { name }));
     await click(screen.queryByRole("radio", { name: "Pipeline" }));
     const stage = screen.getByRole("region", { name: "Job stage" });
-    for (const name of ["Why it fits", "Steer", "Tailor CV"]) { await click(within(stage).getByRole("tab", { name })); await settle(); }
+    for (const name of ["Why it fits", "Steer"]) { await click(within(stage).getByRole("tab", { name })); await settle(); }
+    await click(await within(stage).findByRole("button", { name: "Tailor CV" })); await settle();
     await clean();
   }, 20000);
 
@@ -154,7 +155,7 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await at(`#/tailor/${readyTailoring}`, mode, { keep: { inbox: mode === "leaves" ? "leaves" : "empty" } });
     await heading("Today");
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Tailor CV" })).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(within(stage).getByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true"));
     await asked(`GET /tailorings/${readyTailoring}`);
     await settle();
     await click(within(stage).queryAllByRole("button", { name: /^Bullet \d+$/ })[0] ?? null);
@@ -166,8 +167,8 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     await at("#/jobs", mode, { keep: { inbox: mode === "leaves" ? "leaves" : "empty" } });
     await heading("Today");
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await waitFor(() => expect(within(stage).getByRole("tab", { name: "Cover note" })).toBeEnabled());
-    await click(within(stage).getByRole("tab", { name: "Cover note" }));
+    await waitFor(() => expect(within(stage).getByRole("button", { name: "Cover note" })).toBeEnabled());
+    await click(await within(stage).findByRole("button", { name: "Cover note" }));
     await click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await heading("Cover note");
     // Cover v2: the letter shows up to the knob; End on the knob shows all of it.
