@@ -205,12 +205,28 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 	// boards were never polled (e2e F9). A feed still runs every tick it is
 	// due, after the boards; one overdue by twice its interval (the boards
 	// filled the budget) goes back to oldest-first so it cannot starve.
+	// A feed whose next_due_at comes before polled_at + interval was asked for (a failed poll's retry, or an
+	// operator's "poll now") and goes first: oldest-first is not enough, as never-polled boards (Workday cold
+	// starts) are older than any feed and fill the budget. Boards' retries keep their oldest-first place, or a
+	// failing Workday cold start would take the front of every tick.
+	asked := func(d due) bool {
+		return !d.state.NextDueAt.IsZero() && d.state.NextDueAt.Before(d.state.PolledAt.Add(interval(d.src.Kind, false)))
+	}
 	last := func(d due) bool {
 		return isFeed(d.src) && (d.state.PolledAt.IsZero() || start.Sub(d.state.PolledAt) < 2*interval(d.src.Kind, false))
 	}
+	tier := func(d due) int {
+		switch {
+		case isFeed(d.src) && asked(d):
+			return 0
+		case last(d):
+			return 2
+		}
+		return 1
+	}
 	sort.SliceStable(list, func(i, j int) bool {
-		if li, lj := last(list[i]), last(list[j]); li != lj {
-			return lj
+		if ti, tj := tier(list[i]), tier(list[j]); ti != tj {
+			return ti < tj
 		}
 		return list[i].state.PolledAt.Before(list[j].state.PolledAt)
 	})

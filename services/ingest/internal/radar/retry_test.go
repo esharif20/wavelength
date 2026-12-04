@@ -90,3 +90,55 @@ func TestNextDueAtNowMakesTheFeedDue(t *testing.T) {
 		t.Fatalf("feed not polled at next_due_at: %+v", st.states[feed])
 	}
 }
+
+// A feed whose next_due_at was asked for (before polled_at + interval) goes
+// first, so due boards filling the budget cannot defer it every tick.
+func TestAskedFeedIsNotDeferredBehindBoards(t *testing.T) {
+	tk, st, _, now := setup(t)
+	feed := sources.WorkableFeed().ID
+	polled := now.Add(-2 * time.Hour)
+	st.states[feed] = SourceState{PolledAt: polled, NextDueAt: now.Add(-time.Minute)}
+	for _, id := range []string{"greenhouse:gocardless", "lever:palantir", "ashby:synthesia", sources.HNThread().ID} {
+		st.states[id] = SourceState{PolledAt: now.Add(-3 * time.Hour)} // due, and older than the feed
+	}
+	calls := 0
+	tk.Now = func() time.Time { calls++; return now.Add(time.Duration(calls) * time.Minute) }
+	tk.Budget = 2 * time.Minute // room to start one source
+	tk.Tick(context.Background())
+	if !st.states[feed].PolledAt.After(*now) {
+		t.Fatalf("asked-for feed deferred behind the boards: %+v", st.states[feed])
+	}
+
+	// Without the ask (next_due_at a full interval on) a due feed still goes after the boards.
+	tk2, st2, _, now2 := setup(t)
+	st2.states[feed] = SourceState{PolledAt: now2.Add(-25 * time.Hour), NextDueAt: now2.Add(-time.Hour)}
+	for _, id := range []string{"greenhouse:gocardless", "lever:palantir", "ashby:synthesia", sources.HNThread().ID} {
+		st2.states[id] = SourceState{PolledAt: now2.Add(-3 * time.Hour)}
+	}
+	calls = 0
+	tk2.Now = func() time.Time { calls++; return now2.Add(time.Duration(calls) * time.Minute) }
+	tk2.Budget = 2 * time.Minute
+	tk2.Tick(context.Background())
+	if st2.states[feed].PolledAt.After(*now2) {
+		t.Fatal("a feed on its own schedule jumped the boards")
+	}
+}
+
+// A board's error retry does not jump the queue: only feeds do.
+func TestBoardRetryKeepsItsPlace(t *testing.T) {
+	tk, st, _, now := setup(t)
+	gh := "greenhouse:gocardless"
+	st.states[gh] = SourceState{PolledAt: now.Add(-90 * time.Minute), NextDueAt: now.Add(-30 * time.Minute), Outcome: "error"}
+	for _, id := range []string{"lever:palantir", "ashby:synthesia"} {
+		st.states[id] = SourceState{PolledAt: now.Add(-3 * time.Hour)}
+	}
+	st.states[sources.WorkableFeed().ID] = SourceState{PolledAt: now.Add(-time.Hour), NextDueAt: now.Add(23 * time.Hour)}
+	st.states[sources.HNThread().ID] = SourceState{PolledAt: now.Add(-time.Hour), NextDueAt: now.Add(23 * time.Hour)}
+	calls := 0
+	tk.Now = func() time.Time { calls++; return now.Add(time.Duration(calls) * time.Minute) }
+	tk.Budget = 2 * time.Minute
+	tk.Tick(context.Background())
+	if st.states[gh].PolledAt.After(*now) {
+		t.Fatal("a board's retry jumped older due boards")
+	}
+}
