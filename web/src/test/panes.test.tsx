@@ -33,7 +33,7 @@ describe("Panes", () => {
       const w = widths[cls(this)] ?? 0, h = heights[cls(this)] ?? 0;
       return { left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON() {} } as DOMRect;
     });
-    vi.spyOn(window, "getComputedStyle").mockImplementation(((el: Element) => ({
+    vi.spyOn(window, "getComputedStyle").mockImplementation((() => ({
       columnGap: "12px", position: "static", gridTemplateColumns: "320px 700px 300px", getPropertyValue: () => "",
     })) as never);
   });
