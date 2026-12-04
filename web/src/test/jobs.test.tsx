@@ -1802,44 +1802,82 @@ describe("What you want (JR-59)", () => {
 });
 
 describe("Gmail accounts (JR-70)", () => {
-  async function open() {
-    await at("#/profile");
+  async function open(prep?: (s: JobsApi) => Promise<unknown>) {
+    await at("#/profile", prep);
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Set up Gmail accounts" }));
     return { u, box: await screen.findByRole("group", { name: "Gmail accounts" }) };
   }
+  const row = (box: HTMLElement, label: string) => within(box).getByText(label).closest("li") as HTMLElement;
+  const current = (r: HTMLElement) => within(r).getByRole("list", { name: "Setup steps" }).querySelector("[aria-current=step]")?.textContent;
 
-  it("lists accounts with last mail and the dry-run counts", async () => {
+  it("each row shows its step; a connected one says it is counting only and what it counted", async () => {
     const { box } = await open();
-    expect(await within(box).findByText("Personal Gmail")).toBeInTheDocument();
-    expect(within(box).getByTestId("dry-acc-main")).toHaveTextContent("14 found, 11 read by rules, 3 need the model");
-    expect(within(box).getByTestId("dry-acc-main")).toHaveTextContent("2 assessment");
+    await within(box).findByText("Personal Gmail");
+    expect(current(row(box, "Personal Gmail"))).toBe("Connected");
+    expect(current(row(box, "University"))).toBe("Code");
+    expect(within(row(box, "Personal Gmail")).getByText("Counting only")).toBeInTheDocument();
+    expect(within(box).getByTestId("dry-acc-main")).toHaveTextContent("14 found: 6 applied, 2 assessment, 1 interview, 2 rejected");
+    // Plain labels; the old jargon is gone.
+    expect(within(box).queryByText(/Re-pair|dry run|Reset count/i)).toBeNull();
+    expect(within(box).getByRole("button", { name: "Recount Personal Gmail" })).toBeInTheDocument();
   });
 
-  it("adds an account in 3 steps, shows the token once, and stops at three", async () => {
+  it("adds another account in one click; its row walks Copy then Run, with the unverified-app steps behind ?", async () => {
     const { u, box } = await open();
     await within(box).findByText("Personal Gmail");
-    await u.click(within(box).getByRole("button", { name: "Add a Gmail account" }));
-    expect(within(box).getByRole("link", { name: "Open setup" })).toHaveAttribute("href");
-    expect(within(box).getByRole("list", { name: "Add a Gmail account" }).querySelectorAll("li")).toHaveLength(3);
+    await u.click(within(box).getByRole("button", { name: "Add another Gmail" }));
+    const form = within(box).getByRole("form", { name: "Add a Gmail account" });
     // A wrong address is stopped before it is sent; the existing one is refused by the api (409).
-    await u.type(within(box).getByRole("textbox", { name: "Gmail address" }), "not-an-address");
-    await u.click(within(box).getByRole("button", { name: "Add account" }));
+    await u.type(within(form).getByRole("textbox", { name: "Gmail address" }), "not-an-address");
+    await u.click(within(form).getByRole("button", { name: "Add account" }));
     expect(await within(box).findByText(/exactly as Google shows it/)).toBeInTheDocument();
     expect(sent("POST", "/email-ingest/accounts")).toHaveLength(0);
-    await u.clear(within(box).getByRole("textbox", { name: "Gmail address" }));
-    await u.type(within(box).getByRole("textbox", { name: "Gmail address" }), "alex.example@gmail.com");
-    await u.click(within(box).getByRole("button", { name: "Add account" }));
+    await u.clear(within(form).getByRole("textbox", { name: "Gmail address" }));
+    await u.type(within(form).getByRole("textbox", { name: "Gmail address" }), "alex.example@gmail.com");
+    await u.click(within(form).getByRole("button", { name: "Add account" }));
     expect(await within(box).findByText(/already connected/)).toBeInTheDocument();
-    await u.clear(within(box).getByRole("textbox", { name: "Gmail address" }));
-    await u.type(within(box).getByRole("textbox", { name: "Gmail address" }), "work.example@gmail.com");
-    await u.type(within(box).getByRole("textbox", { name: "Account label (optional)" }), "Work");
-    await u.click(within(box).getByRole("button", { name: "Add account" }));
-    await waitFor(() => expect(sent("POST", "/email-ingest/accounts").at(-1)?.body).toEqual({ label: "Work", address: "work.example@gmail.com" }));
-    // Keyless: no token panel, the address shows on the row, and there is nothing to rotate for it.
-    expect(await within(box).findByText(/work\.example@gmail\.com/)).toBeInTheDocument();
+    await u.clear(within(form).getByRole("textbox", { name: "Gmail address" }));
+    await u.type(within(form).getByRole("textbox", { name: "Gmail address" }), "name@example.com");
+    await u.type(within(form).getByRole("textbox", { name: "Account label (optional)" }), "Work");
+    await u.click(within(form).getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(sent("POST", "/email-ingest/accounts").at(-1)?.body).toEqual({ label: "Work", address: "name@example.com" }));
+    await within(box).findByText("Work");
+    const work = row(box, "Work");
+    expect(current(work)).toBe("Copy");
+    expect(within(work).getByText(/Make a copy/)).toBeInTheDocument();
+    const link = within(work).getByRole("link", { name: "Open script for Work" });
+    expect(link).toHaveAttribute("target", "_blank");
+    link.addEventListener("click", (e) => e.preventDefault());
+    await u.click(link);
+    expect(current(work)).toBe("Run");
+    await u.click(within(work).getByRole("button", { name: "About Run setup" }));
+    expect(within(work).getByRole("note")).toHaveTextContent(/Advanced.*Go to "Copy of Wavelength Gmail" \(unsafe\).*Allow.*Sign in as name@example\.com/);
     expect(within(box).queryByLabelText("Gmail account token")).toBeNull();
-    expect(await within(box).findByRole("button", { name: "Three accounts is the most" })).toBeDisabled();
+    expect(within(box).getByRole("button", { name: "Three accounts is the most" })).toBeDisabled();
+  });
+
+  it("polls while a row waits for its script, so the code box appears without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let calls = 0;
+    const { box } = await open(async (s) => {
+      const real = s.emailAccounts.bind(s);
+      s.emailAccounts = async () => {
+        const l = await real();
+        calls++;
+        // The script's ask lands after the first two loads.
+        return { ...l, accounts: l.accounts.map((a) => (a.id === "acc-uni" && calls < 3 ? { ...a, pairing: null } : a)) };
+      };
+    });
+    await within(box).findByText("University");
+    expect(current(row(box, "University"))).toBe("Copy");
+    expect(within(box).queryByLabelText(/wants to connect/)).toBeNull();
+    // Two 5 s polls: no reload, no Refresh button.
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(await within(box).findByLabelText(/wants to connect/)).toBeInTheDocument();
+    expect(current(row(box, "University"))).toBe("Code");
+    vi.useRealTimers();
   });
 
   it("pairs a waiting script by its six-digit code: wrong codes say how many tries are left, the right one connects", async () => {
@@ -1856,6 +1894,9 @@ describe("Gmail accounts (JR-70)", () => {
     await waitFor(() => expect(sent("POST", "/email-ingest/accounts/acc-uni/pair").at(-1)?.body).toEqual({ code: "123456" }));
     expect(await within(box).findByText(/alex\.uni@gmail\.com is connected/)).toBeInTheDocument();
     await waitFor(() => expect(within(box).queryByLabelText(/wants to connect/)).toBeNull());
+    // Just connected: not a failure line, but when its first check is due.
+    expect(current(row(box, "University"))).toBe("Connected");
+    expect(within(row(box, "University")).getByText(/^Connected · first check by \d\d:\d\d$/)).toBeInTheDocument();
   });
 
   it("shows the waiting script's fingerprint beside the code box, so a code from anywhere else is not approved", async () => {
@@ -1865,16 +1906,35 @@ describe("Gmail accounts (JR-70)", () => {
     expect(label).toHaveAccessibleDescription(/VLHJ-LDTB/);
   });
 
-  it("a connected account takes a new script only after Re-pair, which opens a 15 minute window", async () => {
+  it("Start reading asks first, says what is kept, then sets the account live from the page", async () => {
+    const { u, box } = await open();
+    await within(box).findByText("Personal Gmail");
+    // Only a connected account can start reading.
+    expect(within(box).queryByRole("button", { name: "Start reading University" })).toBeNull();
+    await u.click(within(box).getByRole("button", { name: "Start reading Personal Gmail" }));
+    const ask = within(box).getByRole("group", { name: "Start reading Personal Gmail" });
+    expect(ask).toHaveTextContent(/Never the subject or the text/);
+    expect(ask).toHaveTextContent(/Nothing changes an application until you confirm it/);
+    expect(sent("PATCH", "/email-ingest/accounts/acc-main")).toHaveLength(0);
+    await u.click(within(ask).getByRole("button", { name: "Start reading" }));
+    await waitFor(() => expect(sent("PATCH", "/email-ingest/accounts/acc-main").at(-1)?.body).toEqual({ live: true }));
+    expect(await within(row(box, "Personal Gmail")).findByText("Reading mail")).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "Recount Personal Gmail" })).toBeNull();
+    await u.click(within(box).getByRole("button", { name: "Stop reading Personal Gmail" }));
+    await waitFor(() => expect(sent("PATCH", "/email-ingest/accounts/acc-main").at(-1)?.body).toEqual({ live: false }));
+    expect(await within(row(box, "Personal Gmail")).findByText("Counting only")).toBeInTheDocument();
+  });
+
+  it("Move to new copy opens a 15 minute window; the connected copy keeps working", async () => {
     const { u, box } = await open();
     await within(box).findByText("University");
-    // Only connected keyless accounts offer it.
-    expect(within(box).queryByRole("button", { name: "Re-pair University" })).toBeNull();
-    await u.click(within(box).getByRole("button", { name: "Re-pair Personal Gmail" }));
+    expect(within(box).queryByRole("button", { name: "Move University to a new copy" })).toBeNull();
+    await u.click(within(box).getByRole("button", { name: "Move Personal Gmail to a new copy" }));
     await waitFor(() => expect(sent("POST", "/email-ingest/accounts/acc-main/repair")).toHaveLength(1));
-    expect(await within(box).findByText(/Waiting for a new script/)).toBeInTheDocument();
-    expect(within(box).getByText(/The connected copy keeps working until you do/)).toBeInTheDocument();
-    expect(within(box).queryByRole("button", { name: "Re-pair Personal Gmail" })).toBeNull();
+    expect(await within(box).findByText(/Moving to a new copy until \d\d:\d\d/)).toBeInTheDocument();
+    expect(within(box).getByText(/The connected copy keeps working/)).toBeInTheDocument();
+    expect(current(row(box, "Personal Gmail"))).toBe("Copy");
+    expect(within(box).queryByRole("button", { name: "Move Personal Gmail to a new copy" })).toBeNull();
   });
 
   it("shows no calendar writer control; removing one calls DELETE", async () => {
@@ -1883,6 +1943,20 @@ describe("Gmail accounts (JR-70)", () => {
     expect(within(box).queryByRole("checkbox", { name: "Writes the calendar" })).toBeNull();
     await u.click(within(box).getByRole("button", { name: "Remove University" }));
     await waitFor(() => expect(sent("DELETE", "/email-ingest/accounts/acc-uni")).toHaveLength(1));
+  });
+
+  it("Connections counts connected and setting-up accounts, and LinkedIn alerts ride on the connected script", async () => {
+    await at("#/profile");
+    const conn = await screen.findByRole("region", { name: "Connections" });
+    expect(await within(conn).findByText("1 connected, 1 setting up")).toBeInTheDocument();
+    expect(await within(conn).findByText(/^via Personal Gmail · \d+ jobs? received$/)).toBeInTheDocument();
+    expect(within(conn).queryByRole("button", { name: "Set up the Gmail script" })).toBeNull();
+  });
+
+  it("with no connected Gmail, LinkedIn alerts still offer their own setup", async () => {
+    await at("#/profile", async (s) => { s.emailAccounts = async () => ({ max: 3, accounts: [] }); });
+    const conn = await screen.findByRole("region", { name: "Connections" });
+    expect(await within(conn).findByRole("button", { name: "Set up the Gmail script" })).toBeInTheDocument();
   });
 });
 

@@ -27,3 +27,10 @@ The owner says search is "not accurate enough". Two live cases, both with the Gr
 - Files: services/api/internal/search/**, services/api/internal/jobclass/** if needed, web/src/components/jobs/SearchView.tsx and its tests.
 - No owner data in fixtures or commits.
 - Verify: `make test-go`, plus `cd web && npx vitest run` on the search tests. Commit on lane/search and end with `lane search ready <sha>: ready.sh PASS` or a blocked line.
+
+## AMENDMENT 13:00Z (owner: "think smarter: how do Elasticsearch and browsers do it")
+The "smallest change" line no longer applies to the read and rank path. Build what production engines do:
+1. **A guess is not a filter.** Read() returns each inferred reading (place, company, level, remote) as a removable chip in the response (`read.chips[]` with kind, value and source "inferred"). When an inferred filter would empty or nearly empty the results, drop it, run without it, and say so ("no London AI engineer roles; showing all places"). Only an explicit pattern such as "in London" or "at Acme", or a user-confirmed chip, filters hard.
+2. **A typed query ranks on the query.** Fuse a title-weighted lexical rank (BM25 over title and company, using the df and avgLen already in hybrid.go) with the query-embedding rank via reciprocal rank fusion, then apply CV fit as a secondary signal shown beside it. Check how the two combine today before adding anything. A non-engineering title must not beat an engineering one on an engineering query.
+3. **Show the reading before Enter** (the browser omnibox lesson). Add a cheap `GET /search/read?q=` (Read() only, no embedding), called debounced from SearchView. It shows the chips plus up to 5 archive-derived suggestions: completions from frequent title n-grams and company names, with typo tolerance from the existing correct().
+Gate: search_eval_test.go P@10 does not drop, and the owner's two queries pass (with Graduate+Junior on, "ai engineer London" returns AI/ML engineering roles first; "ai engineer intern" lights Internship instead of a place). Report the before and after numbers.

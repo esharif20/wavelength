@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * The "?" beside a heading: the explanation a first-time user may want, kept off the page until asked for.
@@ -16,10 +16,18 @@ export function Help({ label, children }: { label: string; children: ReactNode }
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
+  // A "?" near the right edge would open its note off screen (on a phone, most of them): shift it back in before paint.
+  const pop = useRef<HTMLSpanElement>(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    if (!open || !pop.current) { setShift(0); return; }
+    const over = pop.current.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    setShift(over > 0 ? -over : 0);
+  }, [open]);
   return (
     <span ref={root} className="help">
       <button type="button" className="help-btn" aria-expanded={open} aria-controls={id} aria-label={`About ${label}`} onClick={() => setOpen(!open)}>?</button>
-      {open && <span id={id} role="note" className="help-pop t-meta">{children}</span>}
+      {open && <span ref={pop} id={id} role="note" className="help-pop t-meta" style={shift ? { marginLeft: shift } : undefined}>{children}</span>}
     </span>
   );
 }
