@@ -428,3 +428,6 @@ lane ingest: ingest-v2 I1-I4 (.tsf/briefs/ingest-v2.md). Owns services/ingest/**
 - Topic `job.closed`: {job_id, source, reason: absent_2_runs|http_404_410|valid_through, closed_at}.
 - Each has a DLQ `<topic>.dlq`; consumers are idempotent on (job_id, content_hash) and (job_id) respectively.
 - The search index (lane search, engine spike) subscribes to both; until it does, the Go archive path keeps serving.
+lane jobs: after cover-v3 C2, tailor-v2 (.tsf/briefs/tailor-v2.md); TailorEditor.tsx, lib/spider.ts, tailor endpoints. Shared PullBar component lives in web/src/components/bits/.
+lane search (now also UI): owns InboxView.tsx, WhyJob.tsx, Dial.tsx, LiveDock.tsx, web/src/components/shell/** (moved from lanes jobs/panes). Queue: pay passthrough -> hot-stage fix -> Jobs redesign (after design tokens scaffold) -> Meilisearch spike.
+Design language: one token scaffold (type scale, spacing, panel, key/value rows, PullBar) committed before Cover C3 / Tailor v2 / Jobs redesign build their views (.tsf/research/protocol-explorer.md + jobs-design.md).
