@@ -519,8 +519,9 @@ function Bullets({ p }: { p: Profile }) {
       <ul className="m-0 mt-2 flex min-h-[22px] list-none flex-wrap gap-1 p-0" aria-label="Bullets per dial">
         {[...counts].sort((a, b) => b[1] - a[1]).map(([t, n]) => <li key={t} className="pill match t-label"><span className="t-data mr-1">{n}</span>{t}</li>)}
       </ul>
+      <div className="cv-sections">
       {sections.map((s) => (
-        <section key={s} aria-labelledby={`sec-${s}`} className="mt-4">
+        <section key={s} aria-labelledby={`sec-${s}`} className="cv-section mt-4">
           <h3 id={`sec-${s}`} className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
           <ul className="cv-rows m-0 mt-1 list-none p-0">
             {p.bullets.filter((b) => b.section === s).map((b) => { const tag = dials?.get(b.id); return (
@@ -532,6 +533,7 @@ function Bullets({ p }: { p: Profile }) {
           </ul>
         </section>
       ))}
+      </div>
     </div>
   );
 }

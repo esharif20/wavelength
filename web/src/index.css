@@ -1235,7 +1235,11 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Profile's "What we read": each bullet beside the dial it feeds (final-4 F15). */
 /* One grid per section, each row a subgrid of it, so the tag column is as wide as its longest dial name ("Research vs
    product" was clipped in a fixed 104 px column: final-5 R6) and the bullets still start on one line. */
-.cv-read .cv-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
+/* One tag column for every section (final-6 F4: each section's own grid started its text at a different x). The
+   sections, their lists and rows are nested subgrids of this one. */
+.cv-read .cv-sections { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
+.cv-read .cv-section, .cv-read .cv-rows { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.cv-read .cv-section > h3 { grid-column: 1 / -1; }
 .cv-read .cv-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .cv-read .cv-row > .pill { justify-self: start; white-space: nowrap; }
 /* The account menu (final-4 N9): one round initial in the header; address, access and build behind it. */
