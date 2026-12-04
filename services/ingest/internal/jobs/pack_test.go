@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/esharif20/wavelength/libs/go/jobclass"
-	"github.com/esharif20/wavelength/services/ingest/internal/geo"
+	"github.com/esharif20/wavelength/libs/go/geo"
 )
 
 // TestPackLocations re-parses the location lines of a day's pack (WL_PACK=path to jobs/vectors/DAY.pack.json.gz)

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"io"
 	"math"
 	"sort"
@@ -249,7 +250,7 @@ func (a *Archive) loadPack(ctx context.Context, day string) (*pack, error) {
 		}
 		j := pj.Job
 		j.Vector = v
-		jobs[p.Names[i]] = j
+		jobs[p.Names[i]] = withField(j)
 	}
 	a.mu.Lock()
 	if a.cache == nil {
@@ -372,4 +373,27 @@ func equalNames(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// withField fills a job's empty field from its vector's nearest field
+// centroid (jobclass.FieldFromVector), when the margin decides it. Ingest
+// tags the field from the title before the job is embedded, so it cannot:
+// 1,430 of the 2026-12-04 pack's jobs were undecided, and the centroid
+// places about 28% of them at 98% agreement with the title rules
+// (.tsf/review/ingest-quality.md). The attrs map is copied, never shared.
+func withField(j Job) Job {
+	if j.Attrs["field"] != "" || len(j.Vector) == 0 {
+		return j
+	}
+	f, ok := jobclass.FieldFromVector(j.Vector)
+	if !ok {
+		return j
+	}
+	attrs := make(map[string]string, len(j.Attrs)+1)
+	for k, v := range j.Attrs {
+		attrs[k] = v
+	}
+	attrs["field"] = f
+	j.Attrs = attrs
+	return j
 }

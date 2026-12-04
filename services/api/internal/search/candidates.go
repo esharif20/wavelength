@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"github.com/esharif20/wavelength/libs/go/geo"
 	"strings"
 	"unicode"
 )
@@ -76,7 +77,7 @@ func (lx *Lexicon) unseen(w string) bool {
 	if len(w) < 3 || notNames[w] || lx.df[stem(w)] > 0 || lx.cities[w] != "" {
 		return false
 	}
-	if _, ok := countryWords[w]; ok {
+	if geo.Country(w) != "" {
 		return false
 	}
 	letter := false

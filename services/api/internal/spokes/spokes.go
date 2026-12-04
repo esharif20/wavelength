@@ -231,11 +231,16 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 		return err
 	}
 	vecs := make(map[string][]float64, len(jobs))
-	for _, j := range jobs {
+	at := make(map[string]int, len(jobs))
+	for i, j := range jobs {
 		if len(j.Vector) == len(v.Base) {
 			vecs[j.EventID] = j.Vector
 		}
+		at[j.EventID] = i
 	}
+	// The label must agree with the job's field (core.MatchedSpoke).
+	field := func(id string) string { return search.RetagJob(jobs[at[id]])["field"] }
+	spokeFields := core.SpokeFields(v.Sub.Spokes)
 	mean, err := s.Archive.Mean(ctx, search.RecentDays)
 	if err != nil {
 		return err
@@ -265,7 +270,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 			if e, ok := vecs[it.EventID]; ok {
 				ed := v.Set.EventDots(e, v.Base)
 				it.Dots = &ed
-				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights)
+				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights, spokeFields, field(it.EventID))
 				it.EvidenceScore, it.Evidence = core.Evidence(e, evVecs, bulletIDs)
 			}
 			out = append(out, it)

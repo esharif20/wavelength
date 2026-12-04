@@ -5,14 +5,14 @@ import (
 	"strings"
 
 	"github.com/esharif20/wavelength/libs/go/jobclass"
-	"github.com/esharif20/wavelength/services/ingest/internal/geo"
+	"github.com/esharif20/wavelength/libs/go/geo"
 )
 
 // modeRe deletes the work-mode and region words an ad puts in its location
 // line ("Remote-Friendly (Travel Required)", "Hybrid; In-Office", "Distributed",
 // "EMEA") before any place is looked for. They say how or roughly where a job
 // is worked, not where it is, and they must never become a city. Matching
-// places is the gazetteer's job (internal/geo); this is the closed set of
+// places is the gazetteer's job (libs/go/geo); this is the closed set of
 // non-place words, not a place table.
 var modeRe = regexp.MustCompile(`(?i)\b(fully[- ]remote|remote[- ](friendly|first|only|ok|eligible)|remote|hybrid|on[- ]?site|in[- ]office|office[- ]based|offices?|distributed|work from home|wfh|anywhere|worldwide|global(ly)?|travel[- ]required|n/a|tbd|flexible|various|multiple( locations?)?|locations?|emea|apac|amer|latam|mena|anz|north america|south america|europe|asia|eu)\b`)
 
