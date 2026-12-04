@@ -15,7 +15,9 @@ const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour
  * ping), or the same jobs as dots down the pipeline with each hop's real time. Numbers and motion, no sentences.
  * InboxView keeps this memoised (StillDock): its props stay stable across a drag.
  */
-export function TripDock({ it, activity, sample, latestLive, open = true, onFold, items = [], picked }: { latestLive?: InboxItem | null;
+export function TripDock({ it, activity, sample, latestLive, open = true, onFold, items = [], picked, steered }: { latestLive?: InboxItem | null;
+  /** Bumped when a dial is released (the Live dock sends the picks through once). */
+  steered?: number;
   /** Today's picks (ids joined by ","), handed to the Live dock so You counts what the list shows. */
   picked?: string;
   /** Every delivery the inbox holds: the radar and the pipeline read them (no request of their own). */
@@ -66,7 +68,7 @@ export function TripDock({ it, activity, sample, latestLive, open = true, onFold
         <Segment label="Live view" value={mode} onChange={(v) => startTransition(() => setMode(v as LiveMode))} items={[{ value: "radar", label: "Radar" }, { value: "pipeline", label: "Pipeline" }]} />
       </>}>
       {activity.state === "error" && <p className="t-meta m-0 px-4 pt-2">Activity unavailable</p>}
-      <LiveDock mode={mode} items={items} activity={act} arrival={arrival} picked={picked} />
+      <LiveDock mode={mode} items={items} activity={act} arrival={arrival} picked={picked} steered={steered} />
     </Panel>
     </>
   );
