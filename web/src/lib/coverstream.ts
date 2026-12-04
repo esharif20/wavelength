@@ -80,6 +80,8 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
           ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
+    } else if (kind === "source") {
+      if (d.provider === "cache" || d.provider === "cerebras" || d.provider === "gemini") yield { type: "source", provider: d.provider };
     } else if (kind === "variants") {
       // Model output, checked: strings of sane length, booleans as sent, at most four.
       const list = Array.isArray(d.variants) ? (d.variants as { text?: unknown; supported?: unknown; unsupported?: unknown }[]) : [];
@@ -93,7 +95,10 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
       const cap = d.cap as { left?: unknown; limit?: unknown } | null | undefined;
       yield { type: "done", ...(typeof d.text === "string" ? { text: d.text } : {}),
         ...(cap && Number.isFinite(Number(cap.left)) && Number(cap.limit) > 0 ? { cap: { left: Number(cap.left), limit: Number(cap.limit) } } : {}),
-        ...(letterOf(d.letter) ? { letter: letterOf(d.letter)! } : {}) };
+        ...(letterOf(d.letter) ? { letter: letterOf(d.letter)! } : {}),
+        ...(d.provider === "cache" || d.provider === "cerebras" || d.provider === "gemini" ? { provider: d.provider } : {}),
+        ...(typeof d.prewritten === "boolean" ? { prewritten: d.prewritten } : {}),
+        ...(typeof d.reason === "string" ? { reason: d.reason.slice(0, 40) } : {}) };
       return;
     } else if (kind === "error") {
       throw new ApiRequestError(0, (d.code as "invalid") ?? "invalid", String(d.message ?? "The writer stopped."));
@@ -117,7 +122,7 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
 
 /** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
  *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
-export interface CoverEdit { mode: "prefetch" | "sentence" | "restore" | "variants"; from: string; after?: string }
+export interface CoverEdit { mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite"; from: string; after?: string }
 
 /**
  * Spaceship batch 2. A sentence rewrite's events number its one sentence 0 (the writer puts it in place); a

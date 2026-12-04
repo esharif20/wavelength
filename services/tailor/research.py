@@ -8,6 +8,7 @@ given to the writer. Source links are shown to the owner as chips; nothing here 
 from __future__ import annotations
 
 import datetime as dt
+import threading
 import hashlib
 import logging
 import re
@@ -135,6 +136,18 @@ def cached(store, company: str, now=None) -> dict | None:
     return None
 
 
+# Searches running in this process, by cache key: opening a job starts its company's search (POST /cover/research),
+# and a draft that arrives meanwhile waits for it rather than paying for a second one.
+_lock = threading.Lock()
+_running: dict[str, threading.Event] = {}
+WAIT = 20.0
+
+
+def running(company: str) -> bool:
+    with _lock:
+        return cache_key(company) in _running
+
+
 def find(d, company: str, role: str, place: str, now=None) -> dict | None:
     """Cached facts for the company, or a fresh search. None if the writer's model cannot search; on a failed search,
     an empty result marked with its error (the letter is written without company facts)."""
@@ -147,6 +160,27 @@ def find(d, company: str, role: str, place: str, now=None) -> dict | None:
     hit = cached(d.store, company, now)
     if hit is not None:
         return hit
+    with _lock:
+        ev = _running.get(key)
+        mine = ev is None
+        if mine:
+            ev = _running[key] = threading.Event()
+    if not mine:
+        ev.wait(WAIT)
+        hit = cached(d.store, company, now)
+        if hit is not None:
+            return hit
+        mine = False  # the other search failed or is slow: search here, leave its marker to it
+    try:
+        return _search(d, research, key, company, role, place, now)
+    finally:
+        if mine:
+            with _lock:
+                _running.pop(key, None)
+            ev.set()
+
+
+def _search(d, research, key: str, company: str, role: str, place: str, now) -> dict:
     try:
         got = research(prompt(company, role, place), SYSTEM)
     except LLMError as e:

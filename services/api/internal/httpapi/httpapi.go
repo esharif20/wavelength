@@ -108,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /cover/{event_id}/stream", s.coverStream)
 	m.HandleFunc("POST /cover/{event_id}/stream", s.coverStream)
 	m.HandleFunc("POST /cover/{event_id}/check", s.coverCheck)
+	m.HandleFunc("POST /cover/warm", s.coverWarm)
+	m.HandleFunc("POST /cover/{event_id}/research", s.coverResearch)
 	m.HandleFunc("GET /profile/cover", s.getCoverKit)
 	m.HandleFunc("PUT /profile/cover", s.putCoverKit)
 	m.HandleFunc("PUT /profile/cover/example", s.putCoverExample)

@@ -118,7 +118,10 @@ deploy_service() {
       # is a redeploy; the caps keep it inside the free credit.
       fast=()
       if g secrets describe CEREBRAS_API_KEY >/dev/null 2>&1; then
-        ENV_EXTRA+="|CEREBRAS_MODEL=qwen-3.8-27b|CEREBRAS_RPM=5|FAST_DAILY_CALLS=200|FAST_MONTHLY_MICRO_USD=1000000"
+        # Money binds, not rate (450/min): USD 2.20 a month (~30 letters), a
+        # user's day 11.5% of it (~3 letters); 60/min and 5/s as ceilings.
+        ENV_EXTRA+="|CEREBRAS_MODEL=qwen-3.8-27b|CEREBRAS_RPM=60|CEREBRAS_PER_SECOND=5|FAST_DAILY_CALLS=2000"
+        ENV_EXTRA+="|FAST_MONTHLY_MICRO_USD=2200000|FAST_USER_DAILY_SHARE=0.115"
         fast=(--set-secrets CEREBRAS_API_KEY=CEREBRAS_API_KEY:latest)
       else
         # Said out loud: a deployer that cannot see the secret's metadata

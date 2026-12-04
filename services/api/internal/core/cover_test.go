@@ -220,3 +220,17 @@ func TestStreamCoverVariantsAreNeverStored(t *testing.T) {
 		t.Fatalf("stored %+v", tl.Cover)
 	}
 }
+
+func TestStreamCoverPrewriteIsNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: done\ndata: {\"prewritten\":true,\"provider\":\"cerebras\"}\n\n"
+	var names []string
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Prefix: "I built a service.\n\n", Mode: "prewrite"},
+		func(ev string, _ []byte) error { names = append(names, ev); return nil })
+	if err != nil || strings.Join(names, ",") != "done" || e.Cover.Calls[0].Mode != "prewrite" {
+		t.Fatalf("%v %v", names, err)
+	}
+	if tl, _ := e.Core.GetTailoring(ctx, "alice", "ev1"); tl.Cover != nil {
+		t.Fatalf("stored %+v", tl.Cover)
+	}
+}

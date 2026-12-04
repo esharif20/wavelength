@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -267,6 +268,68 @@ func (s *Server) renderTailoring(w http.ResponseWriter, r *http.Request) {
 }
 
 // coverStream relays tailor's cover note events as server-sent events.
+// coverWarm starts the tailor's warm-up when the Cover tab opens: answered at once, at most once a minute per
+// user, the warm-up itself in the background (it never fails the page).
+func (s *Server) coverWarm(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	warm, can := s.Core.Cover.(interface{ WarmCover(context.Context) error })
+	if can && s.Limits.Allow("coverwarm:"+uid, 1, wakeWindow) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := warm.WarmCover(ctx); err != nil {
+				slog.Warn("cover warm", "err", err)
+			}
+		}()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// coverResearch starts the company search for an opened job (the web asks after a short dwell), so the Cover's
+// first word does not wait for it. At most 30 an hour per user; the tailor also stops once half the user's cover
+// calls today are spent. Its answer is a state only, never facts.
+func (s *Server) coverResearch(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	eid := r.PathValue("event_id")
+	if !eventIDOK(eid) {
+		writeJSON(w, 400, map[string]string{"error": "invalid", "message": "bad job id"})
+		return
+	}
+	res, can := s.Core.Cover.(interface {
+		CoverResearch(context.Context, string, string) (string, error)
+	})
+	if !can || !s.Limits.Allow("coverresearch:"+uid, 30, time.Hour) {
+		writeJSON(w, 200, map[string]string{"state": "skipped"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	state, err := res.CoverResearch(ctx, uid, eid)
+	if err != nil {
+		slog.Warn("cover research", "err", err)
+		state = "error"
+	}
+	writeJSON(w, 200, map[string]string{"state": state})
+}
+
+func eventIDOK(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 	uid, ok := s.owner(w, r)
 	if !ok {

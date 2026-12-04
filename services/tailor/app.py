@@ -3,6 +3,9 @@ tailor.requests consumer) and POST /render (a tailored CV as a PDF)."""
 from __future__ import annotations
 
 import os
+import time
+import threading
+import re
 from functools import lru_cache
 
 import base64
@@ -14,6 +17,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 import cover
+import research
+import letter
 import fast as fastmod
 import cvparse
 import cvprofile
@@ -68,6 +73,62 @@ def error(status: int, code: str, message: str) -> JSONResponse:
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/warm")
+def warm():
+    """The Cover tab opened (api POST /cover/warm): build the clients and open the connections a rewrite needs, with
+    no model call. The first stream of a fresh process waited 4.3 s for these (cover-budget, 2026-12-04)."""
+    t0 = time.monotonic()
+    d = get_deps()
+    try:
+        d.store.calls_today("warm")  # opens the Firestore channel
+    except Exception as e:
+        log.warning("warm store: %s", type(e).__name__)
+    if d.fast is not None:
+        d.fast.llm.warm()
+    return {"ok": True, "ms": int((time.monotonic() - t0) * 1000)}
+
+
+class ResearchIn(BaseModel):
+    uid: str
+    event_id: str
+
+
+_EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+@app.post("/cover/research")
+def cover_research(body: ResearchIn, d: tailoring.Deps = Depends(get_deps)):
+    """A job was opened (api POST /cover/{id}/research): search its company now, so the Cover's first word does not
+    wait the 3 to 3.5 s the search takes. Answers at once, the search runs behind; it is cached 7 days and counted as
+    one cover call, so it starts only while over half of the user's cover calls today are left."""
+    if not _EVENT_ID.fullmatch(body.event_id):
+        return error(400, "invalid", "bad job id")
+    profile = d.store.get_profile(body.uid)
+    raw = d.blob.get(f"archive/jobs/{body.event_id}.json")
+    if profile is None or profile.get("status") == "deleting" or raw is None:
+        return error(404, "not_found", "no profile or job")
+    job = json.loads(raw)
+    company = letter.company_of(job)
+    if not company:
+        return {"state": "none"}
+    if research.cached(d.store, company) is not None:
+        return {"state": "cached"}
+    if research.running(company):
+        return {"state": "running"}
+    du = d.for_uid(body.uid)
+    left = getattr(du.cover_llm, "left_today", None)
+    cap = left() if left else None
+    if not cap or cap["left"] * 2 <= cap["limit"]:
+        return {"state": "cap"}
+    threading.Thread(target=research.find, args=(du, company, _one(job.get("title")), letter.place_of(job)),
+                     daemon=True).start()
+    return {"state": "started"}
+
+
+def _one(v) -> str:
+    return " ".join(str(v or "").split())
 
 
 class ParseIn(BaseModel):
@@ -159,12 +220,13 @@ class CoverIn(BaseModel):
 
 @app.post("/cover/stream")
 def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
+    arrived = time.monotonic()
     if len(body.prefix) > cover.MAX_PREFIX or any(not 0 <= v <= 1 for v in body.dials.values()):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
     if body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or (body.mode == "restore" and not body.prefix.strip()):
-        return error(400, "invalid", "mode is note, prefetch, sentence or restore (restore needs the text)")
+        return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants or prewrite (restore needs the text)")
     try:
-        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after)
+        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
