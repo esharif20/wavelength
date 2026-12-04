@@ -78,3 +78,15 @@ The owner's current workflow: paste their example letter, a prompt with the job 
 6. **The example letter is the style anchor.** The owner's own example letter (already stored per user) sets voice and structure. Show "in your style" and never genericise it.
 7. **Memory.** The owner's edits and accepted swaps persist and inform the next letter for a similar job.
 Acceptance adds: lock survives 5 steers (test); a span edit changes only that span (test); the e2e run shows lock, aim and a variant flip.
+
+## F. No AI slop, no overlap, no predefined controls (owner 19:10Z)
+- **Stop slop in the writing.** Read ~/.claude/skills/stop-slop/SKILL.md and its references/ (a user skill; read it, don't install anything). Turn its rules into:
+  - (a) a short ban list plus rules in the letter and rewrite prompts (cover.py, letter.py);
+  - (b) a cheap local post-check that flags banned patterns in any generated sentence and triggers one retry of that span only.
+  Count slop hits per letter on the sample before and after (target 0). Also apply it to UI copy you touch.
+- **No overlap, good UI principles.** Nothing is ever drawn over text or controls: no knob gauge over Style rows, no tooltip over the letter body, no wrapped and truncated labels. Use the scaffold. Add a Playwright overlap check in your shots: bounding boxes of text nodes and controls must not intersect.
+- **The red "Sentence 7" list must go** (see E4). One quiet underline per flagged claim, with plain words on hover.
+- **Nothing predefined.**
+  - Every control comes from the user's own text or the job: their highlights, evidence, requirements and research.
+  - Emphasis (Spaceship's highlight, done better): the user highlights any span in the letter, CV, job ad or research, and it becomes an emphasis chip with a strength. Later rewrites allude to it, without copying it and within the claim checker. A live embedding meter shows how much each paragraph reflects it.
+  - .tsf/research/emphasis-steering.md is coming with the mechanism; build it after lock and aim.
