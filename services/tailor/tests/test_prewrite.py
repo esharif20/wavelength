@@ -100,7 +100,8 @@ def test_the_prompt_keeps_a_byte_stable_prefix_across_stops_and_modes(env):
     b = cover.Note(env, UID, EID, {"warmth": 0.9, "length": 0.8}, KEPT + "More.").prompt()
     c = cover.Note(env, UID, EID, {}, "I build", mode="sentence", after="x").prompt()
     common = len(next(iter([a[:i] for i in range(min(len(a), len(b), len(c)), 0, -1) if a[:i] == b[:i] == c[:i]]), ""))
-    data = json.dumps(cover.Note(env, UID, EID, {}, KEPT)._data(), ensure_ascii=False)
+    # Cover v4 E1: a rewrite sends the compact data (requirements and the bullets nearest them), still byte-stable.
+    data = json.dumps(cover.Note(env, UID, EID, {}, KEPT)._data(compact=True), ensure_ascii=False)
     assert data in a[:common]  # the job ad and CV bullets, the bulk of a real prompt, are shared byte for byte
 
 

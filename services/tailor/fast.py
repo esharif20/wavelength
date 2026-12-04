@@ -195,7 +195,8 @@ def cost_micro_usd(model: str, tokens_in: int, tokens_out: int) -> int:
     return math.ceil(tokens_in * p_in + tokens_out * p_out)
 
 
-PRIORITY = {"live": 1.0, "scrub": 0.85, "pre": 0.6}  # the share of each cap a call of this kind may spend to
+# Cover v4 E2: endings and pre-writes are speculative, so they run only while over half the share is left.
+PRIORITY = {"live": 1.0, "scrub": 0.5, "pre": 0.5}  # the share of each cap a call of this kind may spend to
 
 
 class Gate:

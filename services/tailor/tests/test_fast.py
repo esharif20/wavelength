@@ -238,7 +238,7 @@ def test_priority_spends_less_of_the_cap_the_more_speculative_the_call():
     g = fast.Gate(FastLLM(), store, monthly_micro_usd=100_000, user_share=1.0, per_second=1000, rpm=1000)
     # Each call reserves its worst case (here about 3,000 micro-USD) before it runs.
     spent = lambda: next((v["micro_usd"] for k, v in store.months.items() if k.startswith("cerebras_month_")), 0)
-    for priority, share in (("pre", 0.6), ("scrub", 0.85), ("live", 1.0)):
+    for priority, share in (("pre", 0.5), ("scrub", 0.5), ("live", 1.0)):
         while True:
             try:
                 list(g.stream("p" * 1000, "s", 1024, uid="u1", priority=priority))
@@ -247,7 +247,7 @@ def test_priority_spends_less_of_the_cap_the_more_speculative_the_call():
                 break
         # Settled at the real usage (1,139 each): a kind stops once its next worst case would pass its share.
         assert spent() <= 100_000 * share
-    assert spent() > 100_000 * 0.85
+    assert spent() > 100_000 * 0.85  # live may spend the rest
 
 
 def test_one_user_cannot_spend_the_months_cap():

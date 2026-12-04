@@ -27,8 +27,8 @@ export function folded(old: string, next: string, keep = 4) {
   });
 }
 
-/** Hovering still this long on "toward" previews the lean. */
-export const HOVER_MS = 300;
+/** Hovering still this long on "toward" previews the lean (cover v4 E2: a pass-over never asks the model). */
+export const HOVER_MS = 400;
 
 export type Ghost = {
   /** The paragraph (index among the letter's paragraphs). */

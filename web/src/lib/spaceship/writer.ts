@@ -109,6 +109,8 @@ export type WriterOptions = {
    * sentence was taken out, so the letter ends on a full one. The caller says so and offers to write on.
    */
   onStopped?: (why: "ended" | "failed" | "stalled") => void
+  /** Cover v4 E3: the fast model's share for today is spent (the endings said so). */
+  onFastSpent?: () => void
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
@@ -166,6 +168,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let holdSound: Sound | undefined
   let lastDrag: { point: Point; at: number } | undefined
   let disposed = false
+  /** Cover v4 E3: today's fast share is spent, so the endings are not offered until the page is opened again. */
+  let endingsOff = false
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
@@ -215,7 +219,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       else if (event.key === "Escape") { event.preventDefault(); closeScrub(false) }
       return
     }
-    if (event.key === "v" && opts.variants) { event.preventDefault(); return openScrub(mainAt.x, true) }
+    if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
@@ -488,7 +492,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const now = shownCount ?? 0
     const generating = stream.activity().isGenerating
     if (chipWrite) chipWrite.hidden = !(now < total && now > 0 && !generating)
-    if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating)
+    if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating && !endingsOff)
     if (chipClear) chipClear.hidden = futureKnobs.count() === 0
     c.hidden = !!scrub || [chipWrite, chipEndings, chipClear].every((b) => !b || b.hidden)
     if (c.hidden) return
@@ -909,7 +913,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       scrub.list = variants
       if (!variants.length) {
         sounds.menuFailed(mainAt.x)
-        drawScrub(reason === "rate_limited" ? "no endings now: the fast model's minute is spent" : reason === "cap" ? "no endings now: today's fast budget is spent" : "no endings this time")
+        // Cover v4 E3: a spent share hides the chip (and V) for the day rather than saying so in the scrubber.
+        if (reason === "cap") { endingsOff = true; closeScrub(false); opts.onFastSpent?.(); return placeChips() }
+        drawScrub(reason === "rate_limited" ? "No endings this minute. Try again shortly." : "No endings this time.")
       } else {
         sounds.menuReady(mainAt.x)
         drawScrub()
