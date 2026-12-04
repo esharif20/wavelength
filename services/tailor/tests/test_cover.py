@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import os
 import time
@@ -88,7 +89,10 @@ def test_dial_change_continues_from_the_shown_text_and_reuses_checks(env):
     llm = StreamLLM(["Warmer: I enjoy hard problems.", " Thank you."])
     ev = run(env, llm, prefix=shown, dials={"warmth": 0.9})
     assert json.dumps(shown) in llm.prompts[0] and "warm and personal" in llm.prompts[0]
-    assert llm.checks == [["Warmer: I enjoy hard problems.", "Thank you."]]  # the prefix was known
+    assert llm.checks == []  # a rewrite is checked once the letter settles, not per pass
+    # Then one check, of the new sentences only: the kept paragraph was checked with the draft.
+    cover.check_letter(cover.Note(env, UID, EID, {}, ""), ev[-1][1]["text"])
+    assert llm.checks == [["Warmer: I enjoy hard problems.", "Thank you."]]
     done = ev[-1][1]
     assert done["text"] == shown + "Warmer: I enjoy hard problems. Thank you."
     assert {d["para"] for n, d in ev if n == "chunk"} == {1}
@@ -101,7 +105,7 @@ def test_prefix_mid_paragraph_gets_a_space_and_same_paragraph(env):
     assert chunks[0]["text"].startswith(" and I like Go.") and chunks[0]["para"] == 0
     assert ev[-1][1]["text"] == "I build payment systems. and I like Go. Thanks."
     # The paragraph check covers the prefix sentence too: it is part of the same paragraph.
-    assert llm.checks == [["I build payment systems.", "and I like Go.", "Thanks."]]
+    assert llm.checks == []
 
 
 def test_closing_the_stream_stops_generation(env):
@@ -113,12 +117,23 @@ def test_closing_the_stream_stops_generation(env):
     assert llm.closed and llm.pulled < 10
 
 
-def test_cover_cap_is_separate_and_marks_unchecked_sentences(env):
-    env.store.calls["gemini_x"] = 0
-    ev = run(env, StreamLLM(NOTE), cap=1)  # the stream fits; no check does
+def test_a_letter_is_counted_once_and_its_checks_skip_the_call_cap(env):
+    """Cover v3: a first draft is one letter. Its stream and every paragraph check run inside it, so a call cap of 1
+    (the guard on calls outside letters) no longer leaves the checks unchecked (cover-spend: they were 5 of every 6)."""
+    ev = run(env, StreamLLM(NOTE), cap=1)
     done = ev[-1][1]
-    assert all(c["unsupported"] == ["not checked: budget"] and not c["supported"] for c in done["checks"])
-    assert any(k.startswith("cover_") for k in env.store.calls)
+    assert done["checks"] and all(c["unsupported"] != ["not checked: budget"] for c in done["checks"])
+    assert env.store.calls == {f"cover_letters_{UID}_{dt.date.today():%Y-%m-%d}": 1}
+
+
+def test_checks_outside_a_letter_still_meet_the_call_cap(env):
+    # A rewrite (text kept) is not a letter: its Gemini calls count against the call cap, and a check that does not
+    # fit is marked, never dropped.
+    ev = run(env, StreamLLM(NOTE), prefix="I build payment systems in Go.\n\n", cap=1)  # the stream fits
+    assert ev[-1][0] == "done" and not any("_letters_" in k for k in env.store.calls)
+    # The settle check is a call outside letters: with the call cap spent it is refused, never counted as a letter.
+    with pytest.raises(deps.BudgetExceeded):
+        cover.check_letter(cover.Note(env, UID, EID, {}, ""), ev[-1][1]["text"])
 
 
 def test_model_failure_mid_stream_is_an_error_event(env):
@@ -137,9 +152,9 @@ def test_endpoint_errors_before_the_stream_and_sse_after(env):
     appmod.app.dependency_overrides[appmod.get_deps] = lambda: env
     try:
         c = TestClient(appmod.app)
-        env.cover_llm = deps.Budgeted(StreamLLM(NOTE), env.store, 0, name="cover")
+        env.cover_llm = deps.Budgeted(StreamLLM(NOTE), env.store, 100, name="cover", letters=0)
         r = c.post("/cover/stream", json={"uid": UID, "event_id": EID})
-        assert r.status_code == 429 and r.json()["code"] == "budget"
+        assert r.status_code == 429 and r.json()["code"] == "letters" and r.json()["limit"] == 0
         env.cover_llm = deps.Budgeted(StreamLLM(NOTE), env.store, 100, name="cover")
         assert c.post("/cover/stream", json={"uid": UID, "event_id": "nope"}).status_code == 404
         assert c.post("/cover/stream", json={"uid": UID, "event_id": EID, "dials": {"warmth": 2}}).status_code == 400
@@ -365,7 +380,7 @@ def test_an_embedder_outage_drops_highlights_not_the_note(env):
 
 def test_cover_cap_counts_per_uid(env):
     run(env, StreamLLM(NOTE))
-    assert env.store.calls and all(k.startswith(f"cover_{UID}_") for k in env.store.calls)
+    assert env.store.calls and all(k.startswith("cover_") and f"_{UID}_" in k for k in env.store.calls)
 
 
 def run_mode(env, llm, mode, prefix="", after="", cap=100, dials=None):
@@ -393,7 +408,7 @@ def test_sentence_rewrite_writes_one_sentence_between_its_neighbours_and_checks_
     assert check["sentences"][0]["supported"] is False and check["sentences"][0]["unsupported"] == ["Google"]
     name, done = ev[-1]
     assert name == "done" and done["text"] == before + new + after
-    assert done["cap"] == {"left": 98, "limit": 100}
+    assert done["cap"] == {"left": 15, "limit": 15}  # a rewrite is not a letter
 
 
 def test_restore_stores_a_known_text_with_no_model_call(env):
@@ -406,9 +421,9 @@ def test_restore_stores_a_known_text_with_no_model_call(env):
     assert ev[0][1]["text"] == text and all(c["supported"] for c in ev[0][1]["checks"])
 
 
-def test_done_reports_the_days_cover_calls_left(env):
+def test_done_reports_the_days_letters_left(env):
     ev = run(env, StreamLLM(NOTE), cap=10)
-    assert ev[-1][1]["cap"] == {"left": 7, "limit": 10}  # one write, two paragraph checks
+    assert ev[-1][1]["cap"] == {"left": 14, "limit": 15}  # one letter, whatever its checks cost
 
 
 def test_endpoint_takes_the_modes_and_rejects_others(env):

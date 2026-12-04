@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -38,6 +39,8 @@ func (s *Service) StreamCover(ctx context.Context, uid, eventID string, dials st
 // knob after Prefix (variants: the scrubber, never stored).
 type CoverEdit struct {
 	Prefix, After, Mode string
+	// Fresh: a Regenerate. Without it, a draft from nothing serves the stored letter (no model call, no letter counted).
+	Fresh bool
 }
 
 // StreamCoverEdit is StreamCover for any CoverEdit.
@@ -68,12 +71,18 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	}
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
-	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After})
+	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
 	case errors.Is(err, tailor.ErrInvalid):
 		return errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrLetters):
+		var le tailor.LettersError
+		if errors.As(err, &le) && le.Limit > 0 {
+			return errf("letters", "all %d of today's letters are used", le.Limit)
+		}
+		return errf("letters", "today's letters are used")
 	case errors.Is(err, tailor.ErrBudget):
 		return errf("budget_exhausted", "the daily model budget is spent")
 	case errors.Is(err, tailor.ErrUnavailable):
@@ -82,6 +91,26 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 		return err
 	}
 	defer body.Close()
+
+	// Review cover-v3-B #1: a note that ends before done (closed, timed out, an error) used to leave nothing stored,
+	// so the next open wrote, and counted, another letter. What it wrote is stored instead (ctx may be gone: a
+	// short context of its own).
+	var written strings.Builder
+	sawDone := false
+	if ed.Mode == "" || ed.Mode == "note" {
+		defer func() {
+			text := strings.TrimSpace(prefix + written.String())
+			if sawDone || written.Len() == 0 || text == "" {
+				return
+			}
+			sctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer stop()
+			payload, _ := json.Marshal(map[string]any{"text": text, "dials": dials, "model": "partial"})
+			if err := s.storeCover(sctx, uid, eventID, payload); err != nil {
+				slog.Warn("cover partial store", "event", eventID, "err", err)
+			}
+		}()
+	}
 
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 64<<10), maxSSELine)
@@ -99,7 +128,18 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			event, data = "", nil
 			// A prefetch is a guess at a band the owner may never pick: the saved note stays as it was.
 			// Variants (the scrubber) are alternatives the owner may never take: nothing to store either.
-			// A pre-write fills the tailor's cache for a stop and sends no text: nothing to store.
+			// A pre-write fills the tailor's cache for a stop; its text is a preview the owner may never take: nothing to store.
+			if name == "chunk" {
+				var c struct {
+					Text string `json:"text"`
+				}
+				if json.Unmarshal(payload, &c) == nil {
+					written.WriteString(c.Text)
+				}
+			}
+			if name == "done" {
+				sawDone = true
+			}
 			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
@@ -144,9 +184,14 @@ func (s *Service) storeCover(ctx context.Context, uid, eventID string, payload [
 		Checks []store.SentenceCheck `json:"checks"`
 		Model  string                `json:"model"`
 		Letter *store.CoverLetter    `json:"letter"`
+		// Served: the stored letter sent back as it was; storing it again would only move its date.
+		Served bool `json:"served"`
 	}
 	if err := json.Unmarshal(payload, &done); err != nil {
 		return errf("error", "bad done event from tailor: %v", err)
+	}
+	if done.Served {
+		return nil
 	}
 	// Under the user lock so a DELETE /profile cascade cannot run between the
 	// check and the write and leave a tailoring behind.

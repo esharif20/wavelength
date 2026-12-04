@@ -30,12 +30,12 @@ const DWELL_MS = 100
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 16000
+/** Failed passes in a row (not a 429: those are final at once) before the writer stops asking: each pass may have
+ *  spent model calls (cover-spend: an endless 1 to 16 s loop). A new ask (a steer, a release) starts again. */
+const MAX_FAILURES = 2
 /** Double click and hold: the second press, if it starts within `DOUBLE_PRESS_MS` of the first and is held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
 const DOUBLE_PRESS_MS = 400
-/** A first press held this still (4 px) this long on the main knob opens the scrubber. */
-const STILL_MS = 500
-const STILL_PX = 4
 /** Horizontal travel per scrubber slot. */
 const SLOT_PX = 56
 /** Drag speed, in px per ms, at which the word tick is softest. */
@@ -47,6 +47,12 @@ const BUFFER_WORDS = 300
 export const AUTOPLAY_WPS = 7
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
+/** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
+ *  playhead shows its looping ghost hint (no words). */
+export const STEERED_KEY = "wl.sp.steered"
+
+/** A paragraph shown in full: its span in the letter, its text, and where it sits inside the writer's root (px). */
+export type Paragraph = { start: number; end: number; text: string; top: number; bottom: number }
 
 export type WriterElements = {
   root: HTMLElement
@@ -63,6 +69,12 @@ export type WriterElements = {
   boxes?: HTMLElement
   /** Wavelength's: the variant scrubber's panel, inside the knob layer. */
   scrub?: HTMLElement
+  /**
+   * Cover v3 C: the playhead's chips, inside the knob layer: buttons marked data-chip="write" (write on from the knob,
+   * shown when it is behind the end), "endings" (other endings for its sentence) and "clear" (drop the dial knobs).
+   * One gesture per control: dragging the knob only reads, it never discards text.
+   */
+  chips?: HTMLElement
 }
 
 export type WriterOptions = {
@@ -88,6 +100,8 @@ export type WriterOptions = {
    * caller can pre-write that stop, and the next one along, before the knob rests (cover budget).
    */
   onSteer?: (kept: () => string, controls: Control[]) => void
+  /** The writer stopped asking after MAX_FAILURES failed passes in a row: show the failure, wait for the owner. */
+  onGiveUp?: (error: unknown) => void
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
@@ -131,19 +145,18 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let shownText = ""
   let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
   let shownCount: number | undefined
-  let restCount = 0
   let restTimer: number | undefined
   let isRegenerationHeld = false
   let dwellTimer: number | undefined
   let topUpTimer: number | undefined
   let retryAt = 0
   let retryMs = RETRY_MS
+  let failures = 0
   let isFutureStale = false
   /** The letter ended on its own: nothing more is generated until something past the knob is discarded. */
   let isComplete = false
   let prepared: { text: string; layout: Prepared } | undefined
   let holdSound: Sound | undefined
-  let didHold = false
   let lastDrag: { point: Point; at: number } | undefined
   let disposed = false
   /** Lines in the whole letter, for the page's height (sizePage). */
@@ -156,9 +169,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let laidAt: Point = { x: NaN, y: NaN }
   /** The scrubber, while open: the letter around the sentence at the knob, the endings, the chosen slot (0 = as is). */
   let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean } | null = null
-  let stillTimer = 0
-  let stillAt: Point = { x: 0, y: 0 }
-  let lastDown = -Infinity
 
   const stream = createTextStream(opts.source, render)
   const futureKnobs = createFutureKnobs({
@@ -178,33 +188,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const on = <K extends keyof HTMLElementEventMap>(target: HTMLElement, type: K, f: (e: HTMLElementEventMap[K]) => void) =>
     target.addEventListener(type, f, { signal: listeners.signal })
 
-  // A quick double click detaches every future knob; one whose second press was held opened the fan menu instead.
-  on(handle, "dblclick", () => (didHold ? (didHold = false) : detachAll()))
+  // Cover v3 C: a double click no longer detaches the dial knobs (it began the hold too, so it fired by accident):
+  // the "clear" chip does. A second press held still still opens the fan (onPressAndHold below).
   on(handle, "pointerenter", ({ buttons, pageX }) => buttons || sounds.knobHover(pageX))
-  on(handle, "pointerdown", ({ pageX, pageY }) => {
-    didHold = false
-    sounds.knobGrab(pageX)
-    // A second press is the future-knob gesture; a first one held still opens the scrubber.
-    const t = performance.now()
-    const second = t - lastDown < DOUBLE_PRESS_MS
-    lastDown = t
-    clearTimeout(stillTimer)
-    stillTimer = 0
-    if (second || !opts.variants) return
-    stillAt = { x: pageX, y: pageY }
-    stillTimer = window.setTimeout(() => { stillTimer = 0; openScrub(pageX) }, STILL_MS)
-  })
-  on(handle, "pointermove", ({ pageX, pageY }) => {
-    if (scrub) return pickAt(pageX)
-    if (stillTimer && Math.hypot(pageX - stillAt.x, pageY - stillAt.y) > STILL_PX) {
-      clearTimeout(stillTimer)
-      stillTimer = 0
-    }
-  })
+  // Holding still no longer opens the endings (it collided with resting after a drag): the "endings" chip and V do.
+  on(handle, "pointerdown", ({ pageX }) => sounds.knobGrab(pageX))
+  on(handle, "pointermove", ({ pageX }) => { if (scrub) pickAt(pageX) })
   on(handle, "pointerup", () => {
-    clearTimeout(stillTimer)
-    stillTimer = 0
-    if (scrub) closeScrub(true)
+    if (scrub && !scrub.keyboard) closeScrub(true)
   })
   on(handle, "pointercancel", () => scrub && closeScrub(false))
   on(handle, "keydown", (event) => {
@@ -221,7 +212,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     handle,
     HOLD_MS,
     ({ pageX, pageY, pointerId }) => {
-      didHold = true
       futureKnobs.spawn({ x: pageX, y: pageY }, pointerId)
     },
     {
@@ -236,8 +226,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
       const before = shownCount
+      // Cover v3 C: dragging back only reads. The text ahead stays until the owner presses "write on".
       moveTo(point)
-      discardIfBehindRest()
       soundWordsCrossed(before, point)
     },
     onDrop: () => {
@@ -258,6 +248,19 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     aim: aimAt,
     pull: pullToward,
   })
+
+  // Cover v3 C: the playhead's chips, one control per action.
+  const chip = (name: string) => el.chips?.querySelector<HTMLButtonElement>(`[data-chip="${name}"]`) ?? null
+  const chipWrite = chip("write"), chipEndings = chip("endings"), chipClear = chip("clear")
+  // The page's drag and pull handlers sit on the root: a press on a chip is the chip's alone.
+  for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.chips?.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
+  chipWrite?.addEventListener("click", () => writeOn(), { signal: listeners.signal })
+  chipEndings?.addEventListener("click", () => { if (scrub) return closeScrub(false); openScrub(mainAt.x, true); handle.focus({ preventScroll: true }) }, { signal: listeners.signal })
+  for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.scrub?.addEventListener(t, (e) => { if (scrub?.keyboard) e.stopPropagation() }, { signal: listeners.signal })
+  chipClear?.addEventListener("click", () => { detachAll(); placeChips() }, { signal: listeners.signal })
+  let hinting = false
+  try { hinting = !localStorage.getItem(STEERED_KEY) } catch { /* storage off: no hint */ }
+  if (hinting) handle.setAttribute("data-hint", "")
 
   // The column changed width (a window resize, focus mode): boxes read before are stale, and the letter wraps to a
   // different number of lines, so the page is sized again before the knob is put back on its word.
@@ -291,7 +294,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     isComplete = true
     const end = caretAfterWords(countWords(opts.initial))
     if (end) caret = end
-    restCount = countWords(opts.initial)
   }
   moveTo(pointAt(caret, metricsOf()))
 
@@ -342,6 +344,56 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
     /** Starts the first draft. */
     start: () => topUp(),
+    /**
+     * Cover v3 C2: the paragraphs shown in full (a paragraph the playhead is inside is not one yet), with their
+     * character span in the letter and their top and bottom inside `root`. Pure arithmetic on the laid-out lines: no
+     * DOM read but the column's box, so the margin can place its handles on every new paragraph.
+     */
+    paragraphs(): Paragraph[] {
+      const full = stream.text
+      const shown = shownCount ?? 0
+      const m = metricsOf()
+      const origin = toLayer({ x: 0, y: 0 })
+      const out: Paragraph[] = []
+      const re = /[^\n]+(?:\n(?!\n)[^\n]*)*/g
+      for (let hit; (hit = re.exec(full)); ) {
+        const text = hit[0].trim()
+        if (!text) continue
+        const before = countWords(full.slice(0, hit.index))
+        const through = before + countWords(text)
+        if (through > shown) break
+        const a = caretAfterWords(before + 1), b = caretAfterWords(through)
+        if (!a || !b) break
+        const lh = m.lineHeight
+        out.push({ start: hit.index, end: hit.index + hit[0].length, text, top: pointAt(a, m).y - lh / 2 + origin.y, bottom: pointAt(b, m).y + lh / 2 + origin.y })
+      }
+      return out
+    },
+    /**
+     * Cover v3 C2: one paragraph swapped for another (a margin handle's stop), the rest of the letter as it was. The
+     * playhead stays at the end if it was there, so the whole new paragraph shows.
+     */
+    replaceParagraph(start: number, end: number, text: string) {
+      const full = stream.text
+      const atEnd = (shownCount ?? 0) >= countWords(full)
+      const lead = full.slice(start, end).match(/^\s*/)![0], tail = full.slice(start, end).match(/\s*$/)![0]
+      stream.restore(full.slice(0, start) + lead + text.trim() + tail + full.slice(end))
+      isComplete = true
+      isFutureStale = false
+      steered()
+      const end2 = atEnd ? caretAfterWords(countWords(stream.text)) : undefined
+      if (end2) moveTo(pointAt(end2, metricsOf()))
+      else render()
+      paintMarks()
+      return stream.text
+    },
+    /** Cover v3 C2: the text column's left and right edges inside `root` (px), for the margin handles. */
+    column() {
+      const left = metricsOf().left + toLayer({ x: 0, y: 0 }).x
+      return { left, right: left + columnWidth() }
+    },
+    /** The owner asked again after the writer stopped (two failures or a cap): one more try. */
+    retry: () => { retryAt = 0; retryMs = RETRY_MS; failures = 0; topUp() },
     dispose() {
       disposed = true
       cancelAnimationFrame(autoFrame)
@@ -351,7 +403,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       futureKnobs.dispose()
       cancelAnimationFrame(boxFrame)
       unwatch.forEach((f) => f())
-      clearTimeout(stillTimer)
       scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
       for (const t of [restTimer, dwellTimer, topUpTimer]) clearTimeout(t)
@@ -386,7 +437,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function restartRest() {
     clearTimeout(restTimer)
     restTimer = window.setTimeout(() => {
-      restCount = shownCount ?? 0
       isRegenerationHeld = false
       boxesHeld = false
       scheduleBoxes()
@@ -395,14 +445,42 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     }, DWELL_MS)
   }
 
-  /** Dragging back far enough to hide the word the knob rested on means the reader wants another continuation, so the text past the knob is discarded at once. */
-  function discardIfBehindRest() {
+  /** "Write on": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
+  function writeOn() {
     const count = shownCount ?? 0
-    if (count >= restCount) return
+    if (count >= countWords(stream.text) || stream.activity().isGenerating) return
+    steered()
     stream.truncate(count)
     isComplete = false
-    restCount = count
-    isRegenerationHeld = true
+    isFutureStale = false
+    failures = 0
+    retryAt = 0
+    settle(stream.regenerate(count, "steering changed", steering()))
+    placeChips()
+  }
+
+  /** The first steer that did something ends the ghost hint, for good. */
+  function steered() {
+    if (!hinting) return
+    hinting = false
+    handle.removeAttribute("data-hint")
+    try { localStorage.setItem(STEERED_KEY, "1") } catch { /* fine */ }
+  }
+
+  /** The chips ride under the playhead: shown or hidden by state, moved by transform only (no layout read). */
+  function placeChips() {
+    const c = el.chips
+    if (!c) return
+    const total = countWords(stream.text)
+    const now = shownCount ?? 0
+    const generating = stream.activity().isGenerating
+    if (chipWrite) chipWrite.hidden = !(now < total && now > 0 && !generating)
+    if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating)
+    if (chipClear) chipClear.hidden = futureKnobs.count() === 0
+    c.hidden = !!scrub || [chipWrite, chipEndings, chipClear].every((b) => !b || b.hidden)
+    if (c.hidden) return
+    const at = toLayer({ x: mainAt.x, y: mainAt.y })
+    c.style.transform = `translate(${Math.round(at.x - KNOB_PX / 2)}px, ${Math.round(at.y + KNOB_PX / 2 + 6)}px)`
   }
 
   function detachAll() {
@@ -432,12 +510,15 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       futureKnobs.layout()
     }
     report()
+    placeChips()
     opts.onText?.(stream.text, count)
   }
 
   /** The text after the knob was steered by the previous future knobs, so it is regenerated once they settle. */
   function invalidateFuture() {
     isFutureStale = true
+    if (futureKnobs.count()) steered()
+    placeChips()
     // Not at the end of a finished letter: there the steering waits for a drag back, and nothing is regenerated.
     const atEnd = isComplete && (shownCount ?? 0) >= countWords(stream.text)
     // The kept text is made only when asked: the caller asks once per new stop, not on every pointer move.
@@ -469,7 +550,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!stream.text && !stream.activity().isGenerating) { isFutureStale = false; return }
     if (isComplete && (shownCount ?? 0) >= countWords(stream.text)) return
     isFutureStale = false
-    restCount = shownCount ?? 0
+    failures = 0 // a new ask from the owner gets its own try
     isComplete = false
     settle(stream.regenerate(shownCount ?? 0, "steering changed", steering()))
   }
@@ -500,9 +581,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
         if (countWords(stream.text) > wordsBefore) {
           retryMs = RETRY_MS
           retryAt = 0
+          failures = 0
           isComplete = true
           return render()
         }
+        // A pass that ended with no words failed too (review cover-v3-B #5: it was retried for ever, a full pass each).
+        failures += 1
+        if (failures >= MAX_FAILURES) { retryAt = Infinity; opts.onGiveUp?.(new Error("The writer sent no words")); return report() }
         retryAt = performance.now() + retryMs
         window.setTimeout(scheduleTopUp, retryMs)
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)
@@ -511,6 +596,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
         console.error(error)
         // A source error marked final (a spent day cap) is not retried: only a new ask (a release, a steer) writes again.
         if ((error as { final?: boolean } | null)?.final) { retryAt = Infinity; return report() }
+        failures += 1
+        if (failures >= MAX_FAILURES) { retryAt = Infinity; opts.onGiveUp?.(error); return report() }
         retryAt = performance.now() + retryMs
         window.setTimeout(scheduleTopUp, retryMs)
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)
@@ -657,7 +744,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const before = shownCount
     const point = pointAt(next, metricsOf())
     moveTo(point)
-    discardIfBehindRest()
     soundWordsCrossed(before, point)
   }
 
@@ -798,11 +884,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     s.ctrl.abort()
     handle.removeAttribute("data-scrubbing")
     if (el.scrub) el.scrub.hidden = true
+    placeChips()
     const chosen = take && s.list && s.index > 0 ? s.list[s.index - 1] : undefined
     if (!chosen) return
     // Taken in place: the words before the knob and the sentences after this one stay as they are.
     const glue = /^\s/.test(chosen.text) || !s.before || /\s$/.test(s.before) ? "" : " "
     stream.restore(s.before + glue + chosen.text + s.rest)
+    steered()
     sounds.take(mainAt.x)
     opts.onVariant?.(s.before.length, chosen)
     paintMarks()
@@ -813,6 +901,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const panel = el.scrub
     if (!panel || !scrub) return
     panel.hidden = false
+    // Opened from the chip: it takes clicks (and keeps them from the page's drag); a hold-scrub stays see-through.
+    panel.toggleAttribute("data-clickable", scrub.keyboard)
+    if (el.chips) el.chips.hidden = true
     panel.replaceChildren()
     const at = toLayer({ x: mainAt.x, y: mainAt.y + 14 })
     panel.style.transform = `translate(${Math.round(at.x - 16)}px, ${Math.round(at.y)}px)`
@@ -826,6 +917,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       const li = add("li", "", label)
       if (i === scrub!.index) li.setAttribute("aria-current", "true")
       if (i > 0 && !scrub!.list![i - 1].supported) li.dataset.unbacked = ""
+      // Opened from the chip (or V): a click picks a slot, as the arrows do.
+      if (scrub!.keyboard) li.addEventListener("click", () => setSlot(i))
       slots.append(li)
     })
     panel.append(slots)
@@ -838,6 +931,18 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     panel.append(add("p", "sp-scrub-check", !v ? (scrub.keyboard ? "← → to pick, Enter to take, Esc to keep" : "move sideways to pick, release to take")
       : v.supported ? "backed by your CV or the ad" : `not in your CV or the ad: ${v.unsupported.join(", ") || "a claim"}`))
     if (v && !v.supported) panel.lastElementChild!.classList.add("is-unbacked")
+    if (scrub.keyboard) {
+      const row = add("p", "sp-scrub-acts")
+      const take = add("button", "btn t-tab", "Take")
+      take.setAttribute("type", "button")
+      take.toggleAttribute("disabled", !v)
+      take.addEventListener("click", () => closeScrub(true))
+      const keep = add("button", "btn ghost t-tab", "Keep")
+      keep.setAttribute("type", "button")
+      keep.addEventListener("click", () => closeScrub(false))
+      row.append(take, keep)
+      panel.append(row)
+    }
   }
 
   function soundWordsCrossed(before: number | undefined, point: Point) {

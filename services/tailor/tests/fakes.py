@@ -63,13 +63,24 @@ class MemStore:
     def put_research(self, key, data):
         self.docs["company_research/" + key] = dict(data)
 
+    def take_letter(self, day_key, cap):
+        if self.calls.get(day_key, 0) >= cap:
+            return False
+        self.calls[day_key] = self.calls.get(day_key, 0) + 1
+        return True
+
+    def give_back_letter(self, day_key):
+        if self.calls.get(day_key, 0) > 0:
+            self.calls[day_key] -= 1
+
     def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
         m = self.months.get(month_key, {"micro_usd": 0, "pending": {}})
-        if self.calls.get(day_key, 0) >= cap:
+        if day_key is not None and self.calls.get(day_key, 0) >= cap:
             return "daily"
         if m["micro_usd"] + worst > ceiling:
             return "month"
-        self.calls[day_key] = self.calls.get(day_key, 0) + 1
+        if day_key is not None:
+            self.calls[day_key] = self.calls.get(day_key, 0) + 1
         self.months[month_key] = {"micro_usd": m["micro_usd"] + worst,
                                   "pending": {**m["pending"], call_id: worst}}
         return "ok"

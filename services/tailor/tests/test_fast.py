@@ -66,7 +66,7 @@ def test_first_draft_stays_on_gemini_and_a_rewrite_goes_fast_redacted(env):
     for private in ("Alex Example", "alex@example.org", "07700 900000", "github.com/alex-example"):
         assert private not in f.prompts[0] and private not in f.systems[0]
     # The claim check still ran, on the new paragraph.
-    assert any(n == "check" for n, _ in ev)
+    assert not any(n == "check" for n, _ in ev)  # checked once the letter settles, not per pass
     assert done["timing"]["first_ms"] >= 0 and done["timing"]["total_ms"] >= done["timing"]["first_ms"]
 
 

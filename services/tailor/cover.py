@@ -32,6 +32,8 @@ import letter
 import research
 import fast as fastmod
 import time
+from dataclasses import replace
+
 from deps import BudgetExceeded
 from llm import LLMError
 from tailoring import DRAWS_THRESHOLD, Deps, _cos, doc_id, screen_job
@@ -48,8 +50,9 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # note: write or continue the note. prefetch: the same, but the api does not store it (a dwell pre-write).
 # sentence: rewrite one sentence between `prefix` and `after`. restore: store `prefix` as the note, no model call
 # (Undo of a rewrite, or a swap to a pre-written band); its sentences' checks come from the stored ones.
-# prewrite: the fast model writes the note's continuation for a stop the owner is heading to, into a short cache and
-# not to the client; the real stream for that stop then takes it (no model call, no wait). No Gemini, no checks.
+# prewrite: the fast model writes the note's continuation for a stop the owner is heading to, into a short cache; the
+# real stream for that stop then takes it (no model call, no wait). The text also goes back in `done` (cover v3 C2:
+# the margin handles' hover preview and ghost diff). Fast model only, within its money share: no Gemini, no checks.
 MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite")
 VARIANTS = 4
 VARIANT_TOKENS = 4 * SENTENCE_TOKENS
@@ -158,7 +161,7 @@ class Note:
     error rather than an event."""
 
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
-                 after: str = "", arrived: float | None = None):
+                 after: str = "", arrived: float | None = None, fresh: bool = False):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -187,6 +190,10 @@ class Note:
         # Checks from earlier streams of this note, by sentence: a dial change must not pay
         # again for paragraphs already checked.
         self.known: dict[str, dict] = dict(t.get("cover_checks") or {})
+        # Cover v3: the letter the api stored, served again for a draft from nothing unless the owner asked for a
+        # new one (fresh: Regenerate). A reopened job costs no model call and no letter.
+        self.fresh = fresh
+        self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
         self._profile_bullets = [b for b in profile.get("bullets") or []]
         self._vecs: list[tuple[str, str, list[float]]] | None = None
         # Cover v2 part 3: company facts with sources. Cached ones now (no model call), so a one-sentence rewrite
@@ -305,9 +312,11 @@ class Note:
                 self.known.update(fresh)
                 self.d.store.merge_tailoring(self.uid, doc_id(self.uid, self.event_id),
                                              {"cover_checks": fresh})
-            except LLMError as e:  # budget spent or model down: mark, do not stop the note
+            except Exception as e:  # budget spent, model down or a busy counter: mark, never stop the note
                 if strict:
                     raise
+                if not isinstance(e, LLMError):  # e.g. a store error: it must not end the stream (cover-spend 12:31:31)
+                    log.warning("cover check %s__%s: %s", self.uid, self.event_id, type(e).__name__)
                 reason = "not checked: budget" if isinstance(e, BudgetExceeded) else "not checked"
                 for s in todo:
                     self.known.setdefault(key(s), {"text": s, "supported": False, "unsupported": [reason]})
@@ -327,9 +336,25 @@ def _sse(event: str, data: dict) -> str:
 
 
 def _cap(note: Note) -> dict | None:
-    """Today's cover calls left for this user, for the client's prefetch rule (only while over half is left)."""
-    left = getattr(note.d.cover_llm, "left_today", None)
+    """Today's letters left for this user (Cover v3: the owner's unit), for the client's "N letters left" and the
+    background rule: prefetch, prewrite, variants and research run only while over half of them are left."""
+    left = getattr(note.d.cover_llm, "letters_left", None) or getattr(note.d.cover_llm, "left_today", None)
     return left() if left else None
+
+
+def _spare(note: Note) -> bool:
+    """Background work (never a letter) may use Gemini only while over half of today's letters are left."""
+    cap = _cap(note)
+    return bool(cap) and cap.get("left", 0) * 2 > cap.get("limit", 0)
+
+
+def _take_letter(note: Note):
+    """A first draft or a Regenerate (mode note, nothing kept) is one letter: counted once here, before any output, and
+    its stream, research and paragraph checks then skip the daily call count (the money ceiling still sees them)."""
+    llm = note.d.cover_llm
+    if hasattr(llm, "take_letter"):
+        llm.take_letter()
+        note.d = replace(note.d, cover_llm=llm.letter())
 
 
 def _done(note: Note, text: str) -> str:
@@ -398,6 +423,18 @@ class _Prewritten:
             del self._items[k]
             return e[1]
 
+    def peek(self, k: str, wait: float | None = None) -> str | None:
+        """The text for `k` (waiting a little if it is being written), left in place for the stream that takes it."""
+        with self._lock:
+            self._gc(self.clock())
+            e = self._items.get(k)
+        if e is None:
+            return None
+        e[2].wait(self.WAIT if wait is None else wait)
+        with self._lock:
+            got = self._items.get(k)
+            return e[1] if got is e else None
+
     def has(self, k: str) -> bool:
         with self._lock:
             return k in self._items
@@ -454,6 +491,9 @@ def _write(note: Note, prompt: str, max_output: int):
             note.fallback = "error"
         # Time spent on Cerebras before falling back (a cap refusal should cost ~0; an error is bounded by its timeout).
         note.mark("fast_spent", int((time.monotonic() - t0) * 1000))
+    # A prefetch is a guess (background): on Gemini only while over half the letters are left (review cover-v3-B #4).
+    if note.mode == "prefetch" and not _spare(note):
+        raise BudgetExceeded("prefetch waits: under half of today's letters are left")
     pieces = note.d.cover_llm.stream(prompt, SYSTEM, max_output)
     first = next(pieces, "")
     note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
@@ -462,43 +502,37 @@ def _write(note: Note, prompt: str, max_output: int):
 
 
 def _prewrite(note: Note) -> Iterator[str]:
-    """Writes the continuation for this stop into PREWRITTEN at the lowest priority, and says only whether it did: no
-    text to the client and no claim check (the real stream checks it). The fast model first; when it cannot, Gemini,
-    but only while over half of the user's cover calls today are left (counted against the Gemini caps)."""
+    """Writes the continuation for this stop into PREWRITTEN at the lowest priority and sends it back in `done` with no
+    claim check (the real stream, or the settle check, checks it). The fast model only, within its money share: a
+    preview is never worth a Gemini call or a letter (cover v3 C2)."""
     gate = getattr(note.d, "fast", None)
     prompt = note.prompt()
     k = _cache_key(note, prompt, MAX_OUTPUT_TOKENS)
     if not note.prefix.strip():
         yield _sse("done", {"prewritten": False, "reason": "nothing kept"})
         return
-    if not PREWRITTEN.start(k):
-        yield _sse("done", {"prewritten": True, "provider": "cache"})
+    if gate is None:
+        yield _sse("done", {"prewritten": False, "reason": "off"})
         return
-    t0, text, provider, reason = time.monotonic(), None, None, "off"
+    if not PREWRITTEN.start(k):
+        text = PREWRITTEN.peek(k)
+        yield _sse("done", {"prewritten": bool(text), "provider": "cache", **({"text": text} if text else {"reason": "busy"})})
+        return
+    t0, text, reason = time.monotonic(), None, "off"
     try:
-        if gate is not None:
-            try:
-                text, provider = "".join(_fast_stream(note, gate, prompt, MAX_OUTPUT_TOKENS)), "cerebras"
-            except fastmod.Fallback as e:
-                reason = e.reason
-            except LLMError as e:
-                log.warning("cover prewrite fast: %s", e)
-                reason = "error"
-        if text is None:
-            cap = _cap(note)
-            if cap and cap.get("left", 0) * 2 > cap.get("limit", 0):
-                try:
-                    text, provider = "".join(note.d.cover_llm.stream(prompt, SYSTEM, MAX_OUTPUT_TOKENS)), "gemini"
-                except (LLMError, BudgetExceeded) as e:
-                    log.warning("cover prewrite gemini: %s", type(e).__name__)
-            elif cap is not None:
-                reason = "cap"
+        text = "".join(_fast_stream(note, gate, prompt, MAX_OUTPUT_TOKENS))
+    except fastmod.Fallback as e:
+        reason = e.reason
+    except LLMError as e:
+        log.warning("cover prewrite fast: %s", e)
+        reason = "error"
     finally:
         PREWRITTEN.finish(k, text)
     if not text:
         yield _sse("done", {"prewritten": False, "reason": reason})
         return
-    yield _sse("done", {"prewritten": True, "provider": provider, "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
+    yield _sse("done", {"prewritten": True, "provider": "cerebras", "text": text,
+                        "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
 
 
 def _finish_timing(note: Note):
@@ -521,6 +555,27 @@ def _letter(note: Note, text: str) -> dict:
 
 def _restore(note: Note) -> Iterator[str]:
     yield _done(note, note.before.strip())
+
+
+def _serve_saved(note: Note) -> Iterator[str]:
+    """The stored letter, as the stream that wrote it would send it: its paragraphs, their stored checks, then done
+    (marked served, so the api does not store it again). No model call, no letter counted."""
+    text = str(note.saved.get("text") or "").strip()
+    stored = [c for c in note.saved.get("checks") or [] if isinstance(c, dict)]
+    by_key = {key(str(c.get("text") or "")): c for c in stored}
+    note.provider = "cache"
+    yield _sse("source", {"provider": "cache"})
+    paras = sentences(text)
+    for i, p in enumerate(paras):
+        yield _sse("chunk", {"text": " ".join(p) + ("\n\n" if i < len(paras) - 1 else ""), "para": i})
+        got = [{"text": s, "supported": by_key.get(key(s), {}).get("supported") is True,
+                "unsupported": list(by_key.get(key(s), {}).get("unsupported") or [])} for s in p]
+        yield _sse("check", {"para": i, "sentences": got})
+    for c in stored:
+        note.known.setdefault(key(str(c.get("text") or "")), {"text": c.get("text"), "supported": c.get("supported") is True,
+                                                               "unsupported": list(c.get("unsupported") or [])})
+    done = json.loads(_done(note, text).split("data: ", 1)[1])
+    yield _sse("done", {**done, "served": True, **({"letter": note.saved["letter"]} if note.saved.get("letter") else {})})
 
 
 def _one_sentence(note: Note) -> Iterator[str]:
@@ -586,9 +641,11 @@ def _variants(note: Note) -> Iterator[str]:
             except LLMError as e:
                 log.warning("cover variants: %s", e)
                 reason = "error"
-    else:
+    elif _spare(note):
         raw = "".join(note.d.cover_llm.stream(note.prompt(), SYSTEM, VARIANT_TOKENS))
         provider = "gemini"
+    else:
+        reason = "cap"
     current = re.sub(r"\s+", " ", note.after).strip().lower()
     out: list[str] = []
     for line in raw.splitlines():
@@ -604,7 +661,12 @@ def _variants(note: Note) -> Iterator[str]:
     head = head.lstrip()
     if head and not head[-1].isspace():
         head += " "
-    checks = note.check([head + t for t in out]) if out else []
+    # The endings' claim check is a Gemini call: background work, so only while over half the letters are left
+    # (review cover-v3-B #2). Under that the endings come back marked "not checked", as a failed check would.
+    if out and _spare(note):
+        checks = note.check([head + t for t in out])
+    else:
+        checks = [{"supported": False, "unsupported": ["not checked"]} for _ in out]
     yield _sse("variants", {"variants": [{"text": t, "supported": c["supported"], "unsupported": c["unsupported"]}
                                          for t, c in zip(out, checks)],
                             **({"reason": reason} if reason else {}), "provider": provider})
@@ -626,18 +688,41 @@ def stream(note: Note) -> Iterator[str]:
     if note.mode == "prewrite":
         yield from _prewrite(note)
         return
+    if note.mode == "note" and not note.prefix.strip():
+        if not note.fresh and str(note.saved.get("text") or "").strip():
+            yield from _serve_saved(note)
+            return
+        _take_letter(note)  # raises LettersSpent before any event: the api answers 429
+        took = True
+    else:
+        took = False
+    # A draft checks each paragraph as it ends (the checks are part of the letter). A rewrite past the knob does not:
+    # the writer asks for one check of the changed sentences once the letter settles (POST /cover/check), so a run of
+    # steers pays for none of the passes it threw away (cover-spend: up to 5 checks per release).
+    inline_checks = note.mode == "note" and not note.prefix.strip()
     paras = sentences(note.prefix) if note.prefix.strip() else []
     continuing = bool(paras) and not note.prefix.endswith("\n\n")
     finished = paras[:-1] if continuing else paras
     current: list[str] = paras[-1] if continuing else []
     para = len(paras) - 1 if continuing else len(paras)
 
-    found = research.find(note.d, letter.company_of(note.job), str(note.job.get("title") or ""), letter.place_of(note.job))
-    if found is not None:
-        note.facts = found["facts"]
-    note.mark("research")
-    # Raises before any event if the model is unavailable (first piece taken in _write).
-    pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
+    try:
+        # A letter may search (it is part of the letter). A rewrite searches only while over half the letters are
+        # left, else it uses what is cached (review cover-v3-B #3: a failed search is not cached, so each steer
+        # started a new one).
+        company = letter.company_of(note.job)
+        found = (research.find(note.d, company, str(note.job.get("title") or ""), letter.place_of(note.job))
+                 if took or _spare(note) else research.cached(note.d.store, company))
+        if found is not None:
+            note.facts = found["facts"]
+        note.mark("research")
+        # Raises before any event if the model is unavailable (first piece taken in _write).
+        pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
+    except BaseException:
+        # Nothing written: the letter was not one (review cover-v3-B #1). The writer's retry then costs no second.
+        if took and hasattr(note.d.cover_llm, "give_back_letter"):
+            note.d.cover_llm.give_back_letter()
+        raise
     # Where the words come from, before the first of them: the web colours its playhead by it (no text).
     yield _sse("source", {"provider": note.provider})
     if found is not None:
@@ -679,7 +764,7 @@ def stream(note: Note) -> Iterator[str]:
                 yield _sse("draws", {"para": p, "start": start, "sentences": got, "requirements": note.reqs})
     try:
         # Paragraphs from the prefix whose check an earlier, cancelled stream never got to.
-        for i, p in enumerate(finished):
+        for i, p in enumerate(finished if inline_checks else []):
             if any(key(s) not in note.known for s in p):
                 yield _sse("check", {"para": i, "sentences": note.check(p)})
 
@@ -703,7 +788,8 @@ def stream(note: Note) -> Iterator[str]:
                     yield from checks()
                     batch = []
                 if end:
-                    checking.append((para, checker.submit(note.check, list(current))))
+                    if inline_checks:
+                        checking.append((para, checker.submit(note.check, list(current))))
                     para, current = para + 1, []
 
         buf = first

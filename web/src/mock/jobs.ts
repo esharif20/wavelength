@@ -57,18 +57,25 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       const from = sentences(kept).length;
       const enc = new TextEncoder();
       const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" ? b.mode : null;
+      const events = (mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
+        : store().cover(String(params.id), dials, kept, from, request.signal))[Symbol.asyncIterator]();
+      // The first event is pulled before answering, so a refusal (the letters 429) is a status, as the api sends it.
+      let first: IteratorResult<Awaited<ReturnType<typeof events.next>>["value"]>;
+      try { first = await events.next(); } catch (e) {
+        const err = e instanceof ApiRequestError ? e : new ApiRequestError(500, "invalid", String(e));
+        return HttpResponse.json({ code: err.code, message: err.message }, { status: err.status || 500 });
+      }
+      const all = (async function* () { if (!first.done) yield first.value; for (let n = await events.next(); !n.done; n = await events.next()) yield n.value; })();
       const body = new ReadableStream<Uint8Array>({
         async start(c) {
           let current = kept;
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
           let reqs: string[] = [];
-          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" ? b.mode : null;
           // A sentence rewrite is numbered from its own sentence 0, like the tailor service sends it.
           if (mode === "sentence") current = "";
-          const events = mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
-            : store().cover(String(params.id), dials, kept, from, request.signal);
-          for await (const e of events) {
+          for await (const e of all) {
             if (request.signal.aborted) break;
             if (e.type === "token") { current += e.text; c.enqueue(frame("chunk", { text: e.text, para: 0 })); }
             else if (e.type === "claim") {

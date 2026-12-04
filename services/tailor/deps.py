@@ -8,6 +8,8 @@ import datetime as dt
 import json as _json
 import logging
 import os
+import random
+import time
 import uuid
 from typing import Protocol
 
@@ -31,6 +33,8 @@ class Store(Protocol):
                 call_id: str) -> str: ...
     def settle(self, month_key: str, call_id: str, actual: int) -> None: ...
     def calls_today(self, day_key: str) -> int: ...
+    def take_letter(self, day_key: str, cap: int) -> bool: ...
+    def give_back_letter(self, day_key: str) -> None: ...
     def get_research(self, key: str) -> dict | None: ...
     def put_research(self, key: str, data: dict) -> None: ...
 
@@ -79,6 +83,25 @@ class MonthlyBudgetExceeded(BudgetExceeded):
     """The month's Gemini spend would pass GEMINI_MONTHLY_MICRO_USD."""
 
 
+class LettersSpent(BudgetExceeded):
+    """Today's letters (COVER_DAILY_LETTERS) are used; `limit` is how many the day allows."""
+
+    def __init__(self, msg: str, limit: int = 0):
+        super().__init__(msg)
+        self.limit = limit
+
+
+class CounterBusy(LLMError):
+    """The usage counter stayed contended after a few tries. Never a reason to stop a letter: a check
+    that cannot reserve is marked not checked, like a spent cap."""
+
+
+def _contended(e: Exception) -> bool:
+    # Firestore reports transaction contention as ABORTED (gRPC) or 409 (REST); both are worth one more try.
+    name = type(e).__name__
+    return name in ("Aborted", "Conflict") or "ABORTED" in str(getattr(e, "code", "")) or "contention" in str(e)
+
+
 class Budgeted:
     """Guards every Gemini call with two limits, both fail closed: a daily call count per
     `name` (tailoring and /parse share "gemini"; cover notes have "cover"), and one monthly
@@ -91,11 +114,16 @@ class Budgeted:
     stream closed before its usage arrived, keeps the worst case: Vertex may have billed it."""
 
     def __init__(self, llm: LLM, store: Store, cap: int, now=lambda: dt.datetime.now(dt.UTC),
-                 name: str = "gemini", ceiling: int | None = None):
+                 name: str = "gemini", ceiling: int | None = None, letters: int | None = None):
         self.llm, self.store, self.cap, self.now, self.name = llm, store, cap, now, name
         self.ceiling = monthly_ceiling() if ceiling is None else ceiling
         self.model = llm.model
         self.uid = ""
+        # Cover v3: the owner's unit is a letter (a first draft or a Regenerate), counted once by take_letter.
+        # The calls inside one (its stream, research and paragraph checks) then skip the daily call count; the
+        # monthly money ceiling still sees every one. `cap` stays as the daily guard on calls outside letters.
+        self.letters = cover_letters() if letters is None else letters
+        self.in_letter = False
 
     def for_uid(self, uid: str) -> "Budgeted":
         """The same guard counting the daily cap for one user, so a test account's calls never
@@ -113,9 +141,49 @@ class Budgeted:
             n_in += len(_json.dumps(schema).encode())
         return llmmod.cost_micro_usd(self.model, n_in, max_output)
 
-    def _day_key(self) -> str:
+    def _day_key(self, what: str = "") -> str:
         who = f"{self.uid}_" if self.uid else ""
-        return f"{self.name}_{who}{self.now().strftime('%Y-%m-%d')}"
+        return f"{self.name}{what}_{who}{self.now().strftime('%Y-%m-%d')}"
+
+    def letter(self) -> "Budgeted":
+        """The same guard for the calls of one letter already counted: no daily call count, the money ceiling as ever."""
+        b = copy.copy(self)
+        b.in_letter = True
+        return b
+
+    def take_letter(self):
+        """Counts one letter for today, or raises LettersSpent. One small transaction per letter, so the calls of a
+        letter no longer fight over the day counter."""
+        for i in range(3):
+            try:
+                if self.store.take_letter(self._day_key("_letters"), self.letters):
+                    return
+                raise LettersSpent(f"today's {self.letters} letters are used", self.letters)
+            except LettersSpent:
+                raise
+            except Exception as e:
+                if not _contended(e) or i == 2:
+                    raise CounterBusy("letter counter busy") from None
+
+    def give_back_letter(self):
+        """A letter that wrote nothing (the model failed before its first piece) is not one: the count goes back.
+        Never raises: a refund that cannot be made leaves the count high, which errs on the side of money."""
+        for i in range(3):
+            try:
+                self.store.give_back_letter(self._day_key("_letters"))
+                return
+            except Exception as e:
+                if not _contended(e) or i == 2:
+                    log.warning("letter refund failed: %s", type(e).__name__)
+                    return
+
+    def letters_left(self) -> dict:
+        """This user's letters left today (a read, for the client and the background rule)."""
+        try:
+            used = int(self.store.calls_today(self._day_key("_letters")))
+        except Exception:  # a hint only: unknown reads as spent, so nothing runs in the background
+            used = self.letters
+        return {"left": max(0, self.letters - used), "limit": self.letters}
 
     def left_today(self) -> dict:
         """This user's calls left today under this cap (read, not reserved: a hint for the client)."""
@@ -129,8 +197,17 @@ class Budgeted:
         now = self.now()
         call_id = uuid.uuid4().hex
         month = f"gemini_month_{now.strftime('%Y-%m')}"
-        got = self.store.reserve(self._day_key(), self.cap, month, worst,
-                                 self.ceiling, call_id)
+        day = None if self.in_letter else self._day_key()
+        # Five paragraph checks reserve at once (cover-spend, 12:31:31): contention on the shared month doc is tried
+        # again, and if it persists the caller sees an LLMError (a check marks "not checked"), never a crash.
+        for i in range(3):
+            try:
+                got = self.store.reserve(day, self.cap, month, worst, self.ceiling, call_id)
+                break
+            except Exception as e:
+                if not _contended(e) or i == 2:
+                    raise CounterBusy("usage counter busy") from None
+                time.sleep(0.05 * (i + 1) + random.random() * 0.05)
         if got == "month":
             raise MonthlyBudgetExceeded("monthly gemini budget spent")
         if got != "ok":
@@ -209,6 +286,14 @@ DEFAULT_COVER_CALLS = 16
 
 def cover_cap() -> int:
     return int(os.environ.get("COVER_DAILY_CALLS", str(DEFAULT_COVER_CALLS)))
+
+
+# Cover v3: letters a user may ask for in a day (a first draft or a Regenerate); the owner sets the number.
+DEFAULT_COVER_LETTERS = 15
+
+
+def cover_letters() -> int:
+    return int(os.environ.get("COVER_DAILY_LETTERS", str(DEFAULT_COVER_LETTERS)))
 
 
 # USD 5 (about GBP 4) a month across every Gemini call, cover notes included.
@@ -313,25 +398,54 @@ class FirestoreStore:
         return int((s.to_dict() or {}).get("calls", 0)) if s.exists else 0
 
     def reserve(self, day_key, cap, month_key, worst, ceiling, call_id):
-        day = self.db.collection("usage").document(day_key)
+        # day_key None: a call inside a letter already counted (Budgeted.letter), so only the money is reserved.
+        day = self.db.collection("usage").document(day_key) if day_key else None
         month = self.db.collection("usage").document(month_key)
 
         @self._fs.transactional
         def txn(t):
             # Both reads before any write (a Firestore transaction rule); a retried
             # transaction rereads, so the count and the reservation land exactly once.
-            d, m = day.get(transaction=t), month.get(transaction=t)
-            n = (d.to_dict() or {}).get("calls", 0) if d.exists else 0
+            d = day.get(transaction=t) if day is not None else None
+            m = month.get(transaction=t)
+            n = (d.to_dict() or {}).get("calls", 0) if d is not None and d.exists else 0
             spent = (m.to_dict() or {}).get("micro_usd", 0) if m.exists else 0
-            if n >= cap:
+            if day is not None and n >= cap:
                 return "daily"
             if spent + worst > ceiling:
                 return "month"
-            t.set(day, {"calls": n + 1})
+            if day is not None:
+                t.set(day, {"calls": n + 1})
             t.set(month, {"micro_usd": spent + worst, "pending": {call_id: worst}}, merge=True)
             return "ok"
 
         return txn(self.db.transaction())
+
+    def take_letter(self, day_key, cap):
+        ref = self.db.collection("usage").document(day_key)
+
+        @self._fs.transactional
+        def txn(t):
+            s = ref.get(transaction=t)
+            n = (s.to_dict() or {}).get("calls", 0) if s.exists else 0
+            if n >= cap:
+                return False
+            t.set(ref, {"calls": n + 1})
+            return True
+
+        return txn(self.db.transaction())
+
+    def give_back_letter(self, day_key):
+        ref = self.db.collection("usage").document(day_key)
+
+        @self._fs.transactional
+        def txn(t):
+            s = ref.get(transaction=t)
+            n = (s.to_dict() or {}).get("calls", 0) if s.exists else 0
+            if n > 0:
+                t.set(ref, {"calls": n - 1})
+
+        txn(self.db.transaction())
 
     def settle(self, month_key, call_id, actual):
         month = self.db.collection("usage").document(month_key)
