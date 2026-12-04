@@ -14,3 +14,22 @@ func TestSourcerIsNonTech(t *testing.T) {
 		t.Errorf("ML engineer: %q", f)
 	}
 }
+
+func TestAssociateIsJuniorOnlyInTech(t *testing.T) {
+	cases := []struct{ title, field, want string }{
+		{"Associate Software Engineer", FieldSoftware, "junior"},
+		{"Fraud Operations Associate", FieldNonTech, ""},
+		{"Customer Success Associate", FieldNonTech, ""},
+		{"Associate", FieldUndecided, ""},
+		{"Associate Director, Data", FieldData, "senior"},
+		{"Junior Executive Assistant", FieldNonTech, "junior"},
+	}
+	for _, c := range cases {
+		if got := TitleSeniorityIn(c.title, c.field); got != c.want {
+			t.Errorf("%q in %q: %q, want %q", c.title, c.field, got, c.want)
+		}
+	}
+	if got := TitleSeniority("Associate Software Engineer"); got != "" {
+		t.Errorf("TitleSeniority no longer reads associate: %q", got)
+	}
+}

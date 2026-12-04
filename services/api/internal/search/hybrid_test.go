@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
@@ -25,7 +26,13 @@ func TestLexiconReadsTheQuery(t *testing.T) {
 	// into every "data engineer" query.
 	for i := 0; i < commonTitleDF+1; i++ {
 		jobs = append(jobs, Job{EventID: "d" + string(rune('a'+i)), Title: "Data Analyst"})
+		jobs = append(jobs, Job{EventID: "i" + string(rune('a'+i)), Title: "Software Engineer Intern"})
+		// London is in many titles but in more locations: still a place.
+		jobs = append(jobs, Job{EventID: "l" + string(rune('a'+i)), Title: "Engineer London", Location: &Location{City: "London"}})
+		jobs = append(jobs, Job{EventID: "m" + string(rune('a'+i)), Title: "Analyst", Location: &Location{City: "London"}})
 	}
+	// A posting whose location was parsed as "Intern" (2026-12-04: "ai engineer intern" searched a town called Intern).
+	jobs = append(jobs, Job{EventID: "bad", Title: "Engineer", Location: &Location{City: "Intern"}})
 	lx := NewLexicon(jobs)
 	for _, c := range []struct {
 		q, shown, company, city, country string
@@ -38,6 +45,7 @@ func TestLexiconReadsTheQuery(t *testing.T) {
 		{q: "jane street engineer remote", company: "Jane Street", remote: true, terms: "engineer"},
 		{q: "data engineer uk", country: "GB", terms: "data engineer"},
 		{q: "ai engineer london", city: "london", terms: "ai engineer"},
+		{q: "ai engineer intern", terms: "ai engineer intern"},
 		// Short words and words the archive knows are never "corrected".
 		{q: "go engineer", terms: "go engineer"},
 	} {
@@ -137,4 +145,41 @@ func ids2(rs []Result) string {
 		s += r.EventID + " "
 	}
 	return s
+}
+
+// Related keeps titles holding the query's head (its role word most titles
+// use) and leaves out ones sharing only a modifier or a level word.
+func TestLexiconRelatedNeedsTheHead(t *testing.T) {
+	jobs := []Job{
+		{EventID: "eng", Title: "AI Engineer"},
+		{EventID: "swe", Title: "Graduate Software Engineer"},
+		{EventID: "expert", Title: "Tax AI Expert"},
+		{EventID: "assoc", Title: "Associate"},
+		{EventID: "intern", Title: "Marketing Intern"},
+	}
+	q := testutil.RandUnit(1)
+	for i := range jobs {
+		jobs[i].Vector = testutil.RandUnit(uint64(10 + i))
+	}
+	// The vector's nearest relatedTop are other jobs, so only titles decide.
+	for i := 0; i < relatedTop; i++ {
+		jobs = append(jobs, Job{EventID: fmt.Sprintf("near%d", i), Title: "Engineer", Vector: testutil.Toward(q, 0.9, uint64(100+i))})
+	}
+	lx := NewLexicon(jobs)
+	rel := lx.Related(lx.Read("ai engineer intern"), q)
+	var got []string
+	for _, j := range jobs[:5] {
+		if _, ok := rel[j.EventID]; ok {
+			got = append(got, j.EventID)
+		}
+	}
+	if join(got) != "eng swe" {
+		t.Fatalf("related %v, want eng swe", got)
+	}
+	if p := lx.Read("ai engineer intern"); p.RoleType != "internship" {
+		t.Fatalf("level read as %q", p.RoleType)
+	}
+	if lx.Related(lx.Read("graduate"), nil) != nil {
+		t.Fatal("a level word alone gated the query")
+	}
 }

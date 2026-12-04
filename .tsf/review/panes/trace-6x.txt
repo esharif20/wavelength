@@ -1,0 +1,8 @@
+2:133 3:50 10:17 19:17 37:17 81:17 87:17 89:67 92:33 104:17
+jobs list frames 106 max ms 133.3 over16.7 10
+53:17 81:17 99:17 126:17
+jobs dock frames 129 max ms 16.8 over16.7 4
+3:67 37:17 56:33 87:83 88:33
+search list frames 105 max ms 83.3 over16.7 5
+80:17
+search dock frames 99 max ms 16.8 over16.7 1

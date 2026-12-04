@@ -117,6 +117,11 @@ func resultsKey(uid string, subVersion int, archiveVersion uint64, q Query) stri
 		slices.Sort(rt)
 		fmt.Fprintf(&b, "rt:%s|", strings.Join(rt, ","))
 	}
+	for _, l := range [][]string{q.Drop, q.Confirm} {
+		ks := slices.Clone(l)
+		slices.Sort(ks)
+		fmt.Fprintf(&b, "%s|", strings.Join(ks, ","))
+	}
 	ids := make([]string, 0, len(q.Weights))
 	for k := range q.Weights {
 		ids = append(ids, k)

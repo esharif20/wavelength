@@ -12,7 +12,7 @@ var seniorityRules = []struct {
 	{regexp.MustCompile(`(?i)\b(intern|internship|placement|industrial placement|spring week|summer analyst|work experience)\b`), "intern"},
 	{regexp.MustCompile(`(?i)\b(graduate|grad|new grad|entry[- ]level|early careers?|apprentice|trainee)\b`), "grad"},
 	{regexp.MustCompile(`(?i)\b(senior|sr\.?|staff|principal|lead|head of|director|manager|vp|architect|distinguished)\b`), "senior"},
-	{regexp.MustCompile(`(?i)\b(junior|jr\.?|associate)\b`), "junior"},
+	{regexp.MustCompile(`(?i)\b(junior|jr\.?)\b`), "junior"},
 	{regexp.MustCompile(`(?i)\b(mid[- ]level|intermediate|ii|iii|2|3|postdoc\w*|post-doc\w*|postdoctoral)\b`), "mid"},
 }
 
@@ -29,6 +29,31 @@ func TitleSeniority(title string) string {
 			}
 			return r.level
 		}
+	}
+	return ""
+}
+
+var reAssociate = regexp.MustCompile(`(?i)\bassociate\b`)
+
+// IsTech reports a field that is software, data, ml, security or infra.
+func IsTech(field string) bool {
+	switch field {
+	case FieldSoftware, FieldData, FieldML, FieldSecurity, FieldInfra:
+		return true
+	}
+	return false
+}
+
+// TitleSeniorityIn is TitleSeniority plus "Associate", which is a junior
+// level only in a tech field: "Associate Software Engineer" is entry level,
+// "Fraud Operations Associate" and "Customer Success Associate" are not
+// (62 associate titles in the 2026-12-04 pack, 48 of them non-tech).
+func TitleSeniorityIn(title, field string) string {
+	if s := TitleSeniority(title); s != "" {
+		return s
+	}
+	if IsTech(field) && reAssociate.MatchString(title) {
+		return "junior"
 	}
 	return ""
 }

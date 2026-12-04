@@ -57,6 +57,8 @@ export interface JobsApi {
   label(eventId: string, verdict: LabelVerdict): Promise<void>;
   /** JR-20: exact scores for a query over the last `days` of jobs, with outcomes. */
   search(b: SearchRequest): Promise<SearchResult>;
+  /** The search box's reading as it is typed: chips and up to 5 completions from the archive (GET /search/read). */
+  searchRead(q: string): Promise<SearchReadAnswer>;
   /** Coverage: look for a company no source covers, named by a search ({q}) or by the owner ({company}). */
   discover(b: { q?: string; company?: string }): Promise<DiscoverResult>;
   /** JR-20: owner-only ingest tick, at most one per 5 minutes. */
@@ -296,6 +298,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     activitySummary: () => call<ActivitySummary>("GET", "/activity/summary").then((s) => ({ ...s, removed_by_reason: s.removed_by_reason ?? {} })),
     label: (event_id, verdict) => call("POST", "/labels", { event_id, verdict }),
     search: (b) => call<SearchResult>("POST", "/search", b).then(normSearch),
+    searchRead: (q) => call<SearchReadAnswer>("GET", `/search/read?q=${encodeURIComponent(q)}`).then((r) => ({ read: r?.read ?? { text: q }, suggestions: r?.suggestions ?? [] })),
     discover: (b) => call<DiscoverResult>("POST", "/discover", b).then((r) => ({ names: r?.names ?? [], results: r?.results ?? [] })),
     checkNow: () => call("POST", "/check-now"),
     watchCompany: (id) => call("POST", `/companies/${enc(id)}/watch`),
@@ -325,3 +328,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
   };
 }
 
+/** One reading of a search query. explicit: typed as "in London" or "at Acme"; inferred: a guess from one word, which
+ *  never empties the results; confirmed: a guess the owner confirmed. applied is false when a guess was dropped. */
+export interface SearchChip { kind: "company" | "city" | "country" | "remote" | "role_type"; value: string; source: "explicit" | "inferred" | "confirmed"; applied: boolean }
+export interface SearchReadAnswer { read: { text: string; chips?: SearchChip[]; note?: string; role_type?: string }; suggestions: string[] }

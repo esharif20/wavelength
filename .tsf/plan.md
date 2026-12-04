@@ -410,3 +410,13 @@ Acceptance for every review item: before/after shots at 1024x768, 1512x982, 1920
 - 2026-12-04 05:00Z: lane mail closed; lane jobs (t1fq) takes the final-5 items incl. cover files web/src/components/cover/** and lib/spaceship/**.
 - 60 FPS exception (2026-12-04): the future-knob spawn frame (one 33-50 ms frame at 6x; JS ~8 ms, the rest native layout/paint) is accepted like the Cover-open frame.
 - 2026-12-04 07:xxZ: Cover open at 6x: frame 100-117 -> 83 ms (staged mount); a React tab commit shows a ~50 ms frame at 6x even when held to almost nothing (~32 ms off-CPU inside BeginMainFrame on this machine, ~4 ms CPU at 1x), so the remaining open frame is a machine baseline, not the writer. Spawn frame unchanged.
+
+## 2026-12-04 afternoon
+lane search: search-quality (.tsf/briefs/search-quality.md). Owns services/api/internal/search/**, services/api/internal/jobclass/**, web/src/components/jobs/SearchView.tsx (moved from lane jobs). Seat: lane-builder (Opus, hard logic).
+lane jobs: gmail-connect (.tsf/briefs/gmail-connect.md), then the cover-steering redesign once .tsf/research/cover-steering.md exists. Gmail work owns GmailAccounts/Connections/LinkedInAlerts.tsx plus the api mail live flag.
+lane panes: panes (.tsf/briefs/panes.md). Owns web/src/components/shell/**, bench/dock CSS, new lib hook (moved from lane jobs). Seat: lane-builder-standard.
+lane search: after search-quality, Market families/skills quality (MarketDock in SearchView.tsx; market code in services/api/internal/search) once .tsf/research/ingest-quality.md says what the owner means.
+lane jobs: after gmail-connect, cover-v3 (.tsf/briefs/cover-v3.md); lane jobs now also owns services/tailor/** and the api cover routes.
+lane search: search-quality amended 13:00Z (chips, RRF, read-as-you-type).
+lane panes: after panes, ingest-quality (.tsf/briefs/ingest-quality.md); owns services/ingest/**, libs/go/jobclass/**, services/matcher/internal/snapshot/rules.go, families code.
+- 60 FPS exception (panes): splitter drag start/release frames 67-117 ms at 6x (one freeze + one relayout); mid-drag 16.8 ms.

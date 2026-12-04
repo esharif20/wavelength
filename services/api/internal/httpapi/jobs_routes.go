@@ -233,6 +233,20 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		}
 		writeJSON(w, 200, res)
 	})
+	// GET /search/read?q=: how the query would be read (chips) and up to 5
+	// completions from the archive, for the box as the owner types. No
+	// embedding, so it is cheap.
+	m.HandleFunc("GET /search/read", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.owner(w, r); !ok {
+			return
+		}
+		res, err := j.Search.ReadQuery(r.Context(), r.URL.Query().Get("q"))
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
 	// GET /search/{id}/new: jobs delivered to a recent search (JR-66) since
 	// the owner last looked; reading marks them seen.
 	m.HandleFunc("GET /search/{id}/new", func(w http.ResponseWriter, r *http.Request) {

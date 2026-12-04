@@ -18,6 +18,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
@@ -137,6 +138,122 @@ func TestSearchEvalSetIsWellFormed(t *testing.T) {
 	}
 }
 
+// The owner's two live queries (2026-12-04), Graduate and Junior on and
+// rules on, on a fictional archive shaped like the live one: the level
+// rule removes almost every London AI job, and what is left must still be
+// the role the query names. The live eval above ranks the whole archive
+// and never runs the rules, so it missed both.
+func TestSearchEvalWithLevelChips(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	if _, err := e.Core.UploadCV(ctx, "alice", "\\begin{document}x\\end{document}"); err != nil {
+		t.Fatal(err)
+	}
+	q := testutil.RandUnit(42)
+	e.Embed.Vectors["ai engineer"] = q
+	e.Embed.Vectors["ai engineer intern"] = q
+	a := newArchive(e)
+	london := &Location{City: "London"}
+	put := func(j Job) {
+		t.Helper()
+		j.Location, j.Attrs = london, map[string]string{"country": "GB"}
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Senior AI roles fill the vector's top relatedTop; the level rule
+	// removes them all.
+	for i := 0; i < relatedTop+50; i++ {
+		put(Job{EventID: fmt.Sprintf("senior%d", i), Title: "Senior AI Engineer", Vector: testutil.Toward(q, 0.9, uint64(100+i))})
+	}
+	// An Associate at an AI company is close in vector (its ad is about
+	// AI) but names no role the query does.
+	put(Job{EventID: "associate", Title: "Associate", Vector: testutil.Toward(q, 0.85, 1)})
+	put(Job{EventID: "analyst", Title: "Graduate Analyst", Vector: testutil.Toward(q, 0.5, 2)})
+	put(Job{EventID: "grad", Title: "Graduate Software Engineer", Vector: testutil.Toward(q, 0.7, 3)})
+	put(Job{EventID: "junior-ai", Title: "Junior AI Engineer", Vector: testutil.Toward(q, 0.6, 5)})
+	put(Job{EventID: "intern", Title: "AI Engineer Intern", Vector: testutil.Toward(q, 0.88, 4)})
+	s := &Service{Profiles: &Profiles{Store: e.Store, Blob: e.Blob, Concepts: testutil.Concepts()}, Archive: a, Embed: e.Embed, Concepts: testutil.Concepts()}
+	chips := []string{"graduate", "junior"}
+	ids := func(rs []Result) []string {
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.EventID)
+		}
+		return out
+	}
+
+	for _, all := range []bool{false, true} {
+		res, err := s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, All: all})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shown []Result
+		for _, r := range append(res.Results, res.Older...) {
+			if r.Outcome != OutcomeRemoved {
+				shown = append(shown, r)
+			}
+		}
+		// The AI engineer leads even with a lower vector score.
+		if got := ids(shown); strings.Join(got, " ") != "junior-ai grad" {
+			t.Errorf("all=%v: ai engineer London showed %v, want junior-ai grad", all, got)
+		}
+		if len(shown) == 2 && strings.Join(shown[1].Matched, " ") != "engineer" {
+			t.Errorf("matched %v", shown[1].Matched)
+		}
+		if res.Unrelated != 2 {
+			t.Errorf("all=%v: unrelated %d, want 2", all, res.Unrelated)
+		}
+	}
+
+	res, err := s.Search(ctx, "alice", Query{Text: "ai engineer intern", RoleTypes: &chips})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(res.Results); len(got) != 3 || got[0] != "intern" {
+		t.Errorf("ai engineer intern showed %v, want intern first of 3", got)
+	}
+	// Internship is lit as a guess; no place is read.
+	if res.Read == nil || res.Read.RoleType != "internship" || res.Read.City != "" ||
+		len(res.Read.Chips) != 1 || res.Read.Chips[0] != (Chip{Kind: KindRoleType, Value: "internship", Source: SourceInferred, Applied: true}) {
+		t.Errorf("read %+v, want only an inferred internship chip", res.Read)
+	}
+
+	// A guessed place that leaves nothing is dropped and said so; "in
+	// Paris" typed as a pattern, or a confirmed chip, stays a filter.
+	put2 := func(j Job, city string) {
+		t.Helper()
+		j.Location, j.Attrs = &Location{City: city}, map[string]string{"country": "FR"}
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put2(Job{EventID: "paris-baker", Title: "Graduate Baker", Vector: testutil.RandUnit(6)}, "Paris")
+	res, err = s.Search(ctx, "alice", Query{Text: "ai engineer paris", RoleTypes: &chips})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Read.City != "" || res.Read.Note != "No ai engineer roles in Paris; showing all places" || len(res.Results) == 0 {
+		t.Errorf("guessed place kept: read %+v results %v", res.Read, ids(res.Results))
+	}
+	if c := res.Read.Chips; len(c) != 1 || c[0] != (Chip{Kind: KindCity, Value: "Paris", Source: SourceInferred}) {
+		t.Errorf("chips %+v, want paris not applied", c)
+	}
+	for _, q := range []Query{{Text: "ai engineer in paris", RoleTypes: &chips}, {Text: "ai engineer paris", RoleTypes: &chips, Confirm: []string{KindCity}}} {
+		res, err = s.Search(ctx, "alice", q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Read.City != "Paris" || res.Read.Note != "" || len(res.Results) != 0 || len(res.Read.Chips) != 1 || !res.Read.Chips[0].Applied || res.Read.Chips[0].Source == SourceInferred {
+			t.Errorf("%+v: read %+v results %v", q, res.Read, ids(res.Results))
+		}
+	}
+	res, err = s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, Drop: []string{KindCity}})
+	if err != nil || res.Read.City != "" || len(res.Read.Chips) != 0 {
+		t.Errorf("dropped city: read %+v %v", res.Read, err)
+	}
+}
+
 // evalRankers are the rankings the live eval compares; each orders the
 // eval corpus for a query (text and its embedding).
 var evalRankers = []struct {
@@ -231,6 +348,16 @@ func TestSearchEvalLive(t *testing.T) {
 		}
 		qv, _ := vec.Normalize(vs[0])
 		ids, _ := lx.Hybrid(p, qv)
+		// Search leaves out what Related does not keep.
+		if rel := lx.Related(p, qv); rel != nil {
+			kept := ids[:0:0]
+			for _, id := range ids {
+				if _, ok := rel[id]; ok {
+					kept = append(kept, id)
+				}
+			}
+			ids = kept
+		}
 		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Remote {
 			t.Logf("hybrid read %q: terms %v company %q city %q country %q remote %v shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Remote, p.Shown)
 		}
