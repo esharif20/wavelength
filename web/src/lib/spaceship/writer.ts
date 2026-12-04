@@ -7,7 +7,7 @@
 // `dispose`. The rest (rest and dwell timing, the discard on a drag back, top-up retries, pull steering, word ticks)
 // is Spaceship's, line for line where it could be.
 import { caretAt, isAhead, pointAt, type Caret, type TextMetrics } from "./caret"
-import type { Dimension } from "./dimension"
+import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
 import { createFutureKnobs } from "./futureknobs"
 import { onPressAndHold } from "./hold"
@@ -73,6 +73,11 @@ export type WriterOptions = {
   backed?: () => Span[]
   /** The scrubber: up to four endings for the sentence at the knob (`before` is the text up to it). */
   variants?: (before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>
+  /**
+   * The steering moved (a future knob's setting changed): `kept` is the text the regeneration on rest will keep, so a
+   * caller can pre-write that stop, and the next one along, before the knob rests (cover budget).
+   */
+  onSteer?: (kept: () => string, controls: Control[]) => void
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
@@ -379,6 +384,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** The text after the knob was steered by the previous future knobs, so it is regenerated once they settle. */
   function invalidateFuture() {
     isFutureStale = true
+    // Not at the end of a finished letter: there the steering waits for a drag back, and nothing is regenerated.
+    const atEnd = isComplete && (shownCount ?? 0) >= countWords(stream.text)
+    // The kept text is made only when asked: the caller asks once per new stop, not on every pointer move.
+    if (stream.text && !atEnd) opts.onSteer?.(() => firstWords(stream.text, shownCount ?? 0), futureKnobs.controls())
     restartDwell()
     report()
   }

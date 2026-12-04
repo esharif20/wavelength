@@ -53,7 +53,7 @@ def test_variants_wait_when_the_minute_budget_is_nearly_spent(env):
     f = FastLLM(pieces=["\n".join(LINES)])
     with_fast(env, f, rpm=5)
     for _ in range(4):
-        env.fast._take_minute()
+        env.fast._take(0)
     ev = variants(env, StreamLLM([]))
     v = next(d for n, d in ev if n == "variants")
     assert v == {"variants": [], "reason": "rate_limited", "provider": None}

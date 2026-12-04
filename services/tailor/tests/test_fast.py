@@ -28,12 +28,15 @@ class FastLLM:
     model = "qwen-3.8-27b"
     reports_usage = True
 
-    def __init__(self, pieces=("Faster: I like Go.",), status=None):
+    def __init__(self, pieces=("Faster: I like Go.",), status=None, limits=None):
         self.pieces, self.status, self.prompts, self.systems = list(pieces), status, [], []
+        self.limits = limits or {}
 
     def stream(self, prompt, system="", max_output=1024, usage=None):
         self.prompts.append(prompt)
         self.systems.append(system)
+        if usage is not None and self.limits:
+            usage["limits"] = dict(self.limits)
         if self.status == 429:
             raise fast.RateLimited("cerebras 429")
 
@@ -44,8 +47,9 @@ class FastLLM:
         return gen()
 
 
-def with_fast(env, f, daily=200, monthly=1_000_000, rpm=5):
-    env.fast = fast.Gate(f, env.store, daily=daily, monthly_micro_usd=monthly, rpm=rpm)
+def with_fast(env, f, daily=200, monthly=1_000_000, rpm=5, per_second=100, user_share=1.0, clock=None):
+    env.fast = fast.Gate(f, env.store, daily=daily, monthly_micro_usd=monthly, rpm=rpm, per_second=per_second,
+                         user_share=user_share, **({"clock": clock} if clock else {}))
     return env
 
 
@@ -102,18 +106,22 @@ def test_the_monthly_dollar_cap_counts_tokens_times_price(env):
     assert next(v for k, v in env.store.months.items() if k.startswith("cerebras_month_"))["micro_usd"] <= 10_000
 
 
-def test_prefetch_never_goes_fast(env):
+def test_prefetch_goes_fast_at_the_lowest_priority(env):
+    # Rate no longer binds (450 a minute): a dwell pre-write may use the fast model, but only while 60% of the caps
+    # is unspent (pre priority).
     f = FastLLM()
     with_fast(env, f)
     env.cover_llm = deps.Budgeted(StreamLLM(["P."]), env.store, 100, name="cover")
-    list(cover.stream(cover.Note(env, UID, "ev1", {}, "A.\n\n", mode="prefetch")))
-    assert f.prompts == []
+    ev = list(cover.stream(cover.Note(env, UID, "ev1", {}, "A.\n\n", mode="prefetch")))
+    assert len(f.prompts) == 1 and '"provider": "cerebras"' in ev[-1]
 
 
 def test_from_env_needs_the_key():
     assert fast.from_env(None, environ={}) is None
     g = fast.from_env(None, environ={"CEREBRAS_API_KEY": "k", "CEREBRAS_MODEL": "gpt-oss-120b"})
-    assert g.llm.model == "gpt-oss-120b" and g.daily == 200 and g.monthly == 1_000_000 and g.rpm == 5
+    # Money binds, not rate: USD 2.20 a month (about 30 letters), 60 a minute, 5 a second, a user's day 11.5% of it.
+    assert g.llm.model == "gpt-oss-120b" and g.monthly == 2_200_000 and g.rpm == 60 and g.per_second == 5
+    assert round(g.monthly * g.user_share) == 253_000 and g.daily == 2000
 
 
 @pytest.mark.live
@@ -157,3 +165,117 @@ def test_live_rewrite_both_providers(env):
         print(f"\n{name} ({note.provider}, fallback {note.fallback}): first word {t_first:.2f} s, "
               f"rewrite {t_all:.2f} s, {len(text.split())} words, em dash {'—' in text}")
         assert note.provider == name and text.strip()
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_the_gate_follows_the_providers_headers_not_its_ceiling(env):
+    clock = Clock()
+    f = FastLLM(limits={"remaining-requests-minute": 1, "remaining-tokens-minute": 150000, "limit-requests-minute": 450})
+    with_fast(env, f, rpm=60, clock=clock)
+    assert env.fast.spare() == 60  # nothing heard yet: the ceiling
+    run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    assert env.fast.spare() == 1  # the headers said one left this minute
+    f.limits = {"remaining-requests-minute": 0, "remaining-tokens-minute": 150000}
+    run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    ev = run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    assert ev[-1][1]["fallback"] == "rate_limited" and len(f.prompts) == 2
+    clock.t += 61  # that minute is over: the old headers no longer hold
+    assert env.fast.spare() == 60  # and the calls of that minute have left the window
+    ev = run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    assert ev[-1][1]["provider"] == "cerebras"
+
+
+def test_too_few_tokens_left_this_minute_falls_back(env):
+    f = FastLLM(limits={"remaining-requests-minute": 400, "remaining-tokens-minute": 50})
+    with_fast(env, f, rpm=60)
+    run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    ev = run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    assert ev[-1][1]["fallback"] == "rate_limited" and len(f.prompts) == 1
+
+
+def test_calls_are_smoothed_to_a_few_a_second(env):
+    clock = Clock()
+    f = FastLLM()
+    with_fast(env, f, rpm=60, per_second=2, clock=clock)
+    for _ in range(3):
+        ev = run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    assert len(f.prompts) == 2 and ev[-1][1]["fallback"] == "rate_limited"
+    clock.t += 1.01
+    assert run(env, StreamLLM(["x."]), prefix="A.\n\n")[-1][1]["provider"] == "cerebras"
+
+
+def test_a_429_blocks_for_its_retry_after(env):
+    clock = Clock()
+    f = FastLLM(status=429)
+    with_fast(env, f, rpm=60, clock=clock)
+    f.stream_err = None
+    orig = f.stream
+
+    def stream(*a, **k):
+        if f.status == 429:
+            f.prompts.append(a[0])
+            raise fast.RateLimited("cerebras 429 retry-after=7")
+        return orig(*a, **k)
+    f.stream = stream
+    run(env, StreamLLM(["x."]), prefix="A.\n\n")
+    f.status = None
+    assert env.fast.spare() == 0
+    assert run(env, StreamLLM(["x."]), prefix="A.\n\n")[-1][1]["fallback"] == "rate_limited"
+    clock.t += 7.5
+    assert run(env, StreamLLM(["x."]), prefix="A.\n\n")[-1][1]["provider"] == "cerebras"
+
+
+def test_priority_spends_less_of_the_cap_the_more_speculative_the_call():
+    from tests.fakes import MemStore
+    store = MemStore()
+    g = fast.Gate(FastLLM(), store, monthly_micro_usd=100_000, user_share=1.0, per_second=1000, rpm=1000)
+    # Each call reserves its worst case (here about 3,000 micro-USD) before it runs.
+    spent = lambda: next((v["micro_usd"] for k, v in store.months.items() if k.startswith("cerebras_month_")), 0)
+    for priority, share in (("pre", 0.6), ("scrub", 0.85), ("live", 1.0)):
+        while True:
+            try:
+                list(g.stream("p" * 1000, "s", 1024, uid="u1", priority=priority))
+            except fast.Fallback as e:
+                assert e.reason == "cap"
+                break
+        # Settled at the real usage (1,139 each): a kind stops once its next worst case would pass its share.
+        assert spent() <= 100_000 * share
+    assert spent() > 100_000 * 0.85
+
+
+def test_one_user_cannot_spend_the_months_cap():
+    from tests.fakes import MemStore
+    store = MemStore()
+    g = fast.Gate(FastLLM(), store, monthly_micro_usd=100_000, user_share=0.1, per_second=1000, rpm=1000)
+    n = 0
+    while True:
+        try:
+            list(g.stream("p" * 1000, "s", 1024, uid="greedy"))
+            n += 1
+        except fast.Fallback:
+            break
+    # 10,000 micro-USD a day for this user, about 1,139 a call: 8 calls, and the rest of the month is untouched.
+    assert 5 <= n <= 9
+    list(g.stream("p" * 1000, "s", 1024, uid="other"))
+    users = {k: v["micro_usd"] for k, v in store.months.items() if k.startswith("cerebras_user_")}
+    assert sum(1 for k in users if k.endswith("_greedy")) == 1 and users[next(k for k in users if k.endswith("_greedy"))] <= 10_000
+
+
+def test_a_spent_cap_is_remembered_so_the_next_refusal_costs_no_store_call():
+    from tests.fakes import MemStore
+    store = MemStore()
+    g = fast.Gate(FastLLM(), store, monthly_micro_usd=3_000, user_share=1.0, per_second=1000, rpm=1000)
+    with pytest.raises(fast.Fallback):
+        list(g.stream("p" * 1000, "s", 1024, uid="u1", priority="pre"))
+    calls = []
+    store.reserve = lambda *a: calls.append(a) or "ok"
+    with pytest.raises(fast.Fallback) as e:
+        list(g.stream("p" * 1000, "s", 1024, uid="u1", priority="pre"))
+    assert e.value.reason == "cap" and calls == []

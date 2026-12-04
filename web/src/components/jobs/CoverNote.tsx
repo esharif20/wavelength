@@ -20,6 +20,8 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
   // e2e-live #10: the api saves each finished note on the tailoring; reopening the tab shows it again
   // (no request, no model call) instead of offering to write it from scratch.
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  // Cover budget: the tailor builds its clients while the owner reads, not on the first rewrite.
+  useEffect(() => { void api.coverWarm(); }, [api]);
   useEffect(() => {
     let live = true;
     api.tailoring(eventId).then((t) => {
@@ -48,6 +50,12 @@ export function CoverNote({ eventId, title, job }: { eventId: string; title: str
       ) : (
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)}
+          prewrite={async (d, kept, signal) => {
+            for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {
+              if (e.type === "done") return { prewritten: e.prewritten === true, ...(e.reason ? { reason: e.reason } : {}) };
+            }
+            return { prewritten: false };
+          }}
           variants={async (d, before, ending, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "variants", from: before, after: ending }, signal)) {
               if (e.type === "variants") return { variants: e.variants, ...(e.reason ? { reason: e.reason } : {}) };

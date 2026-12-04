@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sentences, toTex, toTxt, type Cap, type CoverEvent, type Dials, type Variant } from "../../lib/cover";
+import { nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter } from "../../lib/spaceship/writer";
@@ -38,10 +38,12 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, variants, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, variants, prewrite, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
+  /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
+  prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string }>;
   /** The saved letter's header, greeting, sign-off and length checks. */
   initialLetter?: CoverLetterFrame | null;
   /** The saved letter's claim check, sentence by sentence. */
@@ -56,6 +58,14 @@ export function SpaceshipWriter({ write, variants, base, initial, initialChecks,
   baseRef.current = base;
   const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [] : [[i, c.unsupported.length ? `No CV bullet or line in the ad shows ${c.unsupported.join(", ")}.` : "No CV bullet or line in the ad shows this claim."] as [number, string]]))));
   const cap = useRef<Cap | null>(null);
+  /** Stops pre-written (by snapped dials and kept text), those in flight, the last steering seen, and whether to stop. */
+  const pre = useRef<{ done: Set<string>; flying: Map<string, AbortController>; last?: Dials; at?: string; off?: boolean }>({ done: new Set(), flying: new Map() });
+  /** Where the stream now arriving comes from, shown on the playhead (data-source), never as words. */
+  const showSource = (src: CoverSource | null) => {
+    const h = frame.current?.querySelector<HTMLElement>(".sp-main");
+    if (!h) return;
+    if (src) h.dataset.source = src; else delete h.dataset.source;
+  };
   /** Sentences the claim check backed (the fact-check reader draws them green). */
   const backed = useRef(new Set<number>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [i] : []))));
   const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
@@ -107,6 +117,43 @@ export function SpaceshipWriter({ write, variants, base, initial, initialChecks,
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
       },
+      onSteer: prewrite && ((keptOf, controls) => {
+        // Pre-write the stop the steering is on and the next one along the way it is moving, before the knob rests.
+        // The tailor decides whether its budget allows (lowest priority); a refusal for money stops asking. Runs on
+        // every pointer move of a future knob, so it does nothing more until the snapped stop changes.
+        const pw = pre.current;
+        if (pw.off) return;
+        const now = dialsOf(baseRef.current, controls);
+        const stop = snapDials(now);
+        const at = `${stop.warmth}|${stop.technical}|${stop.length}`;
+        const prev = pw.last;
+        pw.last = now;
+        if (at === pw.at) return;
+        pw.at = at;
+        const kept = keptOf();
+        if (!kept.trim()) return;
+        const stops = [stop];
+        if (prev) {
+          const keys = ["warmth", "technical", "length"] as const;
+          const k = keys.reduce((a, b) => (Math.abs(now[b] - prev[b]) > Math.abs(now[a] - prev[a]) ? b : a));
+          const dir = Math.sign(now[k] - prev[k]);
+          const n = dir ? nextStop(now, k, dir) : null;
+          if (n) stops.push(n);
+        }
+        const keyOf = (d: Dials) => `${d.warmth}|${d.technical}|${d.length}|${kept}`;
+        const wanted = new Set(stops.map(keyOf));
+        for (const [key, ac] of pw.flying) if (!wanted.has(key)) { ac.abort(); pw.flying.delete(key); }
+        stops.forEach((d) => {
+          const key = keyOf(d);
+          if (pw.done.has(key) || pw.flying.has(key)) return;
+          const ac = new AbortController();
+          pw.flying.set(key, ac);
+          prewrite(d, kept, ac.signal).then((r) => {
+            if (r.prewritten) { pw.done.add(key); if (pw.done.size > 64) pw.done.clear(); }
+            else if (r.reason === "cap") pw.off = true;
+          }, () => {}).finally(() => { if (pw.flying.get(key) === ac) pw.flying.delete(key); });
+        });
+      }),
       variants: variants && ((before, ending, signal) => variants(dialsOf(baseRef.current, []), before, ending, signal)),
       onVariant: (at, v) => {
         // The taken ending's own claim check marks its sentence (no new call).
@@ -131,6 +178,8 @@ export function SpaceshipWriter({ write, variants, base, initial, initialChecks,
         async *complete(prefix, steering, signal) {
           setError(null);
           setChecked(null);
+          showSource(null);
+          pre.current.at = undefined; // new text: the next steer may pre-write the same stop again
           let first = true;
           try {
             for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal)) {
@@ -141,6 +190,8 @@ export function SpaceshipWriter({ write, variants, base, initial, initialChecks,
                 if (first && prefix && !/\s$/.test(prefix) && !/^\s/.test(t)) t = " " + t;
                 first = false;
                 yield t;
+              } else if (e.type === "source") {
+                showSource(e.provider);
               } else if (e.type === "facts") {
                 setFacts({ facts: e.facts, unverified: e.unverified, ...(e.error ? { error: e.error } : {}) });
               } else if (e.type === "cancel") {
@@ -168,7 +219,7 @@ export function SpaceshipWriter({ write, variants, base, initial, initialChecks,
     writer.current = w;
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
-    return () => { window.clearTimeout(kick); w.dispose(); writer.current = null; };
+    return () => { window.clearTimeout(kick); w.dispose(); writer.current = null; for (const ac of pre.current.flying.values()) ac.abort(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tone spokes (CoverHandoff) moved the base dials: everything past the knob is written again, as a knob would.

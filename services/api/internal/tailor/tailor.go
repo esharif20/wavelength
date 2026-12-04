@@ -100,6 +100,24 @@ func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadClose
 	return nil, fmt.Errorf("tailor /cover/stream: HTTP %d", resp.StatusCode)
 }
 
+// WarmCover asks the tailor to build its model clients and open its connections, so the first rewrite after the
+// Cover tab opens does not pay for them (cover-budget: 4.3 s on the first stream of a fresh process).
+func (c *Client) WarmCover(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.URL+"/warm", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("tailor /warm: HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // CoverCheck runs the claim check over a letter written elsewhere (JR-52).
 func (c *Client) CoverCheck(ctx context.Context, uid, eventID, text string) ([]store.SentenceCheck, error) {
 	body, _ := json.Marshal(map[string]string{"uid": uid, "event_id": eventID, "text": text})

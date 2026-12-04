@@ -981,6 +981,27 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(screen.queryByText(/failed to draw/)).toBeNull();
   }, 15000);
 
+  it("Cover budget: opening Cover warms the tailor; moving a future knob pre-writes its stop and the rest serves it", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await writeNote(stage, u);
+    expect(sent("POST", "/cover/warm")).toHaveLength(1);
+    const knob = knobOf(stage);
+    // The first draft is Gemini's: the playhead says so by colour, no words.
+    await waitFor(() => expect(knob.dataset.source).toBe("gemini"));
+    knob.focus();
+    await u.keyboard("{Home}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    await u.click(within(stage).getByRole("button", { name: "Add a warmth knob" }));
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    await waitFor(() => expect(log.some((c) => (c.body as { mode?: string })?.mode === "prewrite")).toBe(true));
+    const pre = log.filter((c) => (c.body as { mode?: string })?.mode === "prewrite").map((c) => c.body as { from: string; warmth: number });
+    // Only the kept text (the words before the playhead) goes, at a snapped stop.
+    expect(pre[0].from.trim().length).toBeGreaterThan(0);
+    expect([0.17, 0.5, 0.83]).toContain(pre[0].warmth);
+    await waitFor(() => expect(knob.dataset.source).toBe("cache"), { timeout: 6000 });
+  }, 20000);
+
   it("Cover v2: Focus fills the screen and Esc leaves it", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

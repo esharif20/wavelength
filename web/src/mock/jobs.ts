@@ -25,6 +25,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.delete(`${base}/push/devices`, async ({ request }) => { const b = await json(request); return run("DELETE", "/push/devices", b, () => store().removePushDevice(b?.fcm_token)); }),
     http.post(`${base}/calendar/token`, () => run("POST", "/calendar/token", undefined, () => store().calendarToken())),
     http.delete(`${base}/calendar/token`, () => run("DELETE", "/calendar/token", undefined, () => store().deleteCalendarToken())),
+    http.post(`${base}/cover/warm`, () => run("POST", "/cover/warm", undefined, async () => { await store().coverWarm(); return undefined; })),
     http.get(`${base}/google/connections`, () => run("GET", "/google/connections", undefined, () => store().googleConnections())),
     http.post(`${base}/google/connections`, async ({ request }) => { const b = await json(request); return run("POST", "/google/connections", b, () => store().connectGoogle(b?.code)); }),
     http.post(`${base}/google/connections/:id/calendar`, ({ params }) => run("POST", `/google/connections/${params.id}/calendar`, undefined, () => store().useGoogleCalendar(String(params.id)))),
@@ -61,7 +62,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
           // Each check lists every sentence of the paragraph so far; ones found unsupported stay so.
           const bad = new Map<number, string[]>();
           let reqs: string[] = [];
-          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" ? b.mode : null;
+          const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" ? b.mode : null;
           // A sentence rewrite is numbered from its own sentence 0, like the tailor service sends it.
           if (mode === "sentence") current = "";
           const events = mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after }, request.signal)
@@ -76,9 +77,10 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             } else if (e.type === "requirements") reqs = e.list;
             // As the tailor service sends them: positions within the paragraph, the requirements alongside.
             else if (e.type === "draws") c.enqueue(frame("draws", { para: 0, start: e.sentence, requirements: reqs, sentences: [{ bullet: e.bullet, score: e.score, ...(e.reqs ? { reqs: e.reqs } : {}), ...(e.near ? { near: e.near } : {}) }] }));
+            else if (e.type === "source") c.enqueue(frame("source", { provider: e.provider }));
             else if (e.type === "variants") c.enqueue(frame("variants", { variants: e.variants, provider: e.provider ?? null, ...(e.reason ? { reason: e.reason } : {}) }));
             else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
-            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter }));
+            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? current.trim(), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten }));
           }
           c.close();
         },

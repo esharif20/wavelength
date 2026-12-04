@@ -978,6 +978,12 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp .sp-main:hover::after { opacity: 1; scale: 1; }
 .sp .sp-main[data-generating] { --arc: var(--hot); }
 .sp .sp-main[data-generating]::after { opacity: 1; scale: 1; border-color: transparent; border-top-color: var(--hot); animation: sp-spin 0.9s linear infinite; }
+/* Cover budget: where the arriving words come from, on the playhead only (no words). A pre-written stop lands at once
+   in green; the fast model is the usual orange; the Gemini fallback spins slower in amber, so a slower stream reads
+   as expected, not stuck. Colour and speed only: no layout, so no cost per frame. */
+.sp .sp-main[data-source="cache"] { --arc: #2ea043; }
+.sp .sp-main[data-generating][data-source="cache"]::after { border-top-color: #2ea043; animation-duration: 0.45s; }
+.sp .sp-main[data-generating][data-source="gemini"]::after { border-top-color: #d29922; animation-duration: 1.6s; }
 .sp .sp-main[data-holding] { border-color: var(--hot); background: conic-gradient(var(--hot) calc(var(--fill, 0) * 1turn), transparent 0); transition: none; }
 .sp .sp-main[data-dragging] { border-color: var(--hot); cursor: grabbing; transition: none; }
 .sp .sp-main[data-dragging]::before { background: var(--hot); }

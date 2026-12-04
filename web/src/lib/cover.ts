@@ -39,11 +39,38 @@ export type CoverEvent =
   /** Swaps one sentence's text (a rewrite landing, or its Undo), dropping its old marks. */
   | { type: "replace"; sentence: number; text: string }
   /** `cap`: today's cover calls left (tailor reads its counter), for the dwell prefetch rule. */
-  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame }
+  | { type: "done"; text?: string; cap?: Cap; letter?: CoverLetterFrame; provider?: CoverSource; prewritten?: boolean; reason?: string }
+  /** Cover budget: where this stream's words come from, sent before the first of them. */
+  | { type: "source"; provider: CoverSource }
   /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */
   | { type: "facts"; facts: CompanyFact[]; unverified: string[]; error?: string }
   /** The scrubber: up to four endings for the sentence at the knob, each claim-checked; empty with a reason when refused. */
   | { type: "variants"; variants: Variant[]; reason?: string; provider?: string | null };
+
+/** Where a stream's words came from: a pre-written stop (instant), the fast model, or the Gemini fallback. */
+export type CoverSource = "cache" | "cerebras" | "gemini";
+
+/**
+ * The dials at the stops the tailor's prompt can tell apart (services/tailor/cover.py snap): warmth and technical in
+ * their three bands, length in tenths. Two settings with the same stop make the same prompt, so a pre-written stop
+ * serves both.
+ */
+export function snapDials(d: Dials): Dials {
+  const band = (v: number) => (v < 0.34 ? 0.17 : v > 0.66 ? 0.83 : 0.5);
+  return { warmth: band(d.warmth), technical: band(d.technical), length: Math.round(d.length * 10) / 10 };
+}
+
+/** The stop one band past `d` along `key` in direction `dir` (±1), or null at the end of the scale. */
+export function nextStop(d: Dials, key: keyof Dials, dir: number): Dials | null {
+  const s = snapDials(d);
+  if (key === "length") {
+    const v = Math.round((s.length + dir * 0.1) * 10) / 10;
+    return v < 0 || v > 1 ? null : { ...s, length: v };
+  }
+  const bands = [0.17, 0.5, 0.83];
+  const i = bands.indexOf(s[key]) + dir;
+  return i < 0 || i >= bands.length ? null : { ...s, [key]: bands[i] };
+}
 
 export interface Variant { text: string; supported: boolean; unsupported: string[] }
 
@@ -102,7 +129,7 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       return { ...state, unsupported, checked: { ...state.checked, [e.sentence]: true } };
     }
     case "done": return { ...state, done: true, ...(e.cap ? { cap: e.cap } : {}) };
-    case "facts": case "variants": return state; // the old writer has no use for them
+    case "facts": case "variants": case "source": return state; // the old writer has no use for them
     case "replace": {
       const list = sentences(state.text);
       if (e.sentence < 0 || e.sentence >= list.length) return state;
