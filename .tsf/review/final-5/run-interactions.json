@@ -1,0 +1,89 @@
+{
+ "beforeDrag": {
+  "picked": "6/8 picked today",
+  "stats": "Today14 Above bar6 Removed6",
+  "stageHead": "",
+  "today": "?",
+  "undo": false
+ },
+ "midDrag": {
+  "picked": "6/8 picked today",
+  "stats": "Today14 Above bar6 Removed6",
+  "stageHead": "",
+  "today": "?",
+  "undo": false
+ },
+ "afterDrag": {
+  "label": "Startup vs big company",
+  "picked": "5/8 picked today",
+  "stats": "Today13 Above bar5 Removed6",
+  "stageHead": "",
+  "today": "?",
+  "undo": true
+ },
+ "afterDrag3s": {
+  "picked": "5/8 picked today",
+  "stats": "Today13 Above bar5 Removed6",
+  "stageHead": "",
+  "today": "?",
+  "undo": true
+ },
+ "errorsAfterDrag": 0,
+ "throttled": {
+  "loafCount": 0,
+  "loafOver50": 0,
+  "loafMax": 0,
+  "loafP": [],
+  "frames": 363,
+  "gapsOver50": 0,
+  "p50": 17,
+  "p95": 17,
+  "max": 33,
+  "errors": 0,
+  "moveMs": 6095
+ },
+ "hold650": {
+  "hidden": true,
+  "text": ""
+ },
+ "hold2s": {
+  "hidden": true,
+  "text": ""
+ },
+ "holdSlide": "",
+ "escDuringHold": {
+  "active": "knob sp-main"
+ },
+ "afterEscHold": {
+  "writer": 0
+ },
+ "holdAfter": {
+  "writer": 1
+ },
+ "V": {
+  "hidden": true,
+  "text": ""
+ },
+ "Vafter": {
+  "inWriter": 0
+ },
+ "focus": {
+  "cls": "sp sp-focus",
+  "rect": {
+   "x": 0,
+   "y": 0,
+   "width": 1512,
+   "height": 982
+  }
+ },
+ "focusEsc": {
+  "cls": "sp"
+ },
+ "preview400": "COVER NOTE\nI",
+ "preview3s": "COVER NOTE\nI am applying for the ML Platform Engineer role at Ferrous Labs. In my last role I built a",
+ "errors": [],
+ "console": [
+  "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ]
+}
