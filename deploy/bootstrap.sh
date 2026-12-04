@@ -190,6 +190,13 @@ done
 g artifacts repositories add-iam-policy-binding "$AR_REPO" --location "$REGION" \
   --member "serviceAccount:${DEPLOYER_SA}" --role roles/artifactregistry.writer >/dev/null
 bucket_role "$DEPLOYER_SA" roles/storage.objectAdmin
+# services.sh asks whether the Cerebras key exists before wiring it into the
+# tailor; without metadata access CI's check always failed, so every deploy
+# silently left the tailor on Gemini. Viewer reads metadata, never the value.
+if g secrets describe CEREBRAS_API_KEY >/dev/null 2>&1; then
+  g secrets add-iam-policy-binding CEREBRAS_API_KEY --member "serviceAccount:${DEPLOYER_SA}" \
+    --role roles/secretmanager.viewer >/dev/null
+fi
 # Deploying a service as a runtime identity needs actAs on that identity.
 for name in api ingest embedder router matcher briefing push tailor latex scheduler; do
   g iam service-accounts add-iam-policy-binding "$(sa "$name")" \

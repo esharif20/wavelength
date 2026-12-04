@@ -44,6 +44,14 @@ func (rt *Routes) Register(s *httpapi.Server, m *http.ServeMux) {
 	rt.Mux(m)
 }
 
+// RegisterOff answers GET /google/connections while Connections option B is not configured: 200 {"off": true} instead
+// of a 404, so the Profile page asks once and the browser logs no failed request on every load (final-2 live check).
+func RegisterOff(_ *httpapi.Server, m *http.ServeMux) {
+	m.HandleFunc("GET /google/connections", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"off": true, "connections": []any{}})
+	})
+}
+
 func (rt *Routes) Mux(m *http.ServeMux) {
 	m.HandleFunc("GET /google/connections", rt.with(func(w http.ResponseWriter, r *http.Request, uid string) {
 		cs, err := rt.Svc.List(r.Context(), uid)

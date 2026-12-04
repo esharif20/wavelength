@@ -11,6 +11,23 @@ from llm import LLMError
 from tests.test_cover import StreamLLM, run
 from tests.test_tailoring import EID, UID, env  # noqa: F401  (fixture)
 
+# The grounding redirects are resolved at research time; here the redirect host answers from a table, never the network.
+FOLLOWED = {"https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc": "https://ferrouslabs.com/blog/feature-store"}
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    asked: list[str] = []
+
+    def follow(url, timeout=3.0):
+        asked.append(url)
+        if url not in FOLLOWED:
+            raise OSError("gone")
+        return FOLLOWED[url]
+    monkeypatch.setattr(research, "_follow", follow)
+    return asked
+
+
 TEXT = ("- Ferrous Labs runs a feature store that serves 4 billion lookups a day.\n"
         "- Its main competitor is Tecton; Ferrous Labs is open source.\n"
         "- The office has a great vibe.\n")
@@ -68,9 +85,11 @@ def test_research_sends_no_cv_text_and_keeps_only_sourced_facts(env):
     assert [f["text"] for f in facts["facts"]] == [
         "Ferrous Labs runs a feature store that serves 4 billion lookups a day.",
         "Its main competitor is Tecton. Ferrous Labs is open source."]
-    assert facts["facts"][0]["sources"] == [{"title": "ferrouslabs.com", "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"}]
+    # Each source is the page its grounding redirect pointed to (resolved once, here); one whose redirect is dead links
+    # the publisher's home page from its domain title.
+    assert facts["facts"][0]["sources"] == [{"title": "ferrouslabs.com", "url": "https://ferrouslabs.com/blog/feature-store"}]
     # A non-https source is dropped; an unsourced line is unverified, never given to the writer.
-    assert facts["facts"][1]["sources"] == [{"title": "techcrunch.com", "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/def"}]
+    assert facts["facts"][1]["sources"] == [{"title": "techcrunch.com", "url": "https://techcrunch.com/"}]
     assert facts["unverified"] == ["The office has a great vibe."]
     w = llm.prompts[0]
     assert "4 billion lookups" in w and "great vibe" not in w
@@ -136,3 +155,20 @@ def test_live_research_returns_sourced_facts():
     for f in out["facts"]:
         print(" -", f["text"], [s["title"] for s in f["sources"]])
     assert out["facts"] and all(s["url"].startswith("https://") for f in out["facts"] for s in f["sources"])
+
+
+def test_resolve_keeps_only_https_targets_and_never_asks_twice(no_network):
+    r = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
+    out = {"facts": [
+        {"text": "a", "sources": [{"title": "x.com", "url": r + "1"}, {"title": "Some Paper", "url": r + "2"}]},
+        {"text": "b", "sources": [{"title": "x.com", "url": r + "1"}, {"title": "y.org", "url": "https://y.org/p"}]}]}
+    seen = []
+
+    def follow(u):
+        seen.append(u)
+        return {r + "1": "http://x.com/plain", r + "2": "https://paper.example/abs"}[u]
+    research.resolve(out, follow)
+    assert sorted(seen) == [r + "1", r + "2"]  # one request per redirect; the y.org page is never fetched
+    # http is refused (falls back to the domain title); a non-domain title keeps the resolved https page.
+    assert out["facts"][0]["sources"] == [{"title": "x.com", "url": "https://x.com/"}, {"title": "Some Paper", "url": "https://paper.example/abs"}]
+    assert out["facts"][1]["sources"][1] == {"title": "y.org", "url": "https://y.org/p"}

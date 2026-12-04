@@ -107,6 +107,9 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
     { text: `In my last role I ${lower(bullet(0))}. ` },
     { text: `I also ${lower(bullet(1))}, which is close to what the ad asks for in ${fit[0]?.requirement.toLowerCase() ?? "this area"}. ` },
     { text: `I have run ${gap.toLowerCase()} in production for years. `, unsupported: `No CV bullet shows ${gap.toLowerCase()} in production` },
+    // ?heavy=1 (a dense profile): a letter as long as a real one, five paragraphs of 400 to 500 words, so focus mode
+    // and the fact-check boxes are seen at full length.
+    ...(p.bullets.length >= 20 ? p.bullets.slice(2, 22).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
     { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would love to bring that to ${co} and learn from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
   ];
 }
@@ -234,7 +237,7 @@ export function createSampleStore(): JobsApi {
       { text: `${co} competes with Tecton and Feast, and differs by running fully self-hosted.`, sources: [{ title: "example.org", url: "https://example.org/feature-stores-compared" }, { title: "example.com", url: "https://example.com/about" }] },
     ];
     if (from === 0 && !prefetch) yield { type: "facts" as const, facts, unverified: ["The office has a great culture."] };
-    const n = dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5;
+    const n = all.length > 6 ? all.length : dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5; // the heavy letter is whole
     // Like the api, the finished note is saved on the tailoring (e2e-live #10).
     const save = () => {
       if (!tailorings[id]) return;
