@@ -28,6 +28,12 @@ var ErrBudget = errors.New("tailor: budget exhausted")
 // ErrLetters is a 429 from /cover/stream whose code is "letters": today's letters are used (Cover v3).
 var ErrLetters = fmt.Errorf("%w: letters", ErrBudget)
 
+// LettersError is ErrLetters with the day's allowance, for the owner's "15 of 15 letters used".
+type LettersError struct{ Limit int }
+
+func (e LettersError) Error() string { return ErrLetters.Error() }
+func (e LettersError) Unwrap() error { return ErrLetters }
+
 // ErrUnavailable is a 502 or 503 from /cover/stream: the model is down or
 // another run holds the job; the caller may try again.
 var ErrUnavailable = errors.New("tailor: model unavailable")
@@ -91,11 +97,12 @@ func (c *Client) CoverStream(ctx context.Context, cr CoverRequest) (io.ReadClose
 		return nil, ErrNotFound
 	case 429:
 		var e struct {
-			Code string `json:"code"`
+			Code  string `json:"code"`
+			Limit int    `json:"limit"`
 		}
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if json.Unmarshal(b, &e) == nil && e.Code == "letters" {
-			return nil, ErrLetters
+			return nil, LettersError{Limit: e.Limit}
 		}
 		return nil, ErrBudget
 	case 502, 503:

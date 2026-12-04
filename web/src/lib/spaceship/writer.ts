@@ -348,6 +348,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
     /** Starts the first draft. */
     start: () => topUp(),
+    /** The owner asked again after the writer stopped (two failures or a cap): one more try. */
+    retry: () => { retryAt = 0; retryMs = RETRY_MS; failures = 0; topUp() },
     dispose() {
       disposed = true
       cancelAnimationFrame(autoFrame)

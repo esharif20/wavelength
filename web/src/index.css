@@ -1268,3 +1268,8 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Why's chips stay one line each: .pill is 22 px tall, so a wrapped chip spilled over the row below (live-final,
    1512). A long own interest name ends in an ellipsis; the reason chips carry the whole sentence as their title. */
 .why-flow .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Cover v3 D: used letters (or a writer that stopped) as one centred card in the empty page, never a lone knob. */
+.sp-limit { position: absolute; inset: 0; margin: auto; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: min(360px, calc(100% - 32px)); height: fit-content; padding: 20px; text-align: center; background: var(--panel); border: 1px solid var(--line-mid); border-radius: var(--r-float); box-shadow: var(--shadow-float); }
+.sp-limit-draft { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; }
+.sp-limit-draft p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

@@ -46,7 +46,7 @@ const unchecked = (c: { supported: boolean; unsupported: string[] }) => !c.suppo
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
@@ -62,6 +62,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
   initialLetter?: CoverLetterFrame | null;
   /** The saved letter's claim check, sentence by sentence. */
   initialChecks?: { supported: boolean; unsupported: string[] }[];
+  /** The stored letter, for the limit card when the page is empty (a Regenerate was refused). */
+  lastDraft?: string;
+  /** "Write it myself" on the limit card: the menu's paste box opens (CoverNote). */
+  onWriteSelf?: () => void;
   /** A saved letter: shown in full, nothing written until the owner steers or drags back. */
   initial?: string; filename?: string;
 }) {
@@ -88,6 +92,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
   const backed = useRef(new Set<number>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [i] : []))));
   const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
   const [error, setError] = useState<string | null>(null);
+  /** Cover v3: today's letters, as the last done said, and the refusal when they ran out. */
+  const [letters, setLetters] = useState<Cap | null>(null);
+  const [limited, setLimited] = useState<{ limit: number | null } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [sound, setSound] = useState(isSoundOn());
   const [empty, setEmpty] = useState(!initial);
@@ -229,7 +237,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
                 flag();
                 w.mark();
               } else if (e.type === "done") {
-                if (e.cap) cap.current = e.cap;
+                if (e.cap) { cap.current = e.cap; setLetters(e.cap); }
+                setLimited(null);
                 // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
                 if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
@@ -240,6 +249,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
             if (!signal.aborted) setError(err instanceof Error ? err.message : "The writer stopped");
             // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
             if (isCap(err)) (err as { final?: boolean }).final = true;
+            if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
             throw err;
           }
         },
@@ -290,7 +300,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
         <h2 className="t-panel m-0">Cover note</h2>
         <div className="relative flex gap-1">
           {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
-          {menu && <MenuButton label={menu.label}>{menu.body}</MenuButton>}
+          {menu && <MenuButton label={menu.label} open={menuOpen} onOpen={setMenuOpen}>{menu.body}</MenuButton>}
           <MenuButton label="Export" compact disabled={empty}>
             <div className="flex flex-col items-stretch gap-1">
               <button type="button" className="btn ghost t-tab" onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
@@ -325,6 +335,30 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
         </template>
         <div className="sp-cursor" aria-hidden="true" />
+        {/* Cover v3 D: never a blank page with a lone knob. Used letters, or a writer that stopped, say so here. */}
+        {empty && (limited || error) && (
+          <div ref={keepPointer} className="sp-limit" role="alert" aria-label={limited ? "Letters used" : "The writer stopped"}>
+            {limited ? <>
+              <p className="t-body m-0 font-semibold">{limited.limit ? `${limited.limit} of ${limited.limit} letters used today` : "Today's letters are used"}</p>
+              <p className="t-meta m-0">New letters in <Countdown /></p>
+            </> : capLine(error ?? "") ? (
+              <p className="t-body m-0">{capLine(error ?? "")}{" "}
+                <Help label="the limit">Each account has a set number of letters a day and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help></p>
+            ) : <p className="t-body m-0">{error}</p>}
+            {limited && lastDraft?.trim() && (
+              <div className="sp-limit-draft">
+                <span className="t-label">Last draft</span>
+                <p className="t-meta m-0">{lastDraft.trim()}</p>
+                <button type="button" className="btn ghost t-tab self-start" onClick={() => void navigator.clipboard?.writeText(lastDraft.trim())}>Copy it</button>
+              </div>
+            )}
+            <div className="flex flex-wrap justify-center gap-2">
+              {!limited && !capLine(error ?? "") && <button type="button" className="btn t-tab" onClick={() => { setError(null); writer.current?.retry(); }}>Try again</button>}
+              {menu && <button type="button" className={`btn t-tab${limited ? "" : " ghost"}`} onClick={() => setMenuOpen(true)}>Use own model</button>}
+              {limited && onWriteSelf && <button type="button" className="btn ghost t-tab" onClick={() => { setMenuOpen(true); onWriteSelf(); }}>Write it myself</button>}
+            </div>
+          </div>
+        )}
       </div>
       {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
@@ -336,9 +370,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, menu, draftF
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
-      {error && (capLine(error) ? (
+      {letters && letters.left > 0 && letters.left < 5 && <p className="t-meta m-0 px-4" role="status">{letters.left} {letters.left === 1 ? "letter" : "letters"} left today</p>}
+      {error && !empty && (capLine(error) ? (
         <p className="t-meta m-0 px-4 text-fault" role="alert">{capLine(error)}{" "}
-          <Help label="the limit">Each account has a set number of model calls a day for cover notes, and a shared budget for the month. The day's count resets at 00:00 UTC. Own model still works.</Help>
+          <Help label="the limit">Each account has a set number of letters a day (a first draft or a Regenerate; rewrites past the knob do not count) and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help>
         </p>
       ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
       {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
@@ -394,8 +429,28 @@ function capLine(message: string) {
   return null;
 }
 
-function MenuButton({ label, children, compact, disabled }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** The page's own pointer handlers (drag the knob) sit on .sp-page, natively, so React's stopPropagation is too late:
+ *  a press on the card stops at the card. Stable, so it runs once per mount. */
+function keepPointer(el: HTMLElement | null) {
+  for (const t of ["pointerdown", "pointermove", "pointerup"]) el?.addEventListener(t, (e) => e.stopPropagation());
+}
+
+/** Time to the next 00:00 UTC (when the day's letters reset), ticking each second. */
+function Countdown() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  const d = new Date(now);
+  const left = Math.max(0, Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now);
+  const s = Math.floor(left / 1000);
+  const hms = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, "0")).join(":");
+  return <time className="tabular-nums" dateTime={`PT${s}S`}>{hms}</time>;
+}
+
+function MenuButton({ label, children, compact, disabled, open: shown, onOpen }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean; open?: boolean; onOpen?(open: boolean): void }) {
+  const [own, setOwn] = useState(false);
+  // Controlled when the writer must open it (the limit card's "Use own model"), else its own state.
+  const open = shown ?? own;
+  const setOpen = (v: boolean | ((o: boolean) => boolean)) => { const next = typeof v === "function" ? v(open) : v; (onOpen ?? setOwn)(next); };
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {

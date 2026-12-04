@@ -77,6 +77,10 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	case errors.Is(err, tailor.ErrInvalid):
 		return errf("invalid", "%s", err.Error())
 	case errors.Is(err, tailor.ErrLetters):
+		var le tailor.LettersError
+		if errors.As(err, &le) && le.Limit > 0 {
+			return errf("letters", "all %d of today's letters are used", le.Limit)
+		}
 		return errf("letters", "today's letters are used")
 	case errors.Is(err, tailor.ErrBudget):
 		return errf("budget_exhausted", "the daily model budget is spent")

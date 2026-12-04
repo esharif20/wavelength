@@ -154,7 +154,7 @@ def test_endpoint_errors_before_the_stream_and_sse_after(env):
         c = TestClient(appmod.app)
         env.cover_llm = deps.Budgeted(StreamLLM(NOTE), env.store, 100, name="cover", letters=0)
         r = c.post("/cover/stream", json={"uid": UID, "event_id": EID})
-        assert r.status_code == 429 and r.json()["code"] == "letters"
+        assert r.status_code == 429 and r.json()["code"] == "letters" and r.json()["limit"] == 0
         env.cover_llm = deps.Budgeted(StreamLLM(NOTE), env.store, 100, name="cover")
         assert c.post("/cover/stream", json={"uid": UID, "event_id": "nope"}).status_code == 404
         assert c.post("/cover/stream", json={"uid": UID, "event_id": EID, "dials": {"warmth": 2}}).status_code == 400

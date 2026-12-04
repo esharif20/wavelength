@@ -22,6 +22,9 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
   // e2e-live #10: the api saves each finished note on the tailoring; reopening the tab shows it again
   // (no request, no model call) instead of offering to write it from scratch.
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [savedText, setSavedText] = useState<string | null>(null);
+  /** Bumped by the limit card's "Write it myself": the own-model menu opens on its paste box. */
+  const [paste, setPaste] = useState(0);
   // Cover budget: the tailor builds its clients while the owner reads, not on the first rewrite.
   useEffect(() => { void api.coverWarm(); }, [api]);
   // Leaving the writer: the Jobs preview of this letter reads it again (it may have been written or rewritten here).
@@ -35,6 +38,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
         if (cur) return cur; // the owner already started writing
         setDials(saved.dials);
         setSavedAt(saved.created_at);
+        setSavedText(saved.text);
         // Through letterOf: a saved letter's empty lists come back from Firestore as null (final-2: Cover crashed).
         return { initial: saved.text, checks: saved.checks?.map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })), letter: letterOf(saved.letter) };
       });
@@ -42,7 +46,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
     return () => { live = false; };
   }, [api, eventId]);
 
-  const ownModel = job && <CoverHandoff api={api} eventId={eventId} job={job} onRelease={(w) => {
+  const ownModel = job && <CoverHandoff api={api} eventId={eventId} job={job} paste={paste} onRelease={(w) => {
     // Only the tone spokes move the writer's base dials; the writer rewrites past its knob when they change.
     const next = toneDials(w);
     if (sameDials(next, dials) || samePrompt(next, dials)) return;
@@ -57,6 +61,8 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           menu={ownModel ? { label: "Own model", body: ownModel } : undefined}
           draftFrame={job ? draftFrame(job) : undefined}
+          lastDraft={savedText ?? undefined}
+          onWriteSelf={() => setPaste((n) => n + 1)}
           write={(d, prefix, signal, fresh) => api.cover(eventId, d, prefix, sentences(prefix).length, signal, fresh)}
           check={sample ? undefined : (text) => api.checkCover(eventId, text)}
           prewrite={async (d, kept, signal) => {

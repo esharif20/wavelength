@@ -1013,6 +1013,35 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(checks()).toHaveLength(1);
   }, 25000);
 
+  it("cover v3 D: used letters show one card with the count, a live countdown and two ways on, never a lone knob", async () => {
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, () => HttpResponse.json({ code: "letters", message: "all 15 of today's letters are used" }, { status: 429 })));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const card = await within(stage).findByRole("alert", { name: "Letters used" });
+    expect(card).toHaveTextContent("15 of 15 letters used today");
+    const clock = within(card).getByText(/^\d\d:\d\d:\d\d$/);
+    const before = clock.textContent;
+    await waitFor(() => expect(clock.textContent).not.toBe(before), { timeout: 2500 });
+    await u.click(within(card).getByRole("button", { name: "Write it myself" }));
+    const menu = within(stage).getByRole("dialog", { name: "Own model" });
+    expect(menu).toBeVisible();
+    expect(within(menu).getByRole("textbox", { name: "Paste letter" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Use own model" })).toBeInTheDocument();
+  }, 15000);
+
+  it("cover v3 D: under five letters left, the writer says how many", async () => {
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, () => new HttpResponse(
+      'event: chunk\ndata: {"text":"I build payment systems.","para":0}\n\nevent: done\ndata: {"text":"I build payment systems.","cap":{"left":3,"limit":15}}\n\n',
+      { headers: { "Content-Type": "text/event-stream" } })));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    expect(await within(stage).findByText("3 letters left today")).toBeInTheDocument();
+  }, 15000);
+
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

@@ -239,8 +239,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
         first = next(events)
     except deps.MonthlyBudgetExceeded:
         return error(429, "budget_exhausted", "this month's model budget is spent")
-    except deps.LettersSpent:
-        return error(429, "letters", "today's letters are used")
+    except deps.LettersSpent as e:
+        return JSONResponse({"code": "letters", "message": "today's letters are used", "limit": e.limit}, status_code=429)
     except deps.BudgetExceeded:
         return error(429, "budget", "the daily cover note budget is spent")
     except deps.LLMError:

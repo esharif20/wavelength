@@ -83,7 +83,11 @@ class MonthlyBudgetExceeded(BudgetExceeded):
 
 
 class LettersSpent(BudgetExceeded):
-    """Today's letters (COVER_DAILY_LETTERS) are used."""
+    """Today's letters (COVER_DAILY_LETTERS) are used; `limit` is how many the day allows."""
+
+    def __init__(self, msg: str, limit: int = 0):
+        super().__init__(msg)
+        self.limit = limit
 
 
 class CounterBusy(LLMError):
@@ -153,7 +157,7 @@ class Budgeted:
             try:
                 if self.store.take_letter(self._day_key("_letters"), self.letters):
                     return
-                raise LettersSpent(f"today's {self.letters} letters are used")
+                raise LettersSpent(f"today's {self.letters} letters are used", self.letters)
             except LettersSpent:
                 raise
             except Exception as e:

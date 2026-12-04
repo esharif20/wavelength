@@ -250,3 +250,13 @@ func TestStreamCoverFreshIsForwardedAndAServedLetterIsNotStoredAgain(t *testing.
 		t.Fatalf("served letter stored again: %+v", tl.Cover)
 	}
 }
+
+// The day's allowance reaches the owner: "all 15 of today's letters are used".
+func TestStreamCoverLettersSaysHowMany(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Err = tailor.LettersError{Limit: 15}
+	_, err := streamCover(e, "")
+	if code(err) != "letters" || !strings.Contains(err.Error(), "all 15 of today's letters") {
+		t.Fatalf("%v", err)
+	}
+}
