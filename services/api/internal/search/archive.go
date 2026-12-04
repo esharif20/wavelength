@@ -265,6 +265,7 @@ func (a *Archive) Put(ctx context.Context, j Job) error {
 	if err := a.Blob.Put(ctx, name, buf.Bytes()); err != nil {
 		return err
 	}
+	j = withField(j) // stored as ingest tagged it; read with the vector's field
 	a.mu.Lock()
 	if a.todayDay == j.ArrivedAt.UTC().Format("2006-01-02") && !slices.Contains(a.todayList, name) {
 		a.todayList = append(a.todayList, name)
@@ -704,7 +705,7 @@ func (a *Archive) get(ctx context.Context, name string) (Job, error) {
 	}
 	var j Job
 	err = json.Unmarshal(raw, &j)
-	return j, err
+	return withField(j), err
 }
 
 // Version moves whenever the archive changes (a Put); answers computed
