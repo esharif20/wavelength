@@ -1,13 +1,17 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
 func lexJobs() []Job {
@@ -252,5 +256,76 @@ func TestLexiconExtend(t *testing.T) {
 	}
 	if _, ok := lx.extend(append(slices.Clone(base), Job{EventID: "a1"}, Job{EventID: "a2"}, Job{EventID: "a3"}), time.Now()); ok {
 		t.Fatal("over a twentieth new should be built in full")
+	}
+}
+
+func TestKthLargest(t *testing.T) {
+	xs := []float64{0.3, -2, 0.9, 0.1, 0.9, 0.5, 0.7}
+	for k, want := range map[int]float64{1: 0.9, 2: 0.9, 3: 0.7, 5: 0.3, 7: -2} {
+		if got := kthLargest(xs, k); got != want {
+			t.Errorf("k %d: %v, want %v", k, got, want)
+		}
+	}
+}
+
+// Retrieve's order is plain reciprocal-rank fusion as three stable sorts
+// would give it (it merges two short lists instead of sorting all jobs),
+// and its related set is Related's.
+func TestRetrieveIsPlainFusion(t *testing.T) {
+	var jobs []Job
+	titles := []string{"AI Engineer", "Machine Learning Engineer", "Data Engineer", "AI Product Manager", "Barista", "Senior AI Engineer", "Platform Engineer"}
+	for i := 0; i < 300; i++ {
+		v := make([]float64, 4)
+		v[i%4], v[(i+1)%4] = 1, float64(i%5)/5
+		v, _ = vec.Normalize(v)
+		if i%50 == 7 {
+			v = nil // no vector ranks as cosine 0
+		}
+		jobs = append(jobs, Job{EventID: fmt.Sprintf("e%d", i), Title: titles[i%len(titles)], Company: Company{Name: fmt.Sprintf("Co %d", i%9)}, Vector: v})
+	}
+	lx := NewLexicon(jobs)
+	q, _ := vec.Normalize([]float64{1, 0.2, 0, 0.1})
+	rank := func(score []float64, keep func(float64) bool) []int {
+		var ord []int
+		for n := range score {
+			if keep(score[n]) {
+				ord = append(ord, n)
+			}
+		}
+		slices.SortStableFunc(ord, func(a, b int) int { return cmp.Compare(score[b], score[a]) })
+		r := make([]int, len(score))
+		for k, n := range ord {
+			r[n] = k + 1
+		}
+		return r
+	}
+	for _, text := range []string{"ai engineer", "barista", "senior engineer", "nothing here"} {
+		p := lx.Read(text)
+		cos, lex := make([]float64, len(jobs)), make([]float64, len(jobs))
+		for n, j := range jobs {
+			if len(j.Vector) == len(q) {
+				cos[n] = vec.Dot(j.Vector, q)
+			}
+			lex[n] = lx.bm25(p, n)
+		}
+		rv, rl := rank(cos, func(float64) bool { return true }), rank(lex, func(x float64) bool { return x > 0 })
+		fused := make([]float64, len(jobs))
+		order := make([]int, len(jobs))
+		for n := range jobs {
+			fused[n], order[n] = 1/float64(rrfK+rv[n]), n
+			if rl[n] > 0 {
+				fused[n] += 1 / float64(rrfK+rl[n])
+			}
+		}
+		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(fused[b], fused[a]) })
+		ids, scores, rel := lx.Retrieve(p, q)
+		for k, n := range order {
+			if ids[k] != jobs[n].EventID || math.Abs(scores[k]-fused[n]) > 1e-12 {
+				t.Fatalf("%q at %d: %s %v, want %s %v", text, k, ids[k], scores[k], jobs[n].EventID, fused[n])
+			}
+		}
+		if want := lx.Related(p, q); !maps.EqualFunc(rel, want, slices.Equal) || (rel == nil) != (want == nil) {
+			t.Errorf("%q: Retrieve's related is not Related's", text)
+		}
 	}
 }

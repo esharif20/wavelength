@@ -592,8 +592,7 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	collect := func(p Plan) Response {
 		out := res
 		out.Results, out.Older, out.HiddenBy = []Result{}, []Result{}, nil
-		hybridIDs, _ := lx.Hybrid(p, base)
-		related := lx.Related(p, base)
+		hybridIDs, _, related := lx.Retrieve(p, base)
 		place = make(map[string]int, len(hybridIDs))
 		for n, id := range hybridIDs {
 			place[id] = n
