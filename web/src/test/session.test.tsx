@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "./server";
@@ -64,6 +64,28 @@ describe("sign-in and sandbox", () => {
     render(<SessionProvider auth={auth} live={live}><App /></SessionProvider>);
     expect(await screen.findByRole("button", { name: "Start a sandbox" })).toBeInTheDocument();
     expect(screen.getByText(/me@example.com · sandbox/)).toBeInTheDocument();
+  });
+
+  // 2026-12-04: signing in from the public view sent the owner probe without the user's credential (401), so the
+  // owner stayed on the sample until a reload.
+  it("signing in from the public view probes the allowlist with the user's credential", async () => {
+    let push: (u: AuthUser | null) => void = () => {};
+    const auth: AuthAdapter = {
+      onChange: (cb) => { push = cb; cb(null); return () => {}; },
+      signIn: async () => {}, signOut: async () => {}, idToken: async () => "tok",
+    };
+    const probes: (string | null)[] = [];
+    server.use(http.get(`${API}/subscriptions`, ({ request }) => {
+      const who = request.headers.get("X-Dev-User") ?? request.headers.get("Authorization");
+      probes.push(who);
+      return who ? HttpResponse.json([]) : HttpResponse.json({ code: "unauthenticated", message: "no" }, { status: 401 });
+    }));
+    render(<SessionProvider auth={auth} live={live}><App /></SessionProvider>);
+    await screen.findByRole("button", { name: "Sign in with Google" });
+    act(() => push({ uid: "u1", email: "me@example.com" }));
+    await waitFor(() => expect(probes.length).toBeGreaterThan(0));
+    expect(probes[0]).not.toBeNull();
+    expect(await screen.findByText(/me@example.com · allowlisted/)).toBeInTheDocument();
   });
 
   it("allowlisted owner lands on Jobs when no page is named", async () => {

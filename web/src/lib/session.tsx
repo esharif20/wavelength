@@ -101,6 +101,9 @@ export function SessionProvider({
     }
     let cancelled = false;
     setOwner(undefined);
+    // The ref follows state only on the next render; reset it now so this probe carries the user's credential,
+    // not the signed-out view's (a sign-in from the public view otherwise got 401 and stayed on the sample).
+    ownerRef.current = undefined;
     api
       .listSubscriptions()
       .then(() => !cancelled && setOwner(true))
