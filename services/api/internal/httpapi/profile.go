@@ -282,6 +282,37 @@ func (s *Server) renderTailoring(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, res)
 }
 
+// steerBullet is tailor v2's live row on the fast model. At most 30 a minute per user: each is a Cerebras call and
+// a Gemini claim check, and the money share is the real bound.
+func (s *Server) steerBullet(w http.ResponseWriter, r *http.Request) {
+	uid, ok := s.owner(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		BulletID    string `json:"bullet_id"`
+		Requirement int    `json:"requirement"`
+		Mode        string `json:"mode"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if !s.Limits.Allow("steer:"+uid, 30, time.Minute) {
+		fail(w, "rate_limited", "at most 30 live rewrites a minute")
+		return
+	}
+	if in.Mode == "" {
+		in.Mode = "steer"
+	}
+	raw, err := s.Core.SteerBullet(r.Context(), uid, r.PathValue("event_id"), in.BulletID, in.Requirement, in.Mode)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
 // coverStream relays tailor's cover note events as server-sent events.
 // coverWarm starts the tailor's warm-up when the Cover tab opens: answered at once, at most once a minute per
 // user, the warm-up itself in the background (it never fails the page).

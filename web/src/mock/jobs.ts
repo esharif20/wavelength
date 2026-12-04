@@ -150,6 +150,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.post(`${base}/applications/:id`, async ({ request, params }) => { const b = await json(request); return run("POST", `/applications/${params.id}`, b, () => store().setApplication(String(params.id), b)); }),
     http.get(`${base}/applications`, () => run("GET", "/applications", undefined, () => store().applications())),
     http.get(`${base}/tailorings/:id`, ({ params }) => run("GET", `/tailorings/${params.id}`, undefined, () => store().tailoring(String(params.id)))),
+    http.post(`${base}/tailorings/:id/steer`, async ({ request, params }) => { const b = await json(request); return run("POST", `/tailorings/${params.id}/steer`, b, () => store().steer(String(params.id), b.bullet_id, b.requirement, b.mode)); }),
     http.post(`${base}/tailorings/:id/render`, async ({ request, params }) => { const b = await json(request); return run("POST", `/tailorings/${params.id}/render`, b, () => store().render(String(params.id), b.choices)); }),
   ];
 }

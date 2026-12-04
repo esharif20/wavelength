@@ -80,4 +80,65 @@ def test_live_steer_on_goes_fast_redacted_then_guard_and_a_gemini_claim_check(en
     assert "jake" not in f.prompts[0].lower()  # the CV header's name is redacted before it leaves
     assert len(env.fake.calls) == gemini_before + 1  # the claim check, on Gemini; the fast model never marks its own work
     assert set(got["guard"]) >= {"ok", "claim_ok", "reasons"}
-    assert env.store.get_tailoring(DID) == t  # nothing stored
+    after = env.store.get_tailoring(DID)
+    assert got["guard"]["ok"] and got["guard"]["claim_ok"], got
+    assert after["live"][b["bullet_id"]]["text"] == got["draft"]  # kept so /render can print it as choice -1
+
+
+def _steer(env, f, **body):
+    with_fast(env, f)
+    try:
+        return _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, **body})
+    finally:
+        appmod.app.dependency_overrides.clear()
+
+
+def test_shorten_goes_fast_with_a_char_limit_and_a_kept_draft_renders_as_choice_minus_one(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    words = b["original"].rstrip(".").split()
+    short = " ".join(words[: max(3, len(words) - 2)]) + "."
+    f = FastLLM([short])
+    r = _steer(env, f, bullet_id=b["bullet_id"], mode="shorten")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["mode"] == "shorten" and "max_chars" in f.prompts[0]
+    assert got["guard"]["ok"] and got["guard"]["claim_ok"], got
+    pdf, _, _ = tailoring.render(env, UID, EID, {b["bullet_id"]: -1})
+    assert pdf
+
+
+def test_choice_minus_one_without_a_kept_draft_is_refused(env):
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    import pytest
+    with pytest.raises(ValueError):
+        tailoring.render(env, UID, EID, {b["bullet_id"]: -1})
+
+
+def test_live_steer_says_plainly_when_the_fast_share_is_spent(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    r = _steer(env, FastLLM([], status=429), bullet_id=b["bullet_id"], requirement=0)
+    assert r.status_code == 429 and r.json()["code"] == "fast_unavailable"
+
+
+def test_unknown_mode_is_refused(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    r = _steer(env, FastLLM([]), bullet_id=b["bullet_id"], mode="longer")
+    assert r.status_code == 422
+
+
+def test_a_steer_that_adds_a_tool_is_shown_but_not_kept(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    r = _steer(env, FastLLM([b["original"].rstrip(".") + " on Kubernetes and Terraform at Zorblax."]),
+               bullet_id=b["bullet_id"], requirement=0)
+    got = r.json()
+    assert r.status_code == 200 and not got["guard"]["ok"] and got["text"] == b["original"]
+    assert "live" not in env.store.get_tailoring(DID)

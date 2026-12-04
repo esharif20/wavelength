@@ -132,6 +132,8 @@ deploy_service() {
         # 2026-12-04 19:10Z), a user's day 11.5% of it (~USD 0.35); 60/min and 5/s as ceilings.
         ENV_EXTRA+="|CEREBRAS_MODEL=qwen-3.8-27b|CEREBRAS_RPM=60|CEREBRAS_PER_SECOND=5|FAST_DAILY_CALLS=2000"
         ENV_EXTRA+="|FAST_MONTHLY_MICRO_USD=3000000|FAST_USER_DAILY_SHARE=0.115"
+        # Tailor v2 live rows (steer and shorten) on Cerebras: owner said yes on 2026-12-04 about 22:30Z.
+        ENV_EXTRA+="|TAILOR_FAST=1"
         fast=(--set-secrets CEREBRAS_API_KEY=CEREBRAS_API_KEY:latest)
       else
         # Said out loud: a deployer that cannot see the secret's metadata

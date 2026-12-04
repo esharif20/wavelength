@@ -403,3 +403,54 @@ type Theme struct {
 	Low    *float64 `json:"low,omitempty"`
 	High   *float64 `json:"high,omitempty"`
 }
+
+// ErrSteerOff is a 404 from /tailor/steer whose code is "off": TAILOR_FAST is not on.
+var ErrSteerOff = errors.New("tailor: live steering is off")
+
+// ErrFastSpent is a 429 from /tailor/steer whose code is "fast_unavailable": the Cerebras share is spent or busy.
+var ErrFastSpent = errors.New("tailor: fast model share spent")
+
+// Steer rewrites one bullet toward one requirement, or shorter, on the fast model (tailor v2): tailor's JSON as it is.
+func (c *Client) Steer(ctx context.Context, uid, eventID, bulletID string, requirement int, mode string) (json.RawMessage, error) {
+	body, _ := json.Marshal(map[string]any{"uid": uid, "event_id": eventID, "bullet_id": bulletID, "requirement": requirement, "mode": mode})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/tailor/steer", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if err != nil {
+		return nil, err
+	}
+	var e struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	switch resp.StatusCode {
+	case 200:
+		if !json.Valid(raw) {
+			return nil, fmt.Errorf("tailor /tailor/steer: bad body")
+		}
+		return raw, nil
+	case 404:
+		if e.Code == "off" {
+			return nil, ErrSteerOff
+		}
+		return nil, ErrNotFound
+	case 429:
+		if e.Code == "fast_unavailable" {
+			return nil, ErrFastSpent
+		}
+		return nil, ErrBudget
+	case 502, 503:
+		return nil, ErrUnavailable
+	case 400, 422:
+		return nil, fmt.Errorf("%w: bad steer request", ErrInvalid)
+	}
+	return nil, fmt.Errorf("tailor /tailor/steer: HTTP %d", resp.StatusCode)
+}

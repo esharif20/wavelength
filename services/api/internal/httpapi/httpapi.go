@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /jobs/capture", s.captureJob)
 	m.HandleFunc("GET /tailorings/{event_id}", s.getTailoring)
 	m.HandleFunc("POST /tailorings/{event_id}/render", s.renderTailoring)
+	m.HandleFunc("POST /tailorings/{event_id}/steer", s.steerBullet)
 	m.HandleFunc("GET /companies/watched", s.watchedCompanies)
 	m.HandleFunc("POST /push/devices", s.device(true))
 	m.HandleFunc("DELETE /push/devices", s.device(false))
@@ -155,7 +156,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429, "letters": 429, "model_unavailable": 503, "bad_label": 400, "too_many_spokes": 409}
+var statusOf = map[string]int{"not_found": 404, "forbidden": 403, "unauthenticated": 401, "invalid": 400, "rate_limited": 429, "stale_index": 409, "budget_exhausted": 429, "letters": 429, "model_unavailable": 503, "bad_label": 400, "too_many_spokes": 409, "steer_off": 404, "fast_spent": 429}
 
 func fail(w http.ResponseWriter, code, msg string) {
 	st, ok := statusOf[code]
