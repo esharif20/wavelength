@@ -1026,7 +1026,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     }));
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     expect(await within(stage).findByRole("alert")).toHaveTextContent(/^Today's letters are used/);
     await new Promise((r) => setTimeout(r, 2500));
     expect(asked).toBe(1);
@@ -1041,7 +1041,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     }));
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     expect(await within(stage).findByText(/It tried twice/, {}, { timeout: 4000 })).toBeInTheDocument();
     // Before: 1, 2, 4, 8, 16, 16 s for ever, each try a pass that could spend calls (cover-spend).
     await new Promise((r) => setTimeout(r, 4500));
@@ -1074,7 +1074,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     server.use(http.post(`${API}/cover/:id/stream`, () => HttpResponse.json({ code: "letters", message: "all 15 of today's letters are used" }, { status: 429 })));
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     const card = await within(stage).findByRole("alert", { name: "Letters used" });
     expect(card).toHaveTextContent("15 of 15 letters used today");
     const clock = within(card).getByText(/^\d\d:\d\d:\d\d$/);
@@ -1094,7 +1094,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
       { headers: { "Content-Type": "text/event-stream" } })));
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     expect(await within(stage).findByText("3 letters left today")).toBeInTheDocument();
   }, 15000);
 
