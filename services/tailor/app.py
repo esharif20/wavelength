@@ -118,7 +118,8 @@ def cover_research(body: ResearchIn, d: tailoring.Deps = Depends(get_deps)):
     if research.running(company):
         return {"state": "running"}
     du = d.for_uid(body.uid)
-    left = getattr(du.cover_llm, "left_today", None)
+    # Background work: only while over half of today's letters are left, and never counted as a letter.
+    left = getattr(du.cover_llm, "letters_left", None) or getattr(du.cover_llm, "left_today", None)
     cap = left() if left else None
     if not cap or cap["left"] * 2 <= cap["limit"]:
         return {"state": "cap"}
@@ -216,6 +217,7 @@ class CoverIn(BaseModel):
     prefix: str = ""
     mode: str = "note"
     after: str = ""
+    fresh: bool = False  # Cover v3: a Regenerate; without it a draft from nothing serves the stored letter
 
 
 @app.post("/cover/stream")
@@ -226,7 +228,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     if body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or (body.mode == "restore" and not body.prefix.strip()):
         return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants or prewrite (restore needs the text)")
     try:
-        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived)
+        note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
+                          fresh=body.fresh)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
@@ -236,6 +239,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
         first = next(events)
     except deps.MonthlyBudgetExceeded:
         return error(429, "budget_exhausted", "this month's model budget is spent")
+    except deps.LettersSpent as e:
+        return JSONResponse({"code": "letters", "message": "today's letters are used", "limit": e.limit}, status_code=429)
     except deps.BudgetExceeded:
         return error(429, "budget", "the daily cover note budget is spent")
     except deps.LLMError:
