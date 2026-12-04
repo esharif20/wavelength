@@ -44,13 +44,13 @@ type CoverEdit struct {
 func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dials store.CoverDials, ed CoverEdit, emit func(event string, data []byte) error) error {
 	prefix := ed.Prefix
 	switch ed.Mode {
-	case "", "note", "prefetch", "sentence", "variants":
+	case "", "note", "prefetch", "sentence", "variants", "prewrite":
 	case "restore":
 		if strings.TrimSpace(prefix) == "" {
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence, variants or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite or restore")
 	}
 	if len(ed.After) > maxCoverPrefix {
 		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
@@ -99,7 +99,8 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			event, data = "", nil
 			// A prefetch is a guess at a band the owner may never pick: the saved note stays as it was.
 			// Variants (the scrubber) are alternatives the owner may never take: nothing to store either.
-			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" {
+			// A pre-write fills the tailor's cache for a stop and sends no text: nothing to store.
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}

@@ -24,7 +24,7 @@ import json
 import logging
 import re
 import struct
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Iterator
 
 import cvparse
@@ -48,7 +48,9 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # note: write or continue the note. prefetch: the same, but the api does not store it (a dwell pre-write).
 # sentence: rewrite one sentence between `prefix` and `after`. restore: store `prefix` as the note, no model call
 # (Undo of a rewrite, or a swap to a pre-written band); its sentences' checks come from the stored ones.
-MODES = ("note", "prefetch", "sentence", "restore", "variants")
+# prewrite: the fast model writes the note's continuation for a stop the owner is heading to, into a short cache and
+# not to the client; the real stream for that stop then takes it (no model call, no wait). No Gemini, no checks.
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite")
 VARIANTS = 4
 VARIANT_TOKENS = 4 * SENTENCE_TOKENS
 
@@ -133,6 +135,15 @@ def _clamp(v) -> float:
         return 0.5
 
 
+def snap(dials: dict) -> dict:
+    """The dials at the stops the prompt can tell apart: warmth and technical in their three bands (the tone line
+    changes only at 0.34 and 0.66), length in tenths. Equal stops make byte-equal prompts, so a pre-written stop is
+    found again and Cerebras can cache the prompt; the web snaps the same way (lib/cover.ts snapDials)."""
+    band = lambda v: 0.17 if v < 0.34 else 0.83 if v > 0.66 else 0.5  # noqa: E731
+    return {"warmth": band(dials["warmth"]), "technical": band(dials["technical"]),
+            "length": round(dials["length"] * 10) / 10}
+
+
 def _tone(dials: dict) -> str:
     w, t = dials["warmth"], dials["technical"]
     tone = ("formal and reserved" if w < 0.34 else "warm and personal" if w > 0.66 else "friendly but professional")
@@ -147,7 +158,10 @@ class Note:
     error rather than an event."""
 
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
-                 after: str = ""):
+                 after: str = "", arrived: float | None = None):
+        # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
+        self.t_arrive = arrived if arrived is not None else time.monotonic()
+        self.hops: dict[str, int] = {}
         profile = d.store.get_profile(uid)
         raw = d.blob.get(f"archive/jobs/{event_id}.json")
         if profile is None or profile.get("status") == "deleting" or raw is None:
@@ -163,7 +177,7 @@ class Note:
         self._cv_tex = (d.blob.get(f"private/{uid}/cv.tex") or b"").decode("utf-8", "replace")
         self.reqs, self.job_text, _ = screen_job(self.job)
         self.bullets = [b["text"] for b in profile.get("bullets") or [] if b.get("text")][:MAX_BULLETS]
-        self.dials = {k: _clamp((dials or {}).get(k, 0.5)) for k in ("warmth", "technical", "length")}
+        self.dials = snap({k: _clamp((dials or {}).get(k, 0.5)) for k in ("warmth", "technical", "length")})
         self.mode = mode if mode in MODES else "note"
         self.prefix = prefix.replace("\r", "").strip(" ")[:MAX_PREFIX]
         # A rewrite keeps its neighbours byte for byte (their spacing included), so the note around it is unchanged.
@@ -182,6 +196,11 @@ class Note:
         # Which model wrote this stream, why the fast one was not used, and how long it took (Cover v2 part 4).
         self.provider, self.fallback, self.timing = "gemini", None, None
         self._req_vecs: list[list[float]] | None = None  # self.reqs embedded, on first use
+        self.mark("setup")
+
+    def mark(self, hop: str, ms: int | None = None):
+        """Records `hop` as ms since arrival (or `ms` as given, for a duration)."""
+        self.hops[hop] = ms if ms is not None else int((time.monotonic() - self.t_arrive) * 1000)
 
     def bullet_vectors(self) -> list[tuple[str, str, list[float]]]:
         """(id, text, vector) per CV bullet: the vectors the api stored at upload
@@ -316,7 +335,8 @@ def _cap(note: Note) -> dict | None:
 def _done(note: Note, text: str) -> str:
     checks = [{**note.known.get(key(s), {"supported": False, "unsupported": ["not checked"]}), "text": s}
               for p in sentences(text) for s in p]
-    model = note.d.fast.model if note.provider == "cerebras" else note.d.cover_llm.model
+    fast_model = getattr(getattr(note.d, "fast", None), "model", None)
+    model = fast_model if note.provider == "cerebras" and fast_model else note.d.cover_llm.model
     out = {"text": text, "dials": note.dials, "checks": checks, "model": model, "cap": _cap(note),
            "letter": _letter(note, text), "provider": note.provider}
     if note.fallback:
@@ -326,35 +346,166 @@ def _done(note: Note, text: str) -> str:
     return _sse("done", out)
 
 
+class _Prewritten:
+    """Pre-written continuations, by (user, note, exact prompt): single use and short-lived, one process. A real
+    stream for the same stop takes its entry once (waiting a little if it is still being written); a drag back that
+    asks again for the same stop then gets a fresh continuation, as the writer means it to."""
+
+    TTL, MAX, WAIT = 600.0, 512, 6.0
+
+    def __init__(self, clock=time.monotonic):
+        import threading
+        from collections import OrderedDict
+        self.clock, self._lock, self._items = clock, threading.Lock(), OrderedDict()
+
+    def _gc(self, t):
+        while self._items and (len(self._items) > self.MAX or next(iter(self._items.values()))[0] < t):
+            self._items.popitem(last=False)
+
+    def start(self, k: str) -> bool:
+        """Marks `k` as being written; False if it already is, or is written."""
+        import threading
+        t = self.clock()
+        with self._lock:
+            self._gc(t)
+            if k in self._items:
+                return False
+            self._items[k] = [t + self.TTL, None, threading.Event()]
+            return True
+
+    def finish(self, k: str, text: str | None):
+        with self._lock:
+            e = self._items.get(k)
+            if e is None:
+                return
+            if text:
+                e[1] = text
+            else:
+                del self._items[k]
+            e[2].set()
+
+    def take(self, k: str, wait: float | None = None) -> str | None:
+        with self._lock:
+            self._gc(self.clock())
+            e = self._items.get(k)
+        if e is None:
+            return None
+        e[2].wait(self.WAIT if wait is None else wait)
+        with self._lock:
+            got = self._items.get(k)
+            if got is not e or e[1] is None:
+                return None
+            del self._items[k]
+            return e[1]
+
+    def has(self, k: str) -> bool:
+        with self._lock:
+            return k in self._items
+
+
+PREWRITTEN = _Prewritten()
+
+# Claim checks for one stream: how many run at once, and how long the end of a stream waits for the last of them.
+CHECK_WORKERS, CHECK_TAIL_S = 4, 20.0
+
+
+def _cache_key(note: Note, prompt: str, max_output: int) -> str:
+    return hashlib.sha256("\0".join((note.uid, note.event_id, str(max_output), SYSTEM, prompt)).encode()).hexdigest()
+
+
+def _priority(note: Note) -> str:
+    return {"variants": "scrub", "prefetch": "pre", "prewrite": "pre"}.get(note.mode, "live")
+
+
+def _fast_stream(note: Note, gate, prompt: str, max_output: int):
+    """The fast model's pieces for this note, redacted, at its mode's priority (raises fastmod.Fallback)."""
+    c = letter.contact(note._cv_tex)
+    return gate.stream(fastmod.redact(prompt, c), fastmod.redact(SYSTEM, c), max_output,
+                       uid=note.uid, priority=_priority(note))
+
+
 def _write(note: Note, prompt: str, max_output: int):
-    """The model stream for one pass and its first piece. A live rewrite (text kept before it, or one sentence) goes
-    to the fast model when it is set and its limits allow, redacted; anything else, or any fallback, to Gemini. The
-    first piece is taken here, so a spent Gemini cap or a dead model raises before any event."""
+    """The model stream for one pass and its first piece. A pre-written continuation for this exact prompt is taken
+    first (no call). Then a live rewrite (text kept before it, one sentence, or a prefetch) goes to the fast model when
+    it is set and its limits allow, redacted; anything else, or any fallback, to Gemini. The first piece is taken
+    here, so a spent Gemini cap or a dead model raises before any event."""
     t0 = time.monotonic()
-    live = note.mode == "sentence" or (note.mode == "note" and bool(note.prefix.strip()))
+    note.mark("provider_call")
+    if note.prefix.strip() and note.mode in ("note", "prefetch"):
+        got = PREWRITTEN.take(_cache_key(note, prompt, max_output))
+        if got:
+            note.provider = "cache"
+            note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
+            return (p for p in ()), got  # a generator: the stream closes it like any model's
+    live = note.mode in ("sentence", "prefetch") or (note.mode == "note" and bool(note.prefix.strip()))
     gate = getattr(note.d, "fast", None)
     if live and gate is not None:
-        c = letter.contact(note._cv_tex)
         try:
-            pieces = gate.stream(fastmod.redact(prompt, c), fastmod.redact(SYSTEM, c), max_output)
+            pieces = _fast_stream(note, gate, prompt, max_output)
             first = next(pieces, "")
             note.provider = "cerebras"
             note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
+            note.mark("first_token")
             return pieces, first
         except fastmod.Fallback as e:
             note.fallback = e.reason
         except LLMError as e:
             log.warning("cover fast first piece: %s", e)
             note.fallback = "error"
+        # Time spent on Cerebras before falling back (a cap refusal should cost ~0; an error is bounded by its timeout).
+        note.mark("fast_spent", int((time.monotonic() - t0) * 1000))
     pieces = note.d.cover_llm.stream(prompt, SYSTEM, max_output)
     first = next(pieces, "")
     note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
+    note.mark("first_token")
     return pieces, first
 
 
+def _prewrite(note: Note) -> Iterator[str]:
+    """Writes the continuation for this stop into PREWRITTEN at the lowest priority, and says only whether it did: no
+    text to the client and no claim check (the real stream checks it). The fast model first; when it cannot, Gemini,
+    but only while over half of the user's cover calls today are left (counted against the Gemini caps)."""
+    gate = getattr(note.d, "fast", None)
+    prompt = note.prompt()
+    k = _cache_key(note, prompt, MAX_OUTPUT_TOKENS)
+    if not note.prefix.strip():
+        yield _sse("done", {"prewritten": False, "reason": "nothing kept"})
+        return
+    if not PREWRITTEN.start(k):
+        yield _sse("done", {"prewritten": True, "provider": "cache"})
+        return
+    t0, text, provider, reason = time.monotonic(), None, None, "off"
+    try:
+        if gate is not None:
+            try:
+                text, provider = "".join(_fast_stream(note, gate, prompt, MAX_OUTPUT_TOKENS)), "cerebras"
+            except fastmod.Fallback as e:
+                reason = e.reason
+            except LLMError as e:
+                log.warning("cover prewrite fast: %s", e)
+                reason = "error"
+        if text is None:
+            cap = _cap(note)
+            if cap and cap.get("left", 0) * 2 > cap.get("limit", 0):
+                try:
+                    text, provider = "".join(note.d.cover_llm.stream(prompt, SYSTEM, MAX_OUTPUT_TOKENS)), "gemini"
+                except (LLMError, BudgetExceeded) as e:
+                    log.warning("cover prewrite gemini: %s", type(e).__name__)
+            elif cap is not None:
+                reason = "cap"
+    finally:
+        PREWRITTEN.finish(k, text)
+    if not text:
+        yield _sse("done", {"prewritten": False, "reason": reason})
+        return
+    yield _sse("done", {"prewritten": True, "provider": provider, "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
+
+
 def _finish_timing(note: Note):
+    note.mark("done")
     if note.timing and "t0" in note.timing:
-        note.timing = {"first_ms": note.timing["first_ms"], "total_ms": int((time.monotonic() - note.timing["t0"]) * 1000)}
+        note.timing = {"first_ms": note.timing["first_ms"], "total_ms": int((time.monotonic() - note.timing["t0"]) * 1000),
+                       "hops": dict(note.hops)}
 
 
 def _letter(note: Note, text: str) -> dict:
@@ -428,7 +579,7 @@ def _variants(note: Note) -> Iterator[str]:
         else:
             c = letter.contact(note._cv_tex)
             try:
-                raw = "".join(gate.stream(fastmod.redact(note.prompt(), c), fastmod.redact(SYSTEM, c), VARIANT_TOKENS))
+                raw = "".join(_fast_stream(note, gate, note.prompt(), VARIANT_TOKENS))
                 provider = "cerebras"
             except fastmod.Fallback as e:
                 reason = e.reason
@@ -472,6 +623,9 @@ def stream(note: Note) -> Iterator[str]:
     if note.mode == "variants":
         yield from _variants(note)
         return
+    if note.mode == "prewrite":
+        yield from _prewrite(note)
+        return
     paras = sentences(note.prefix) if note.prefix.strip() else []
     continuing = bool(paras) and not note.prefix.endswith("\n\n")
     finished = paras[:-1] if continuing else paras
@@ -481,8 +635,11 @@ def stream(note: Note) -> Iterator[str]:
     found = research.find(note.d, letter.company_of(note.job), str(note.job.get("title") or ""), letter.place_of(note.job))
     if found is not None:
         note.facts = found["facts"]
+    note.mark("research")
     # Raises before any event if the model is unavailable (first piece taken in _write).
     pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
+    # Where the words come from, before the first of them: the web colours its playhead by it (no text).
+    yield _sse("source", {"provider": note.provider})
     if found is not None:
         yield _sse("facts", found)
     lead = " " if continuing and not note.prefix[-1:].isspace() else ""
@@ -490,6 +647,25 @@ def stream(note: Note) -> Iterator[str]:
     # One worker: draws lookups queue behind each other and never hold up the text.
     pool = ThreadPoolExecutor(max_workers=1)
     pending: list[tuple[int, int, Future]] = []
+    # Claim checks run beside the text, not in it: words go out as they come and each paragraph's marks follow
+    # (before, a paragraph's check, a Gemini call, held the next paragraph's words back). Side by side, sent in order:
+    # one at a time, a pre-written letter (all five paragraphs at once) waited for four calls in a row, and one stalled
+    # Gemini call held its done for 100 s (cover-budget live, 2026-12-04). The tail wait is capped for the same reason.
+    checker = ThreadPoolExecutor(max_workers=CHECK_WORKERS)
+    checking: list[tuple[int, Future]] = []
+
+    def checks(wait: bool = False, deadline: float | None = None):
+        while checking and (wait or checking[0][1].done()):
+            p, f = checking.pop(0)
+            try:
+                got = f.result(timeout=None if deadline is None else max(0.0, deadline - time.monotonic()))
+            except FutureTimeout:
+                log.warning("cover check %s__%s: no answer in %ss", note.uid, note.event_id, CHECK_TAIL_S)
+                continue
+            except LLMError as e:
+                log.warning("cover check %s__%s: %s", note.uid, note.event_id, e)
+                continue
+            yield _sse("check", {"para": p, "sentences": got})
 
     def draws(wait: bool = False):
         while pending and (wait or pending[0][2].done()):
@@ -519,12 +695,15 @@ def stream(note: Note) -> Iterator[str]:
                     text = lead + " ".join(batch) + ("\n\n" if end else " ")
                     lead = ""
                     written.append(text)
+                    if "first_out" not in note.hops:
+                        note.mark("first_out")
                     yield _sse("chunk", {"text": text, "para": para})
                     pending.append((para, len(current) - len(batch), pool.submit(note.draws_on, batch)))
                     yield from draws()
+                    yield from checks()
                     batch = []
                 if end:
-                    yield _sse("check", {"para": para, "sentences": note.check(current)})
+                    checking.append((para, checker.submit(note.check, list(current))))
                     para, current = para + 1, []
 
         buf = first
@@ -535,6 +714,9 @@ def stream(note: Note) -> Iterator[str]:
         ready, rest = split_ready(buf.rstrip() + "\n\nX")
         yield from emit([(s, True) for s, _ in ready])
         yield from draws(wait=True)
+        t_wait = time.monotonic()
+        yield from checks(wait=True, deadline=t_wait + CHECK_TAIL_S)
+        note.mark("checks_tail", int((time.monotonic() - t_wait) * 1000))
     except LLMError as e:
         yield _sse("error", {"code": "error", "message": "the model stopped part-way; try again"})
         log.warning("cover %s__%s: %s", note.uid, note.event_id, e)
@@ -542,6 +724,7 @@ def stream(note: Note) -> Iterator[str]:
     finally:
         pieces.close()
         pool.shutdown(wait=False, cancel_futures=True)
+        checker.shutdown(wait=False, cancel_futures=True)
 
     _finish_timing(note)
     yield _done(note, (note.prefix + "".join(written)).strip())

@@ -1,5 +1,6 @@
 // In-browser stand-in for the Job Radar api: the M5 contract's behaviour on made-up data. Used for public
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
+import { snapDials } from "./cover";
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
@@ -221,6 +222,11 @@ export function createSampleStore(): JobsApi {
       lengths: paras.map((p, i) => { const [name, lo, hi] = ranges[i] ?? ["Extra", 0, 0]; const n = p.split(/\s+/).filter(Boolean).length; return { para: i, name, words: n, min: r(lo), max: r(hi), ok: n >= r(lo) && n <= r(hi) }; }),
     };
   };
+  // Cover budget: the sample's pre-written stops and warm-ups (the tailor keeps these server-side).
+  const prewritten = new Set<string>();
+  let warmed = 0;
+  const stopKey = (id: string, d: Dials, kept: string) => `${id}|${JSON.stringify(snapDials(d))}|${kept}`;
+  let lastKept = "";
   async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false): AsyncGenerator<CoverEvent> {
     // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
     const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
@@ -237,6 +243,8 @@ export function createSampleStore(): JobsApi {
       { text: `${co} competes with Tecton and Feast, and differs by running fully self-hosted.`, sources: [{ title: "example.org", url: "https://example.org/feature-stores-compared" }, { title: "example.com", url: "https://example.com/about" }] },
     ];
     if (from === 0 && !prefetch) yield { type: "facts" as const, facts, unverified: ["The office has a great culture."] };
+    const source = !lastKept.trim() ? "gemini" as const : prewritten.delete(stopKey(id, dials, lastKept)) ? "cache" as const : "cerebras" as const;
+    yield { type: "source" as const, provider: source };
     const n = all.length > 6 ? all.length : dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5; // the heavy letter is whole
     // Like the api, the finished note is saved on the tailoring (e2e-live #10).
     const save = () => {
@@ -263,7 +271,7 @@ export function createSampleStore(): JobsApi {
     if (persist) save();
     // Like the tailor service: one write call and one check call per paragraph (the sample is one paragraph).
     coverCalls += 2;
-    yield { type: "done" as const, cap: coverCap(), letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts } };
+    yield { type: "done" as const, cap: coverCap(), provider: source, letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts } };
   }
 
   return {
@@ -679,11 +687,20 @@ export function createSampleStore(): JobsApi {
         : { text: t, supported: true, unsupported: [] });
       return delay({ checks }, 300);
     },
-    cover(id, dials, _shown, from) { return writeNote(id, dials, from, true); },
+    cover(id, dials, shown, from) { lastKept = shown; return writeNote(id, dials, from, true); },
+    async coverWarm() { warmed += 1; },
     async *coverEdit(id, dials, edit) {
       const p = need();
       const j = jobs.find((x) => x.event_id === id);
       if (edit.mode === "prefetch") { yield* writeNote(id, dials, sentencesOf(edit.from).length, false, true); return; }
+      if (edit.mode === "prewrite") {
+        // A stop written ahead: no text back; the next note for this stop says it came from the cache.
+        // Registered at once: like the tailor, a release that arrives mid-write is served when the write lands.
+        prewritten.add(stopKey(id, dials, edit.from));
+        await new Promise((r) => setTimeout(r, 120));
+        yield { type: "done" as const, prewritten: true, provider: "cerebras" as const };
+        return;
+      }
       const keep = (text: string) => { if (tailorings[id]?.cover) tailorings[id].cover = { ...tailorings[id].cover!, text: text.trim(), dials: { ...dials } }; };
       if (edit.mode === "variants") {
         // The scrubber in the sample: four made-up endings, one naming a company the sample CV never mentions.

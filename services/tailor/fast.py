@@ -8,10 +8,16 @@ Before any call the prompt is redacted: the owner's name, email, phone and links
 email, phone number, URL, street address or UK postcode. The letter's header is made locally (letter.frame), so
 nothing needs putting back.
 
-Limits, all fail closed to Gemini Flash-Lite: CEREBRAS_RPM calls a minute in this process (the free tier allows ~5),
-FAST_DAILY_CALLS a day and FAST_MONTHLY_MICRO_USD a month, counted as tokens x price through the same reserve and
-settle transaction as the Gemini budget (usage/fast_*, usage/cerebras_month_*). A 429 is counted and logged as
-rate-limited.
+Limits, all fail closed to Gemini Flash-Lite. Money binds, not rate (the owner's Cerebras console and the response
+headers, 2026-12-04: 450 requests and 150k uncached tokens a minute; about USD 0.002 a call, prepaid, no auto-recharge):
+- FAST_MONTHLY_MICRO_USD (the one cap: USD 2.20 by default, the owner's ~30 letters a month at ~USD 0.07) counted as the response's token usage x price, through the
+  same reserve and settle transaction as the Gemini budget (usage/cerebras_month_*);
+- each user's day may spend FAST_USER_DAILY_SHARE of it (0.115: about USD 0.25, ~3 letters; usage/cerebras_user_*), so one user cannot drain it;
+- priority: a live rewrite may spend to the cap, the scrubber to 85% of it and a pre-write to 60%, so speculative
+  calls stop first;
+- rate: the x-ratelimit-* headers of the last response (remaining requests and tokens this minute), CEREBRAS_RPM
+  (60) as a ceiling when there are none, and at most CEREBRAS_PER_SECOND (5) a second. A 429 is counted and logged as
+  rate-limited. FAST_DAILY_CALLS stays as a backstop on calls.
 """
 from __future__ import annotations
 
@@ -103,29 +109,42 @@ class Cerebras:
         # The bake-off's choice: no reasoning, so the first word is not held up (gpt-oss takes "low" at least).
         self.effort = effort or environ.get("CEREBRAS_REASONING_EFFORT", "none" if self.model.startswith("qwen") else "low")
         self.timeout = timeout
+        self._client = None  # one connection pool per process: no TLS handshake per rewrite
+
+    def _http(self):
+        import httpx
+        if self._client is None:
+            # Short connect and first-byte limits: a stuck Cerebras call must hand over to Gemini quickly, not hang.
+            self._client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=2.0, read=4.0))
+        return self._client
+
+    def warm(self):
+        """Opens the pooled connection (TLS included) with a free models list: no tokens, nothing billed."""
+        try:
+            self._http().get(f"{self.base}/models", headers={"Authorization": f"Bearer {self.key}"}).close()
+        except Exception as e:
+            log.warning("cerebras warm: %s", type(e).__name__)
 
     def stream(self, prompt: str, system: str = "", max_output: int = 1024, usage: dict | None = None) -> Iterator[str]:
         """Opens the request here, so a 429 or a refusal raises before any text; then yields text pieces."""
-        import httpx
-
         body = {"model": self.model, "stream": True, "max_completion_tokens": max_output, "temperature": 0.7,
                 "reasoning_effort": self.effort, "stream_options": {"include_usage": True},
                 "messages": ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]}
-        client = httpx.Client(timeout=self.timeout)
+        client = self._http()
         try:
             req = client.build_request("POST", f"{self.base}/chat/completions", json=body,
                                        headers={"Authorization": f"Bearer {self.key}"})
             resp = client.send(req, stream=True)
         except Exception as e:
-            client.close()
             raise LLMError(f"cerebras request failed: {type(e).__name__}") from None
+        if usage is not None:
+            usage["limits"] = limits_of(resp.headers)
         if resp.status_code == 429:
+            retry = resp.headers.get("retry-after", "")
             resp.close()
-            client.close()
-            raise RateLimited("cerebras 429")
+            raise RateLimited(f"cerebras 429 retry-after={retry[:8]}")
         if resp.status_code != 200:
             resp.close()
-            client.close()
             # Never the body: it may echo the prompt.
             raise LLMError(f"cerebras {resp.status_code}")
 
@@ -143,7 +162,8 @@ class Cerebras:
                         continue
                     u = msg.get("usage")
                     if u and usage is not None:
-                        usage.update({"in": int(u.get("prompt_tokens") or 0), "out": int(u.get("completion_tokens") or 0)})
+                        usage.update({"in": int(u.get("prompt_tokens") or 0), "out": int(u.get("completion_tokens") or 0),
+                                      "cached": int((u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)})
                     for ch in msg.get("choices") or []:
                         piece = (ch.get("delta") or {}).get("content")
                         if piece:
@@ -154,8 +174,20 @@ class Cerebras:
                 raise LLMError(f"cerebras stream failed: {type(e).__name__}") from None
             finally:
                 resp.close()
-                client.close()
         return gen()
+
+
+def limits_of(headers) -> dict:
+    """The x-ratelimit-* headers as numbers: {"remaining-requests-minute": 449, "limit-tokens-day": ...}."""
+    out = {}
+    for k, v in headers.items():
+        k = k.lower()
+        if k.startswith("x-ratelimit-"):
+            try:
+                out[k[len("x-ratelimit-"):]] = int(float(v))
+            except ValueError:
+                pass
+    return out
 
 
 def cost_micro_usd(model: str, tokens_in: int, tokens_out: int) -> int:
@@ -163,72 +195,135 @@ def cost_micro_usd(model: str, tokens_in: int, tokens_out: int) -> int:
     return math.ceil(tokens_in * p_in + tokens_out * p_out)
 
 
+PRIORITY = {"live": 1.0, "scrub": 0.85, "pre": 0.6}  # the share of each cap a call of this kind may spend to
+
+
 class Gate:
     """The fast model behind its limits. stream() raises Fallback when it must not be used."""
 
-    def __init__(self, llm, store, daily: int = 200, monthly_micro_usd: int = 1_000_000, rpm: int = 5,
-                 now=lambda: dt.datetime.now(dt.UTC)):
+    def __init__(self, llm, store, daily: int = 2000, monthly_micro_usd: int = 2_200_000, rpm: int = 60,
+                 per_second: int = 5, user_share: float = 0.115, now=lambda: dt.datetime.now(dt.UTC), clock=time.monotonic):
         self.llm, self.store, self.daily, self.monthly, self.rpm, self.now = llm, store, daily, monthly_micro_usd, rpm, now
+        self.per_second, self.user_share, self.clock = per_second, user_share, clock
         self.model = llm.model
-        self.rate_limited = 0  # 429s and per-minute refusals since start (logged with each)
+        self.rate_limited = 0  # 429s and rate refusals since start (logged with each)
         self._window: collections.deque[float] = collections.deque()
         self._lock = threading.Lock()
+        # The last response's x-ratelimit-* headers and when they were read; the minute they describe ends 60 s later.
+        self.limits: dict = {}
+        self._limits_at = -1e9
+        self._blocked_until = -1e9
+        # Caps found spent, remembered for their period so a refusal costs no Firestore round trip next time:
+        # (scope, period) -> the largest share refused (any call at that share or less is refused too).
+        self._spent: dict[tuple[str, str], float] = {}
 
     def _limited(self, why: str):
         self.rate_limited += 1
         log.warning("cover fast rate-limited (%s), %d since start", why, self.rate_limited)
         raise Fallback("rate_limited")
 
-    def spare(self) -> int:
-        """Calls left in this minute's window (the scrubber asks only with some to spare)."""
-        t = time.monotonic()
-        with self._lock:
-            while self._window and t - self._window[0] >= 60:
-                self._window.popleft()
-            return self.rpm - len(self._window)
+    def _fresh_limits(self, t: float) -> dict:
+        return self.limits if t - self._limits_at < 60 else {}
 
-    def _take_minute(self):
-        t = time.monotonic()
+    def spare(self) -> int:
+        """Calls that may start this minute: the provider's remaining requests when its headers are fresh, else the
+        ceiling's, and none while blocked (the scrubber asks only with some to spare)."""
+        t = self.clock()
         with self._lock:
             while self._window and t - self._window[0] >= 60:
                 self._window.popleft()
+            if t < self._blocked_until:
+                return 0
+            mine = self.rpm - len(self._window)
+            theirs = self._fresh_limits(t).get("remaining-requests-minute")
+            return mine if theirs is None else min(mine, theirs)
+
+    def _take(self, tokens: int):
+        t = self.clock()
+        with self._lock:
+            while self._window and t - self._window[0] >= 60:
+                self._window.popleft()
+            if t < self._blocked_until:
+                self._limited("provider asked to wait")
             if len(self._window) >= self.rpm:
-                self._limited("per-minute limit")
+                self._limited("per-minute ceiling")
+            if sum(1 for x in self._window if t - x < 1) >= self.per_second:
+                self._limited("per-second smoothing")
+            lim = self._fresh_limits(t)
+            if lim.get("remaining-requests-minute", 1) <= 0 or lim.get("remaining-tokens-minute", tokens) < tokens:
+                self._limited("provider minute spent")
             self._window.append(t)
 
-    def stream(self, prompt: str, system: str = "", max_output: int = 1024):
+    def _record(self, limits: dict):
+        if not limits:
+            return
+        with self._lock:
+            first = not self.limits
+            self.limits, self._limits_at = limits, self.clock()
+        if first:  # the real limits, once per process (no secrets in them)
+            log.info("cerebras limits %s", json.dumps({k: v for k, v in sorted(limits.items()) if k.startswith("limit-")}))
+
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024, uid: str = "", priority: str = "live"):
         if self.model not in PRICES:
             raise Fallback("cap")  # unpriced: never run against the monthly cap blind
-        self._take_minute()
+        share = PRIORITY.get(priority, PRIORITY["pre"])
+        tokens_in = len(prompt.encode()) + len(system.encode())  # bytes: an upper bound on tokens
+        self._take(tokens_in + max_output)
         now = self.now()
-        worst = cost_micro_usd(self.model, len(prompt.encode()) + len(system.encode()), max_output)
-        month, call_id = f"cerebras_month_{now.strftime('%Y-%m')}", uuid.uuid4().hex
+        worst = cost_micro_usd(self.model, tokens_in, max_output)
+        day, call_id = now.strftime("%Y-%m-%d"), uuid.uuid4().hex
+        month = f"cerebras_month_{now.strftime('%Y-%m')}"
+        user = f"cerebras_user_{day}_{uid}" if uid else ""
+        held: list[str] = []
+        user_scope, month_scope = (f"user:{uid}", day), ("month", now.strftime("%Y-%m"))
+        for scope in ((user_scope,) if user else ()) + (month_scope,):
+            if self._spent.get(scope, -1) >= share:
+                raise Fallback("cap")
         try:
-            got = self.store.reserve(f"fast_{now.strftime('%Y-%m-%d')}", self.daily, month, worst, self.monthly, call_id)
+            # The user's share of the day first (a refusal there touches nothing global), then the month.
+            if user:
+                got = self.store.reserve(f"fast_calls_{day}_{uid}", self.daily, user, worst,
+                                         int(self.monthly * self.user_share * share), call_id)
+                if got != "ok":
+                    self._note_spent(user_scope, share)
+                    raise Fallback("cap")
+                held.append(user)
+            got = self.store.reserve(f"fast_{day}", self.daily, month, worst, int(self.monthly * share), call_id)
+            if got != "ok":
+                self._note_spent(month_scope, share)
+                raise Fallback("cap")
+            held.append(month)
+        except Fallback:
+            self._release(held, call_id)
+            raise
         except Exception as e:
             log.warning("fast reserve: %s", type(e).__name__)
+            self._release(held, call_id)
             raise Fallback("error") from None
-        if got != "ok":
-            raise Fallback("cap")
         usage: dict = {}
 
         def settle():
+            self._record(usage.get("limits") or {})
             actual = cost_micro_usd(self.model, usage["in"], usage["out"]) if "in" in usage and "out" in usage else worst
-            try:
-                self.store.settle(month, call_id, actual)
-            except Exception as e:  # the worst case stays charged: the safe side
-                log.warning("fast settle: %s", type(e).__name__)
+            for key in held:
+                try:
+                    self.store.settle(key, call_id, actual)
+                except Exception as e:  # the worst case stays charged: the safe side
+                    log.warning("fast settle: %s", type(e).__name__)
         try:
             it = self.llm.stream(prompt, system, max_output, usage=usage)
-        except RateLimited:
+        except RateLimited as e:
             usage.update({"in": 0, "out": 0})  # refused: nothing billed
             settle()
+            with self._lock:
+                self._blocked_until = self.clock() + _retry_after(str(e))
             self._limited("429")
         except LLMError as e:
             usage.update({"in": 0, "out": 0})
             settle()
             log.warning("cover fast: %s", e)
             raise Fallback("error") from None
+        self._record(usage.get("limits") or {})
 
         def gen():
             try:
@@ -237,12 +332,32 @@ class Gate:
                 settle()
         return gen()
 
+    def _note_spent(self, scope: tuple[str, str], share: float):
+        with self._lock:
+            if len(self._spent) > 10000:
+                self._spent.clear()
+            self._spent[scope] = max(self._spent.get(scope, -1), share)
+
+    def _release(self, held: list[str], call_id: str):
+        for key in held:
+            try:
+                self.store.settle(key, call_id, 0)
+            except Exception as e:
+                log.warning("fast release: %s", type(e).__name__)
+
+
+def _retry_after(msg: str) -> float:
+    m = re.search(r"retry-after=([\d.]+)", msg)
+    return min(60.0, float(m.group(1))) if m else 10.0
+
 
 def from_env(store, environ=os.environ) -> Gate | None:
     """The gate when CEREBRAS_API_KEY is set, else None (every rewrite stays on Gemini)."""
     if not environ.get("CEREBRAS_API_KEY"):
         return None
     return Gate(Cerebras(environ=environ), store,
-                daily=int(environ.get("FAST_DAILY_CALLS", "200")),
-                monthly_micro_usd=int(environ.get("FAST_MONTHLY_MICRO_USD", "1000000")),
-                rpm=int(environ.get("CEREBRAS_RPM", "5")))
+                daily=int(environ.get("FAST_DAILY_CALLS", "2000")),
+                monthly_micro_usd=int(environ.get("FAST_MONTHLY_MICRO_USD", "2200000")),
+                rpm=int(environ.get("CEREBRAS_RPM", "60")),
+                per_second=int(environ.get("CEREBRAS_PER_SECOND", "5")),
+                user_share=float(environ.get("FAST_USER_DAILY_SHARE", "0.115")))
