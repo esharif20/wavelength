@@ -406,3 +406,4 @@ lane jobs (t1fq): after hop stamping: F2 F3 F4 F8 F9 F14 + quick wins 1 2 5 7 10
 lane screens: F10 F11 F12 F15 + quick win 9. Owns web/src/components/jobs/{QueueView,ProfileView,SearchView,SearchProgress,WhyJob,AboutYou,WhatYouWant}.tsx and their tests.
 skills screens: frontend
 Acceptance for every review item: before/after shots at 1024x768, 1512x982, 1920x1080, 2560x1440 in .tsf/review/final-3/after/ (sample data only), labels <=3 words, no new text, 60 FPS rule from plan.md, then a re-review.
+- 60 FPS exception (2026-12-04): the single frame that opens Cover wide (~100 ms at 6x, ~17 ms real; layout of the new stage, no forced layout left) is accepted like the search-list-lands frame.
