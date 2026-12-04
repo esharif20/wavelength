@@ -1,0 +1,141 @@
+{
+ "before": {
+  "picked": "6/8 picked today",
+  "stats": "Today10 Good fits6 Removed6",
+  "live": "TODAY 10 GOOD FITS 6 REMOVED 6 Backend Engineer (Go), Brindle Cloud Graduate Software Engineer, ML, Quillfeather AI Machine Learning Engineer, Northwind Analyti",
+  "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+  "sel": "JOBS",
+  "first": "JOBS",
+  "undo": false
+ },
+ "out": {
+  "label": "Startup vs big company",
+  "val": "0.5",
+  "samples": [
+   "Today10 Good fits6 Removed6",
+   "Today10 Good fits6 Removed6",
+   "Today10 Good fits6 Removed6",
+   "Today10 Good fits6 Removed6"
+  ],
+  "rel": {
+   "picked": "5/8 picked today",
+   "stats": "Today10 Good fits5 Removed6",
+   "live": "TODAY 10 GOOD FITS 5 REMOVED 6 Graduate Software Engineer, ML, Quillfeather AI Backend Engineer (Go), Brindle Cloud Platform Engineer, Meridian Forge Infrastruc",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "sel": "JOBS",
+   "first": "JOBS",
+   "undo": true
+  },
+  "s3": {
+   "picked": "5/8 picked today",
+   "stats": "Today10 Good fits5 Removed6",
+   "live": "TODAY 10 GOOD FITS 5 REMOVED 6 Graduate Software Engineer, ML, Quillfeather AI Backend Engineer (Go), Brindle Cloud Platform Engineer, Meridian Forge Infrastruc",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "sel": "JOBS",
+   "first": "JOBS",
+   "undo": true
+  }
+ },
+ "dragErrors": [],
+ "in": {
+  "label": "Startup vs big company",
+  "val": "-0.5",
+  "samples": [
+   "Today10 Good fits6 Removed6",
+   "Today10 Good fits6 Removed6",
+   "Today10 Good fits7 Removed6",
+   "Today10 Good fits7 Removed6"
+  ],
+  "rel": {
+   "picked": "7/8 picked today",
+   "stats": "Today10 Good fits7 Removed6",
+   "live": "TODAY 10 GOOD FITS 7 REMOVED 6 Backend Engineer (Go), Brindle Cloud Machine Learning Engineer, Northwind Analytics Graduate Software Engineer, ML, Quillfeather ",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "sel": "JOBS",
+   "first": "JOBS",
+   "undo": true
+  },
+  "s3": {
+   "picked": "7/8 picked today",
+   "stats": "Today10 Good fits7 Removed6",
+   "live": "TODAY 10 GOOD FITS 7 REMOVED 6 Backend Engineer (Go), Brindle Cloud Machine Learning Engineer, Northwind Analytics Graduate Software Engineer, ML, Quillfeather ",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "sel": "JOBS",
+   "first": "JOBS",
+   "undo": true
+  }
+ },
+ "dragInErrors": [],
+ "busy1": 33,
+ "busy6": 151,
+ "throttled": {
+  "loaf": 1,
+  "loafOver50": 1,
+  "loafMax": 159,
+  "frames": 362,
+  "gapsOver50": 1,
+  "p50": 17,
+  "p95": 17,
+  "max": 133,
+  "errors": 0,
+  "ms": 6060
+ },
+ "knob": {
+  "x": 815,
+  "y": 611
+ },
+ "endHold650": {
+  "hidden": false,
+  "text": "asking for endings…",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true
+ },
+ "endHold2s": {
+  "hidden": false,
+  "text": "as is | 1 | 2 | 3 | 4 |  | I have run kubernetes in production for years. |  | move sideways to pick, release to take",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true
+ },
+ "endHoldSlide": {
+  "hidden": false,
+  "text": "as is | 1 | 2 | 3 | 4 |  | I have run kubernetes in production for years. served features to models over gRPC at low latency. |  | backed by your CV or the ad",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true
+ },
+ "endHoldRelease": {
+  "hidden": true,
+  "text": "as is1234I have run kubernetes in production for years. move sideways to pick, release to take",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true,
+  "textSame": true
+ },
+ "endV": {
+  "hidden": false,
+  "text": "as is | 1 | 2 | 3 | 4 |  | I have run kubernetes in production for years. |  | ← → to pick, Enter to take, Esc to keep",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true
+ },
+ "endVesc": {
+  "hidden": true,
+  "text": "as is1234I have run kubernetes in production for years. ← → to pick, Enter to take, Esc to keep",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true,
+  "textSame": true,
+  "focus": "knob sp-main"
+ },
+ "escKnob": {
+  "hidden": true,
+  "text": "as is1234I have run kubernetes in production for years. ← → to pick, Enter to take, Esc to keep",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true,
+  "focus": "BUTTON.knob sp-main",
+  "stageTabs": ""
+ },
+ "escKnob2": {
+  "hidden": true,
+  "text": "as is1234I have run kubernetes in production for years. ← → to pick, Enter to take, Esc to keep",
+  "status": "76 words 14 of 16 left today ?",
+  "writer": true
+ },
+ "errors": []
+}

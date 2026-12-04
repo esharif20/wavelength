@@ -1,0 +1,697 @@
+{
+ "1024": {
+  "jobsCold": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1053,
+     "y": 405,
+     "w": 366,
+     "h": 230
+    },
+    "fs": "16px",
+    "text": ""
+   },
+   "whyRect": {
+    "x": 1053,
+    "y": 129,
+    "w": 366,
+    "h": 610
+   },
+   "scrollH": 768,
+   "vh": 768,
+   "whyTab": true
+  },
+  "jobs2s": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1053,
+     "y": 405,
+     "w": 366,
+     "h": 230
+    },
+    "fs": "16px",
+    "text": ""
+   },
+   "whyRect": {
+    "x": 1053,
+    "y": 129,
+    "w": 366,
+    "h": 610
+   },
+   "scrollH": 768,
+   "vh": 768,
+   "whyTab": true
+  },
+  "jobs35": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1053,
+     "y": 405,
+     "w": 366,
+     "h": 266
+    },
+    "fs": "16px",
+    "text": ""
+   },
+   "whyRect": {
+    "x": 1053,
+    "y": 129,
+    "w": 366,
+    "h": 646
+   },
+   "scrollH": 768,
+   "vh": 768,
+   "whyTab": true
+  },
+  "cover3": {
+   "page": {
+    "x": 73,
+    "y": 466,
+    "w": 878,
+    "h": 180
+   },
+   "text": {
+    "x": 231,
+    "y": 466,
+    "w": 562,
+    "h": 92
+   },
+   "textFs": "13px",
+   "signoff": {
+    "x": 231,
+    "y": 654,
+    "w": 562,
+    "h": 56
+   },
+   "facts": {
+    "x": 73,
+    "y": 750,
+    "w": 878,
+    "h": 96
+   },
+   "sp": {
+    "x": 72,
+    "y": 125,
+    "w": 880,
+    "h": 722
+   },
+   "words": 19,
+   "head": [
+    "Own model",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter",
+    "Export",
+    "Copy",
+    "Download .txt",
+    "Download .tex",
+    "Focus"
+   ],
+   "status": "19 words ?",
+   "scrollH": 768
+  },
+  "cover13": {
+   "page": {
+    "x": 73,
+    "y": 466,
+    "w": 878,
+    "h": 202
+   },
+   "text": {
+    "x": 231,
+    "y": 466,
+    "w": 562,
+    "h": 180
+   },
+   "textFs": "13px",
+   "signoff": {
+    "x": 231,
+    "y": 676,
+    "w": 562,
+    "h": 56
+   },
+   "facts": {
+    "x": 73,
+    "y": 828,
+    "w": 878,
+    "h": 96
+   },
+   "sp": {
+    "x": 72,
+    "y": 125,
+    "w": 880,
+    "h": 840
+   },
+   "words": 76,
+   "head": [
+    "Own model",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter",
+    "Export",
+    "Copy",
+    "Download .txt",
+    "Download .tex",
+    "Focus"
+   ],
+   "status": "76 words 14 of 16 left today ?",
+   "scrollH": 768
+  },
+  "own": {
+   "controls": [
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter"
+   ],
+   "rect": {
+    "x": 388,
+    "y": 193,
+    "width": 534,
+    "height": 84
+   }
+  },
+  "search": {
+   "scrollH": 768,
+   "vh": 768,
+   "clippedTags": [],
+   "tags": 0
+  },
+  "profile": {
+   "scrollH": 768,
+   "vh": 768,
+   "clippedTags": [],
+   "tags": 8
+  },
+  "log": {
+   "errors": [],
+   "console": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ },
+ "1512": {
+  "jobsCold": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1189,
+     "y": 405,
+     "w": 290,
+     "h": 440
+    },
+    "fs": "16px",
+    "text": "COVER NOTE | 4 December 2026 |  | "
+   },
+   "whyRect": {
+    "x": 1189,
+    "y": 129,
+    "w": 290,
+    "h": 820
+   },
+   "scrollH": 982,
+   "vh": 982,
+   "whyTab": true
+  },
+  "jobs2s": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1189,
+     "y": 405,
+     "w": 290,
+     "h": 440
+    },
+    "fs": "16px",
+    "text": "COVER NOTE | 4 December 2026 |  | Hiring Manager | Ferrous Labs | London, GB (hybrid) |  | Subject: "
+   },
+   "whyRect": {
+    "x": 1189,
+    "y": 129,
+    "w": 290,
+    "h": 820
+   },
+   "scrollH": 982,
+   "vh": 982,
+   "whyTab": true
+  },
+  "jobs35": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1189,
+     "y": 405,
+     "w": 290,
+     "h": 440
+    },
+    "fs": "16px",
+    "text": "COVER NOTE | 4 December 2026 |  | Hiring Manager | Ferrous Labs | London, GB (hybrid) |  | Subject: Application for ML Platform Engineer |  | Dear Hiring Manager,"
+   },
+   "whyRect": {
+    "x": 1189,
+    "y": 129,
+    "w": 290,
+    "h": 820
+   },
+   "scrollH": 982,
+   "vh": 982,
+   "whyTab": true
+  },
+  "cover3": {
+   "page": {
+    "x": 149,
+    "y": 466,
+    "w": 878,
+    "h": 180
+   },
+   "text": {
+    "x": 307,
+    "y": 466,
+    "w": 562,
+    "h": 92
+   },
+   "textFs": "13px",
+   "signoff": {
+    "x": 307,
+    "y": 654,
+    "w": 562,
+    "h": 56
+   },
+   "facts": {
+    "x": 149,
+    "y": 750,
+    "w": 878,
+    "h": 96
+   },
+   "sp": {
+    "x": 148,
+    "y": 125,
+    "w": 880,
+    "h": 722
+   },
+   "words": 19,
+   "head": [
+    "Own model",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter",
+    "Export",
+    "Copy",
+    "Download .txt",
+    "Download .tex",
+    "Focus"
+   ],
+   "status": "19 words ?",
+   "scrollH": 982
+  },
+  "cover13": {
+   "page": {
+    "x": 149,
+    "y": 466,
+    "w": 878,
+    "h": 202
+   },
+   "text": {
+    "x": 307,
+    "y": 466,
+    "w": 562,
+    "h": 180
+   },
+   "textFs": "13px",
+   "signoff": {
+    "x": 307,
+    "y": 676,
+    "w": 562,
+    "h": 56
+   },
+   "facts": {
+    "x": 149,
+    "y": 828,
+    "w": 878,
+    "h": 96
+   },
+   "sp": {
+    "x": 148,
+    "y": 125,
+    "w": 880,
+    "h": 840
+   },
+   "words": 76,
+   "head": [
+    "Own model",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter",
+    "Export",
+    "Copy",
+    "Download .txt",
+    "Download .tex",
+    "Focus"
+   ],
+   "status": "76 words 14 of 16 left today ?",
+   "scrollH": 982
+  },
+  "own": {
+   "controls": [
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter"
+   ],
+   "rect": {
+    "x": 464,
+    "y": 193,
+    "width": 534,
+    "height": 84
+   }
+  },
+  "search": {
+   "scrollH": 982,
+   "vh": 982,
+   "clippedTags": [],
+   "tags": 0
+  },
+  "profile": {
+   "scrollH": 982,
+   "vh": 982,
+   "clippedTags": [],
+   "tags": 8
+  },
+  "log": {
+   "errors": [],
+   "console": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ },
+ "2560": {
+  "jobsCold": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 2158,
+     "y": 409,
+     "w": 365,
+     "h": 890
+    },
+    "fs": "17px",
+    "text": "COVER NOTE | 4 December 2026 |  | "
+   },
+   "whyRect": {
+    "x": 2158,
+    "y": 129,
+    "w": 365,
+    "h": 1274
+   },
+   "scrollH": 1440,
+   "vh": 1440,
+   "whyTab": true
+  },
+  "jobs2s": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 2158,
+     "y": 409,
+     "w": 365,
+     "h": 890
+    },
+    "fs": "17px",
+    "text": "COVER NOTE | 4 December 2026 |  | Hiring Manager | Ferrous Labs | London, GB (hybrid) |  | Subject: Application "
+   },
+   "whyRect": {
+    "x": 2158,
+    "y": 129,
+    "w": 365,
+    "h": 1274
+   },
+   "scrollH": 1440,
+   "vh": 1440,
+   "whyTab": true
+  },
+  "jobs35": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 2158,
+     "y": 409,
+     "w": 365,
+     "h": 890
+    },
+    "fs": "17px",
+    "text": "COVER NOTE | 4 December 2026 |  | Hiring Manager | Ferrous Labs | London, GB (hybrid) |  | Subject: Application for ML Platform Engineer |  | Dear Hiring Manager,"
+   },
+   "whyRect": {
+    "x": 2158,
+    "y": 129,
+    "w": 365,
+    "h": 1274
+   },
+   "scrollH": 1440,
+   "vh": 1440,
+   "whyTab": true
+  },
+  "cover3": {
+   "page": {
+    "x": 294,
+    "y": 526,
+    "w": 1120,
+    "h": 210
+   },
+   "text": {
+    "x": 508,
+    "y": 526,
+    "w": 691,
+    "h": 102
+   },
+   "textFs": "16px",
+   "signoff": {
+    "x": 508,
+    "y": 744,
+    "w": 691,
+    "h": 66
+   },
+   "facts": {
+    "x": 1439,
+    "y": 194,
+    "w": 413,
+    "h": 155
+   },
+   "sp": {
+    "x": 293,
+    "y": 125,
+    "w": 1560,
+    "h": 750
+   },
+   "words": 19,
+   "head": [
+    "Own model",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter",
+    "Export",
+    "Copy",
+    "Download .txt",
+    "Download .tex",
+    "Focus"
+   ],
+   "status": "19 words ?",
+   "scrollH": 1440
+  },
+  "cover13": {
+   "page": {
+    "x": 294,
+    "y": 526,
+    "w": 1120,
+    "h": 237
+   },
+   "text": {
+    "x": 508,
+    "y": 526,
+    "w": 691,
+    "h": 210
+   },
+   "textFs": "16px",
+   "signoff": {
+    "x": 508,
+    "y": 771,
+    "w": 691,
+    "h": 66
+   },
+   "facts": {
+    "x": 1439,
+    "y": 258,
+    "w": 413,
+    "h": 155
+   },
+   "sp": {
+    "x": 293,
+    "y": 125,
+    "w": 1560,
+    "h": 777
+   },
+   "words": 76,
+   "head": [
+    "Own model",
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter",
+    "Export",
+    "Copy",
+    "Download .txt",
+    "Download .tex",
+    "Focus"
+   ],
+   "status": "76 words 14 of 16 left today ?",
+   "scrollH": 1440
+  },
+  "own": {
+   "controls": [
+    "?",
+    "Copy for Claude",
+    "Copy for ChatGPT",
+    "Prompt and tone",
+    "Paste its letter"
+   ],
+   "rect": {
+    "x": 1288.5,
+    "y": 193,
+    "width": 534,
+    "height": 84
+   }
+  },
+  "search": {
+   "scrollH": 1440,
+   "vh": 1440,
+   "clippedTags": [],
+   "tags": 0
+  },
+  "profile": {
+   "scrollH": 1440,
+   "vh": 1440,
+   "clippedTags": [],
+   "tags": 8
+  },
+  "log": {
+   "errors": [],
+   "console": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ },
+ "dark": {
+  "jobs": {
+   "picked": "6/8 picked today",
+   "canvas": "Pipeline: 10 jobs today through ingest, embedder, router, matcher, you",
+   "stats": [
+    "Today10",
+    "Good fits6",
+    "Removed6"
+   ],
+   "preview": {
+    "rect": {
+     "x": 1189,
+     "y": 405,
+     "w": 290,
+     "h": 440
+    },
+    "fs": "16px",
+    "text": "COVER NOTE | 4 December 2026 |  | Hiring Manager | Ferrous Labs | London, GB (hybrid) |  | Subject: Application for ML Platform Engineer |  | Dear Hiring Manager,"
+   },
+   "whyRect": {
+    "x": 1189,
+    "y": 129,
+    "w": 290,
+    "h": 820
+   },
+   "scrollH": 982,
+   "vh": 982,
+   "whyTab": true
+  },
+  "log": {
+   "errors": [],
+   "console": []
+  }
+ }
+}
