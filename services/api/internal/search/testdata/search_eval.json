@@ -26,6 +26,16 @@
     {"q": "deliveroo backend", "kind": "role+company", "title": ["\\b(back[- ]?end|software engineer)\\b"], "company": "Deliveroo"},
     {"q": "cloudflare", "kind": "company", "title": [], "company": "Cloudflare"},
     {"q": "model operations lead ai gateway", "kind": "exact", "exact": "Model Operations Lead, AI Gateway"},
-    {"q": "embedded sw fw engineer bringup graphcore", "kind": "exact", "exact": "Principal Embedded SW/FW Engineer (Bringup) - Multiple Vacancies"}
+    {"q": "embedded sw fw engineer bringup graphcore", "kind": "exact", "exact": "Principal Embedded SW/FW Engineer (Bringup) - Multiple Vacancies"},
+    {"q": "ai eng", "kind": "prefix", "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|developer)\\b"]},
+    {"q": "machine learn", "kind": "prefix", "title": ["\\b(machine learning|ml)\\b", "\\bengineer\\b"]},
+    {"q": "data eng", "kind": "prefix", "title": ["\\bdata\\b", "\\bengineer"]},
+    {"q": "frontend dev", "kind": "prefix", "title": ["\\b(front[- ]?end|react|ui engineer|web developer)\\b"]},
+    {"q": "backend eng", "kind": "prefix", "title": ["\\b(back[- ]?end|server[- ]side)\\b"]},
+    {"q": "site reliab", "kind": "prefix", "title": ["\\b(sre|site reliability|devops|production engineer)\\b"]},
+    {"q": "product des", "kind": "prefix", "title": ["\\bproduct designer\\b"]},
+    {"q": "data analy", "kind": "prefix", "title": ["\\bdata analyst\\b"]},
+    {"q": "security eng", "kind": "prefix", "title": ["\\bsecurity\\b", "\\bengineer"]},
+    {"q": "softw", "kind": "prefix", "title": ["\\bsoftware\\b", "\\b(engineer|developer)\\b"]}
   ]
 }

@@ -26,6 +26,7 @@ import (
 type Lexicon struct {
 	jobs      []Job
 	docs      []lexDoc
+	vecs      [][]float64    // jobs[i].Vector, in a list of their own for cosines
 	df        map[string]int // title words: in how many jobs
 	n         int
 	avgLen    float64
@@ -99,6 +100,7 @@ func NewLexicon(jobs []Job) *Lexicon {
 		countries: map[string]bool{}, modes: map[string]bool{}, pos: make(map[string]int, len(jobs)),
 		cityN: map[string]int{}, built: time.Now()}
 	lx.jobs, lx.docs = make([]Job, 0, len(jobs)), make([]lexDoc, 0, len(jobs))
+	lx.vecs = make([][]float64, 0, len(jobs))
 	lx.keyID, lx.keyIDs = make(map[string]int32, len(jobs)*2), make([][]int32, 0, len(jobs))
 	lx.postedAt, lx.postedOK = make([]time.Time, 0, len(jobs)), make([]bool, 0, len(jobs))
 	for _, j := range jobs {
@@ -126,7 +128,7 @@ func NewLexicon(jobs []Job) *Lexicon {
 func (lx *Lexicon) add(j Job) {
 	d := lexDoc{title: tokens(j.Title), company: tokens(j.Company.Name)}
 	lx.pos[j.EventID] = len(lx.jobs)
-	lx.jobs, lx.docs = append(lx.jobs, j), append(lx.docs, d)
+	lx.jobs, lx.docs, lx.vecs = append(lx.jobs, j), append(lx.docs, d), append(lx.vecs, j.Vector)
 	var ids []int32
 	for _, k := range postingKeys(j.URL, j.Company.Name, j.Title) {
 		id, ok := lx.keyID[k]
@@ -216,6 +218,7 @@ func (lx *Lexicon) extend(jobs []Job, now time.Time) (*Lexicon, bool) {
 	nl := *lx
 	// Appends copy, never writing lx's arrays.
 	nl.jobs, nl.docs, nl.keyIDs = slices.Clip(lx.jobs), slices.Clip(lx.docs), slices.Clip(lx.keyIDs)
+	nl.vecs = slices.Clip(lx.vecs)
 	nl.postedAt, nl.postedOK, nl.keyID = slices.Clip(lx.postedAt), slices.Clip(lx.postedOK), maps.Clone(lx.keyID)
 	nl.df, nl.pos, nl.cityN = maps.Clone(lx.df), maps.Clone(lx.pos), maps.Clone(lx.cityN)
 	nl.companies, nl.cities = maps.Clone(lx.companies), maps.Clone(lx.cities)
@@ -458,7 +461,14 @@ func (lx *Lexicon) Read(q string) Plan {
 			continue
 		}
 		out := raw[i]
-		if c := lx.correct(w); c != w {
+		c := ""
+		if i == len(ws)-1 {
+			c = lx.completeWord(w)
+		}
+		if c == "" {
+			c = lx.correct(w)
+		}
+		if c != w {
 			w, out, corrected = c, c, true
 		}
 		p.Terms = append(p.Terms, w)
@@ -513,6 +523,31 @@ func roleTerms(terms []string) []string {
 // 693 of 699 London jobs by level and showed the rest, Associate and
 // Analyst roles among them (2026-12-04).
 func (lx *Lexicon) Related(p Plan, q []float64) map[string][]string {
+	return lx.related(p, lx.cosines(q))
+}
+
+// noVector is a job's cosine when it has no vector of the query's size:
+// below any real cosine of unit vectors.
+const noVector = -2.0
+
+// cosines is each lexicon job's cosine to q, by position. Hybrid and
+// Related both read it, so Retrieve takes the dot products once a query:
+// each used to take its own pass over 22k jobs, 12 ms apiece on an M1.
+func (lx *Lexicon) cosines(q []float64) []float64 {
+	cos := make([]float64, len(lx.vecs))
+	vec.DotsInto(cos, lx.vecs, q, noVector)
+	return cos
+}
+
+// Retrieve is Hybrid and Related for one query from a single pass of dot
+// products.
+func (lx *Lexicon) Retrieve(p Plan, q []float64) (ids []string, scores []float64, related map[string][]string) {
+	cos := lx.cosines(q)
+	ids, scores = lx.hybrid(p, cos)
+	return ids, scores, lx.related(p, cos)
+}
+
+func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 	terms := roleTerms(p.Terms)
 	head := ""
 	for _, t := range terms {
@@ -523,18 +558,9 @@ func (lx *Lexicon) Related(p Plan, q []float64) map[string][]string {
 	if head == "" {
 		return nil
 	}
-	cos := make([]float64, len(lx.jobs))
-	for i, j := range lx.jobs {
-		cos[i] = -2
-		if len(j.Vector) == len(q) {
-			cos[i] = vec.Dot(j.Vector, q)
-		}
-	}
-	floor := -2.0
+	floor := noVector
 	if len(cos) > relatedTop {
-		top := slices.Clone(cos)
-		slices.SortFunc(top, func(a, b float64) int { return cmp.Compare(b, a) })
-		floor = top[relatedTop-1]
+		floor = kthLargest(cos, relatedTop)
 	}
 	out := map[string][]string{}
 	for i, j := range lx.jobs {
@@ -551,6 +577,41 @@ func (lx *Lexicon) Related(p Plan, q []float64) map[string][]string {
 	return out
 }
 
+// kthLargest is the k-th largest of xs (1-based), by a min-heap of the k
+// largest seen: one pass, where sorting a copy of 22k took about 2 ms.
+func kthLargest(xs []float64, k int) float64 {
+	h := make([]float64, 0, k)
+	down := func(i int) {
+		for {
+			c := 2*i + 1
+			if c >= len(h) {
+				return
+			}
+			if c+1 < len(h) && h[c+1] < h[c] {
+				c++
+			}
+			if h[i] <= h[c] {
+				return
+			}
+			h[i], h[c] = h[c], h[i]
+			i = c
+		}
+	}
+	for _, x := range xs {
+		switch {
+		case len(h) < k:
+			h = append(h, x)
+			for i := len(h) - 1; i > 0 && h[(i-1)/2] > h[i]; i = (i - 1) / 2 {
+				h[i], h[(i-1)/2] = h[(i-1)/2], h[i]
+			}
+		case x > h[0]:
+			h[0] = x
+			down(0)
+		}
+	}
+	return h[0]
+}
+
 func anyUsed(bs []bool) bool {
 	for _, b := range bs {
 		if b {
@@ -559,6 +620,33 @@ func anyUsed(bs []bool) bool {
 	}
 	return false
 }
+
+// completeWord is the title word the last word of a query starts, when it
+// was typed only in part: the archive's most common title word that
+// begins with w. "" when w is itself a word of prefixMinDF titles or more,
+// or nothing common begins with it. Search runs as the owner types, so
+// "machine learn" is a search for machine learning (typo correction read
+// it as "lean"), while "infra" stays infra: completing every word sent
+// "app" to "applied" and "street" to "streetwork".
+func (lx *Lexicon) completeWord(w string) string {
+	if len(w) < 3 || lx.df[w] >= prefixMinDF {
+		return ""
+	}
+	best, bestDF := "", 0
+	for c, df := range lx.df {
+		if len(c) > len(w) && strings.HasPrefix(c, w) && (df > bestDF || df == bestDF && c < best) {
+			best, bestDF = c, df
+		}
+	}
+	if bestDF < prefixMinDF {
+		return ""
+	}
+	return best
+}
+
+// prefixMinDF is how many titles make a word a word: one typed whole is
+// left as it is, and a completion must be in at least as many.
+const prefixMinDF = 5
 
 // correct returns w, or the archive's most common title word within one
 // edit (two for long words) when w is in no title. Short words and numbers
@@ -576,7 +664,9 @@ func (lx *Lexicon) correct(w string) string {
 		if abs(len(c)-len(w)) > maxD {
 			continue
 		}
-		if d := editDistance(w, c, maxD); d <= maxD && (df > bestDF) {
+		// Ties go to the first in order: map order made a tied query read
+		// differently from one search to the next.
+		if d := editDistance(w, c, maxD); d <= maxD && (df > bestDF || df == bestDF && c < best) {
 			best, bestDF = c, df
 		}
 	}
@@ -642,43 +732,56 @@ func (lx *Lexicon) allows(p Plan, j Job, i int) bool {
 // bm25 is job i's lexical score for the plan's terms: title words count
 // fully, company words at half (a company not named as a filter).
 func (lx *Lexicon) bm25(p Plan, i int) float64 {
-	d := lx.docs[i]
-	s := 0.0
+	return lx.lexScorer(p)(i)
+}
+
+// lexScorer is bm25 for one plan: each term's idf is looked up once, not
+// once a job.
+func (lx *Lexicon) lexScorer(p Plan) func(i int) float64 {
+	type term struct {
+		w   string
+		idf float64
+	}
+	var ts []term
 	for _, t := range p.Terms {
-		df := lx.df[t]
-		if df == 0 {
-			continue
-		}
-		idf := math.Log(1 + (float64(lx.n)-float64(df)+0.5)/(float64(df)+0.5))
-		tf := 0.0
-		for _, w := range d.title {
-			if w == t {
-				tf++
-			}
-		}
-		for _, w := range d.company {
-			if w == t {
-				tf += 0.5
-			}
-		}
-		if tf == 0 {
-			continue
-		}
-		norm := 1 - bm25B + bm25B*float64(len(d.title))/lx.avgLen
-		s += idf * tf * (bm25K1 + 1) / (tf + bm25K1*norm)
-	}
-	// Words typed together that stand together in the title ("research
-	// engineer") are the phrase, not two words anywhere in it.
-	for k := 0; k+1 < len(p.Terms); k++ {
-		a, b := p.Terms[k], p.Terms[k+1]
-		for x := 0; x+1 < len(d.title); x++ {
-			if d.title[x] == a && d.title[x+1] == b {
-				s += phraseBonus
-				break
-			}
+		if df := lx.df[t]; df > 0 {
+			ts = append(ts, term{t, math.Log(1 + (float64(lx.n)-float64(df)+0.5)/(float64(df)+0.5))})
 		}
 	}
-	return s
+	return func(i int) float64 {
+		d := lx.docs[i]
+		s := 0.0
+		for _, t := range ts {
+			tf := 0.0
+			for _, w := range d.title {
+				if w == t.w {
+					tf++
+				}
+			}
+			for _, w := range d.company {
+				if w == t.w {
+					tf += 0.5
+				}
+			}
+			if tf == 0 {
+				continue
+			}
+			norm := 1 - bm25B + bm25B*float64(len(d.title))/lx.avgLen
+			s += t.idf * tf * (bm25K1 + 1) / (tf + bm25K1*norm)
+		}
+		// Words typed together that stand together in the title ("research
+		// engineer") are the phrase, not two words anywhere in it.
+		for k := 0; k+1 < len(p.Terms); k++ {
+			a, b := p.Terms[k], p.Terms[k+1]
+			for x := 0; x+1 < len(d.title); x++ {
+				if d.title[x] == a && d.title[x+1] == b {
+					s += phraseBonus
+					break
+				}
+			}
+		}
+		return s
+	}
 }
 
 // phraseBonus is added per adjacent pair of query words found adjacent in
@@ -690,59 +793,83 @@ const phraseBonus = 3.0
 // with each one's fused score. A filter that matches nothing is dropped, so
 // a query never comes back empty for a place or company the archive lacks.
 func (lx *Lexicon) Hybrid(p Plan, q []float64) ([]string, []float64) {
+	return lx.hybrid(p, lx.cosines(q))
+}
+
+func (lx *Lexicon) hybrid(p Plan, cos []float64) ([]string, []float64) {
 	jobs := lx.jobs
-	var idx []int
+	var idx []int32
 	for i, j := range jobs {
 		if lx.allows(p, j, i) {
-			idx = append(idx, i)
+			idx = append(idx, int32(i))
 		}
 	}
 	if len(idx) == 0 && (p.Company != "" || p.City != "" || p.Country != "" || p.Mode != "") {
 		p.Company, p.City, p.Country, p.Mode = "", "", "", ""
-		return lx.Hybrid(p, q)
+		return lx.hybrid(p, cos)
 	}
-	// Positions into idx throughout: plain slices, no maps, so a keystroke
-	// ranks 22k jobs in a few milliseconds.
-	cos := make([]float64, len(idx))
-	lex := make([]float64, len(idx))
+	// Positions into idx throughout. Ties go to the lower position, as the
+	// stable sorts this replaced gave them.
+	type pair struct {
+		s float64
+		n int32
+	}
+	best := func(a, b pair) int {
+		if c := cmp.Compare(b.s, a.s); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.n, b.n)
+	}
+	// Vector ranks: one sort of (cosine, position) pairs. A job without a
+	// vector ranks as cosine 0.
+	vo := make([]pair, len(idx))
 	for n, i := range idx {
-		if len(jobs[i].Vector) == len(q) {
-			cos[n] = vec.Dot(jobs[i].Vector, q)
-		}
-		lex[n] = lx.bm25(p, i)
-	}
-	ranks := func(score []float64, keep func(float64) bool) []int {
-		ord := make([]int, 0, len(idx))
-		for n := range idx {
-			if keep(score[n]) {
-				ord = append(ord, n)
-			}
-		}
-		slices.SortStableFunc(ord, func(a, b int) int { return cmp.Compare(score[b], score[a]) })
-		r := make([]int, len(idx)) // 0: not ranked
-		for k, n := range ord {
-			r[n] = k + 1
-		}
-		return r
-	}
-	rv := ranks(cos, func(float64) bool { return true })
-	rl := ranks(lex, func(x float64) bool { return x > 0 })
-	fused := make([]float64, len(idx))
-	for n := range idx {
-		fused[n] = 1 / float64(rrfK+rv[n])
-		if rl[n] > 0 {
-			fused[n] += 1 / float64(rrfK+rl[n])
+		vo[n] = pair{cos[i], int32(n)}
+		if cos[i] == noVector {
+			vo[n].s = 0
 		}
 	}
-	order := make([]int, len(idx))
-	for n := range order {
-		order[n] = n
+	slices.SortFunc(vo, best)
+	rv := make([]int32, len(idx))
+	for k, o := range vo {
+		rv[o.n] = int32(k + 1)
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(fused[b], fused[a]) })
-	ids := make([]string, len(idx))
-	scores := make([]float64, len(idx))
-	for n, o := range order {
-		ids[n], scores[n] = jobs[idx[o]].EventID, fused[o]
+	// Lexical ranks, over the few jobs with a lexical score.
+	bm := lx.lexScorer(p)
+	var lo []pair
+	for n, i := range idx {
+		if x := bm(int(i)); x > 0 {
+			lo = append(lo, pair{x, int32(n)})
+		}
+	}
+	slices.SortFunc(lo, best)
+	isLex := make([]bool, len(idx))
+	for k, o := range lo {
+		isLex[o.n] = true
+		lo[k].s = 1/float64(rrfK+rv[o.n]) + 1/float64(rrfK+k+1)
+	}
+	slices.SortFunc(lo, best)
+	// The rest fuse by vector rank alone, so vo (less the lexical jobs) is
+	// already in fused order: merge the two lists rather than sort 22k.
+	ids := make([]string, 0, len(idx))
+	scores := make([]float64, 0, len(idx))
+	emit := func(o pair) {
+		ids, scores = append(ids, jobs[idx[o.n]].EventID), append(scores, o.s)
+	}
+	l := 0
+	for _, o := range vo {
+		if isLex[o.n] {
+			continue
+		}
+		o.s = 1 / float64(rrfK+rv[o.n])
+		for l < len(lo) && best(lo[l], o) < 0 {
+			emit(lo[l])
+			l++
+		}
+		emit(o)
+	}
+	for ; l < len(lo); l++ {
+		emit(lo[l])
 	}
 	return ids, scores
 }

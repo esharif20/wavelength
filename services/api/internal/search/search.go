@@ -371,7 +371,7 @@ type Response struct {
 
 // Read is Plan as the page sees it.
 type Read struct {
-	// Shown is set only when a word was corrected.
+	// Shown is set only when a word was corrected, or the last one completed.
 	Shown   string `json:"shown,omitempty"`
 	Text    string `json:"text"`
 	Company string `json:"company,omitempty"`
@@ -592,8 +592,7 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	collect := func(p Plan) Response {
 		out := res
 		out.Results, out.Older, out.HiddenBy = []Result{}, []Result{}, nil
-		hybridIDs, _ := lx.Hybrid(p, base)
-		related := lx.Related(p, base)
+		hybridIDs, _, related := lx.Retrieve(p, base)
 		place = make(map[string]int, len(hybridIDs))
 		for n, id := range hybridIDs {
 			place[id] = n
