@@ -377,6 +377,84 @@
     "tech",
     "graduate"
    ]
+  },
+  {
+   "name": "Barclays",
+   "domain": "barclays.com",
+   "ats": {
+    "type": "workday",
+    "slug": "barclays.wd3.External_Career_Site_Barclays"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Lloyds Banking Group",
+   "domain": "lloydsbankinggroup.com",
+   "ats": {
+    "type": "workday",
+    "slug": "lbg.wd3.LBG_Careers"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "NatWest Group",
+   "domain": "natwestgroup.com",
+   "ats": {
+    "type": "workday",
+    "slug": "rbs.wd3.RBS"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Kainos",
+   "domain": "kainos.com",
+   "ats": {
+    "type": "workday",
+    "slug": "kainos.wd3.kainos"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Rolls-Royce",
+   "domain": "rolls-royce.com",
+   "ats": {
+    "type": "workday",
+    "slug": "rollsroyce.wd3.Intern_Graduate"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Dyson",
+   "domain": "dyson.com",
+   "ats": {
+    "type": "workday",
+    "slug": "dyson.wd3.dyson_careers"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
   }
  ]
 }
