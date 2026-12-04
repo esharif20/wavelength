@@ -281,9 +281,9 @@ export function createSampleStore(): JobsApi {
   let warmed = 0;
   const stopKey = (id: string, d: Dials, kept: string) => `${id}|${JSON.stringify(snapDials(d))}|${kept}`;
   let lastKept = "";
-  async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false): AsyncGenerator<CoverEvent> {
-    // As the tailor: a letter from nothing past the day's 15 is refused before any word.
-    if (from === 0 && !prefetch && coverLetters >= 15) throw new ApiRequestError(429, "letters", "all 15 of today's letters are used");
+  async function* writeNote(id: string, dials: Dials, from: number, persist: boolean, prefetch = false, fast = false): AsyncGenerator<CoverEvent> {
+    // As the tailor: a letter from nothing past the day's 15 is refused before any word (a fast draft is not a letter).
+    if (from === 0 && !prefetch && !fast && coverLetters >= 15) throw new ApiRequestError(429, "letters", "all 15 of today's letters are used");
     // Sample stand-in for the bge score: a sentence addresses a requirement when they share a word of 5+ letters.
     const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{5,}/g) ?? []);
     const sharesWord = (a: string, b: string) => { const w = words(a); return [...words(b)].some((x) => w.has(x)); };
@@ -295,7 +295,7 @@ export function createSampleStore(): JobsApi {
     // Cover v2 part 3: the sample's company facts (made up; their links point at example.com).
     const facts = sampleFactsFor(j);
     if (from === 0 && !prefetch) yield { type: "facts" as const, facts, unverified: ["The office has a great culture."] };
-    const source = !lastKept.trim() ? "gemini" as const : prewritten.delete(stopKey(id, dials, lastKept)) ? "cache" as const : "cerebras" as const;
+    const source = fast ? "cerebras" as const : !lastKept.trim() ? "gemini" as const : prewritten.delete(stopKey(id, dials, lastKept)) ? "cache" as const : "cerebras" as const;
     yield { type: "source" as const, provider: source };
     const n = all.length > 6 ? all.length : dials.length < 0.34 ? 3 : dials.length < 0.67 ? 4 : 5; // the heavy letter is whole
     // Like the api, the finished note is saved on the tailoring (e2e-live #10).
@@ -321,8 +321,8 @@ export function createSampleStore(): JobsApi {
           .sort((a, b) => b.score - a.score).slice(0, 5) };
     }
     if (persist) save();
-    if (from === 0) coverLetters += 1;
-    yield { type: "done" as const, cap: coverCap(), provider: source, letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts } };
+    if (from === 0 && !fast) coverLetters += 1;
+    yield { type: "done" as const, cap: coverCap(), provider: source, letter: { ...sampleFrame(j, all.slice(0, Math.min(n, all.length)).map((s) => s.text).join(""), dials.length), facts, ...(fast ? { fast_draft: true } : {}) } };
   }
 
   return {
@@ -769,7 +769,7 @@ export function createSampleStore(): JobsApi {
         : { text: t, supported: true, unsupported: [] });
       return delay({ checks }, 300);
     },
-    cover(id, dials, shown, from) { lastKept = shown; return writeNote(id, dials, from, true); },
+    cover(id, dials, shown, from, _signal, _fresh, fast) { lastKept = shown; return writeNote(id, dials, from, true, false, !!fast && from === 0); },
     async coverWarm() { warmed += 1; },
     async coverResearch(id) { return jobs.some((x) => x.event_id === id) ? "started" : "none"; },
     async *coverEdit(id, dials, edit) {

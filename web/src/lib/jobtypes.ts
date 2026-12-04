@@ -205,6 +205,8 @@ export interface CoverLetterFrame {
   facts?: CompanyFact[];
   /** Cover v4, the bar #6: what set the voice: the owner's example letter, their own prompt, or the default. */
   style?: "example" | "prompt" | "default";
+  /** Cover v5: written on Cerebras after the day's letters ran out (the status row says "Fast draft"). */
+  fast_draft?: boolean;
 }
 
 export interface SavedCover {

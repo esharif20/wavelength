@@ -268,6 +268,8 @@ type CoverLetter struct {
 	Words      int               `firestore:"words" json:"words"`
 	Lint       []string          `firestore:"lint" json:"lint"`
 	Lengths    []CoverParaLength `firestore:"lengths,omitempty" json:"lengths,omitempty"`
+	// FastDraft (cover v5): written on Cerebras after the day's letters ran out; the web marks it "Fast draft".
+	FastDraft bool `firestore:"fast_draft,omitempty" json:"fast_draft,omitempty"`
 }
 
 // CoverParaLength is one body paragraph's word count against its range.

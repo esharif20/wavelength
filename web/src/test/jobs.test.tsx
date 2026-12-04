@@ -1193,6 +1193,48 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(within(card).getByRole("button", { name: "Use own model" })).toBeInTheDocument();
   }, 15000);
 
+  it("cover v5: used letters offer a fast draft first; it takes the fast path, is marked Fast draft, and a spent share says Back at 00:00", async () => {
+    await at("#/jobs");
+    const bodies: { fast?: boolean; fresh?: boolean; mode?: string }[] = [];
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      const b = (await request.json()) as { fast?: boolean; fresh?: boolean; mode?: string };
+      if (b.mode) return HttpResponse.json({ code: "invalid", message: "x" }, { status: 400 });
+      bodies.push(b);
+      if (!b.fast) return HttpResponse.json({ code: "letters", message: "all 15 of today's letters are used" }, { status: 429 });
+      return new HttpResponse('event: source\ndata: {"provider":"cerebras"}\n\nevent: chunk\ndata: {"text":"I build payment systems.","para":0}\n\n' +
+        'event: done\ndata: {"text":"I build payment systems.","provider":"cerebras","fast_draft":true,"letter":{"header":[],"salutation":"Dear team,","sign_off":[],"words":4,"lint":[],"fast_draft":true}}\n\n',
+        { headers: { "Content-Type": "text/event-stream" } });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
+    const card = await within(stage).findByRole("alert", { name: "Letters used" });
+    const actions = within(card).getAllByRole("button").map((b) => b.textContent);
+    expect(actions[0]).toBe("Write a fast draft");
+    await u.click(within(card).getByRole("button", { name: "Write a fast draft" }));
+    expect(await within(stage).findByText("Fast draft")).toBeInTheDocument();
+    expect(bodies.at(-1)).toMatchObject({ fast: true, fresh: true });
+  }, 15000);
+
+  it("cover v5: a fast draft past the fast share says Back at 00:00 with the other ways on", async () => {
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      const b = (await request.json()) as { fast?: boolean; mode?: string };
+      if (b.mode) return HttpResponse.json({ code: "invalid", message: "x" }, { status: 400 });
+      return b.fast ? HttpResponse.json({ code: "fast_spent", message: "the fast model's share for today is spent; back at 00:00" }, { status: 429 })
+        : HttpResponse.json({ code: "letters", message: "all 15 of today's letters are used" }, { status: 429 });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Write note" }));
+    let card = await within(stage).findByRole("alert", { name: "Letters used" });
+    await u.click(within(card).getByRole("button", { name: "Write a fast draft" }));
+    card = await within(stage).findByRole("alert", { name: "Letters used" });
+    expect(await within(card).findByText("The fast model's share is spent too. Back at 00:00.")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Write a fast draft" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Write it myself" })).toBeInTheDocument();
+  }, 15000);
+
   it("cover v3 D: under five letters left, the writer says how many", async () => {
     await at("#/jobs");
     server.use(http.post(`${API}/cover/:id/stream`, () => new HttpResponse(

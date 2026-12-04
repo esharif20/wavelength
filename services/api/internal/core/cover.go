@@ -56,6 +56,8 @@ type CoverEdit struct {
 	// Themes (cover v4 F emphasis): spans the owner highlighted, as the letter should allude to them. Gist makes one
 	// from Para; meter measures the letter (Prefix) against them. Neither is stored.
 	Themes []Theme
+	// Fast (cover v5): a first draft from nothing on Cerebras, offered once the day's letters are spent.
+	Fast bool
 }
 
 // Theme is one emphasis: the span, its gist, where it came from (cv, letter, ad, research: the licence), its weight
@@ -109,6 +111,9 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	default:
 		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts, gist, meter or restore")
 	}
+	if ed.Fast && ((ed.Mode != "" && ed.Mode != "note") || strings.TrimSpace(prefix) != "") {
+		return errf("invalid", "a fast draft is a first draft: mode note and no text")
+	}
 	if len(ed.Prefer) > 5 {
 		return errf("invalid", "prefer names at most 5 bullets")
 	}
@@ -158,7 +163,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes)})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes), Fast: ed.Fast})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -170,6 +175,8 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("letters", "all %d of today's letters are used", le.Limit)
 		}
 		return errf("letters", "today's letters are used")
+	case errors.Is(err, tailor.ErrFastSpent):
+		return errf("fast_spent", "the fast model's share for today is spent; back at 00:00")
 	case errors.Is(err, tailor.ErrBudget):
 		return errf("budget_exhausted", "the daily model budget is spent")
 	case errors.Is(err, tailor.ErrUnavailable):

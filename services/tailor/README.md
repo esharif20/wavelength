@@ -41,6 +41,8 @@ Environment variables:
 
 ## Cover notes
 
+**Fast drafts (cover v5).** When today's letters (`COVER_DAILY_LETTERS`) are used, `/cover/stream` with `fast: true` writes a first draft on Cerebras through the same outline and plan, redacted, with the local slop check after each sentence. It takes no letter and never falls back to Gemini: a spent fast share is 429 `fast_unavailable`. Its claims are checked on Gemini within `COVER_DAILY_CHECKS`; when those are spent the sentences come back "not checked" and Check now runs them after 00:00. `done` carries `fast_draft: true` (also on the saved letter) and `fast_micro_usd`, the settled Cerebras cost of that draft, which the log line `cover fast draft micro_usd=N` repeats. On the test fixture (3.6 KB prompt; the fake reports 1,000 tokens in and 100 out) that is 1,139 micro-USD per call. The reserved worst case at qwen-3.8-27b prices (0.99 in, 1.49 out per token, bytes counted as tokens) is about 3,600 + 1,400 x 1.49 ≈ 5,600 micro-USD, so the user's day share (345,000) holds at least 61 fast drafts. A live draft's cost: not measured yet.
+
 Gemini streams a note in the owner's voice, built from their CV bullets and the job ad (the posting guard runs on the ad first).
 
 **Dials.** `warmth`, `technical` and `length` each take a value from 0 to 1 and set tone, level of detail and length (80 to 300 words).
