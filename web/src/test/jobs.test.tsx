@@ -478,7 +478,7 @@ describe("Job workbench", () => {
       const linked = within(within(dock).getByRole("list", { name: "Today's jobs" })).getAllByRole("link").map((a) => a.getAttribute("href"));
       for (const id of ids) expect(linked).toContain(`#/jobs/${id}`);
     });
-    expect(Number(within(within(dock).getByLabelText("Today")).getByText("Above bar").nextElementSibling!.textContent)).toBeGreaterThanOrEqual(picked);
+    expect(Number(within(within(dock).getByLabelText("Today")).getByText("Good fits").nextElementSibling!.textContent)).toBeGreaterThanOrEqual(picked);
   });
 
   it("the Live dock: open on load, today's jobs down the pipeline with three figures, each job a link, and the same jobs as a radar", async () => {
@@ -490,11 +490,11 @@ describe("Job workbench", () => {
     // jsdom has no canvas: the dock is its label, its figures and its list of links.
     const pipe = await within(dock).findByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ });
     const stats = within(dock).getByLabelText("Today");
-    for (const w of ["Today", "Above bar", "Removed"]) expect(within(stats).getByText(w)).toBeInTheDocument();
+    for (const w of ["Today", "Good fits", "Removed"]) expect(within(stats).getByText(w)).toBeInTheDocument();
     const n = Number(/(\d+) jobs today/.exec(pipe.getAttribute("aria-label")!)![1]);
     expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
     await u.click(within(dock).getByRole("radio", { name: "Radar" }));
-    expect(within(dock).getByRole("img", { name: /^Radar: \d+ jobs today, \d+ above your bar, \d+ removed$/ })).toBeInTheDocument();
+    expect(within(dock).getByRole("img", { name: /^Radar: \d+ jobs today, \d+ good fits, \d+ removed$/ })).toBeInTheDocument();
     expect(within(dock).getByLabelText("Today")).toBeInTheDocument();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);

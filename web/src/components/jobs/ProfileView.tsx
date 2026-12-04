@@ -553,7 +553,7 @@ function Aim({ p }: { p: Profile }) {
   return (
     <div className="scroll flex flex-1 flex-col gap-5 p-4">
       <Dial id="stretch" label="Stretch" help={<Help label="Stretch">Stretch scales your interests: at the far end each counts double, so jobs further from your CV that match them come up. With no interest added it does nothing.</Help>} value={stretch} onChange={setStretch} onCommit={(v) => void patch({ stretch: v }, "Stretch")}
-        left="Interests as set" right="Interests ×2"
+        left="Interests as set" right="Interests doubled"
         valueText={stretchText(stretch, aimOf(p).length > 0)} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <span className="t-label" id="cap-label">Jobs per day</span>

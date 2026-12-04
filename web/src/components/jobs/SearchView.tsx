@@ -283,7 +283,7 @@ export function SearchView() {
 
 export function outcomeText(h: Judged): string {
   if (h.outcome === "delivered") return "Reached you";
-  if (h.outcome === "above_bar") return "Above bar";
+  if (h.outcome === "above_bar") return "Good fit";
   if (h.outcome === "below_bar") return `−${Math.abs(h.gap).toFixed(2)} under bar`;
   if (h.outcome === "closed") return "Closed";
   return `Removed: ${h.rule ?? "rule"}`;

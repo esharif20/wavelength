@@ -79,5 +79,6 @@ export function aimOf(p: { own_spokes?: { id: string; label: string }[]; weights
 /** The Stretch dial's words: it scales the interests, each counting (1 + stretch) times its weight. */
 export function stretchText(stretch: number, hasAim: boolean) {
   if (!hasAim) return "No interests to stretch yet";
-  return stretch <= 0 ? "Interests as set" : `Interests ×${(1 + stretch).toFixed(2)}`;
+  // Plain words, not "Interests ×1.30" (final-5 heuristic 2).
+  return stretch <= 0 ? "Interests as set" : `Interests up ${Math.round(stretch * 100)}%`;
 }

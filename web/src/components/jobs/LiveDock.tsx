@@ -237,7 +237,7 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
   const above = all.filter((b) => b.fate === "picked" || b.fate === "above").length;
   const removed = all.filter((b) => b.fate === "removed").length;
   const label = mode === "radar"
-    ? `Radar: ${arrived} jobs today, ${above} above your bar, ${removed} removed`
+    ? `Radar: ${arrived} jobs today, ${above} good fits, ${removed} removed`
     : `Pipeline: ${arrived} jobs today through ingest, embedder, router, matcher, you`;
   return (
     <div className="live">
@@ -250,7 +250,7 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
       {(
         <dl className="live-stats m-0" aria-label="Today">
           <div><dt className="t-label">Today</dt><dd className="t-num">{num(arrived)}</dd></div>
-          <div><dt className="t-label">Above bar</dt><dd className="t-num is-hue">{num(above)}</dd></div>
+          <div><dt className="t-label">Good fits</dt><dd className="t-num is-hue">{num(above)}</dd></div>
           <div><dt className="t-label">Removed</dt><dd className="t-num">{num(removed)}</dd></div>
         </dl>
       )}
