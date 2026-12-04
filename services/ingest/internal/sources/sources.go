@@ -143,6 +143,9 @@ func Board(kind, slug string, company jobs.Company) Source {
 }
 
 // WorkableFeed and HNThread are the two fixed sources.
+// WorkableBudget is how long the Workable feed may take, body included.
+const WorkableBudget = 10 * time.Minute
+
 func WorkableFeed() Source {
 	return Source{ID: "workable:feed", Kind: Workable, URL: "https://www.workable.com/boards/workable.xml"}
 }
@@ -166,6 +169,11 @@ func Fetch(ctx context.Context, g Getter, s Source, v fetch.Validators, now time
 		return fetchOracle(ctx, g, s)
 	case Amazon:
 		return fetchAmazon(ctx, g, s)
+	}
+	if s.Kind == Workable {
+		// One document of every UK job, read while it parses: 60 s cut it
+		// mid-body (2026-12-04 15:47).
+		ctx = fetch.WithBudget(ctx, WorkableBudget)
 	}
 	resp, err := g.Get(ctx, s.URL, v)
 	if err != nil {
