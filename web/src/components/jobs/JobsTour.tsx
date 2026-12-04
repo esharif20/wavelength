@@ -17,7 +17,6 @@ export const STEPS: Step[] = [
   { target: '[aria-labelledby="trip-title"]', title: "Watch each job arrive", text: "This is the pipeline a job travels, timed at every stop, from the company's board to your list." },
 ];
 
-const seen = () => { try { return localStorage.getItem(KEY) === "done"; } catch { return true; } };
 const remember = () => { try { localStorage.setItem(KEY, "done"); } catch { /* private mode: it asks again next visit */ } };
 /** Ask the mounted tour to start (the "Take the tour" button); if Jobs is not open yet it starts when it mounts. */
 export function replayTour() {
@@ -53,22 +52,15 @@ export function JobsTour({ ready }: { ready: boolean }) {
     window.addEventListener(TOUR_EVENT, f);
     return () => window.removeEventListener(TOUR_EVENT, f);
   }, [start]);
-  // First visit starts by itself, but never over someone mid-click: it opens only after 1.5 s without a pointer, key or touch,
-  // and not while anything on the page is still loading. It does not wait for the (slow) inbox: its steps point at regions
-  // that are on the page from the start. An owner who asked for it ("Take the tour") gets it at once. Tests never start it unasked.
+  // Only on request ("Take the tour"; final-3 F4: starting by itself put a dimmed modal over the first screen,
+  // which is the product). A request made before Jobs mounted starts once the page is ready.
   useEffect(() => {
     if (at !== null) return;
     let wanted = false;
     try { wanted = sessionStorage.getItem(REPLAY_FLAG) === "1"; } catch { /* ignore */ }
-    if (!wanted && (import.meta.env.MODE === "test" || seen())) return;
-    if (wanted) { if (ready) { const t = window.setTimeout(start, 700); return () => window.clearTimeout(t); } return; }
-    let last = Date.now();
-    const poke = () => { last = Date.now(); };
-    const evs = ["pointerdown", "keydown", "touchstart", "wheel"] as const;
-    evs.forEach((e) => window.addEventListener(e, poke, { passive: true }));
-    const busy = () => !!document.querySelector('[aria-busy="true"], [data-loading="true"], [data-testid="upload-progress"]');
-    const t = window.setInterval(() => { if (Date.now() - last >= 1500 && !busy()) { window.clearInterval(t); start(); } }, 300);
-    return () => { window.clearInterval(t); evs.forEach((e) => window.removeEventListener(e, poke)); };
+    if (!wanted || !ready) return;
+    const t = window.setTimeout(start, 700);
+    return () => window.clearTimeout(t);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = useCallback((from: number, d: 1 | -1) => {

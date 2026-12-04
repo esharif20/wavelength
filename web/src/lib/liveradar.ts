@@ -113,14 +113,18 @@ export const stopOf = (fate: Fate) => (fate === "removed" ? 2 : fate === "below"
  * Today's jobs as blips: every inbox job that reached the owner since `dayStart`, and every other posting the
  * activity log saw arrive since then (closed ones aside). Oldest first.
  */
-export function blipsOf(items: InboxItem[], events: ActivityEvent[], dayStart: number): Blip[] {
+export function blipsOf(items: InboxItem[], events: ActivityEvent[], dayStart: number, picked?: ReadonlySet<string>): Blip[] {
   const out = new Map<string, Blip>();
   for (const it of items) {
     if (it.kind === "hiring_soon" || !it.event) continue;
-    const at = ms(it.hops?.delivered) || ms(it.hops?.published) || ms(it.event.published_at);
-    if (!(at >= dayStart)) continue;
+    const at0 = ms(it.hops?.delivered) || ms(it.hops?.published) || ms(it.event.published_at);
+    // Today's picks reach "You" whenever they were delivered (an inbox fill delivers archived jobs), so the dock's
+    // count agrees with the list's "N picked today" (final-3 F2).
+    const pick = !!picked?.has(it.event_id);
+    if (!(at0 >= dayStart) && !pick) continue;
+    const at = Math.max(at0 || dayStart, dayStart);
     const family = familyOf(it.event.title);
-    const above = it.score >= it.threshold;
+    const above = pick || it.score >= it.threshold;
     out.set(it.event_id, {
       id: it.event_id, title: it.event.title, company: it.event.company?.name ?? "", url: it.event.url,
       family, angle: angleOf(it.event_id, family), r: radiusOf(it.score, it.threshold), score: it.score,

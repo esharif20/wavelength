@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { blipsOf, reasonOf, SHOW_ANYWAY, BAR_RING, FAMILIES, legMs, msText, NODES, stopOf, type Blip } from "../../lib/liveradar";
+import { blipsOf, legsOf, reasonOf, SHOW_ANYWAY, BAR_RING, FAMILIES, legMs, msText, NODES, stopOf, type Blip } from "../../lib/liveradar";
 import type { Activity, InboxItem } from "../../lib/jobtypes";
 import { useReducedMotionPref } from "../../lib/theme";
 import { sounds } from "../../lib/sound/sounds";
@@ -25,11 +25,13 @@ interface Colors { active: string; match: string; ink: string; soft: string; fai
  * data changes, and hover writes the tooltip's text and transform directly.
  */
 // Memoised: the dock's own pop-up and fold state re-render TripDock without changing what the canvas shows.
-export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival }: { mode: LiveMode; items: InboxItem[]; activity: Activity | null;
+export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival, picked = "" }: { mode: LiveMode; items: InboxItem[]; activity: Activity | null;
+  /** Today's picks as the list shows them (ids joined by ","): each one reaches You, fill or routed. */
+  picked?: string;
   /** The newest live arrival and a counter that changes each time one lands (or is simulated). */
   arrival: { it: InboxItem; n: number } | null }) {
   const day = startOfDay();
-  const blips = useMemo(() => blipsOf(items, activity?.events ?? [], day), [items, activity, day]);
+  const blips = useMemo(() => blipsOf(items, activity?.events ?? [], day, new Set(picked.split(","))), [items, activity, day, picked]);
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -65,7 +67,12 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
     d.dirty = true;
     if (mode !== "pipeline") return;
     d.counts = [0, 0, 0, 0, 0];
-    d.lastMs = [null, null, null, null];
+    // Each hop starts at its newest known time, not "–" (final-3 F2): the replay then updates it as dots pass.
+    // A hop no job of today has timed (You: today's picks may all be fills) falls back to the inbox's newest routed
+    // delivery of any day.
+    const older = items.filter((x) => x.hops?.matched && x.hops.delivered).sort((a, b) => Date.parse(a.hops!.delivered!) - Date.parse(b.hops!.delivered!)).map((x) => legsOf(x.hops));
+    const newest = (i: number, xs: (number | null)[][]) => { for (let j = xs.length - 1; j >= 0; j--) { const v = xs[j][i]; if (v !== null) return v; } return null; };
+    d.lastMs = [0, 1, 2, 3].map((i) => newest(i, d.blips.map((b) => b.legs)) ?? newest(i, older));
     const now = performance.now(), list = d.blips.slice(-120), gap = Math.min(140, 3200 / Math.max(1, list.length));
     d.dots = list.map((b, i) => dotOf(b, now + i * gap));
   }, [mode, blips.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -228,7 +235,9 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival 
         {blips.slice(-40).map((b) => (
           <li key={b.id}>
             {b.listed ? <a href={`#/jobs/${b.id}`}>{b.title}, {b.company}</a> : <a href={b.url} target="_blank" rel="noreferrer">{b.title}, {b.company}</a>}
-            {b.fate === "removed" && b.ev && <> · {reasonOf(b.ev.rule)} <ShowAnyway state={shown[b.id]} title={b.title} onShow={() => showAnyway(b)} /></>}
+            {/* Shown anyway, the job joins today's picks (a picked blip now), and still says so here. */}
+            {shown[b.id] === "done" ? <> · <ShowAnyway state="done" title={b.title} onShow={() => {}} /></>
+              : b.fate === "removed" && b.ev && <> · {reasonOf(b.ev.rule)} <ShowAnyway state={shown[b.id]} title={b.title} onShow={() => showAnyway(b)} /></>}
           </li>
         ))}
       </ul>

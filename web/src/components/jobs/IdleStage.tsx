@@ -8,8 +8,8 @@ import { dragged } from "./FirstRun";
 import { cardsFor } from "./idle";
 import { DialEffects } from "./DialEffects";
 
-/** The compact dial list's width, and the radar's floor in px (its ring is 392/720 of this). */
-const LIST_W = 220, MIN_W = 640;
+/** The radar's floor in px (its ring is 392/720 of this). */
+const MIN_W = 360;
 
 /**
  * The Jobs stage when no job is open: the Research radar's dial ring with its callout boxes, bound to your real
@@ -76,12 +76,11 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
   const narrow = box.cw > 0 && box.cw < 600;
   const strip = fill && narrow ? 44 : 0;
   const cards = narrow ? [] : cardsFor(hovered, weights);
-  // Polish: the dial callouts are one compact list, never boxes with leaders over the spoke labels. It sits in
-  // the stage's top-right corner when the radar leaves that column free, else on one line above the radar.
-  const fromH = (box.ch - room - strip - 12) * aspect;
-  const corner = cards.length > 0 && (box.cw - Math.min(box.cw - 24, fromH)) / 2 >= LIST_W + 16;
-  const top = cards.length > 0 && !corner ? 36 : 0;
-  // The radar never shrinks below MIN_W (its ring about 320 px across): a short stage scrolls instead.
+  // Polish: the dial callouts are one compact list, never boxes with leaders over the spoke labels: one line above
+  // the radar at every size (final-3 F9: a corner card on some sizes and a row on others read as two features).
+  const top = cards.length > 0 ? 36 : 0;
+  // The radar fits the stage's height down to MIN_W (final-3 F3: a 640 floor clipped it at 1024x768 and 1280x800);
+  // only a stage shorter than that scrolls.
   const fit = Math.min(box.cw - 24, (box.ch - room - strip - top - 12) * aspect);
   const w = Math.max(0, Math.max(fit, Math.min(box.cw - 24, MIN_W)));
   const h = w / aspect, s = w / RADAR_W;
@@ -105,7 +104,7 @@ export function IdleStage({ weights, hovered, onChange, onCommit, fill, own = []
           style={{ left: ox + p.x * s, top: oy + p.y * s, ["--gx" as string]: `${Math.cos(p.a) * 40}px`, ["--gy" as string]: `${Math.sin(p.a) * 40}px` }} />;
       })()}
       {cards.length > 0 && (
-        <ul className={`dial-list m-0 list-none p-0 ${corner ? "corner" : "row"}`} style={corner ? { width: LIST_W } : { top: 12 + strip }}
+        <ul className="dial-list row m-0 list-none p-0" style={{ top: 12 + strip }}
           aria-label={hovered ? `What each dial added to ${hovered.event.title}` : "Your strongest dials"}>
           {cards.map((c) => (
             <li key={c.id}><span className="t-label">{c.title}</span> <span className="t-data text-ink-strong">{c.value}</span></li>

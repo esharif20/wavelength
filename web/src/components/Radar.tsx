@@ -186,7 +186,7 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
             )}
             {focus === c.id && <circle cx={x} cy={y} r={11 * k} fill="none" stroke="var(--active)" strokeWidth="2" aria-hidden="true" />}
             <circle cx={x} cy={y} r={(dragging === c.id ? 9 : 7) * k} fill={active || highlight.includes(c.id) ? "var(--active)" : "var(--primary)"} stroke="var(--panel)" strokeWidth={2 * k}
-              style={{ transition: "r 120ms var(--ease-out)" }} pointerEvents="none" aria-hidden="true" />
+              className="radar-dot" style={{ transition: "r 120ms var(--ease-out), transform 120ms var(--ease-out)" }} pointerEvents="none" aria-hidden="true" />
             <circle
               cx={x} cy={y} r={22 * k}
               fill="transparent"

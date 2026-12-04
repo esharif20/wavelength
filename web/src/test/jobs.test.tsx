@@ -406,6 +406,22 @@ describe("Job workbench", () => {
     await waitFor(() => expect(sent("GET", "/activity")).toHaveLength(2));
   });
 
+  // final-3 F2: the dock and the list on the same screen agree: every pick the list shows reaches You in the dock,
+  // fill or routed, whenever it was delivered.
+  it("the Live dock counts every job the list picked as reaching you", async () => {
+    await at("#/jobs");
+    const list = await screen.findByRole("list", { name: "Picked for you" });
+    await waitFor(() => expect(within(list).getAllByRole("listitem").length).toBeGreaterThan(0));
+    const ids = within(list).getAllByRole("listitem").map((li) => li.getAttribute("data-flip"));
+    const picked = ids.length;
+    const dock = screen.getByRole("region", { name: "Live" });
+    await waitFor(() => {
+      const linked = within(within(dock).getByRole("list", { name: "Today's jobs" })).getAllByRole("link").map((a) => a.getAttribute("href"));
+      for (const id of ids) expect(linked).toContain(`#/jobs/${id}`);
+    });
+    expect(Number(within(within(dock).getByLabelText("Today")).getByText("Above bar").nextElementSibling!.textContent)).toBeGreaterThanOrEqual(picked);
+  });
+
   it("the Live dock: open on load, today's jobs down the pipeline with three figures, each job a link, and the same jobs as a radar", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
@@ -833,13 +849,14 @@ describe("Search, sweep and market", () => {
     location.hash = "#/jobs";
     const list = await screen.findByRole("list", { name: "Picked for you" });
     await waitFor(() => expect(within(list).getAllByText("Replayed").length).toBeGreaterThan(0));
-    expect(within(list).getAllByText(/^first seen \d+ (min|h) ago$/).length).toBeGreaterThan(0);
+    // A replayed job never says how fast it reached you: it wasn't a live delivery.
+    expect(within(list).queryAllByText(/reached you in/)).toHaveLength(0);
   });
 
   it("says how fast a live delivery reached me", async () => {
     await at("#/jobs");
     const list = await screen.findByRole("list", { name: "Picked for you" });
-    await waitFor(() => expect(within(list).getAllByText(/^first seen .+ ago, reached you in [\d.]+ s$/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(within(list).getAllByText(/^reached you in [\d.]+ s$/).length).toBeGreaterThan(0));
   });
 });
 
@@ -1416,7 +1433,8 @@ describe("Jobs tour (JR-63)", () => {
 
 describe("Jobs tour start (e2e-live #7)", () => {
   afterEach(() => { vi.unstubAllEnvs(); localStorage.setItem("wl.jobs.tour", "done"); });
-  it("opens by itself only after 1.5 s of no input, and a click postpones it", async () => {
+  // final-3 F4: the first screen is the product, so a first visit gets no modal; "Take the tour" still opens it.
+  it("never opens by itself on a first visit, only when asked", async () => {
     vi.stubEnv("MODE", "production");
     localStorage.removeItem("wl.jobs.tour");
     const rect = () => ({ x: 10, y: 10, left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100, toJSON() {} }) as DOMRect;
@@ -1424,12 +1442,10 @@ describe("Jobs tour start (e2e-live #7)", () => {
     try {
       await at("#/jobs");
       await screen.findByRole("list", { name: "Picked for you" });
-      await new Promise((r) => setTimeout(r, 1000));
-      expect(screen.queryByRole("dialog")).toBeNull(); // still inside the quiet period
-      fireEvent.pointerDown(document.body); // the owner is mid-click: the clock restarts
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 2500)); // past the old 1.5 s quiet start
       expect(screen.queryByRole("dialog")).toBeNull();
-      expect(await screen.findByRole("dialog", undefined, { timeout: 2500 })).toHaveTextContent("Step 1 of 5");
+      act(() => replayTour());
+      expect(await screen.findByRole("dialog")).toHaveTextContent("Step 1 of 5");
     } finally { spy.mockRestore(); }
   }, 10000);
 });

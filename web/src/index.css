@@ -592,9 +592,10 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @media (max-width: 1099px) { .market-split { grid-template-columns: minmax(0, 1fr); } }
 
 /* Identity layout (owner 2026-12-04): the Live dock is always open, under the stage, with the Why panel running the
-   full height beside both. Its height follows the window's (30%), so the stage keeps the rest at every size. */
+   full height beside both. Capped near one pipeline row (final-3 F8: a taller dock was mostly empty), so the
+   stage and its spider keep the rest at every size. */
 @media (min-width: 900px) {
-  .bench.jobs { --dock-h: clamp(200px, 30vh, 480px); }
+  .bench.jobs { --dock-h: clamp(188px, 22vh, 228px); }
   .bench.jobs:not(.no-dock) > .a-details { grid-row: 1 / -1; }
   .bench.jobs:not(.no-dock) > .a-dock { grid-column: 2; }
 }
@@ -700,11 +701,11 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 @property --dock-h { syntax: "<length>"; inherits: true; initial-value: 232px; }
 .bench.jobs { transition: --dock-h var(--d-panel) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .bench.jobs { transition: none; } }
-/* Short windows (1024x768, 1280x800): the always-open dock is 30% of the height, so its figures pack tighter. */
-@media (min-width: 900px) and (max-height: 899px) {
+/* The capped dock packs its three figures tighter. */
+@media (min-width: 900px) {
   .bench.jobs .live { min-height: 0; }
-  .bench.jobs .live-stats { gap: 8px; padding-block: 8px; }
-  .bench.jobs .live-stats dd { font-size: 24px; }
+  .bench.jobs .live-stats { gap: 4px; padding-block: 6px; }
+  .bench.jobs .live-stats dd { font-size: 20px; }
 }
 /* The writer (Cover note, Tailor CV) opens wide: over the list and the dock, full height, with Why beside it. */
 @media (min-width: 900px) {
@@ -1123,6 +1124,12 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 } }
 @media (prefers-reduced-motion: reduce) { .panel-drawer { transition: none !important; } }
 
+/* A dial's dot grows under the pointer, so it reads as something to drag (final-3 F9). */
+.radar-dot { transform-box: fill-box; transform-origin: center; }
+@media (hover: hover) { g:hover > .radar-dot { transform: scale(1.4); } }
+/* The flash a drag leaves on the rows it moved (InboxView animates this ::after's opacity). */
+.bench.jobs .delivery-row { position: relative; }
+.bench.jobs .delivery-row::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--active) 10%, transparent); box-shadow: inset 3px 0 0 var(--active); opacity: 0; pointer-events: none; }
 /* final-3 F12: Search from 900 to 1279 px puts the query in a top bar so the results get the width; the details panel stays beside them. */
 @media (min-width: 900px) and (max-width: 1279px) {
   .bench.search { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto minmax(0, 1fr) var(--dock-h); }
