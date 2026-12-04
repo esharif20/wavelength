@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelength · Privacy</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1.25rem;color:#1a1f36}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}</style>
+</head>
+<body>
+<h1>Wavelength privacy</h1>
+<p>Wavelength is a personal job radar run by one person for a small, invited group. This page says what it stores, where, and who sees it.</p>
+<h2>What it stores</h2>
+<p>Your sign-in email, the CV you upload or edit, your job preferences and dials, the jobs you keep or skip, tailored CVs and cover notes you write here, and, if you connect them, the minimum needed to use your Google calendar and one Google Docs template.</p>
+<h2>Where</h2>
+<p>On Google Cloud in the EU (europe-west1): Firestore, Cloud Storage and Cloud Run. Google refresh tokens are encrypted with a key held in Google Cloud KMS.</p>
+<h2>AI processing</h2>
+<p>CV tailoring, cover notes and email triage use Google's Vertex AI Gemini on its EU endpoint. Live cover-note rewrites may use Cerebras (processed in the US) with your name, email, phone, links and address removed first. Company research sends only the company and role, never your CV. No provider is allowed to train on this data under their API terms.</p>
+<h2>Google permissions</h2>
+<p>If you connect a Google account, Wavelength asks only for your email address, permission to create and manage events in a calendar it creates (calendar.app.created), and access to the single file you pick (drive.file). It cannot see your other calendars or Drive files. You can disconnect in Connections or at myaccount.google.com/permissions.</p>
+<h2>Email</h2>
+<p>If you set up the Gmail script, it reads only job alerts and recruiter mail. Email bodies are never stored or logged.</p>
+<h2>Deleting your data</h2>
+<p>Profile → Delete my data removes your profile, CVs, versions, applications, tailorings, cover notes, watched searches and connections. Nothing is sold or shared.</p>
+<h2>Contact</h2>
+<p>Use the support email shown on Google's sign-in consent screen for Wavelength.</p>
+<p><a href="/">Back to Wavelength</a></p>
+</body>
+</html>
