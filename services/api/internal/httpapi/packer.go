@@ -14,7 +14,8 @@ import (
 // the api's single instance (one index writer) starved owner requests into
 // 429s, so it runs in its own private service. Cloud Run IAM admits only
 // the Scheduler's identity; there is no other route. After packing it
-// writes the archive snapshot (search/snapshot.go).
+// writes the archive snapshot (search/snapshot.go) and, every
+// EstimatesEvery, the pay estimates.
 //
 // Then it asks Wikidata about one batch of companies (companysig.Refresh);
 // sig nil skips that. A failure there is logged, never a 500: a retry
@@ -38,13 +39,23 @@ func PackerHandler(a *search.Archive, sig *companysig.Service) http.Handler {
 			writeErr(w, r, err)
 			return
 		}
+		// Pay estimates (search/estimates.go), at most every 6 hours. A
+		// failure is logged: the next pack tries again, and search keeps
+		// the last file.
+		out := map[string]any{"packed": days, "snapshot": n}
+		if rep, ran, err := a.WritePayEstimates(r.Context()); err != nil {
+			slog.Warn("pay estimates", "err", err)
+		} else if ran {
+			out["pay_estimates"] = rep
+		}
 		asked := 0
 		if sig != nil {
 			if asked, err = sig.Refresh(r.Context()); err != nil {
 				slog.Warn("company facts refresh", "err", err)
 			}
 		}
-		writeJSON(w, 200, map[string]any{"packed": days, "snapshot": n, "company_facts_asked": asked})
+		out["company_facts_asked"] = asked
+		writeJSON(w, 200, out)
 	})
 	return m
 }

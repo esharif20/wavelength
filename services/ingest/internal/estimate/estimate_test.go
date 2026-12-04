@@ -3,6 +3,7 @@ package estimate
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"github.com/esharif20/wavelength/libs/go/payest"
 	"math"
 	"testing"
 )
@@ -19,12 +20,7 @@ func job(id, field, level, country, city string, pay *float64, period string, v 
 	j := Job{EventID: id, Lifecycle: "opened", Attrs: map[string]string{"field": field, "seniority": level, "country": country}, V: v}
 	j.Location.City = city
 	if pay != nil {
-		j.Pay = &struct {
-			Min      *float64 `json:"min"`
-			Max      *float64 `json:"max"`
-			Currency string   `json:"currency"`
-			Period   string   `json:"period"`
-		}{Min: pay, Currency: "GBP", Period: period}
+		j.Pay = &payest.Stated{Min: pay, Currency: "GBP", Period: period}
 	}
 	return j
 }

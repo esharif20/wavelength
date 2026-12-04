@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
@@ -73,5 +74,44 @@ func TestEstimatesMissingOrBroken(t *testing.T) {
 	}
 	if _, err := decodeEstimates([]byte("{")); err == nil {
 		t.Fatal("broken file decoded")
+	}
+}
+
+// The packer's run: kNN from stated pay in the group, written to the file
+// search reads; a second run within EstimatesEvery does nothing.
+func TestWritePayEstimates(t *testing.T) {
+	ctx := context.Background()
+	e := testutil.New()
+	a := newArchive(e)
+	q := testutil.RandUnit(7)
+	at := map[string]string{"field": "software", "seniority": "grad", "country": "GB"}
+	ldn := &Location{City: "London"}
+	f := func(x float64) *float64 { return &x }
+	for i := 0; i < 9; i++ {
+		j := Job{EventID: fmt.Sprintf("s%d", i), Lifecycle: "opened", Attrs: at, Location: ldn, Vector: testutil.Toward(q, 0.95, uint64(i+10)),
+			Pay: &Pay{Min: f(30000 + 1000*float64(i)), Currency: "GBP", Period: "year"}}
+		if err := a.Put(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Put(ctx, Job{EventID: "t", Lifecycle: "opened", Attrs: at, Location: ldn, Vector: testutil.Toward(q, 0.95, 99)}); err != nil {
+		t.Fatal(err)
+	}
+	rep, ran, err := a.WritePayEstimates(ctx)
+	if err != nil || !ran || rep.KNN != 1 || rep.Stated != 9 {
+		t.Fatalf("%+v %v %v", rep, ran, err)
+	}
+	cold := newArchive(e)
+	est := cold.estimatesFor(ctx)
+	p := est["t"]
+	if p == nil || p.Layer != "estimated" || p.Source != "knn" || p.N != 9 || *p.Min < 30000 || *p.Max > 38000 || est["s0"] != nil {
+		t.Fatalf("%+v", est)
+	}
+	if _, ran, _ := cold.WritePayEstimates(ctx); ran {
+		t.Fatal("re-ran within EstimatesEvery")
+	}
+	e.Clock.Add(EstimatesEvery + EstimatesTTL)
+	if _, ran, _ := cold.WritePayEstimates(ctx); !ran {
+		t.Fatal("did not re-run after EstimatesEvery")
 	}
 }
