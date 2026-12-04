@@ -407,3 +407,4 @@ lane screens: F10 F11 F12 F15 + quick win 9. Owns web/src/components/jobs/{Queue
 skills screens: frontend
 Acceptance for every review item: before/after shots at 1024x768, 1512x982, 1920x1080, 2560x1440 in .tsf/review/final-3/after/ (sample data only), labels <=3 words, no new text, 60 FPS rule from plan.md, then a re-review.
 - 60 FPS exception (2026-12-04): the single frame that opens Cover wide (~100 ms at 6x, ~17 ms real; layout of the new stage, no forced layout left) is accepted like the search-list-lands frame.
+- 2026-12-04 05:00Z: lane mail closed; lane jobs (t1fq) takes the final-5 items incl. cover files web/src/components/cover/** and lib/spaceship/**.
