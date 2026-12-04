@@ -15,6 +15,19 @@ import { coverage, loadChoices, matchOf, paperOf, pullOf, saveChoices, textOf, t
 
 const STOPS = [0, 0.25, 0.5, 0.75, 1];
 const STEP_NAMES = ["your wording", "mostly you", "halfway", "mostly the job", "closest to the job"];
+/**
+ * Tailor's sounds, at most one per 60 ms (a burst keeps the first). Each goes through cue(), so the header's sound
+ * toggle gates them all; none plays on load, only from a handler.
+ */
+let lastSound = -Infinity;
+export function tailorSound(play: (x: number) => void, el?: Element | null) {
+  const now = performance.now();
+  if (now - lastSound < 60) return;
+  lastSound = now;
+  play(xOf(el));
+}
+/** For tests: the next sound plays at once. */
+export const resetTailorSoundGate = () => { lastSound = -Infinity; };
 const points = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.round(Math.abs(v) * 100)}`;
 
 /** A failed tailoring's reason (tailor service `fail(...)`) in plain words. */
@@ -107,12 +120,15 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const reqs = t.requirements?.length ? t.requirements : requirements;
   const doRender = async () => {
     setRender({ busy: true });
-    try { setRender({ busy: false, out: await api.render(eventId, chosen, altsFor(chosen, alts)) }); }
-    catch (e) { setRender({ busy: false, err: renderWhy(e instanceof Error ? e.message : "") }); }
+    try {
+      const out = await api.render(eventId, chosen, altsFor(chosen, alts));
+      setRender({ busy: false, out });
+      snd(out.overflow_lines > 0 ? sounds.limit : sounds.spawn);
+    } catch (e) { setRender({ busy: false, err: renderWhy(e instanceof Error ? e.message : "") }); snd(sounds.rejected); }
   };
   const markApplied = async () => {
     setApplied({ busy: true, done: false });
-    try { await api.setApplication(eventId, { state: "applied" }); setApplied({ busy: false, done: true }); onApplied?.(); }
+    try { await api.setApplication(eventId, { state: "applied" }); setApplied({ busy: false, done: true }); snd(sounds.accept); onApplied?.(); }
     catch (e) { setApplied({ busy: false, done: false, err: e instanceof Error && isNetworkError(e.message) ? "Not marked: couldn't reach Wavelength. Check your connection and press Mark applied again." : e instanceof Error ? e.message : "That didn't save." }); }
   };
   const texOut = tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shownTex).map((l) => l.text).join("\n") : "";
@@ -121,11 +137,22 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const leaning = rows.filter((r) => r.c !== null && r.rung > 0).length;
   const passing = rows.filter((r) => r.c === undefined && r.rung > 0);
   const byId = new Map(rows.map((r, i) => [r.b.bullet_id, { r, i }]));
-  const step = (b: TailoredBullet, n: number) => {
-    const s = b.ladder[n];
-    if (s && (!s.guard.ok || !s.guard.claim_ok)) sounds.rejected(xOf(root.current)); else sounds.step(n, 4, xOf(root.current));
+  const snd = (play: (x: number) => void) => tailorSound(play, root.current);
+  // A step crossed: a claim flagged (the step is refused), cleared (it was and no longer is), the end of the bar,
+  // or a plain tick.
+  const cross = (from: number, to: number, flagged: (n: number) => number) => {
+    if (to === from) return;
+    const a = flagged(from), b = flagged(to);
+    if (b > a) snd(sounds.rejected); else if (b < a) snd(sounds.cleared);
+    else if (to === 4) snd(sounds.limit); else snd((x) => sounds.step(to, 4, x));
   };
-  const toggle = (k: keyof typeof fold) => setFold((f) => ({ ...f, [k]: !f[k] }));
+  const step = (b: TailoredBullet, from: number, n: number) => cross(from, n, (k) => (shownRung(b, k).refused ? 1 : 0));
+  // Me ↔ Job moves every row that follows it: how many of those show a refused step at n.
+  const followers = rows.filter((r) => r.c === undefined && pos[r.b.bullet_id] === undefined);
+  const stepAll = (from: number, n: number) => cross(from, n, (k) => followers.filter((r) => shownRung(r.b, k).refused).length);
+  // A bar taken and let go (keyboard steps tick instead).
+  const grab = { onPointerDownCapture: () => snd((x) => sounds.latch(true, x)), onPointerUpCapture: () => snd((x) => sounds.latch(false, x)) };
+  const toggle = (k: keyof typeof fold) => { snd((x) => sounds.sector(["how", "reqs", "tex"].indexOf(k), x)); setFold((f) => ({ ...f, [k]: !f[k] })); };
 
   return (
     <div className="tailor tv3" ref={root}>
@@ -134,17 +161,18 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           {justReady && <span className="land">Ready. </span>}
           Leaning {leaning} bullet{leaning === 1 ? "" : "s"} toward this job · {accepted} accepted · match {before === could ? before : <>{before} <span aria-hidden="true">→</span> {could}</>}
         </p>
-        <PullBar label="Me ↔ Job" origin="start" ends={["Me", "Job"]} stops={STOPS} requested={at / 4}
+        <span style={{ display: "contents" }} {...grab}><PullBar label="Me ↔ Job" origin="start" ends={["Me", "Job"]} stops={STOPS} requested={at / 4}
           title="Slide toward Job: every undecided bullet on the paper moves closer to the job's words. Nothing is sent."
           valueText={(v) => STEP_NAMES[Math.round(v * 4)]!}
           // A transition: every bullet re-diffs on a new step, so the bar's thumb (moved outside React) stays at 60 FPS
           // while the paper follows in interruptible slices.
-          onMove={(v) => startTransition(() => setAt(Math.round(v * 4)))} onCommit={(v) => setAt(Math.round(v * 4))} />
+          onMove={(v) => { const n = Math.round(v * 4); stepAll(at, n); startTransition(() => setAt(n)); }}
+          onCommit={(v) => setAt(Math.round(v * 4))} /></span>
         <div className="tv3-acts">
           <button type="button" className="btn primary t-tab" disabled={!passing.length}
-            onClick={() => setChoice({ ...choice, ...Object.fromEntries(passing.map((r) => [r.b.bullet_id, r.rung])) })}>Accept all shown ({passing.length})</button>
+            onClick={() => { snd(sounds.accept); setChoice({ ...choice, ...Object.fromEntries(passing.map((r) => [r.b.bullet_id, r.rung])) }); }}>Accept all shown ({passing.length})</button>
           <button type="button" className="btn ghost t-tab" disabled={!accepted && rows.every((r) => r.c === undefined) && !Object.keys(pos).length && !at}
-            onClick={() => { setChoice({}); setPos({}); setAt(0); }}>Reset</button>
+            onClick={() => { snd(sounds.unlock); setChoice({}); setPos({}); setAt(0); }}>Reset</button>
           <button type="button" className="linkbtn t-meta" aria-expanded={fold.how} onClick={() => toggle("how")}>How it works</button>
           {reqs.length > 0 && <button type="button" className="linkbtn t-meta tv3-reqs-toggle" aria-expanded={fold.reqs} onClick={() => toggle("reqs")}>What the job asks for ({reqs.length})</button>}
         </div>
@@ -184,22 +212,22 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                     </p>
                     <div className="tv3-ctl" data-state={state} data-lit={on ? "" : undefined}>
                       <div className="tv3-ctl-row">
-                        <PullBar label={`Bullet ${i + 1}`} origin="start" stops={STOPS} requested={want / 4} measured={pull.now / 100}
+                        <span style={{ display: "contents" }} {...grab}><PullBar label={`Bullet ${i + 1}`} origin="start" stops={STOPS} requested={want / 4} measured={pull.now / 100}
                           delta={(pull.now - pull.before) / 100} deadBand={0.005} fmt={points} disabled={c !== undefined}
                           valueText={(v) => `${STEP_NAMES[Math.round(v * 4)]}; pull toward the job ${pull.now} of 100`}
-                          onMove={(v) => { startTransition(() => setPos((q) => ({ ...q, [b.bullet_id]: Math.round(v * 4) }))); step(b, Math.round(v * 4)); }}
-                          onCommit={(v) => setPos((q) => ({ ...q, [b.bullet_id]: Math.round(v * 4) }))} />
+                          onMove={(v) => { const n = Math.round(v * 4); step(b, want, n); startTransition(() => setPos((q) => ({ ...q, [b.bullet_id]: n }))); }}
+                          onCommit={(v) => setPos((q) => ({ ...q, [b.bullet_id]: Math.round(v * 4) }))} /></span>
                         {c === undefined ? (
                           <span className="tv3-ctl-acts">
-                            <button type="button" className="btn t-tab" disabled={rung === 0} onClick={() => setChoice({ ...choice, [b.bullet_id]: rung })}
+                            <button type="button" className="btn t-tab" disabled={rung === 0} onClick={() => { snd(sounds.accept); setChoice({ ...choice, [b.bullet_id]: rung }); }}
                               aria-label={`Accept bullet ${i + 1}`}>Accept</button>
-                            <button type="button" className="btn ghost t-tab" onClick={() => setChoice({ ...choice, [b.bullet_id]: null })}
+                            <button type="button" className="btn ghost t-tab" onClick={() => { snd(sounds.reject); setChoice({ ...choice, [b.bullet_id]: null }); }}
                               aria-label={`Reject bullet ${i + 1}, keep your wording`}>Reject</button>
                           </span>
                         ) : (
                           <span className="tv3-ctl-acts">
                             <span className={`pill t-meta ${c === null ? "" : "match"}`}>{c === null ? "Yours kept" : "Accepted"}</span>
-                            <button type="button" className="linkbtn t-meta" onClick={() => { const n = { ...choice }; delete n[b.bullet_id]; setChoice(n); }}
+                            <button type="button" className="linkbtn t-meta" onClick={() => { snd(sounds.unlock); const n = { ...choice }; delete n[b.bullet_id]; setChoice(n); }}
                               aria-label={`Undo bullet ${i + 1}`}>Undo</button>
                           </span>
                         )}
@@ -208,7 +236,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                         <p className="tv3-ghost t-meta m-0" role="status" title={`Closer version not used: ${refusedWhy(refused.guard)}.`}>Closer version not used: {refusedWhy(refused.guard)}. {rung === 0 ? "Showing your wording." : "Showing the nearest safe one."}</p>
                       )}
                       {nAlts > 1 && c === undefined && (
-                        <button type="button" className="linkbtn t-meta tv3-alt" onClick={() => setAlts(cycleAlt(b, rung, alts, 1))}>
+                        <button type="button" className="linkbtn t-meta tv3-alt" onClick={() => { snd(sounds.variant); setAlts(cycleAlt(b, rung, alts, 1)); }}>
                           Another wording ({(alts[`${b.bullet_id}:${rung}`] ?? 0) + 1} of {nAlts})</button>
                       )}
                     </div>
@@ -228,7 +256,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                 return (
                   <li key={k}>
                     <button type="button" className="tv2-meter" aria-pressed={lit === k} title={r}
-                      aria-label={`${r}: ${b0} before, ${n0} now`} onClick={() => setLit(lit === k ? null : k)}>
+                      aria-label={`${r}: ${b0} before, ${n0} now`} onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); }}>
                       <span className="tv2-meter-label">{r}</span>
                       <span className="tv2-meter-track" aria-hidden="true">
                         <span className="tv2-meter-now" style={{ transform: `scaleX(${n0 / 100})` }} />
@@ -283,6 +311,14 @@ function Pending({ t, root, paper }: { t: Tailoring | null; root: React.RefObjec
   const idx = new Map(rows.map((b, i) => [b.bullet_id, i]));
   const line = !p ? "Choosing which bullets to rewrite" : p.stage === "writing" ? `Writing ${p.total} bullets · ${p.done} written`
     : p.stage === "checking" ? `Checking every version against your CV · ${p.total} bullets` : `Measuring lines on the page · ${p.total} bullets`;
+  // Each batch that lands while the editor watches ticks once (none on load: the first count is the baseline).
+  const seen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!p) return;
+    const d = p.done;
+    if (seen.current !== null && d > seen.current) tailorSound(sounds.landed, root.current);
+    seen.current = d;
+  }, [p, root]);
   const frac = p ? (p.stage === "writing" ? (p.done / Math.max(1, p.total)) * 0.7 : p.stage === "checking" ? 0.8 : 0.92) : 0.05;
   return (
     <div className="tailor tv3" ref={root}>

@@ -21,6 +21,8 @@ import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 import { clearCached } from "../lib/searchcache";
 import { replayTour } from "../components/jobs/JobsTour";
 import { askHref } from "../components/jobs/RoleFamilies";
+import { heard, setSoundOn } from "../lib/sound/engine";
+import { resetTailorSoundGate } from "../components/jobs/TailorEditor";
 import { resetCoverage } from "../components/jobs/CoverageLine";
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
@@ -677,6 +679,78 @@ describe("Tailor editor", () => {
     expect(within(sheet).getAllByRole("group", { name: /^Bullet \d+$/ })).toHaveLength(t.bullets.length);
     expect(within(sheet).getAllByText("written · checking next")).toHaveLength(1);
   });
+
+  it("Tailor v3 sounds: every handler calls cue(), none on load, and the toggle silences them", async () => {
+    localStorage.clear();
+    const ok = t.bullets[bi].ladder.findIndex((l) => l.guard.ok && l.guard.claim_ok && l.text !== t.bullets[bi].original);
+    await at(`#/tailor/${id}`, async (st) => {
+      const get = st.tailoring.bind(st), r = st.render.bind(st);
+      // A second wording on one rung (the variant flip), and a render that runs a line over (a limit reached).
+      st.tailoring = async (x) => {
+        const v = await get(x);
+        if (x !== id) return v;
+        return { ...v, bullets: v.bullets.map((b, k) => k !== bi ? b : { ...b, ladder: b.ladder.map((l, j) => j !== ok ? l : { ...l, alternatives: [l, { ...l, text: `${l.text} in production` }] }) }) };
+      };
+      st.render = async (...a) => ({ ...(await r(...a)), overflow_lines: 1 });
+    });
+    setSoundOn(true);
+    try {
+      const u = userEvent.setup();
+      const stage = await screen.findByRole("region", { name: "Job stage" });
+      await within(stage).findByRole("button", { name: "Export PDF" });
+      heard.length = 0;
+      expect(heard).toEqual([]);
+      // Each handler, alone: the 60 ms gate is reset so every one is heard.
+      const hears = async (name: string, act: () => Promise<unknown> | void) => { resetTailorSoundGate(); heard.length = 0; await act(); await waitFor(() => expect(heard).toContain(name)); };
+      const all = within(stage).getByRole("slider", { name: "Me ↔ Job" });
+      await hears("grab", () => { fireEvent.pointerDown(all); });
+      await hears("release", () => { fireEvent.pointerUp(all); });
+      all.focus();
+      for (let i = 0; i < bad - 1; i++) { resetTailorSoundGate(); await u.keyboard("{ArrowRight}"); }
+      await hears("rejected", () => u.keyboard("{ArrowRight}")); // a claim flagged
+      await hears("cleared", () => u.keyboard("{Home}")); // and cleared
+      await hears("step", () => u.keyboard("{ArrowRight}")); // a drag tick
+      const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+      const row = within(sheet).getByRole("group", { name: `Bullet ${bi + 1}` });
+      const mine = within(row).getByRole("slider", { name: `Bullet ${bi + 1}` });
+      mine.focus();
+      await u.keyboard("{Home}");
+      for (let i = 0; i < ok; i++) { resetTailorSoundGate(); await u.keyboard("{ArrowRight}"); }
+      await hears("variant", () => u.click(within(row).getByRole("button", { name: /^Another wording/ })));
+      await hears("accept", () => u.click(within(row).getByRole("button", { name: `Accept bullet ${bi + 1}` })));
+      await hears("unlock", () => u.click(within(row).getByRole("button", { name: `Undo bullet ${bi + 1}` })));
+      await hears("reject", () => u.click(within(row).getByRole("button", { name: `Reject bullet ${bi + 1}, keep your wording` })));
+      await hears("sector", () => u.click(within(stage).getByRole("button", { name: /^What the job asks for/ })));
+      const meter = within(stage).getByRole("complementary", { name: "What the job asks for" }).querySelector<HTMLButtonElement>(".tv2-meter")!;
+      await hears("evidence", () => u.click(meter));
+      await hears("limit", () => u.click(within(stage).getByRole("button", { name: "Export PDF" })));
+      // The header toggle off: the same handler is silent.
+      setSoundOn(false);
+      resetTailorSoundGate(); heard.length = 0;
+      await u.click(meter);
+      expect(heard).toEqual([]);
+    } finally { setSoundOn(false); }
+  });
+
+  it("Tailor v3 sounds: a rewrite landing while the ladder is written ticks once, not on load", async () => {
+    let done = 1;
+    await at(`#/tailor/${id}`, async (s) => {
+      const get = s.tailoring.bind(s);
+      s.tailoring = async (x) => {
+        const r = await get(x);
+        return x !== id ? r : { ...r, status: "pending", progress: { stage: "writing", done: done++, total: r.bullets.length, written: [] }, bullets: r.bullets.map((b) => ({ ...b, ladder: [] })) };
+      };
+    });
+    setSoundOn(true);
+    try {
+      resetTailorSoundGate(); heard.length = 0;
+      const stage = await screen.findByRole("region", { name: "Job stage" });
+      await within(stage).findByText(`Writing ${t.bullets.length} bullets · 1 written`);
+      expect(heard).not.toContain("landed");
+      await within(stage).findByText(`Writing ${t.bullets.length} bullets · 2 written`, undefined, { timeout: 5000 });
+      await waitFor(() => expect(heard).toContain("landed"));
+    } finally { setSoundOn(false); }
+  }, 10000);
 
   it("Export PDF renders once on press and offers the download; nothing draws a PDF on the stage", async () => {
     await at(`#/tailor/${id}`, async (st) => {
