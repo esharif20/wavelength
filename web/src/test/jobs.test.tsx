@@ -310,10 +310,12 @@ describe("Job workbench", () => {
   it("keeps the dock's Today count through dial releases that change the picks", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
-    const today = () => within(screen.getByRole("list", { name: "Today's jobs" }).closest(".live")!.querySelector("dl")!).getByText("Today").nextElementSibling!.textContent;
+    const fig = (name: string) => within(screen.getByRole("list", { name: "Today's jobs" }).closest(".live")!.querySelector("dl")!).getByText(name).nextElementSibling!.textContent;
+    const today = () => fig("Today");
     await waitFor(() => expect(document.querySelector("li[data-flip]")).toBeTruthy());
     await waitFor(() => expect(Number(today())).toBeGreaterThan(0));
     const was = today();
+    expect(Number(fig("Good fits")) + Number(fig("Removed"))).toBeLessThanOrEqual(Number(was));
     await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
     const why = await screen.findByRole("region", { name: "Why" });
     for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
@@ -322,6 +324,8 @@ describe("Job workbench", () => {
         await u.keyboard(key);
         await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
         expect(today()).toBe(was);
+        // final-6 F1: the three figures count one set, so Good fits and Removed never add past Today.
+        expect(Number(fig("Good fits")) + Number(fig("Removed"))).toBeLessThanOrEqual(Number(today()));
       }
     }
   }, 30000);
@@ -479,7 +483,9 @@ describe("Job workbench", () => {
       const linked = within(within(dock).getByRole("list", { name: "Today's jobs" })).getAllByRole("link").map((a) => a.getAttribute("href"));
       for (const id of ids) expect(linked).toContain(`#/jobs/${id}`);
     });
-    expect(Number(within(within(dock).getByLabelText("Today")).getByText("Good fits").nextElementSibling!.textContent)).toBeGreaterThanOrEqual(picked);
+    // The figures count today's arrivals (final-6 F1); every pick, from any day, still reaches You on the canvas (the
+    // links above, and settle()).
+    expect(picked).toBeGreaterThan(0);
   });
 
   it("the Live dock: open on load, today's jobs down the pipeline with three figures, each job a link, and the same jobs as a radar", async () => {

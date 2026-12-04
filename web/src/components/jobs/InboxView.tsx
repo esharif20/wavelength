@@ -386,9 +386,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const [keeping, setKeeping] = useState(false);
   // Why's middle (final-4 N5/N4): the selected job's cover preview (lane mail's), which opens the writer. Not while
   // the writer is open, and not on a phone (Why is a drawer there).
-  const coverSlot = current && !writing ? (
-    <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} onOpen={() => openTab("cover")} /></div>
+  const coverFor = (compact: boolean) => current && !writing ? (
+    <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} compact={compact} onOpen={() => openTab("cover")} /></div>
   ) : null;
+  const coverSlot = coverFor(false);
   const openTab = (t: Stage) => {
     chose.current = true;
     setTab(t);
@@ -522,8 +523,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} />{coverSlot && <div className="stage-cover">{coverSlot}</div>}</div>
-              : tab === "cover" && canTailor ? <div className="hide-phone min-h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} />{coverSlot && <div className="stage-cover">{coverFor(true)}</div>}</div>
+              : tab === "cover" && canTailor ? <div className="hide-phone flex min-h-full flex-col"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
               : <FitMap it={current} bullets={p?.bullets ?? []} market={market.state === "ready" ? market.data : null} />}

@@ -547,7 +547,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */
   function pointerTargets(): PointerTarget[] {
     return [
-      { rects: [mainRect()], pad: 5, wake: handle, label: () => `<b>${shownCount ?? 0}</b> words` },
+      // The word count sits in the page's right gutter, level with the knob: above it, it covered the line being read
+      // (final-6 F5). box() is cached, so this reads no layout.
+      { rects: [mainRect()], pad: 5, wake: handle, label: () => `<b>${shownCount ?? 0}</b> words`,
+        labelAt: () => { const r = mainRect(); return { x: box(element).right + 12, y: r.top + r.height / 2 - 9 } } },
       ...futureKnobs.rects().map((r) => ({ rects: [r], pad: 5 })),
       ...[...(root.parentElement ?? root).querySelectorAll<HTMLElement>("[data-sp-tray]")].map((b) => ({ rects: [box(b)], pad: -1, isHotOnHover: true, wake: b })),
     ]
