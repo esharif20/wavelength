@@ -411,11 +411,12 @@ class Note:
                  "or numbers, at most 12 words. Lines 2 to 4: three different sentences a cover letter could use to "
                  "allude to that idea without quoting it. Nothing else:\n" + json.dumps(self.para, ensure_ascii=False))
         elif self.mode == "alts":
-            p += (f"\n\nWrite {ALTS} different versions of one paragraph of the note (JSON: the text before it, the "
-                  "paragraph, the text after it). Each keeps the paragraph's facts and about its length, and differs in "
-                  "order, emphasis or which of its CV facts leads; say nothing the bullets or the ad do not state. "
-                  "Separate the versions with a line that holds only ---. Nothing else:\n"
-                  + json.dumps({"before": self.before[-600:], "paragraph": self.para, "after": self.after[:300]}, ensure_ascii=False))
+            # Plain labelled text, not JSON: a JSON prompt was echoed back into a version (live 2026-12-04).
+            p += (f"\n\nWrite {ALTS} different versions of the PARAGRAPH below, which sits between BEFORE and AFTER in the "
+                  "note. Each keeps the paragraph's facts and about its length, and differs in order, emphasis or which "
+                  "of its CV facts leads; say nothing the bullets or the ad do not state, and do not repeat BEFORE or "
+                  "AFTER. Output only the versions as plain prose, separated by a line that holds only ---.\n\n"
+                  f"BEFORE:\n{self.before[-600:]}\n\nPARAGRAPH:\n{self.para}\n\nAFTER:\n{self.after[:300]}")
         elif self.mode == "aim" and self.aim:
             kind, text = self.aim
             p += (f"\n\nRewrite one span of the note (JSON: the text just before it, the span, the text just after it) so "
@@ -945,12 +946,24 @@ def _alts(note: Note) -> Iterator[str]:
     current = re.sub(r"\s+", " ", note.para).strip()
     out: list[str] = []
     for part in re.split(r"(?m)^\s*-{3,}\s*$", raw):
+        if _echoes(part, note):
+            continue
         t = " ".join(_unslop(note, letter.clean(s)) for p in sentences(part.strip()) for s in p).strip()
-        if t and t != current and t not in out and len(t) <= 3 * len(note.para) + 200:
+        if t and t != current and t not in out and len(t) <= 1.6 * len(note.para) + 80:
             out.append(t)
         if len(out) == ALTS:
             break
     yield _sse("done", {"alts": out, "provider": note.provider, **({} if out else {"refused": "empty"})})
+
+
+def _echoes(part: str, note: Note) -> bool:
+    """Live 2026-12-04: a version came back as the prompt's JSON (`", "after": "\\n\\nSpeechmatics…`) and, once used,
+    put the next paragraph into this one. A version that carries JSON keys or escapes, or the start of the text after
+    the paragraph, is dropped."""
+    if re.search(r'"(before|after|paragraph)"\s*:|\\n|^\s*[{\[]|[}\]]\s*$', part):
+        return True
+    head = re.sub(r"\s+", " ", note.after).strip()[:40]
+    return len(head) >= 20 and head in re.sub(r"\s+", " ", part)
 
 
 def _finish_timing(note: Note):

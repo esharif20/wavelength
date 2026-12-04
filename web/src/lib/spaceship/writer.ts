@@ -403,9 +403,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       isComplete = true
       isFutureStale = false
       steered()
+      // Live 2026-12-04: with the knob short of the end, only the text was drawn again; the chips kept the place they had
+      // before the paragraph changed length (1287 px off after a version). The knob and its chips go back on the caret.
       const end2 = atEnd ? caretAfterWords(countWords(stream.text)) : undefined
-      if (end2) moveTo(pointAt(end2, metricsOf()))
-      else render()
+      moveTo(pointAt(end2 ?? caret, metricsOf()))
+      placeChips()
       paintMarks()
       return stream.text
     },

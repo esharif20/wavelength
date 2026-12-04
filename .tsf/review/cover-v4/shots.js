@@ -90,6 +90,22 @@ async function overlaps(pg) {
   report.lockedRegion = await pg.getByRole("region", { name: "Selected sentence" }).count();
   await pg.screenshot({ path: path.join(OUT, "5-locked.png") });
   report.locked = await overlaps(pg);
+  // Live 2026-12-04: after a paragraph version went in, "Write on" stayed 1287 px from the knob, over the cards.
+  const chipGap = () => pg.evaluate(() => {
+    const k = document.querySelector('[aria-label^="Drag to read the letter"]').getBoundingClientRect();
+    const ch = document.querySelector('[data-chip="write"]');
+    return ch && !ch.hidden ? Math.round(ch.getBoundingClientRect().top - k.bottom) : null;
+  });
+  const lockedPick = pg.getByRole("region", { name: "Selected sentence" });
+  if (await lockedPick.getByRole("button", { name: "Other versions of this paragraph" }).count()) {
+    await lockedPick.getByRole("button", { name: "Other versions of this paragraph" }).click();
+    await lockedPick.getByRole("group", { name: "Paragraph versions" }).waitFor({ timeout: 10000 }).catch(() => {});
+    await pg.waitForTimeout(400);
+    report.chipGapAfterVersion = await chipGap();
+    await pg.screenshot({ path: path.join(OUT, "7-version.png") });
+    report.version = await overlaps(pg);
+    await lockedPick.getByRole("button", { name: "Keep original" }).click().catch(() => {});
+  }
   require("fs").writeFileSync(path.join(OUT, "overlap.json"), JSON.stringify(report, null, 1));
   console.log(JSON.stringify(Object.fromEntries(Object.entries(report).map(([k, v]) => [k, v && v.count !== undefined ? v.count : v])), null, 1));
   await b.close();

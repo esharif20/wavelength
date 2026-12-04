@@ -180,8 +180,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     aimCtl.current = ac;
     setAiming(evidence);
     try {
-      const got = await aim(dialsOf(baseRef.current, []), full.slice(0, a), full.slice(a, b), full.slice(b), evidence, ac.signal);
+      let got = await aim(dialsOf(baseRef.current, []), full.slice(0, a), full.slice(a, b), full.slice(b), evidence, ac.signal);
       if (ac.signal.aborted) return;
+      if (got.text && echoesPrompt(got.text, full.slice(b))) got = { refused: "the rewrite repeated the prompt" };
       if (!got.text || w.text() !== full) {
         setAimed({ at: a, old: full.slice(a, b), next: full.slice(a, b), refused: got.refused === "cap" ? PAUSED : got.refused ?? "no rewrite came back" });
         cues.reject(xOfEl(root.current));
@@ -231,7 +232,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     try {
       const got = await alts(dialsOf(baseRef.current, []), full.slice(0, sp.start), sp.text, full.slice(sp.end), new AbortController().signal);
       if (w.text() !== full) { setAlt(null); return; }
-      const list = got.alts.map((t) => keepLocked(sp.text, t, locks.current)).filter((t) => t !== sp.text);
+      const list = got.alts.filter((t) => !echoesPrompt(t, full.slice(sp.end))).map((t) => keepLocked(sp.text, t, locks.current)).filter((t) => t !== sp.text);
       if (!list.length) { setAlt({ start: sp.start, original: sp.text, list: [], k: 0, refused: got.refused === "cap" ? PAUSED : "no other versions this time" }); cues.reject(xOfEl(root.current)); return; }
       w.replaceParagraph(sp.start, sp.start + sp.text.length, list[0]);
       setAlt({ start: sp.start, original: sp.text, list, k: 0 });
@@ -438,6 +439,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         if (leanCtl.current === ac) { leanCtl.current = null; setBusy(null); }
       }
       if (ac.signal.aborted) return;
+      if (got.text && echoesPrompt(got.text, w.text().slice(sp.end))) got = { refused: "the rewrite repeated the prompt" };
       if (leans.current.size > 32) leans.current.clear();
       leans.current.set(key, got);
     }
@@ -1157,4 +1159,15 @@ export function groundOf(i: number, flagged: [number, string][], g: { bullet: st
   if (fact) parts.push(`Company fact: ${fact.text} (${fact.sources.map((s) => s.title).join(", ")})`);
   if (parts.length) return parts.join("\n");
   return g ? "No CV line found close to this sentence." : null;
+}
+
+/**
+ * Live 2026-12-04: a paragraph version came back with the prompt's JSON tail (`", "after": "\n\nSpeechmatics…`) and,
+ * once used, put the next paragraph into this one. Text from the model that carries JSON keys or escapes, or the start
+ * of the text after the span, never goes into the letter.
+ */
+export function echoesPrompt(t: string, after: string): boolean {
+  if (/"(before|after|paragraph|span|from)"\s*:|\\n|^\s*[{[]|[}\]]\s*$/.test(t)) return true;
+  const head = after.replace(/\s+/g, " ").trim().slice(0, 40);
+  return head.length >= 20 && t.replace(/\s+/g, " ").includes(head);
 }

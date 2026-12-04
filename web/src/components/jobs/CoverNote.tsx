@@ -16,6 +16,9 @@ import type { CoverLetterFrame, JobEvent } from "../../lib/jobtypes";
  * The cover note for a kept job: Cover v2's Spaceship writer, fed by POST /cover/{id}/stream (JR-24) with the
  * text before its knob as the prefix: every pass continues the letter from exactly where the knob rests.
  */
+/** How long the outline may take before the writer opens without it. */
+export const OUTLINE_WAIT_MS = 6000;
+
 export function CoverNote({ eventId, job }: { eventId: string; title: string; job?: JobEvent }) {
   const { api, sample } = useJobs();
   const [dials, setDials] = useState<Dials>(DEFAULT_DIALS);
@@ -30,6 +33,8 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
   const [paste, setPaste] = useState(0);
   // Cover v4 D1: with no saved letter, the outline comes first; the writer opens when the owner writes from it.
   const [outline, setOutline] = useState<CoverOutline | null>(null);
+  // Live 2026-12-04: the first outline of a job waited over 30 s on a cold embedder with nothing on the stage.
+  const [reading, setReading] = useState(false);
   // Cover budget: the tailor builds its clients while the owner reads, not on the first rewrite.
   useEffect(() => { void api.coverWarm(); }, [api]);
   // Leaving the writer: the Jobs preview of this letter reads it again (it may have been written or rewritten here).
@@ -53,8 +58,11 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
       if (!live) return;
       // No outline (the embedder is busy, or no requirement has CV evidence): the writer opens at once, as before.
       if (!hadSaved && api.coverOutline) {
-        const o = await api.coverOutline(eventId).catch(() => null);
+        setReading(true);
+        // At most OUTLINE_WAIT_MS: past it the writer opens as before (the outline is a help, not a gate).
+        const o = await Promise.race([api.coverOutline(eventId).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), OUTLINE_WAIT_MS))]);
         if (!live) return;
+        setReading(false);
         if (o?.outline.length) { setOutline(o); return; }
       }
       setStarted((cur) => cur ?? {});
@@ -73,6 +81,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
     <div className="cover-note mx-auto flex w-full flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
+      {reading && !outline && !started && <p className="t-meta m-0" role="status">Reading this job's requirements…</p>}
       {outline && !started && (
         <OutlinePanel outline={outline} onWrite={(o) => { setPlan(eventId, planOf(o)); setOutline(null); setStarted({}); }} />
       )}

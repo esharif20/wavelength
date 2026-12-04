@@ -471,3 +471,13 @@ describe("cover v4 F: emphasis", () => {
   }, 20000);
 });
 
+
+describe("live 2026-12-04: model text that echoes the prompt never goes into the letter", () => {
+  it("drops JSON keys, escapes and the next paragraph's start", async () => {
+    const { echoesPrompt } = await import("../components/cover/SpaceshipWriter");
+    const after = "\n\nSpeechmatics offers products like Ursa, a speech-to-text engine.";
+    expect(echoesPrompt('I wrote tests." , "after": "\\n\\nSpeechmatics offers', after)).toBe(true);
+    expect(echoesPrompt("I wrote tests. Speechmatics offers products like Ursa, a speech-to-text engine.", after)).toBe(true);
+    expect(echoesPrompt("Pytest suites for the fraud engine were mine.", after)).toBe(false);
+  });
+});
