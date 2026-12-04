@@ -25,3 +25,6 @@ In sample mode at 1512 and 2560, light and dark, walk Jobs (Steer, Why it fits, 
 - Merge main often; index.css is shared.
 - Verify: make test-web; before/after shots in .tsf/review/type-pass/; fps.js (.tsf/review/fps.js, prod build) holds p95 ≤ 17.5 ms.
 - Commit on lane/ui and end with `lane ui ready <sha>: ready.sh PASS`.
+
+## Sound (owner 19:20Z: "the sound effects… we're still not using them when we need to")
+Every interaction you add or touch plays a sound through the existing engine (cue() in web/src/lib/sound/engine.ts and sounds.ts; useSteerSound in jobs). Covered: drag tick and release, lock and unlock, accept and reject, a variant flip, an evidence swap, a claim flagged and cleared, a rewrite landing, and a limit reached. All gated by the header toggle, nothing on page load, at most one sound per 60 ms. Add a test that each of these handlers calls cue(). If a needed sound doesn't exist, add it to sounds.ts by synthesis, with no new audio files.
