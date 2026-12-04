@@ -435,7 +435,7 @@ describe("cover v4 F: emphasis", () => {
 
   it("keeps live strength within the budget by fading the oldest; skips a theme already on target", async () => {
     const m = await import("../lib/coveremphasis");
-    let list = [E({ strength: 3, span: "a" })];
+    let list: import("../lib/coveremphasis").Emphasis[] = [E({ strength: 3, span: "a" })];
     list = m.addWithin(list, E({ strength: 2, span: "b" }));
     expect(list.reduce((s, x) => s + m.effective(x), 0)).toBeLessThanOrEqual(m.BUDGET);
     expect(list[0].strength).toBe(2);
@@ -470,3 +470,4 @@ describe("cover v4 F: emphasis", () => {
     expect(screen.queryByRole("region", { name: "Emphasis" })).toBeNull();
   }, 20000);
 });
+
