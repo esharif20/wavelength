@@ -3,6 +3,7 @@ import { age, daysLeft, useLoad } from "../../lib/jobs";
 import { STATE_LABEL, type AppState, type ApplicationRow, type MailProposals } from "../../lib/jobtypes";
 import { href } from "../../lib/route";
 import { CompanyMark } from "../bits/CompanyMark";
+import { Help } from "../bits/Help";
 import { Arrow, Back, Chevron, External } from "../shell/Icons";
 import { ProfileError, SampleLine, useJobs } from "./JobRadar";
 
@@ -60,17 +61,16 @@ export function QueueView() {
       <section aria-labelledby="queue-title" className="panel min-h-0">
         <div className="panel-head">
           <h2 id="queue-title" className="t-panel">Apply queue</h2>
-          <p className="t-meta m-0 ml-auto hide-phone">Drag a card, or focus it and use the left and right arrow keys.</p>
+          <span className="ml-auto"><Help label="the queue"><span data-testid="queue-help">Jobs you keep land here and move left to right: tailor your CV, apply, then track the reply. Drag a card, or focus it and use the left and right arrow keys. Closing dates come first.</span></Help></span>
         </div>
-        <p className="t-meta m-0 px-4 py-2" data-testid="queue-help">Jobs you keep land here and move left to right: tailor your CV, apply, then track the reply. Closing dates come first.</p>
         <SampleLine />
         {soon.length > 0 && (
-          <p className="nudge t-body m-0">
-            <span className="pill warn t-label mr-2">Closing soon</span>
-            {soon.map((r, i) => (
-              <span key={r.event_id}>{i > 0 && ", "}<a href={`#card-${r.event_id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`card-${r.event_id}`)?.focus(); }}>{r.event.title}</a>, {fmtLeft(daysLeft(closing(r)!)).replace(/^C/, "c")}</span>
+          <ul className="nudge m-0 flex list-none flex-wrap items-center gap-2 p-0 px-4 py-2" aria-label="Closing soon">
+            <li className="pill warn t-label">Closing soon</li>
+            {soon.map((r) => (
+              <li key={r.event_id}><a className={`pill t-label no-underline ${daysLeft(closing(r)!) < 0 ? "fault" : "warn"}`} href={`#card-${r.event_id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`card-${r.event_id}`)?.focus(); }}>{r.event.title} · {fmtShort(daysLeft(closing(r)!))}</a></li>
             ))}
-          </p>
+          </ul>
         )}
         <Proposals onApplied={(t) => { setSaid(t); reloadRows(); }} />
         <p role="status" className="sr-only">{said}</p>
@@ -108,7 +108,7 @@ export function QueueView() {
                           <p className="t-meta m-0 flex items-center gap-2"><CompanyMark name={r.event.company?.name ?? "?"} logo={r.event.company?.logo} size={20} />{r.event.company?.name}</p>
                           <h4 id={`t-${r.event_id}`} className="t-body m-0 font-semibold text-ink-strong">{r.event.title}</h4>
                           <p className="t-meta m-0 mt-1">{when(r)}{r.state === "skipped" && r.skip_reason ? ` · ${r.skip_reason.replace("_", " ")}` : ""}</p>
-                          <p className="t-meta m-0 mt-1 text-ink" data-testid="next-step">{NEXT[r.state]}</p>
+                          {!["shortlist", "tailoring", "ready"].includes(r.state) && <p className="t-meta m-0 mt-1 flex items-center gap-1" data-testid="next-step"><span className="pill t-label">{NEXT[r.state][0]}</span><Help label={`next step: ${NEXT[r.state][0]}`}>{NEXT[r.state][1]}</Help></p>}
                           {r.outcome && <span className={`pill t-label mt-1 ${r.outcome === "offer" ? "match" : "fault"}`}>{r.outcome === "offer" ? "Offer" : "Rejected"}</span>}
                           {r.state === "assessment" && r.mail && <MailNote m={r.mail} />}
                           {d !== null && active(r.state) && d <= SOON && <span className={`pill t-label mt-2 ${d < 0 ? "fault" : "warn"}`}>{fmtLeft(d)}</span>}
@@ -140,15 +140,20 @@ export function QueueView() {
 }
 
 /** What to do next from each column, so a card says where it is going. */
-const NEXT: Record<string, string> = {
-  shortlist: "Next: tailor your CV to it.",
-  tailoring: "Next: finish the tailoring.",
-  ready: "Next: apply, then mark it applied.",
-  applied: "Next: wait for a reply.",
-  assessment: "Next: take the assessment before its deadline.",
-  interview: "Next: prepare for the interview.",
-  skipped: "Move it back if you change your mind.",
+const NEXT: Record<string, [string, string]> = {
+  shortlist: ["Tailor", "Next: tailor your CV to it."],
+  tailoring: ["Finish", "Next: finish the tailoring."],
+  ready: ["Apply", "Next: apply, then mark it applied."],
+  applied: ["Wait", "Next: wait for a reply."],
+  assessment: ["Take test", "Next: take the assessment before its deadline."],
+  interview: ["Prepare", "Next: prepare for the interview."],
+  skipped: ["Undo?", "Move it back if you change your mind."],
 };
+
+/** Chip form of the deadline: "3 d", "today", "closed". */
+function fmtShort(d: number): string {
+  return d < 0 ? "closed" : d === 0 ? "today" : `${d} d`;
+}
 
 function fmtLeft(d: number): string {
   if (d < 0) return "Closed";
@@ -198,14 +203,16 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
   };
   return (
     <section aria-label="From your mail" className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
-      <span className="t-label">From your mail</span>
-      {data.proposals.length > 0 && <p className="t-meta m-0">Your mail suggests these. Nothing changes until you confirm.</p>}
+      <span className="t-label">From your mail<Help label="mail suggestions">Your mail suggests these. Nothing changes until you confirm.</Help></span>
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Suggestions from your mail">
         {(more ? data.proposals : data.proposals.slice(0, SHOW_PROPOSALS)).map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <div className="flex min-w-[min(260px,100%)] flex-1 flex-col gap-0.5">
-            <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""}</span>
-            <span className="t-meta">“{p.sentence}” {p.deadline_found !== false && p.deadline ? `Deadline ${new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : p.deadline_found === false ? "Deadline not found. " : ""}{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}{p.link && <> <a href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a></>}</span>
+            <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""} <span className="t-meta inline-flex items-center gap-2 align-middle">
+              {p.deadline_found !== false && p.deadline ? <span className="pill warn t-label">{new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span> : p.deadline_found === false ? <span className="pill below t-label">No deadline</span> : null}
+              <Help label="this suggestion"><span className="flex flex-col gap-1"><span>“{p.sentence}”</span><span>{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}</span>{p.link && <a href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a>}</span></Help>
+            </span></span>
+
             </div>
             <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             {p.reason === "ambiguous" && (p.candidates?.length ?? 0) > 0 && (
@@ -228,7 +235,7 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
         <button type="button" className="linkbtn t-meta self-start" aria-expanded={more} onClick={() => setMore(!more)}>
           {more ? "Show fewer" : `${data.proposals.length - SHOW_PROPOSALS} more ${data.proposals.length - SHOW_PROPOSALS === 1 ? "suggestion" : "suggestions"}`}</button>
       )}
-      {data.unsettled.length > 0 && <p className="t-meta m-0" aria-live="polite">{data.unsettled.length} {data.unsettled.length === 1 ? "email" : "emails"} not read yet ({[...new Set(data.unsettled.map((u) => u.reason.replace(/_/g, " ")))].join(", ")}). They are kept as a count only.</p>}
+      {data.unsettled.length > 0 && <p className="t-meta m-0" aria-live="polite" title={`${[...new Set(data.unsettled.map((u) => u.reason.replace(/_/g, " ")))].join(", ")}. Kept as a count only.`}>{data.unsettled.length} unread</p>}
       {err && <p role="alert" className="t-meta m-0 text-fault">{err}</p>}
     </section>
   );

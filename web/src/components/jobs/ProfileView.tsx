@@ -441,11 +441,11 @@ function CvStage({ p, onEditing }: { p: Profile; onEditing?(on: boolean): void }
         {tab !== "edit" && <p className="t-meta m-0" role="status">
           {pdf.state === "loading" && view === "pdf" ? "Compiling your CV." : pdf.state === "ready" && showPdf ? `${pdf.pages} page${pdf.pages === 1 ? "" : "s"}`
             : pdf.state === "paper" && showPdf ? (pdf.fresh ? (pages ? `${pages} page${pages === 1 ? "" : "s"}` : "") : "Updating…") : ""}
-          {pdf.state === "error" && (sample ? <span>The sample has no PDF. Showing what we read.</span> : (
-            // A dropped request said "No PDF: Failed to fetch Showing what we read." (final-live P1): plain words,
-            // full stops, and the one action that helps.
-            <span className="text-fault">
-              {isNetworkError(pdf.message) ? "No PDF: couldn't reach Wavelength." : `No PDF: ${pdf.message.replace(/\.?$/, ".")}`} Showing what we read.{" "}
+          {pdf.state === "error" && (sample ? <span className="pill below t-label">Sample: no PDF</span> : (
+            // A dropped request said "No PDF: Failed to fetch" (final-live P1): plain words, one chip, the one action that helps.
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <span className="pill fault t-label max-w-[32ch] truncate" title={isNetworkError(pdf.message) ? undefined : pdf.message}>
+                {isNetworkError(pdf.message) ? "No PDF: couldn't reach Wavelength" : `No PDF: ${pdf.message.replace(/\.?$/, "")}`}</span>
               <button type="button" className="linkbtn" onClick={() => setRetry((n) => n + 1)}>Try again</button>
             </span>
           ))}
@@ -495,6 +495,18 @@ export function PdfSheet({ title, url, pages }: { title: string; url: string; pa
   );
 }
 
+/** The own dial a bullet speaks to, by shared words (the api sends no per-bullet axis); nothing when none does. */
+export function axisOf(text: string, spokes: { label: string }[]): string | null {
+  const t = text.toLowerCase();
+  let best: [string, number] | null = null;
+  for (const sp of spokes) {
+    const ws = sp.label.toLowerCase().split(/\s+/).filter((x) => x.length > 2).map((x) => x.replace(/(ing|ers|er|s)$/, ""));
+    const n = ws.filter((x) => t.includes(x)).length;
+    if (n > 0 && (!best || n > best[1])) best = [sp.label, n];
+  }
+  return best ? best[0] : null;
+}
+
 function Bullets({ p }: { p: Profile }) {
   const sections = [...new Set(p.bullets.map((b) => b.section))];
   return (
@@ -504,7 +516,7 @@ function Bullets({ p }: { p: Profile }) {
         <section key={s} aria-labelledby={`sec-${s}`} className="mt-4">
           <h3 id={`sec-${s}`} className="t-label m-0 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>{s}</h3>
           <ul className="m-0 mt-2 flex list-disc flex-col gap-2 pl-5">
-            {p.bullets.filter((b) => b.section === s).map((b) => <li key={b.id} className="t-body">{b.text}</li>)}
+            {p.bullets.filter((b) => b.section === s).map((b) => { const tag = axisOf(b.text, p.own_spokes ?? []); return <li key={b.id} className="t-body">{b.text}{tag && <span className="pill match t-label ml-2 align-middle" title="The dial this bullet feeds">{tag}</span>}</li>; })}
           </ul>
         </section>
       ))}

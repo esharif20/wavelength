@@ -6,6 +6,7 @@ package activity
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -76,8 +77,15 @@ type Item struct {
 	Gap          float64        `json:"gap"`
 	Rule         string         `json:"rule,omitempty"`
 	IndexVersion int            `json:"index_version,omitempty"`
-	// EmbedMs is the job's ingest-to-embedder hop (search.Job.EmbedMs).
-	EmbedMs *int `json:"embed_ms,omitempty"`
+	// The pipeline's hops for this job in ms, nil when unknown: ingest to
+	// embedder, embedder to router, the router's scatter to the matchers
+	// and back, and (delivered jobs only) the api's delivery. From the
+	// router's stamps on events/{id}, so every routed job has the first
+	// three, not only the owner's deliveries (Live dock pipeline).
+	EmbedMs   *int `json:"embed_ms,omitempty"`
+	RouteMs   *int `json:"route_ms,omitempty"`
+	MatchMs   *int `json:"match_ms,omitempty"`
+	DeliverMs *int `json:"deliver_ms,omitempty"`
 }
 
 // Response is GET /activity.
@@ -158,6 +166,7 @@ func (s *Service) Activity(ctx context.Context, uid string) (Response, error) {
 		}
 		resp.Events = append(resp.Events, it)
 	}
+	s.addHops(ctx, resp.Events, delivered)
 	if resp.Sources, err = s.Sources.List(ctx); err != nil {
 		return Response{}, err
 	}
@@ -202,4 +211,47 @@ func (s *Service) CheckNow(ctx context.Context, uid string) error {
 		return err
 	}
 	return nil
+}
+
+// addHops fills each item's hop times from the events' stamps (one batch
+// read) and, for a delivered job, the delivery's own time. A failed read
+// leaves the archive's embed hop: the times are extra, the feed is not.
+func (s *Service) addHops(ctx context.Context, items []Item, delivered map[string]store.Delivery) {
+	ids := make([]string, len(items))
+	for i, it := range items {
+		ids[i] = it.EventID
+	}
+	hops, err := s.Store.EventHops(ctx, ids)
+	if err != nil {
+		slog.Warn("activity: event hops unavailable", "err", err)
+		return
+	}
+	for i := range items {
+		it := &items[i]
+		h, ok := hops[it.EventID]
+		if !ok {
+			continue
+		}
+		if ms := hopMs(h.Published, h.Embedded); ms != nil {
+			it.EmbedMs = ms
+		}
+		it.RouteMs, it.MatchMs = hopMs(h.Embedded, h.Routed), hopMs(h.Routed, h.Matched)
+		// A fill delivers an archived job later (hours, days): only a routed
+		// delivery's time is a pipeline hop.
+		if d, ok := delivered[it.EventID]; ok && it.Outcome == OutcomeDelivered && d.Route.Mode != "fill" {
+			it.DeliverMs = hopMs(h.Matched, d.Hops.Delivered)
+		}
+	}
+}
+
+// hopMs is to minus from in whole ms; nil when either is missing or
+// unreadable or the hop runs backwards (clock skew between services).
+func hopMs(from, to string) *int {
+	a, err1 := time.Parse(time.RFC3339Nano, from)
+	b, err2 := time.Parse(time.RFC3339Nano, to)
+	if err1 != nil || err2 != nil || b.Before(a) {
+		return nil
+	}
+	ms := int(b.Sub(a).Milliseconds())
+	return &ms
 }

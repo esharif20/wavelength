@@ -346,7 +346,8 @@ func (s *Service) archive(ctx context.Context, m Matches) error {
 	e := store.Event{ID: m.EventID, Source: m.Event.Source, SourceID: m.Event.SourceID, URL: m.Event.URL,
 		Title: m.Event.Title, Summary: summary, PublishedAt: pub.UTC(), ContentHash: m.Event.ContentHash,
 		EmbedModel: m.Event.EmbedModel, VectorURI: s.Blob.URI(eventKey(m.EventID)),
-		ExpiresAt: s.now().Add(30 * 24 * time.Hour).UTC(), Kind: m.Event.Kind}
+		ExpiresAt: s.now().Add(30 * 24 * time.Hour).UTC(), Kind: m.Event.Kind,
+		Hops: store.Hops{Published: m.Trace.PublishedAt, Embedded: m.Trace.EmbeddedAt, Routed: m.Trace.RoutedAt, Matched: m.Trace.MatchedAt}}
 	s.archMu.Lock()
 	_, have := s.arch[m.EventID]
 	s.archMu.Unlock()

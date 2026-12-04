@@ -134,8 +134,9 @@ export function blipsOf(items: InboxItem[], events: ActivityEvent[], dayStart: n
     const fate: Fate = e.outcome === "removed" ? "removed" : e.outcome === "delivered" ? "picked" : e.outcome === "above_bar" ? "above" : "below";
     out.set(e.event_id, {
       id: e.event_id, title: e.title, company: e.company?.name ?? "", url: e.url, family, angle: angleOf(e.event_id, family),
-      // Only the first hop is known for a job that wasn't delivered: the router and matcher time deliveries only.
-      r: fate === "removed" ? removedRadius(e.event_id) : radiusOf(e.score ?? 0, e.bar ?? 0.5), score: e.score ?? 0, fate, at, listed: false, legs: [e.embed_ms ?? null, null, null, null],
+      // Every routed job carries its hop times (/activity, from the router's stamps), delivered or not.
+      r: fate === "removed" ? removedRadius(e.event_id) : radiusOf(e.score ?? 0, e.bar ?? 0.5), score: e.score ?? 0, fate, at, listed: false,
+      legs: [e.embed_ms ?? null, e.route_ms ?? null, e.match_ms ?? null, e.deliver_ms ?? null],
       ...(fate === "removed" ? { ev: e } : {}),
     });
   }

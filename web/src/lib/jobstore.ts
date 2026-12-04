@@ -836,12 +836,14 @@ export function createSampleStore(): JobsApi {
   };
 }
 
-/** The sample's ingest-to-embedder hop: from the job's own hops when it has them, else a fixed 280-520 ms by id
- *  (the api's embed_ms, which every archived job carries). */
-function embedOf(h: { published?: string; embedded?: string } | undefined, id: string): { embed_ms: number } {
-  const d = h?.published && h.embedded ? Date.parse(h.embedded) - Date.parse(h.published) : NaN;
-  if (Number.isFinite(d) && d >= 0) return { embed_ms: Math.round(d) };
+/** The sample's hop times, as /activity gives them for every routed job: from the job's own hops when it has them,
+ *  else fixed by id (embed 280-520 ms, route 60-120, match 40-100). */
+function embedOf(h: { published?: string; embedded?: string; routed?: string; matched?: string; delivered?: string } | undefined, id: string):
+  { embed_ms: number; route_ms: number; match_ms: number; deliver_ms?: number } {
   let n = 0;
   for (const c of id) n = (n * 31 + c.charCodeAt(0)) % 241;
-  return { embed_ms: 280 + n };
+  const gap = (a?: string, b?: string) => { const d = a && b ? Date.parse(b) - Date.parse(a) : NaN; return Number.isFinite(d) && d >= 0 ? Math.round(d) : null; };
+  const deliver = gap(h?.matched, h?.delivered);
+  return { embed_ms: gap(h?.published, h?.embedded) ?? 280 + n, route_ms: gap(h?.embedded, h?.routed) ?? 60 + (n % 61), match_ms: gap(h?.routed, h?.matched) ?? 40 + (n % 61),
+    ...(deliver !== null ? { deliver_ms: deliver } : {}) };
 }
