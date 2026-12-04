@@ -1509,6 +1509,75 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv2-meter-num { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; font-size: 13px; color: var(--ink-strong); }
 @media (max-width: 1100px) { .tv2-body { grid-template-columns: minmax(0, 1fr); } .tv2-meters { position: static; } .tv2-head { grid-template-columns: auto minmax(0, 1fr); } .tv2-acts { grid-column: 1 / -1; flex-direction: row; } }
 
+/* Tailor v3 (TailorEditor): the CV is the stage. One grid holds the paper (column 1) and each bullet's controls
+   (column 2) on the same row, so a control always sits beside its bullet without measuring; the cells carry the
+   paper's background and edges, so the column reads as one sheet. Hovering either half of a line lights both. */
+.tailor.tv3 { display: flex; flex-direction: column; gap: var(--s4); height: auto; min-height: 0; padding: var(--s4); }
+.tv3-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); padding-bottom: var(--s4); border-bottom: var(--rule); }
+.tv3-now { flex: 1 1 100%; font: 500 15px/1.5 var(--font-body, inherit); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+.tv3-head .pullbar { flex: 1 1 420px; max-width: 640px; border-bottom: 0; grid-template-columns: max-content minmax(0, 1fr) 0; }
+.tv3-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.tv3-how { flex: 1 1 100%; }
+.tv3-how > div { display: flex; flex-direction: column; gap: var(--s2); max-width: 78ch; }
+.tv3-how p { font-size: 13px; line-height: 1.55; }
+.tv3-progress { flex: 1 1 100%; height: 4px; background: var(--line-soft); overflow: hidden; contain: layout; }
+.tv3-progress > span { display: block; height: 100%; background: var(--active); transform-origin: left center; transition: transform var(--d-slow) var(--ease-out); }
+
+.tv3-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.tv3-sheet { display: grid; grid-template-columns: minmax(0, 960px) minmax(320px, 420px); column-gap: var(--s5); row-gap: 0; align-items: stretch; }
+.tv3-cell { margin: 0; background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.tv3-h { padding: var(--s4) var(--s6) var(--s1); color: var(--ink-strong); }
+.tv3-h[data-first] { border-top: 1px solid var(--line); padding-top: var(--s6); }
+.tv3-b { position: relative; padding: 6px var(--s6) 6px calc(var(--s6) + 16px); font: 400 13.5px/1.6 var(--font-body, inherit); color: var(--ink);
+  transition: background var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
+.tv3-b::before { content: "•"; position: absolute; left: calc(var(--s6) + 2px); color: var(--ink-soft); }
+.tv3-b[data-last] { border-bottom: 1px solid var(--line); padding-bottom: var(--s6); }
+.tv3-b[data-state="leaning"] { box-shadow: inset 3px 0 0 var(--active); }
+.tv3-b[data-state="accepted"] { box-shadow: inset 3px 0 0 var(--match-text); }
+.tv3-b[data-state="writing"] { color: var(--ink-soft); }
+.tv3-ins { background: var(--match-tint); color: var(--ink-strong); border-radius: 2px; padding: 0 1px; }
+.tv3-ctl { display: flex; flex-direction: column; justify-content: center; gap: var(--s1); padding: 4px var(--s2); border-radius: 4px; min-width: 0;
+  transition: background var(--d-fast) var(--ease-out); }
+.tv3-ctl[data-state="writing"] { color: var(--ink-soft); }
+.tv3-ctl-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); }
+.tv3-ctl .pullbar { grid-template-columns: minmax(0, 1fr) 9ch; border-bottom: 0; padding: 0; }
+.tv3-ctl .pullbar-delta { white-space: nowrap; }
+.tv3-ctl .pullbar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tv3-ctl-acts { display: flex; align-items: center; gap: var(--s2); }
+.tv3-ctl-acts .btn { padding-inline: 10px; }
+.tv3-alt { align-self: flex-start; }
+.tv3-ghost { border-left: 3px solid var(--fault-text); padding: 2px var(--s2); color: var(--fault-text); background: var(--fault-tint); font-size: 12.5px; line-height: 1.5;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv3-line:hover > .tv3-b, .tv3-line:focus-within > .tv3-b, .tv3-line:hover > .tv3-ctl, .tv3-line:focus-within > .tv3-ctl { background: var(--select); }
+.tv3-b[data-lit], .tv3-ctl[data-lit] { outline: 2px solid var(--active); outline-offset: -2px; }
+.tv3-meters { display: none; flex-direction: column; gap: var(--s2); }
+.tv3-stage[data-reqs] .tv3-meters { display: flex; grid-row: 1; }
+.tv3-meters ul { display: flex; flex-direction: column; gap: var(--s1); }
+.tv3-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding-top: var(--s4); border-top: var(--rule); }
+.tv3-tex { max-height: 420px; }
+/* A wide stage (2560): the requirements stand as a third column beside the paper and its controls. */
+/* The page fills the stage's height too: the editor is at least the stage tall, the sheet takes what the header and
+   footer leave, and its rows share the extra (a short CV spreads its lines like a printed page; a long one scrolls). */
+@container stage (min-width: 1700px) {
+  .tailor.tv3 { min-height: 100%; }
+  .tv3-stage { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: stretch; }
+  .tv3-sheet { grid-template-columns: minmax(0, 1fr) minmax(400px, 500px); align-content: stretch; }
+  .tv3-b { font-size: 17px; line-height: 1.7; padding-block: 12px; }
+  .tv3-b::before { line-height: inherit; }
+  .tv3-h { font-size: 15px; padding-top: var(--s6); }
+  .tv3-now { font-size: 18px; }
+  .tv3-meters { align-self: start; }
+  .tv3-ctl { justify-content: flex-start; padding-top: 10px; }
+  .tv3-meters, .tv3-stage[data-reqs] .tv3-meters { display: flex; grid-row: auto; position: sticky; top: 0; }
+  .tv3-reqs-toggle { display: none; }
+}
+/* A narrow stage: each bullet's controls sit under it. */
+@container stage (max-width: 899px) {
+  .tv3-sheet { grid-template-columns: minmax(0, 1fr); }
+  .tv3-gut { display: none; }
+  .tv3-ctl { background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: 0; padding: 4px var(--s6) var(--s2); }
+}
+
 /* A held dial owns the frames (lib/held.ts): decorative repaints pause. */
 html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-state: paused; }
 /* The overview's cover card (CoverCard): one bordered card, readable ink, an action that reads as one. */
