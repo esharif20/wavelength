@@ -16,7 +16,8 @@ const TAU = Math.PI * 2;
 
 const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
-interface Dot { b: Blip; t0: number; legs: number[]; stop: number; reached: number }
+/** live: a new arrival, not yet in the figures until it reaches each node (replays and bursts only move). */
+interface Dot { b: Blip; t0: number; legs: number[]; stop: number; reached: number; live?: boolean }
 interface Colors { active: string; match: string; ink: string; soft: string; faint: string; line: string; lineSoft: string; panel: string; text: string; data: string }
 
 /**
@@ -25,7 +26,9 @@ interface Colors { active: string; match: string; ink: string; soft: string; fai
  * data changes, and hover writes the tooltip's text and transform directly.
  */
 // Memoised: the dock's own pop-up and fold state re-render TripDock without changing what the canvas shows.
-export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival, picked = "" }: { mode: LiveMode; items: InboxItem[]; activity: Activity | null;
+export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival, picked = "", steered = 0 }: { mode: LiveMode; items: InboxItem[]; activity: Activity | null;
+  /** Changes each time a dial is released: the picks run router, matcher, You once (final-4 N6). */
+  steered?: number;
   /** Today's picks as the list shows them (ids joined by ","): each one reaches You, fill or routed. */
   picked?: string;
   /** The newest live arrival and a counter that changes each time one lands (or is simulated). */
@@ -51,22 +54,23 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
   const openCard = useRef(setCard);
   openCard.current = setCard;
   // The loop reads these refs; React only writes them.
-  const data = useRef({ blips, mode, glows: new Map<string, number>(), dots: [] as Dot[], counts: [0, 0, 0, 0, 0], lastMs: [null, null, null, null] as (number | null)[], hover: null as Blip | null, dirty: true });
+  const data = useRef({ blips, mode, glows: new Map<string, number>(), dots: [] as Dot[], settled: settle(blips), lastMs: [null, null, null, null] as (number | null)[], hover: null as Blip | null, dirty: true });
   // Arrivals that landed since the inbox was read: kept apart so a re-render (which hands in the inbox's blips again)
   // doesn't wipe them; once the inbox holds one it is dropped from here. Capped: the radar is today's, not a log.
   const extra = useRef<Blip[]>([]);
   const ids = useMemo(() => new Set(blips.map((b) => b.id)), [blips]);
   extra.current = extra.current.filter((b) => !ids.has(b.id)).slice(-200);
   data.current.blips = extra.current.length ? [...blips, ...extra.current] : blips;
+  data.current.settled = settle(data.current.blips);
   data.current.dirty = true;
 
-  // Switching to the pipeline replays today's arrivals as dots, so the counters tick up to today's totals.
+  // Switching to the pipeline replays today's arrivals as dots over figures that already show today's totals (they
+  // used to count up from 0, so You read 0 beside "6/8 picked today" for seconds: final-4 N6).
   useEffect(() => {
     const d = data.current;
     d.mode = mode;
     d.dirty = true;
     if (mode !== "pipeline") return;
-    d.counts = [0, 0, 0, 0, 0];
     // Each hop starts at its newest known time, not "–" (final-3 F2): the replay then updates it as dots pass.
     // A hop no job of today has timed (You: today's picks may all be fills) falls back to the inbox's newest routed
     // delivery of any day.
@@ -85,13 +89,30 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
     const d = data.current;
     const b = blipsOf([{ ...arrival.it, hops: { ...arrival.it.hops, delivered: arrival.it.hops?.delivered || new Date().toISOString() } }], [], 0)[0];
     if (!b) return;
-    if (!d.blips.some((x) => x.id === b.id)) { extra.current.push(b); d.blips = [...d.blips, b]; }
+    if (!d.blips.some((x) => x.id === b.id)) { extra.current.push(b); d.blips = [...d.blips, b]; d.settled = settle(d.blips); }
     d.glows.set(b.id, performance.now());
-    d.dots.push(dotOf(b, performance.now()));
+    d.dots.push({ ...dotOf(b, performance.now()), live: true });
     d.dirty = true;
     const r = canvas.current?.getBoundingClientRect();
     sounds.jobArrived(b.score, r ? r.left + r.width / 2 + scrollX : innerWidth / 2);
   }, [arrival]);
+
+  // A dial released: today's picks leave the router together, so routing by meaning visibly answers the steer.
+  const steeredSeen = useRef(steered);
+  useEffect(() => {
+    if (steered === steeredSeen.current) return;
+    steeredSeen.current = steered;
+    const d = data.current;
+    if (d.mode !== "pipeline") return;
+    const now = performance.now();
+    const picks = d.blips.filter((b) => b.fate === "picked").slice(-12);
+    picks.forEach((b, i) => {
+      const dot = dotOf(b, 0);
+      // Start at the router: shift t0 back by the first two (squeezed) legs, and stagger the burst a little.
+      d.dots.push({ ...dot, t0: now + i * 70 - (dot.legs[0] ?? 0) - (dot.legs[1] ?? 0), reached: 2 });
+    });
+    d.dirty = true;
+  }, [steered]);
 
   useEffect(() => {
     const cv = canvas.current, box = wrap.current;
@@ -210,11 +231,13 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
   // Reduced motion draws only when something changed (no loop): a resize, a mode switch or new data.
   useEffect(() => { if (reduce) wrap.current?.dispatchEvent(new Event("wl:redraw")); }, [reduce, blips, mode]);
 
-  const above = blips.filter((b) => b.fate === "picked" || b.fate === "above").length;
-  const removed = blips.filter((b) => b.fate === "removed").length;
+  // The figures count what the canvas counts (live arrivals too), so Today always equals Ingest.
+  const all = data.current.blips;
+  const above = all.filter((b) => b.fate === "picked" || b.fate === "above").length;
+  const removed = all.filter((b) => b.fate === "removed").length;
   const label = mode === "radar"
-    ? `Radar: ${blips.length} jobs today, ${above} above your bar, ${removed} removed`
-    : `Pipeline: ${blips.length} jobs today through ingest, embedder, router, matcher, you`;
+    ? `Radar: ${all.length} jobs today, ${above} above your bar, ${removed} removed`
+    : `Pipeline: ${all.length} jobs today through ingest, embedder, router, matcher, you`;
   return (
     <div className="live">
       <div ref={wrap} className="live-stage">
@@ -225,7 +248,7 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
       {/* In both modes: dropping the column on a switch resized the canvas mid-replay (a 33 ms frame at 6x). */}
       {(
         <dl className="live-stats m-0" aria-label="Today">
-          <div><dt className="t-label">Today</dt><dd className="t-num">{num(blips.length)}</dd></div>
+          <div><dt className="t-label">Today</dt><dd className="t-num">{num(all.length)}</dd></div>
           <div><dt className="t-label">Above bar</dt><dd className="t-num is-hue">{num(above)}</dd></div>
           <div><dt className="t-label">Removed</dt><dd className="t-num">{num(removed)}</dd></div>
         </dl>
@@ -263,6 +286,13 @@ function RemovedCard({ b, x, y, state, onShow, onClose }: { b: Blip; x: number; 
       </div>
     </div>
   );
+}
+
+/** How many of today's jobs reach each node (ingest, embedder, router, matcher, you). */
+export function settle(blips: Blip[]): number[] {
+  const n = [0, 0, 0, 0, 0];
+  for (const b of blips) { const s = stopOf(b.fate); for (let k = 0; k <= s; k++) n[k]++; }
+  return n;
 }
 
 function dotOf(b: Blip, t0: number): Dot {
@@ -371,7 +401,7 @@ function drawBlips(x: CanvasRenderingContext2D, g: RadarGeo, blips: Blip[], swee
 }
 
 /** Nodes across the dock; each dot runs its real hops (squeezed by legMs) and ticks the counter of each node it reaches. */
-function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { dots: Dot[]; counts: number[]; lastMs: (number | null)[] }, now: number, c: Colors) {
+function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { dots: Dot[]; settled: number[]; lastMs: (number | null)[] }, now: number, c: Colors) {
   const y = Math.round(h * 0.52), xs = pipeXs(w);
   // Move the dots first, so the counters drawn below already include this frame's arrivals.
   const live: Dot[] = [];
@@ -379,11 +409,11 @@ function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { do
   for (const dot of d.dots) {
     let t = now - dot.t0;
     if (t < 0) { live.push(dot); continue; }
-    if (dot.reached < 0) { dot.reached = 0; d.counts[0]++; }
+    if (dot.reached < 0) dot.reached = 0;
     let i = 0;
     while (i < dot.legs.length && t >= dot.legs[i]) {
       t -= dot.legs[i]; i++;
-      if (dot.reached < i) { dot.reached = i; d.counts[i]++; const real = dot.b.legs[i - 1]; if (real !== null) d.lastMs[i - 1] = real; }
+      if (dot.reached < i) { dot.reached = i; const real = dot.b.legs[i - 1]; if (real !== null) d.lastMs[i - 1] = real; }
     }
     const color = dot.b.fate === "removed" ? c.faint : dot.b.fate === "below" ? c.soft : dot.b.fate === "picked" ? c.match : c.active;
     if (i >= dot.legs.length) {
@@ -396,6 +426,9 @@ function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { do
     live.push(dot);
   }
   d.dots = live;
+  // Today's totals, less what a live arrival has yet to reach, so a new job ticks each node up as it passes.
+  const counts = d.settled.slice();
+  for (const dot of live) if (dot.live) for (let k = Math.max(0, dot.reached + 1); k <= dot.stop; k++) counts[k]--;
   // The per-hop times of the newest dot through it; the wire, rings and names are in pipeStill.
   x.textAlign = "center"; x.textBaseline = "alphabetic";
   x.font = `500 12px ${c.data}`; x.fillStyle = c.soft;
@@ -410,7 +443,7 @@ function drawPipeline(x: CanvasRenderingContext2D, w: number, h: number, d: { do
   x.globalAlpha = 1;
   // The count under each node, in fixed-width figures.
   x.fillStyle = c.ink; x.font = `600 22px ${c.data}`;
-  for (let i = 0; i < xs.length; i++) x.fillText(d.counts[i].toLocaleString("en-US"), xs[i], y + 40);
+  for (let i = 0; i < xs.length; i++) x.fillText(counts[i].toLocaleString("en-US"), xs[i], y + 40);
 }
 
 const pipeXs = (w: number) => { const pad = 56; return NODES.map((_, i) => pad + ((w - 2 * pad) * i) / (NODES.length - 1)); };

@@ -302,6 +302,8 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const topShown = filling.current ? top.slice(0, landed) : top;
   // The dock's You is what the list counts as picked today (a string, so a drag that reorders the list doesn't
   // re-render the dock).
+  // Bumped on each dial release: the Live dock sends today's picks through router, matcher, You once (final-4 N6).
+  const [steered, setSteered] = useState(0);
   const pickedKey = topShown.filter((x) => !isHiringSoon(x)).map((x) => x.event_id).sort().join(",");
   const polls = useRef(0);
   useEffect(() => {
@@ -516,7 +518,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
             ) : null}
             {tab === "tailor" || tab === "cover" ? <p className="show-phone t-body m-0 border bg-panel p-3" style={{ borderColor: "var(--line)" }}>Tailoring, the PDF and the cover note need a bigger screen. Open Wavelength on your laptop for them. Keep, Skip and Mark applied work here.</p> : null}
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? null
-              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => void patchProfile({ weights: w })} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
+              : !current || tab === "dials" ? <div className="relative h-full min-h-[360px]"><IdleStage weights={live ?? p?.weights ?? {}} hovered={hover} fill={!current ? fill : null} own={p?.own_spokes} onChange={setLive} onCommit={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onAddSpoke={addSpoke} onRemoveSpoke={removeSpoke} /></div>
               : tab === "cover" && canTailor ? <div className="hide-phone min-h-full"><CoverNote key={current.event_id} eventId={current.event_id} title={current.event.title} job={current.event} /></div>
               : tab === "tailor" && canTailor ? <div className="hide-phone h-full"><TailorEditor key={current.event_id} onApplied={reload} eventId={current.event_id} title={current.event.title} bullets={p?.bullets ?? []}
                   requirements={current.event.requirements ?? current.requirement_fit?.map((f) => f.requirement) ?? []} /></div>
@@ -527,12 +529,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <WhyJob it={current} profile={p} busy={!!current && busy === current.event_id}
         onKeep={() => current && void act(current, "shortlist")} onApplied={() => current && void act(current, "applied")} onSkip={(r) => current && void skipWith(current, r)}
-        onWeights={(w) => void patchProfile({ weights: w })} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor}
+        onWeights={(w) => { setSteered((n) => n + 1); void patchProfile({ weights: w }); }} onLive={setLive} live={live} onStretch={(v) => void patchProfile({ stretch: v })} onLiveStretch={setLiveStretch} stretchPending={saving === "stretch"} steering={!current || tab === "dials"} tailoring={tab === "tailor" && canTailor}
         preview={coverSlot} />
 
       <JobsTour ready={!!data && !!p} />
 
-      <StillDock items={dockItems} picked={pickedKey} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <StillDock items={dockItems} picked={pickedKey} steered={steered} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
