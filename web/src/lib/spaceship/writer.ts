@@ -42,6 +42,8 @@ const SLOT_PX = 56
 const DRAG_SPEED_FULL = 1.2
 /** Spaceship's knob meter is full at 300 words past the knob; a letter is shorter, so it is full at a letter's length. */
 const BUFFER_WORDS = 300
+/** Cover v4 A4: a pass with no new words for this long is stalled: it is ended and its half sentence taken out. */
+export const STALL_MS = 20000
 
 /** Autoplay's pace: a quick reader's (about 420 words a minute). */
 export const AUTOPLAY_WPS = 7
@@ -102,6 +104,11 @@ export type WriterOptions = {
   onSteer?: (kept: () => string, controls: Control[]) => void
   /** The writer stopped asking after MAX_FAILURES failed passes in a row: show the failure, wait for the owner. */
   onGiveUp?: (error: unknown) => void
+  /**
+   * Cover v4 A4: a pass ended (`ended`), failed or went quiet for STALL_MS (`stalled`) inside a sentence; the half
+   * sentence was taken out, so the letter ends on a full one. The caller says so and offers to write on.
+   */
+  onStopped?: (why: "ended" | "failed" | "stalled") => void
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
@@ -159,6 +166,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let holdSound: Sound | undefined
   let lastDrag: { point: Point; at: number } | undefined
   let disposed = false
+  /** When the generated text last grew (the stall watch). */
+  let grewAt = 0
+  let grownTo = 0
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
   /** The fact-check reader's pending frame (drawBoxes). */
@@ -208,7 +218,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (event.key === "v" && opts.variants) { event.preventDefault(); return openScrub(mainAt.x, true) }
     keyScrub(event)
   })
-  onPressAndHold(
+  // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
+  if (opts.dimensions.length) onPressAndHold(
     handle,
     HOLD_MS,
     ({ pageX, pageY, pointerId }) => {
@@ -394,6 +405,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     },
     /** The owner asked again after the writer stopped (two failures or a cap): one more try. */
     retry: () => { retryAt = 0; retryMs = RETRY_MS; failures = 0; topUp() },
+    /** Cover v4 A4: write on from the end after a pass stopped mid-sentence (its half sentence was taken out). */
+    resume: () => { isComplete = false; retryAt = 0; retryMs = RETRY_MS; failures = 0; topUp() },
     dispose() {
       disposed = true
       cancelAnimationFrame(autoFrame)
@@ -491,6 +504,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   function render() {
     if (disposed) return
+    if (stream.text.length !== grownTo) { grownTo = stream.text.length; grewAt = Date.now() }
     const lines = layoutLines(prepareWords(), caret, columnWidth())
     const text = lines.join(" ")
     const count = countWords(text)
@@ -573,8 +587,45 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     settle(stream.generate("buffer low", steering()), words)
   }
 
+  /**
+   * Cover v4 A4: the letter never ends inside a sentence. Takes out the words after its last full sentence (and any
+   * blank lines after it), moves the knob back if it was past them, and says whether anything was taken out.
+   */
+  function rollBack(trim = true): boolean {
+    const full = stream.text
+    const body = full.replace(/\s+$/, "")
+    const half = body && !/[.!?]["')\]]*$/.test(body)
+    // A failed pass keeps a paragraph break after a full sentence: the next pass starts a new paragraph there.
+    const kept = half ? lastSentence(body)[0].replace(trim ? /\s+$/ : /$^/, "") : trim ? body : full
+    if (kept === full) return false
+    const atEnd = (shownCount ?? 0) >= countWords(kept)
+    stream.restore(kept)
+    const end = atEnd ? caretAfterWords(countWords(kept)) : undefined
+    if (end) moveTo(pointAt(end, metricsOf()))
+    else render()
+    paintMarks()
+    return !!half
+  }
+
+  /** Ends a pass that has sent nothing for STALL_MS: it is aborted and handled as one that ended mid-sentence. */
+  function watchStall(run: Promise<GenerationOutcome>) {
+    grewAt = Date.now()
+    const timer = window.setInterval(() => {
+      if (disposed || !stream.activity().isGenerating) return window.clearInterval(timer)
+      if (Date.now() - grewAt < STALL_MS) return
+      window.clearInterval(timer)
+      stream.truncate(countWords(stream.text)) // aborts the pass; its outcome is then "aborted"
+      isComplete = true
+      retryAt = Infinity
+      if (rollBack()) opts.onStopped?.("stalled")
+      report()
+    }, 1000)
+    run.finally(() => window.clearInterval(timer)).catch(() => {})
+  }
+
   /** A generation that ends on its own completes the letter; one that added no words waits before trying again, longer each time. */
   function settle(run: Promise<GenerationOutcome>, wordsBefore = shownCount ?? 0) {
+    watchStall(run)
     run.then(
       (outcome) => {
         if (outcome !== "done") return
@@ -583,6 +634,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           retryAt = 0
           failures = 0
           isComplete = true
+          if (rollBack()) opts.onStopped?.("ended")
           return render()
         }
         // A pass that ended with no words failed too (review cover-v3-B #5: it was retried for ever, a full pass each).
@@ -594,6 +646,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       },
       (error) => {
         console.error(error)
+        // The next pass (or the owner) continues from a full sentence, never from a half one (cover v4 A1, A4).
+        if (rollBack(false) && ((error as { final?: boolean } | null)?.final || failures + 1 >= MAX_FAILURES)) opts.onStopped?.("failed")
         // A source error marked final (a spent day cap) is not retried: only a new ask (a release, a steer) writes again.
         if ((error as { final?: boolean } | null)?.final) { retryAt = Infinity; return report() }
         failures += 1

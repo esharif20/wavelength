@@ -3,7 +3,7 @@
 // check {para, sentences[{text, supported, unsupported[]}]} · done · error.
 // A dial change aborts the fetch and reopens with from = the text already shown, sent in a POST body.
 import { ApiRequestError, type OpenStream } from "./api";
-import { sentences, type CoverEvent, type Dials } from "./cover";
+import { claimReason, isUnchecked, sentences, type CoverEvent, type Dials } from "./cover";
 import type { CompanyFact, CoverLetterFrame } from "./jobtypes";
 
 export interface CoverFrame { event: string; data: unknown }
@@ -63,11 +63,12 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
       const list = Array.isArray(d.sentences) ? (d.sentences as { supported?: boolean; unsupported?: string[] }[]) : [];
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
-        const miss = s.unsupported ?? [];
-        // "not checked" (a spent cap, a busy counter): no verdict either way, so no mark.
-        if (s.supported !== true && miss.length && miss.every((m) => /^not checked/.test(m))) continue;
+        const miss = (s.unsupported ?? []).map(String);
+        // "not checked" (a spent cap, a busy counter): no verdict either way, so no mark; the writer shows it as
+        // not checked yet. A real miss is named by its words, never with a "not checked" beside it.
+        if (isUnchecked({ supported: s.supported === true, unsupported: miss })) continue;
         yield s.supported === false || miss.length
-          ? { type: "claim", sentence: before + i, ok: false, reason: miss.length ? `No CV bullet or line in the ad shows ${miss.join(", ")}.` : undefined }
+          ? { type: "claim", sentence: before + i, ok: false, reason: claimReason(miss) ?? undefined }
           : { type: "claim", sentence: before + i, ok: true };
       }
     } else if (kind === "draws") {
