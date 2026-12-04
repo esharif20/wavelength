@@ -76,3 +76,20 @@ lean prompt (6.9 KB) is the largest: it carries the whole letter before and afte
 
 Not part of this check: the full harness stopped at its versions step (a 30 s wait on the version label); versions
 were not rerun on 83a405a.
+
+## Loose ends (21:50 to 21:59 UTC)
+
+**Versions on 83a405a**: "Version 1 of 3", flipped to "Version 2 of 3", Use; kept with restore 200; no "Not saved"
+alert (`12-versions-1.png`, `13-versions-flipped.png`). The saved letter read back from the api: 5 paragraphs, 3,156
+bytes, no JSON keys, braces or escaped newlines.
+
+**The restore 400 (first run, 20:45:38)**: real. The api log shows a 400 on `/cover/{id}/stream` in 22 ms, so it was
+refused by the api's validation before the tailor. Restore checked the whole letter against the 4,000-byte cap meant
+for a rewrite prefix. That letter had grown with the duplicated paragraph from the echoed version, and a direct
+restore of a 4,235-byte letter reproduced it: `400 {"code":"invalid","message":"prefix is longer than 4000 bytes"}`.
+The web dropped the error (`keep(...).catch(() => {})`), so the change was lost on reopen with no word. A normal letter
+here is about 3.2 to 3.3 KB, so a long-dial letter can hit it too. Fixed: restore and meter take a letter's size (8,000
+bytes, the cap a pasted letter has) in the api and the tailor; rewrite prefixes keep 4,000. A refused save now shows
+"Not saved: <reason>" and leaves the letter on screen. Tests: api (4.2 KB restore kept, 4.2 KB rewrite prefix and
+8 KB+ letter refused), tailor (a 5 KB letter kept whole), web (the alert on a refused keep). Live after deploy: not
+measured.

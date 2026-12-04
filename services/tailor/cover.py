@@ -230,9 +230,11 @@ class Note:
         self.bullets = [b["text"] for b in profile.get("bullets") or [] if b.get("text")][:MAX_BULLETS]
         self.dials = snap({k: _clamp((dials or {}).get(k, 0.5)) for k in ("warmth", "technical", "length")})
         self.mode = mode if mode in MODES else "note"
-        self.prefix = prefix.replace("\r", "").strip(" ")[:MAX_PREFIX]
+        # Restore and meter carry the whole letter (live 2026-12-04: a 4.2 KB letter could not be kept).
+        cap = MAX_LETTER if mode in ("restore", "meter") else MAX_PREFIX
+        self.prefix = prefix.replace("\r", "").strip(" ")[:cap]
         # A rewrite keeps its neighbours byte for byte (their spacing included), so the note around it is unchanged.
-        self.before = prefix.replace("\r", "")[:MAX_PREFIX]
+        self.before = prefix.replace("\r", "")[:cap]
         self.after = after.replace("\r", "")[:MAX_PREFIX]
         t = d.store.get_tailoring(doc_id(uid, event_id)) or {}
         # Checks from earlier streams of this note, by sentence: a dial change must not pay

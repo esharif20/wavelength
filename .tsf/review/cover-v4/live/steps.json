@@ -1,63 +1,70 @@
 [
  {
-  "t": "21:46:44",
+  "t": "21:58:13",
   "step": "open",
   "url": "https://wavelength-es01.web.app/#/jobs/48926d883cea1db4"
  },
  {
-  "t": "21:46:45",
+  "t": "21:58:13",
   "step": "shot",
   "name": "01-job"
  },
  {
-  "t": "21:47:15",
+  "t": "21:58:43",
   "step": "outline",
   "shown": false,
   "paragraphs": 0
  },
  {
-  "t": "21:47:15",
+  "t": "21:58:43",
   "step": "shot",
   "name": "02-outline"
  },
  {
-  "t": "21:47:17",
+  "t": "21:58:45",
   "step": "shot",
   "name": "03-writing"
  },
  {
-  "t": "21:47:17",
+  "t": "21:58:45",
   "step": "written",
   "done": true,
-  "ms": 2605
+  "ms": 2632
  },
  {
-  "t": "21:47:21",
+  "t": "21:58:50",
   "step": "shot",
   "name": "04-written"
  },
  {
-  "t": "21:47:22",
-  "step": "steer1",
-  "requirement": "Projects you have",
-  "state": "applied",
-  "panel": "Paragraph 5… UndoPut in. Esc undoes.",
-  "changed": false
- },
- {
-  "t": "21:47:22",
+  "t": "21:58:51",
   "step": "shot",
-  "name": "09-steer-1"
+  "name": "12-versions-1"
  },
  {
-  "t": "21:47:26",
+  "t": "21:58:52",
+  "step": "shot",
+  "name": "13-versions-flipped"
+ },
+ {
+  "t": "21:58:55",
+  "step": "versions",
+  "shown": true,
+  "first": "Version 1 of 3",
+  "flipped": "Version 2 of 3",
+  "status": "",
+  "unsaved": 0
+ },
+ {
+  "t": "21:58:55",
   "step": "calls",
   "split": {
    "/cover/{id}/research research 200": 1,
    "/cover/{id} warm 204": 1,
-   "/cover/{id}/axes axes 200": 1,
-   "/cover/{id}/stream lean 200": 1,
-   "/cover/{id}/stream restore 200": 1
+   "/cover/{id}/axes axes 200": 2,
+   "/cover/{id}/stream alts 200": 1,
+   "/cover/{id}/stream restore 200": 1,
+   "/cover/{id}/check check ?": 1
   }
  }
 ]

@@ -242,7 +242,7 @@ class CoverIn(BaseModel):
 @app.post("/cover/stream")
 def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     arrived = time.monotonic()
-    if len(body.prefix) > cover.MAX_PREFIX or any(not 0 <= v <= 1 for v in body.dials.values()):
+    if len(body.prefix) > (cover.MAX_LETTER if body.mode in ("restore", "meter") else cover.MAX_PREFIX) or any(not 0 <= v <= 1 for v in body.dials.values()):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
     if (body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or len(body.para) > cover.MAX_PREFIX
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
