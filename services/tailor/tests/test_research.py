@@ -172,3 +172,20 @@ def test_resolve_keeps_only_https_targets_and_never_asks_twice(no_network):
     # http is refused (falls back to the domain title); a non-domain title keeps the resolved https page.
     assert out["facts"][0]["sources"] == [{"title": "x.com", "url": "https://x.com/"}, {"title": "Some Paper", "url": "https://paper.example/abs"}]
     assert out["facts"][1]["sources"][1] == {"title": "y.org", "url": "https://y.org/p"}
+
+
+def test_research_has_its_own_daily_count_so_spent_rewrites_cannot_starve_it(env, monkeypatch):
+    # Live 2026-12-04: "research …: daily cover call budget spent" once rewrites had used the cover cap.
+    day = f"{dt.date.today():%Y-%m-%d}"
+    env.store.calls[f"cover_{UID}_{day}"] = 16
+    llm = SearchLLM(["I build payment systems in Go."])
+    d = env
+    d.cover_llm = deps.Budgeted(llm, env.store, 16, name="cover").for_uid(UID)
+    got = research.find(d, "Acme", "Backend Engineer", "London")
+    assert got and got.get("facts") and len(llm.research_prompts) == 1
+    assert env.store.calls[f"cover_{UID}_{day}"] == 16 and env.store.calls[f"coverresearch_{UID}_{day}"] == 1
+    # Its own ceiling holds: COVER_DAILY_RESEARCH spent, no search runs (the letter goes without facts).
+    monkeypatch.setenv("COVER_DAILY_RESEARCH", "1")
+    env.store.docs.pop("company_research/" + research.cache_key("Beta"), None)
+    got = research.find(d, "Beta", "Backend Engineer", "London")
+    assert len(llm.research_prompts) == 1 and not (got or {}).get("facts")
