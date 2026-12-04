@@ -51,7 +51,7 @@ export function GmailAccounts() {
     const r = await api.addEmailAccount(label.trim(), a);
     if (r.token) setToken({ id: r.account.id, label: r.account.label, token: r.token });
     setLabel(""); setAddress(""); setAdding(false);
-    setMsg({ ok: true, text: `Added ${r.account.address ?? r.account.label}. Now make its copy of the script (steps above).` });
+    setMsg({ ok: true, text: `Added ${r.account.address ?? r.account.label}. Now open the script from its row above.` });
   });
   const copy = async (t: string) => { try { await navigator.clipboard?.writeText(t); setMsg({ ok: true, text: "Token copied." }); } catch { setMsg({ ok: false, text: "Couldn't copy. Select the token and copy it." }); } };
   const full = !!list && list.accounts.length >= list.max;
@@ -69,7 +69,7 @@ export function GmailAccounts() {
             </div>
             {a.address && a.pairing && <PairBox account={a} busy={busy} error={msg && !msg.ok && pairing === a.id ? msg.text : null} onPair={(code) => void run(async () => { await api.pairEmailAccount(a.id, code); setMsg({ ok: true, text: `${a.address} is connected.` }); }, a.id)} />}
             {a.address && a.paired_at && !a.pairing && a.repair_until && new Date(a.repair_until) > new Date() && <p className="t-meta m-0" role="status">Waiting for a new script until {new Date(a.repair_until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: open the new copy, Run <code>setup</code>, then enter the code it logs here. The connected copy keeps working until you do.</p>}
-            {a.address && !a.pairing && !a.paired_at && <p className="t-meta m-0">Not connected yet: make a copy of the script, open it, press Run on <code>setup</code>, and Allow. A box for the code appears here.</p>}
+            {a.address && !a.pairing && !a.paired_at && <p className="t-meta m-0">Not connected yet: <a href={SCRIPT_SETUP_URL} target="_blank" rel="noreferrer">open the script</a>, make a copy, press Run on <code>setup</code> in the copy, and Allow. A box for the code appears here.</p>}
             {a.dry_run && a.dry_run.received > 0 ? (
               <p className="t-meta m-0" data-testid={`dry-${a.id}`}>Dry run: {a.dry_run.received} found, {a.dry_run.by_rules} read by rules, {a.dry_run.needs_model} need the model{Object.keys(a.dry_run.by_label).length ? ` (${Object.entries(a.dry_run.by_label).map(([k, n]) => `${n} ${k}`).join(", ")})` : ""}. Nothing is kept from a dry run.</p>
             ) : <p className="t-meta m-0">No dry run counted yet.</p>}
