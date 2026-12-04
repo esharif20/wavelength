@@ -306,6 +306,26 @@ describe("Job workbench", () => {
     expect(open()).toBe(was);
   });
 
+  // final-5 R4: steering re-routes, it does not un-arrive jobs. Today (= ingest) never moves on a dial release.
+  it("keeps the dock's Today count through dial releases that change the picks", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const today = () => within(screen.getByRole("list", { name: "Today's jobs" }).closest(".live")!.querySelector("dl")!).getByText("Today").nextElementSibling!.textContent;
+    await waitFor(() => expect(document.querySelector("li[data-flip]")).toBeTruthy());
+    await waitFor(() => expect(Number(today())).toBeGreaterThan(0));
+    const was = today();
+    await u.click(within(await screen.findByRole("region", { name: "Job stage" })).getByRole("tab", { name: "Why it fits" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    for (const dial of (await within(why).findAllByRole("slider")).filter((d) => d.getAttribute("aria-label") !== "Stretch")) {
+      for (const key of ["{Home}", "{End}"]) {
+        dial.focus();
+        await u.keyboard(key);
+        await waitFor(() => expect(screen.queryByTestId("rerank-status")).toBeNull());
+        expect(today()).toBe(was);
+      }
+    }
+  }, 30000);
+
   it("explains the score exactly: the parts add up to it", async () => {
     await at("#/jobs");
     const top = (await jobInbox()).top[0];
@@ -340,6 +360,7 @@ describe("Job workbench", () => {
     expect(within(stage()).queryByRole("tablist", { name: "Stage view" })).toBeNull();
     // Esc typed in the letter box (in the Own model menu) stays in the letter.
     await u.click(await within(stage()).findByRole("button", { name: "Own model" }, { timeout: 4000 }));
+    await u.click(await within(stage()).findByRole("button", { name: "Paste its letter" }));
     const box = await within(stage()).findByRole("textbox", { name: "Paste letter" });
     box.focus();
     await u.keyboard("{Escape}");
@@ -458,7 +479,7 @@ describe("Job workbench", () => {
       const linked = within(within(dock).getByRole("list", { name: "Today's jobs" })).getAllByRole("link").map((a) => a.getAttribute("href"));
       for (const id of ids) expect(linked).toContain(`#/jobs/${id}`);
     });
-    expect(Number(within(within(dock).getByLabelText("Today")).getByText("Above bar").nextElementSibling!.textContent)).toBeGreaterThanOrEqual(picked);
+    expect(Number(within(within(dock).getByLabelText("Today")).getByText("Good fits").nextElementSibling!.textContent)).toBeGreaterThanOrEqual(picked);
   });
 
   it("the Live dock: open on load, today's jobs down the pipeline with three figures, each job a link, and the same jobs as a radar", async () => {
@@ -470,11 +491,11 @@ describe("Job workbench", () => {
     // jsdom has no canvas: the dock is its label, its figures and its list of links.
     const pipe = await within(dock).findByRole("img", { name: /^Pipeline: \d+ jobs today through ingest, embedder, router, matcher, you$/ });
     const stats = within(dock).getByLabelText("Today");
-    for (const w of ["Today", "Above bar", "Removed"]) expect(within(stats).getByText(w)).toBeInTheDocument();
+    for (const w of ["Today", "Good fits", "Removed"]) expect(within(stats).getByText(w)).toBeInTheDocument();
     const n = Number(/(\d+) jobs today/.exec(pipe.getAttribute("aria-label")!)![1]);
     expect(within(dock).getByRole("list", { name: "Today's jobs" }).children.length).toBe(Math.min(40, n));
     await u.click(within(dock).getByRole("radio", { name: "Radar" }));
-    expect(within(dock).getByRole("img", { name: /^Radar: \d+ jobs today, \d+ above your bar, \d+ removed$/ })).toBeInTheDocument();
+    expect(within(dock).getByRole("img", { name: /^Radar: \d+ jobs today, \d+ good fits, \d+ removed$/ })).toBeInTheDocument();
     expect(within(dock).getByLabelText("Today")).toBeInTheDocument();
     // No request of its own: it reads the inbox and /activity the page already has.
     expect(sent("GET", "/activity")).toHaveLength(1);
@@ -1026,6 +1047,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
     expect(coverStreams()).toHaveLength(1);
     await u.click(within(stage).getByRole("button", { name: "Own model" }));
+    await u.click(within(stage).getByRole("button", { name: "Prompt and tone" }));
     await u.click(within(stage).getByRole("button", { name: "Tone spider" }));
     const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? "") && el.getAttribute("type") !== "range")!;
     req.focus();
@@ -1226,6 +1248,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
     await u.click(await within(stage).findByRole("button", { name: "Own model" }));
+    await u.click(await within(stage).findByRole("button", { name: "Prompt and tone" }));
     await u.click(await within(stage).findByRole("button", { name: "Set your prompt" }));
     expect(within(stage).getByText(/^Private\. The claim check still holds/)).toBeInTheDocument();
     await u.upload(within(stage).getByLabelText("Upload example"), new File(["Dear team,\r\n\r\nI like ledgers."], "mine.txt", { type: "text/plain" }));

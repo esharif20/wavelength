@@ -51,11 +51,11 @@ describe("Dial HUD (Spaceship S3)", () => {
 
 describe("Dial readout (final-live P2)", () => {
   it("shows one reading: no numeral or scale numbers when the value text already has a number, and that text goes live instead", () => {
-    const { container } = render(<Dial id="s" label="Stretch" value={0.85} onChange={() => {}} left="Interests as set" right="Interests ×2" valueText="Interests ×1.85" />);
+    const { container } = render(<Dial id="s" label="Stretch" value={0.85} onChange={() => {}} left="Interests as set" right="Interests doubled" valueText="Interests up 85%" />);
     expect(container.querySelector(".dial-readout")).toBeNull();
     expect(container.querySelector(".dial-numerals")).toBeNull();
     expect(container.querySelectorAll(".dial-grad line")).toHaveLength(41);
-    const text = screen.getByText("Interests ×1.85");
+    const text = screen.getByText("Interests up 85%");
     fireEvent.pointerDown(container.querySelector(".dial-track")!, { clientX: 0, pointerId: 1 });
     expect(text).toHaveAttribute("data-live");
     fireEvent.pointerUp(window, { pointerId: 1 });

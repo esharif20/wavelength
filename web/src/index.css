@@ -986,15 +986,27 @@ pre.sp-frame { white-space: pre-wrap; }
   .cover-note .sp:not(:popover-open) > .sp-aside { grid-column: 2; grid-row: 2 / span 8; position: sticky; top: 16px; padding: 12px 0 12px 16px; border-left: var(--hair) solid var(--ink-5); }
   .cover-note .sp:not(:popover-open) > .sp-aside :is(.px-4, .sp-facts) { padding-inline: 0; }
 }
+/* final-5 R3: on a canvas past ~2000 px the letter scales with it (an 880 px page sat in a 2100 px column with hatching
+   around it): the type and line grow by a fifth, and the column, set in ch, grows with them. The writer re-breaks its
+   lines when the font changes (as in Focus). */
+@container (min-width: 1700px) {
+  .cover-note { max-width: 1560px; }
+  .cover-note .sp:not(:popover-open) { grid-template-columns: minmax(0, 1120px) minmax(320px, 1fr); }
+  .cover-note .sp:not(:popover-open) { --text-size: 16px; --line: 27px; }
+  .cover-note .sp:not(:popover-open) .sp-frame { font: 16px/27px var(--font-data); }
+  .cover-note .sp:not(:popover-open) .sp-frame p { margin-top: 27px; }
+}
 /* final-4 N4: the letter's live preview (CoverPreview), for the Jobs first screen. */
 .cover-preview {
   display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 12px; text-align: start; cursor: pointer;
   border: 1px solid var(--line-soft); background: var(--panel); color: var(--ink-strong);
 }
 .cover-preview:hover { border-color: var(--active); }
+/* It takes Why's free height (final-5 R2: half the panel sat empty), in letter-sized type, fading where it runs out. */
 .cover-preview-text {
-  display: block; min-height: calc(4 * 18px); max-height: calc(4 * 18px); overflow: hidden; white-space: pre-wrap;
-  font: 12px/18px var(--font-data); color: color-mix(in srgb, var(--ink-strong) 80%, transparent);
+  display: block; flex: 1 1 auto; min-height: calc(5 * 22px); overflow: hidden; white-space: pre-wrap;
+  font: 14px/22px var(--font-data); color: color-mix(in srgb, var(--ink-strong) 80%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 .cover-preview-frame { color: color-mix(in srgb, var(--ink-strong) 55%, transparent); }
 .cover-preview-knob {
@@ -1203,8 +1215,16 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
   .bench.search { grid-template-rows: auto minmax(0, 1fr); }
   .bench.search > .a-dock { display: none; }
 }
-/* Why's middle: lane mail's cover preview (final-4 N5), between the folds and Keep/Skip. */
-.why-preview { margin-top: 16px; }
+/* Why's middle: the cover preview (final-4 N5), between the folds and Keep/Skip, taking the height between them. */
+.why-preview { margin-top: 16px; flex: 1 1 auto; min-height: 150px; display: flex; }
+.why-preview > .hide-phone { display: flex; flex: 1; min-width: 0; }
+.why-preview .cover-preview { flex: 1; }
+/* Where Why is a drawer (main under 1368 px), the same preview, compact, in the stage's lower left (final-5 R2). */
+.stage-cover { display: none; }
+@media (min-width: 900px) { @container main (max-width: 1367px) {
+  .stage-cover { display: block; position: absolute; left: 16px; bottom: 16px; z-index: 2; width: min(260px, 34%); }
+  .stage-cover .cover-preview-text { min-height: 0; height: calc(4 * 20px); font-size: 12px; line-height: 20px; }
+} }
 /* Re-ranking: a pulsing dot beside Today's "?", zero width so the header row never reflows (final-4 N7). */
 .rerank-dot { position: relative; display: inline-block; width: 0; height: 0; }
 .rerank-dot::before { content: ""; position: absolute; left: 8px; top: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--active); animation: rerank-pulse 0.9s ease-in-out infinite alternate; }

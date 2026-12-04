@@ -154,7 +154,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
             </div>
             <FitRadar room={84} concepts={phraseConcepts(profile.own_spokes, fine)} weights={live ?? w} onChange={(x) => { setW(x); onLive?.(x); }} onDragEnd={(x) => onWeights(x ?? wRef.current)} />
             <Dial id="job-stretch" label="Stretch" value={stretch} onChange={(v) => { setStretch(v); onLiveStretch?.(v); }} onCommit={onStretch} pending={stretchPending}
-              left="Interests as set" right="Interests ×2" valueText={stretchText(stretch, aimOf(profile).length > 0)} />
+              left="Interests as set" right="Interests doubled" valueText={stretchText(stretch, aimOf(profile).length > 0)} />
           </div>
         )}
       </div>

@@ -62,6 +62,9 @@ export interface Blip {
   family: Family; angle: number; r: number; score: number; fate: Fate;
   /** When it arrived (ms epoch). */
   at: number;
+  /** It arrived today. False for a pick delivered on an earlier day (an inbox fill): it counts at the matcher and
+   *  You, not at ingest, embedder or router, so steering never changes how many jobs came in (final-5 R4). */
+  today: boolean;
   /** In the inbox: a click opens it there. Otherwise a click opens the posting. */
   listed: boolean;
   /** Real milliseconds into each pipeline node after ingest (embedder, router, matcher, you); null where not recorded. */
@@ -128,7 +131,7 @@ export function blipsOf(items: InboxItem[], events: ActivityEvent[], dayStart: n
     out.set(it.event_id, {
       id: it.event_id, title: it.event.title, company: it.event.company?.name ?? "", url: it.event.url,
       family, angle: angleOf(it.event_id, family), r: radiusOf(it.score, it.threshold), score: it.score,
-      fate: above ? "picked" : "below", at, listed: true, legs: legsOf(it.hops), ...(it.route?.shards?.length ? { shard: it.route.shards[0] } : {}),
+      fate: above ? "picked" : "below", at, today: at0 >= dayStart, listed: true, legs: legsOf(it.hops), ...(it.route?.shards?.length ? { shard: it.route.shards[0] } : {}),
     });
   }
   for (const e of events) {
@@ -139,7 +142,7 @@ export function blipsOf(items: InboxItem[], events: ActivityEvent[], dayStart: n
     out.set(e.event_id, {
       id: e.event_id, title: e.title, company: e.company?.name ?? "", url: e.url, family, angle: angleOf(e.event_id, family),
       // Every routed job carries its hop times (/activity, from the router's stamps), delivered or not.
-      r: fate === "removed" ? removedRadius(e.event_id) : radiusOf(e.score ?? 0, e.bar ?? 0.5), score: e.score ?? 0, fate, at, listed: false,
+      r: fate === "removed" ? removedRadius(e.event_id) : radiusOf(e.score ?? 0, e.bar ?? 0.5), score: e.score ?? 0, fate, at, today: true, listed: false,
       legs: [e.embed_ms ?? null, e.route_ms ?? null, e.match_ms ?? null, e.deliver_ms ?? null],
       ...(fate === "removed" ? { ev: e } : {}),
     });
