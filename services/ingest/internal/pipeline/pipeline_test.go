@@ -133,12 +133,19 @@ func TestSameJobFromTwoSourcesOneEventID(t *testing.T) {
 	if len(st.Docs) != 1 {
 		t.Fatalf("stored %d docs", len(st.Docs))
 	}
-	// The other order: HN first, then the board. Still one event.
+	// The other order: HN first, then the board. Still one event_id: the
+	// board takes the job over as an edit, since it has the full ad and the
+	// apply link.
 	pl2, pub2, st2 := newPL()
 	run(t, pl2, hn, false, p)
 	run(t, pl2, gh, true, ghPosting("1", "Backend Engineer, Payments", "Build payments"))
-	if got := pub2.take(); len(got) != 1 || len(st2.Docs) != 1 {
-		t.Fatalf("published %d stored %d", len(got), len(st2.Docs))
+	got := pub2.take()
+	if len(got) != 2 || got[1].Lifecycle != "edited" || got[1].EventID != got[0].EventID || got[1].Source != "greenhouse" || len(st2.Docs) != 1 {
+		t.Fatalf("published %+v stored %d", got, len(st2.Docs))
+	}
+	// The HN thread seeing it again publishes nothing: the board owns it.
+	if n := run(t, pl2, hn, false, p); n != 0 {
+		t.Fatalf("HN republished after the takeover: %+v", pub2.take())
 	}
 	// And the board's own poll must not close the HN-owned job it matched.
 	run(t, pl2, gh, true, ghPosting("1", "Backend Engineer, Payments", "Build payments"))

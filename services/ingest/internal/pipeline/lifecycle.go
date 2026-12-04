@@ -153,8 +153,15 @@ const alertSource = "linkedin_alert"
 // takesOver reports whether e should be published under other's event_id:
 // other is an alert e upgrades, or e's own job already stored under one.
 func takesOver(other Stored, e jobs.Event) bool {
-	return other.CanonicalKey == e.CanonicalKey || other.Source == alertSource
+	return other.CanonicalKey == e.CanonicalKey || other.Source == alertSource ||
+		// The company's own ATS board beats a copy of the same job read from
+		// its careers site, a shared feed or a forum post: it carries the
+		// structured fields and the apply link.
+		secondHand[other.Source] && isBoard(e.Source)
 }
+
+// secondHand are sources that list jobs whose ATS board may also be polled.
+var secondHand = map[string]bool{"jsonld": true, "workable": true, "hn_hiring": true}
 
 // dedupe finds an open stored job from another listing that this posting
 // duplicates. ok is false when the posting is a job of its own.

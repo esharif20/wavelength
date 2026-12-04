@@ -118,7 +118,8 @@ var engFields = map[string]bool{jobs.FieldSoftware: true, jobs.FieldData: true, 
 	jobs.FieldSecurity: true, jobs.FieldInfra: true}
 
 func isBoard(kind string) bool {
-	return kind == sources.Greenhouse || kind == sources.Lever || kind == sources.Ashby || kind == sources.WorkableBoard || kind == sources.Workday
+	return kind == sources.Greenhouse || kind == sources.Lever || kind == sources.Ashby || kind == sources.WorkableBoard ||
+		kind == sources.Workday || kind == sources.Oracle || kind == sources.Amazon
 }
 
 type built struct {
@@ -200,6 +201,11 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		var before *Stored
 		if ok {
 			before = &prev
+		}
+		if ok && open(prev) && prev.Scope != src.ID && secondHand[e.Source] && isBoard(prev.Source) {
+			// An ATS board took this job over (takesOver); its second-hand
+			// copy must not edit it back.
+			continue
 		}
 		if expired(e, pl.Now()) {
 			// Still listed but past its own closing date: closed, not new.
