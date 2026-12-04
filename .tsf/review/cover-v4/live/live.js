@@ -75,8 +75,13 @@ const step = (name, data = {}) => { const row = { t: new Date().toISOString().sl
   step("lock", { picked_chars: picked.length });
   await shot("05-locked");
 
-  // Aim: the first evidence option for a sentence after the locked one (pick the next line down).
-  await pg.mouse.click(box.x + 60, box.y + 12 + 22 * 4);
+  // Aim: pick another sentence through the knob (keyboard, not screen points: the page scrolls), then the first
+  // evidence option offered for it.
+  const knob = pg.getByRole("button", { name: /^Drag to read the letter/ });
+  await knob.focus();
+  await pg.keyboard.press("End");
+  for (let i = 0; i < 6; i++) await pg.keyboard.press("ArrowLeft");
+  await pg.keyboard.press("l"); await pg.waitForTimeout(150); await pg.keyboard.press("l"); // pick, then unlock it again
   await pg.waitForTimeout(400);
   const opts = pick.getByRole("list", { name: "Evidence to use instead" }).getByRole("button");
   const nOpts = await opts.count().catch(() => 0);

@@ -44,7 +44,7 @@ def test_four_variants_from_the_knob_cleaned_checked_and_not_stored(env):
     # The check reads each variant as the whole sentence it makes with the words before the knob.
     assert g.checks == [["At Beta I built a Go service that " + t for t in texts]]
     assert v["provider"] == "cerebras" and len(f.prompts) == 1
-    assert json.dumps(BEFORE) in f.prompts[0] and json.dumps(AFTER) in f.prompts[0]
+    assert f"BEFORE:\n{BEFORE}" in f.prompts[0] and f"ENDING:\n{AFTER}" in f.prompts[0]
     assert "Alex Example" not in f.prompts[0]
     assert ev[-1][0] == "done" and "text" not in ev[-1][1]  # nothing for the api to store
 

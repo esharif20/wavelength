@@ -101,7 +101,7 @@ def test_bar2_aim_rewrites_only_the_span_with_the_chosen_bullet(env):
     done = ev[-1][1]
     assert ev[-1][0] == "done" and done["text"] == "built the payment service in Go"
     assert len(llm.prompts) == 1 and json.dumps(b["text"], ensure_ascii=False) in llm.prompts[0]
-    assert '"span": "ran a team"' in llm.prompts[0]
+    assert "SPAN:\nran a team\n\nAFTER:" in llm.prompts[0]
     # The sentence the span makes is what is checked.
     assert done["checks"][0]["text"] == "At Kestrel I built the payment service in Go for two years."
 
@@ -229,3 +229,21 @@ def test_bar5_a_version_that_echoes_the_prompt_or_the_next_paragraph_is_dropped(
     done = json.loads(out[-1].split("data: ", 1)[1])
     assert done["alts"] == ["Pytest suites for the fraud engine were mine."]
     assert "PARAGRAPH:" in llm.prompts[0] and '"paragraph"' not in llm.prompts[0]
+
+
+def test_live_a_json_shaped_reply_gives_back_only_the_asked_field():
+    # Live 2026-12-04 (fast model, aim and lean): replies came back as {"before": …, "span": …}, sometimes cut off.
+    whole = json.dumps({"before": "Earlier text.\n\n", "span": "I built a Go service.", "after": ""})
+    assert cover.unwrap(whole, "span") == "I built a Go service."
+    cut = '{"before": "y to test.\\n\\n", "span": "I want to meet the team. I built a Go service'
+    assert cover.unwrap(cut, "span") == "I want to meet the team. I built a Go service"
+    assert cover.unwrap("Plain prose.", "span") == "Plain prose."
+    assert cover.unwrap('{"before": "x"}', "paragraph") == ""
+
+
+def test_live_aim_lean_sentence_and_endings_prompts_are_plain_labelled_text(env):
+    b = env.store.docs["profiles/" + UID]["bullets"][0]
+    assert b  # aim's prompt is checked in test_bar2_aim_rewrites_only_the_span_with_the_chosen_bullet
+    for mode in ("sentence", "variants"):
+        p = cover.Note(env, UID, EID, {}, "Opening line. ", mode=mode, after=" for two years.").prompt()
+        assert "BEFORE:\n" in p and '{"before"' not in p and '"ending"' not in p
