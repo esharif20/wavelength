@@ -1,4 +1,5 @@
 import { CoverPreview } from "../cover/CoverPreview";
+import { CoverCard } from "./CoverCard";
 import { pinOpen, type Pin } from "../../lib/pin";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
@@ -19,6 +20,7 @@ import { SpokeChips } from "./SpokeChips";
 import { TripDock } from "./TripDock";
 import { sounds } from "../../lib/sound/sounds";
 import { useSteerSound } from "../../lib/sound/useSteerSound";
+import { held } from "../../lib/held";
 import { ShinyText } from "../fx/ShinyText";
 import { KeysSheet, useJobKeys } from "./JobKeys";
 import { WhyJob } from "./WhyJob";
@@ -186,6 +188,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // A drag keeps the open job; a click still opens another (lib/pin.ts).
   const pinned = useRef<Pin>({ id: null });
   const steering = !!live || liveStretch !== null;
+  useEffect(() => { held.set(steering); return () => held.set(false); }, [steering]);
   pinned.current = pinOpen(pinned.current, steering, selected, natural?.event_id ?? null);
   const current = (steering && pinned.current.id ? all.find((x) => x.event_id === pinned.current.id) : null) ?? natural;
   // "How picky" is a rank, not a score (lane jobs' calibrated bars): k = how many of the month's jobs clear the
@@ -365,9 +368,12 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
       if (!el) return;
       el.textContent = j > i ? `+${j - i}` : `−${i - j}`;
       el.className = `rank-slot rank-chip ${j > i ? "up" : "down"}`;
-      el.style.animation = "none";
-      void el.offsetWidth;
-      el.style.animation = "";
+      // Web Animations, so replaying it never forces a layout (restarting a CSS animation by reflow cost a 156 ms
+      // layout at 6x). Reduced motion: shown, then cleared after the same second.
+      for (const a of el.getAnimations?.() ?? []) a.cancel();
+      if (typeof el.animate === "function" && !matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+        el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1000, easing: "ease-out", fill: "forwards" });
+      } else window.setTimeout(() => { el.textContent = ""; }, 1000);
     });
   }, [orderKey, steering]); // eslint-disable-line react-hooks/exhaustive-deps
   const moves = useMemo(() => {
@@ -432,7 +438,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const coverFor = (compact: boolean) => current && !writing ? (
     <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} compact={compact} onOpen={() => openTab("cover")} /></div>
   ) : null;
-  const coverSlot = coverFor(false);
+  // The overview's card (QA 1530: the typed frame read as faint, cut-off text): what the writer does, the letter's
+  // opening, and a grow into the stage on open.
+  const coverSlot = current && !writing ? <div className="hide-phone"><CoverCard eventId={current.event_id} job={current.event} onOpen={() => openTab("cover")} /></div> : null;
   const openTab = (t: Stage) => {
     chose.current = true;
     if (t !== tab) { if (t === "cover" || t === "tailor") snd.writer(innerWidth / 2); else snd.tab(t === "dials" ? 0 : 1, innerWidth / 2); }
@@ -569,7 +577,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
               </div>
             )}
           </div>
-          <div {...(writing ? {} : tabPanelProps("jobstage", tab))} ref={stageRef} tabIndex={0} className="stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4">
+          <div {...(writing ? {} : tabPanelProps("jobstage", tab))} ref={stageRef} tabIndex={0} className={`stage-body scroll scroll-cue relative z-[1] min-h-0 flex-1 px-4 pb-4${writing ? " is-writing" : ""}`}>
             {(tab === "tailor" || tab === "cover") && current && !canTailor ? (
               <div className="hide-phone flex flex-col items-start gap-2 p-2" role="status">
                 {keeping ? <Working status="working" label="Keeping this job and writing your tailored bullets…" showTimer={false} />

@@ -402,7 +402,7 @@ describe("Job workbench", () => {
     expect(await within(panel).findAllByTestId("match-label")).toHaveLength(1);
     const facts = within(panel).getByLabelText("About this job");
     for (const k of ["Pay", "Posted", "Match"]) expect(within(facts).getByText(k)).toBeInTheDocument();
-    expect(within(panel).getByText("Cover note · click to edit")).toBeInTheDocument();
+    expect(within(panel).getByText("A cover letter written from this job and your CV; steer it live.")).toBeInTheDocument();
     await userEvent.setup().click(await within(panel).findByRole("button", { name: "Open the cover note" }));
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
     expect(screen.queryByRole("button", { name: "Open the cover note" })).toBeNull();
@@ -1831,6 +1831,8 @@ describe("Eligibility (JR-60)", () => {
     // Facts unanswered: the Backend job's years check is "not checked" and says so with the ad's words.
     const card = (await screen.findAllByText("Backend Engineer (Go)"))[0];
     await userEvent.setup().click(card);
+    // The fold's body mounts when opened (Expand).
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Can you apply/ }));
     const block = await screen.findByTestId("eligibility");
     expect(block).toHaveTextContent("Not checked");
     expect(block).toHaveTextContent("At least 3 years of experience building backend services.");
