@@ -11,3 +11,4 @@ snapshot/raw/
 .env.*
 *.local
 go.work.sum
+services/ingest/ingest
