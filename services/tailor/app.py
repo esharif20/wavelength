@@ -14,9 +14,10 @@ import logging
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import axes as axes_mod
+import steer as steer_mod
 import cover
 import research
 import letter
@@ -284,6 +285,30 @@ def cover_check(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
     except deps.LLMError:
         return error(503, "model_unavailable", "the model is unavailable")
     return {"checks": checks}
+
+
+class SteerIn(BaseModel):
+    uid: str = Field(min_length=1, max_length=128)
+    event_id: str = Field(min_length=1, max_length=128)
+    bullet_id: str = Field(min_length=1, max_length=128)
+    requirement: int = Field(ge=0, le=64)
+
+
+@app.post("/tailor/steer")
+def tailor_steer(body: SteerIn, d: tailoring.Deps = Depends(get_deps)):
+    """Tailor v2: one bullet toward one requirement on the fast model, checked. Off unless TAILOR_FAST=1."""
+    try:
+        return steer_mod.steer(d, body.uid, body.event_id, body.bullet_id, body.requirement)
+    except steer_mod.Off:
+        return error(404, "off", "live bullet steering is off")
+    except LookupError:
+        return error(404, "not_found", "no such bullet or requirement")
+    except fastmod.Fallback:
+        return error(429, "fast_unavailable", "the fast model is busy or its share is spent")
+    except deps.BudgetExceeded:
+        return error(429, "budget", "the daily budget for checks is spent")
+    except deps.LLMError:
+        return error(503, "model_unavailable", "the model is unavailable")
 
 
 @app.post("/cover/axes")

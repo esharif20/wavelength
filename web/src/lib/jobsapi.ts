@@ -202,10 +202,12 @@ export const normSearch = (r: SearchResult): SearchResult => {
 export const normActivity = (a: Activity): Activity => ({ ...orNone(a, "deliveries"), events: list(a.events).map((e) => (e.company !== undefined ? { ...e, company: normCompany(e.company) as ActivityEvent["company"] } : e)), sources: list(a.sources) });
 export const normMarket = (m: Market): Market => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, event_ids: list(s.event_ids) })) });
 export const normMarketNext = (m: MarketNext): MarketNext => ({ ...m, skills: list(m.skills).map((s) => ({ ...s, examples: list(s.examples), gained: list(s.gained) })) });
-/** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written. */
+/** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written; while pending,
+ *  though, the bullets as written are the rows the editor fills in (Tailor v2), so they stay. */
 export const normTailoring = (t: Tailoring): Tailoring => ({
   ...t, cover: t.cover?.text ? { ...t.cover, checks: list(t.cover.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) } : null,
-  bullets: list(t.bullets).filter((b) => b.ladder?.length).map((b) => ({ ...b, ladder: b.ladder.map((l) => ({ ...orNone(l, "addresses"), alternatives: list(l.alternatives), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
+  ...(t.progress ? { progress: { ...t.progress, written: list(t.progress.written) } } : {}),
+  bullets: list(t.bullets).filter((b) => t.status === "pending" || b.ladder?.length).map((b) => ({ ...b, ladder: list(b.ladder).map((l) => ({ ...orNone(l, "addresses"), alternatives: list(l.alternatives), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
 });
 export const normTaste = (t: TasteResult): TasteResult => ({ ...t, proposals: list(t.proposals).map((p) => ({ ...p, add: list(p.add), drop: list(p.drop) })) });
 export const normBaselines = (b: Baselines): Baselines => ({ ...b, recent: list(b.recent), missed_companies: list(b.missed_companies) });
