@@ -195,6 +195,23 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   const orderKey = top.map((x) => x.event_id).join(",");
   useFlip(listRef, orderKey);
   useScrollCue(listRef);
+  // When a drag ends, the rows it moved flash once, so the dials read as what re-routes the list (final-3 F9).
+  // Animated on the row element itself: no re-render of the memoised rows.
+  const restOrder = useRef(orderKey);
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (live) { dragging.current = true; return; }
+    const before = restOrder.current.split(",");
+    restOrder.current = orderKey;
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    orderKey.split(",").forEach((id, i) => {
+      if (!id || before.indexOf(id) === i) return;
+      const row = listRef.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(id)}"] .delivery-row`);
+      if (typeof row?.animate === "function") row.animate([{ boxShadow: "inset 3px 0 0 var(--active)", background: "var(--tint)" }, { boxShadow: "inset 3px 0 0 transparent", background: "transparent" }], { duration: 900, easing: "ease-out" });
+    });
+  }, [live, orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The selected job stays in view inside the list's own scroller (it sat half cut off at the bottom edge).
   // Only the list scrolls: on a phone the page itself must not jump.
   useEffect(() => {
@@ -279,6 +296,9 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     return () => window.clearTimeout(t);
   }, [landed, top]); // eslint-disable-line react-hooks/exhaustive-deps
   const topShown = filling.current ? top.slice(0, landed) : top;
+  // The dock's You is what the list counts as picked today (a string, so a drag that reorders the list doesn't
+  // re-render the dock).
+  const pickedKey = topShown.filter((x) => !isHiringSoon(x)).map((x) => x.event_id).sort().join(",");
   const polls = useRef(0);
   useEffect(() => {
     if (!(empty || wantMore) || polls.current >= 20) return;
@@ -499,7 +519,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 
       <JobsTour ready={!!data && !!p} />
 
-      <StillDock items={dockItems} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
+      <StillDock items={dockItems} picked={pickedKey} latestLive={dockLatest} it={dockIt} activity={activity} sample={sample} ready={all.filter((x) => x.application?.state === "ready").length} profile={p} />
 
     </div>
   );
@@ -508,13 +528,15 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
 /** TripDock re-rendered only when what it shows changes (its props are kept stable across a drag above). */
 const StillDock = memo(TripDock);
 
-/** "first seen N min ago, reached you in M" from hop times: ingest's first sight and the delivery. */
-export function freshness(it: InboxItem, now = Date.now()): string | null {
+/** "reached you in M" from hop times (ingest's first sight to the delivery); null when it wasn't a live delivery.
+ *  The card's top line already says how old the job is (final-3 F14: "first seen 7 h ago" repeated it). */
+export function freshness(it: InboxItem): string | null {
   const seen = it.hops?.published, got = it.hops?.delivered;
-  if (!seen) return null;
-  const took = got ? Date.parse(got) - Date.parse(seen) : null;
+  if (!seen || !got || it.replayed) return null;
+  const took = Date.parse(got) - Date.parse(seen);
+  if (!Number.isFinite(took) || took < 0) return null;
   const span = (ms: number) => (ms < 60e3 ? `${(ms / 1000).toFixed(1)} s` : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${Math.round(ms / 3600e3)} h`);
-  return `first seen ${age(seen, now)}${took !== null && !it.replayed ? `, reached you in ${span(took)}` : ""}`;
+  return `reached you in ${span(took)}`;
 }
 
 /** A watched company whose signals line up: not a job, so no score; the evidence is one click away. */
@@ -576,18 +598,18 @@ const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: { it: 
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <span className={`t-data ${it.score >= it.threshold ? "text-match-text" : "text-soft"}`}>{it.score.toFixed(2)}</span>
           {fits.length > 0 && <span className="fitbar" aria-label={`${fits.filter((f) => f.score >= 0.6).length} of ${fits.length} requirements met`}>{fits.map((f, i) => <span key={i} className={f.score >= 0.6 ? "is-met" : ""} />)}</span>}
+          {/* final-3 F14: on every card only match, eligibility, deadline and the owner's own state; the rest, and
+              the notes, on the selected card (the name above still speaks all of it). */}
           <MatchBadge score={it.score} bar={it.threshold} />
           {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-label">Shown anyway</span>}
           <BandBadge e={it.eligibility} />
-          <RoleBadge title={it.event.title} seniority={it.event.seniority} />
-          <CompanyChip id={it.event.company?.id} />
-          <SourceMark source={it.event.source} compact />
-          {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}
+          {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}
           {it.replayed && <span className="pill below t-label" title="Delivered by the 7-day replay after your first CV upload">Replayed</span>}
+          {on && <><RoleBadge title={it.event.title} seniority={it.event.seniority} /><CompanyChip id={it.event.company?.id} /><SourceMark source={it.event.source} compact /></>}
           {below && <span className="t-meta">{it.score >= it.threshold ? "over the daily cap" : "below the bar"}</span>}
         </span>
-        <VerdictNotes verdict={it.verdict} />
+        {on && <VerdictNotes verdict={it.verdict} />}
       </button>
     </li>
   );
