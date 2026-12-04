@@ -14,3 +14,11 @@ Notes
 - Model route requests (/cover, /tailor) during every drag: 0.
 - Single run each, no repeats, so the Cover result is not tested for noise.
 - Script: scratchpad fps.js (not in repo). No source edited.
+
+## Re-run after the PullBar fix (8cb10ba), prod build, 6x CPU, same machine
+| Interaction | p50 | p95 | max | frames >33 ms | model calls | Result |
+|---|---|---|---|---|---|---|
+| Steer: radar spoke | 16.7 | 16.8 | 16.8 | 0 | 0 | PASS |
+| Cover note: axis PullBar | 16.7 | 16.7 | 16.8 | 0 | 0 | PASS |
+| Tailor CV: Me↔Job | 16.7 | 16.7 | 33.2 | 1 | 0 | PASS |
+Three runs; the Cover PullBar gave p95 16.7-16.8 each time (was 33.3).
