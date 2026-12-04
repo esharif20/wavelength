@@ -42,3 +42,19 @@ What the owner saw on the live build (bundle with 'steer once it rests'):
   - Playwright shots in sample mode at 1512 px under .tsf/review/cover-v4/: open, while writing, steered, and a flagged claim;
   - the fps.js flow on a prod build: PullBar p95 ≤ 17.5 ms.
 - Commit on lane/cover and end with `lane cover ready <sha>: ready.sh PASS`.
+
+## Root cause to check first (Lead, from tailor logs 17:00-18:25Z)
+- "research …: daily cover call budget spent" at 17:06 and 17:13. A per-call daily cap still gates research and checks. That is the likely reason all 29 sentences are "not checked" with 14 of 15 letters left.
+- Four 429s on POST /cover/stream within 1 s at 18:21:55, i.e. a client retry loop on 429, which B forbade. Also "aborted waiting for an available instance" at 18:19 (tailor max instances).
+- Trace which writer component a signed-in user gets: the focus view with "+warmth +technical +length" and "Checked: N unbacked" (CoverWriter.tsx:428). Find where C3's axes render on that path. If they never reached it, that is bug 3.
+- Do NOT make "unchecked" neutral to hide a dead checker. Fix the gate so checks run, and keep unchecked visibly distinct ("checking…" / "not checked yet").
+
+## D. Smarter than Spaceship: offer decisions, not knobs (after A to C)
+A cover letter has a known target (the job's requirements), known material (CV bullets, research facts) and a truth limit. Use them.
+1. **Plan before prose.** Before a letter is spent, show a short outline: each paragraph, the requirement it answers, the CV bullet it uses, and at most one company fact. Rank it from the match data and the embedder, with no model call. The user swaps or reorders, then writes. The Jobs-page Cover card previews this outline.
+2. **Requirement cards are the control.** Each requirement shows one of three states: in the letter, evidence unused, or gap. Offer add / swap evidence / remove. Each action is one Cerebras rewrite of the affected paragraph, and PullBar confirms the measured move afterwards. Keep the C3 axes data under the hood.
+3. **Source on hover.** Every sentence shows the bullet, requirement or fact behind it.
+4. **Gap questions** ("Have you done X? Where?") store new user data. That needs the owner's yes, so do NOT build it. Leave a disabled stub only if trivial.
+
+## Gate (replaces sample-only acceptance)
+Sample shots, plus one full live run on the e2e account (password only from Secret Manager wl-e2e-password, never printed): open, plan, write, steer twice, reopen. That costs one letter. Report what the live run showed, with shots that show no owner data.
