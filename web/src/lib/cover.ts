@@ -1,4 +1,4 @@
-import type { CompanyFact, CoverLetterFrame } from "./jobtypes";
+import type { CompanyFact, CoverLetterFrame, JobEvent } from "./jobtypes";
 // Cover note writer state. The server (JR-24, lane profile) streams SSE frames; the api proxy is not
 // merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
 // text not yet shown and the writer continues from the last shown sentence.
@@ -190,4 +190,23 @@ export async function* mockCoverSource(dials: Dials, fromSentence = 0, delayMs =
       : { type: "claim", sentence: idx, ok: true };
   }
   yield { type: "done", cap };
+}
+
+/**
+ * The letter's frame as the tailor will make it (services/tailor/letter.py frame), from what the page already has:
+ * today's date, the company, the place and the role. The name and contact lines are kept as blank lines, so the body
+ * starts where it will stay when the real frame arrives with the stream (final-4 N2: a 262 px jump at about 3.5 s).
+ */
+export function draftFrame(job: JobEvent, today = new Date()): Pick<CoverLetterFrame, "header" | "salutation" | "sign_off"> {
+  const one = (v: unknown) => String(v ?? "").split(/\s+/).filter(Boolean).join(" ");
+  const loc = job.location;
+  let place = [loc?.city, loc?.country].map(one).filter(Boolean).join(", ") || one(loc?.raw);
+  if (job.remote === "remote" || job.remote === "hybrid") place = place ? `${place} (${job.remote})` : job.remote[0].toUpperCase() + job.remote.slice(1);
+  const date = `${today.getDate()} ${today.toLocaleString("en-GB", { month: "long" })} ${today.getFullYear()}`;
+  const blank = "\u00a0";
+  return {
+    header: [blank, blank, "", date, "", "Hiring Manager", ...[one(job.company?.name), place].filter(Boolean), "", `Subject: Application for ${one(job.title) || "the role"}`],
+    salutation: "Dear Hiring Manager,",
+    sign_off: ["Kind regards,", blank],
+  };
 }

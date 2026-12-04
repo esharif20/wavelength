@@ -102,6 +102,10 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
   let frame: number | undefined
   let last = 0
   let woken: HTMLElement[] = []
+  // The last hit test and where it was made (tick reads them; declared here, before the return, or tick would meet
+  // them uninitialised: final-4 N1, a ReferenceError every frame).
+  let underAt = { x: NaN, y: NaN }
+  let underEl: Element | null = null
 
   const controller = new AbortController()
   const { signal } = controller
@@ -158,9 +162,6 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
   function schedule() {
     frame ??= requestAnimationFrame(tick)
   }
-
-  let underAt = { x: NaN, y: NaN }
-  let underEl: Element | null = null
 
   function tick(now: number) {
     frame = undefined

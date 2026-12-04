@@ -580,7 +580,9 @@ describe("Tailor editor", () => {
     const dial = within(stage).getByRole("slider", { name: "Me ↔ Job" });
     dial.focus();
     for (let i = 0; i < k; i++) await u.keyboard("{ArrowRight}");
-    const before = log.length;
+    // Only tailoring calls count: background work (activity polls, the company research a dwell starts) may land meanwhile.
+    const tailorCalls = () => log.filter((c) => c.path.includes("/tailor")).length;
+    const before = tailorCalls();
     // JR-68b: the version names the CV bullet it draws on; one that draws on none gets a soft warning.
     expect(within(stage).getByText("Draws on").nextElementSibling).toHaveTextContent(`${b0.original} (0.91)`);
     const versions = within(stage).getByLabelText(/^Version 1 of 3 for step/);
@@ -589,7 +591,7 @@ describe("Tailor editor", () => {
     expect(within(stage).getByText("version 2 of 3")).toBeInTheDocument();
     expect(within(stage).getByText(/no CV bullet behind it/)).toBeInTheDocument();
     expect(within(stage).getByText("Fit").nextElementSibling).toHaveTextContent(/to 0\.80/);
-    expect(log.length).toBe(before);
+    expect(tailorCalls()).toBe(before);
     await u.click(within(stage).getByRole("button", { name: `Accept step ${k + 1}` }));
     await u.click(within(stage).getByRole("button", { name: "Render PDF" }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: k }, alts: { [b0.bullet_id]: 1 } }));
@@ -1102,6 +1104,37 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing"); // Esc closed the menu, not the writer
   }, 20000);
+
+  it("final-4 N2: the letter's frame is there at open with the stream's line count, so the body never jumps", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const header = await within(stage).findByTestId("cover-header");
+    expect(header).toHaveAttribute("data-draft");
+    expect(header).toHaveTextContent(/Subject: Application for /);
+    const lines = () => header.querySelector("pre")!.textContent!.split("\n").length;
+    const before = lines();
+    await waitFor(() => expect(within(stage).getByTestId("cover-header")).not.toHaveAttribute("data-draft"), { timeout: 6000 });
+    expect(within(stage).getByTestId("cover-header").querySelector("pre")!.textContent!.split("\n").length).toBe(before);
+  }, 15000);
+
+  it("final-4 N10: Focus is the one primary action, exports sit in one menu, and a draft that plays out nudges its knob once", async () => {
+    localStorage.removeItem("wl.sp.nudged");
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const head = (await within(stage).findByText("Cover note", { selector: "h2" })).parentElement!;
+    expect([...head.querySelectorAll(".btn.primary")].map((b) => b.textContent)).toEqual(["Focus"]);
+    expect(within(head).queryByRole("button", { name: "Copy" })).toBeNull();
+    const knob = knobOf(stage);
+    // Untouched, the sample draft plays to its end; then the knob nudges, once.
+    await waitFor(() => expect(knob).toHaveAttribute("data-nudge"), { timeout: 15000 });
+    expect(localStorage.getItem("wl.sp.nudged")).toBe("1");
+    await u.click(within(head).getByRole("button", { name: "Export" }));
+    within(within(stage).getByRole("dialog", { name: "Export" })).getByRole("button", { name: "Download .tex" });
+  }, 25000);
 
   it("Cover budget: opening Cover warms the tailor; moving a future knob pre-writes its stop and the rest serves it", async () => {
     await at("#/jobs");

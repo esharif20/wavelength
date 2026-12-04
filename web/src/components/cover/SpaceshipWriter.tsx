@@ -38,12 +38,14 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
   prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string }>;
+  /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
+  draftFrame?: Pick<CoverLetterFrame, "header" | "salutation" | "sign_off">;
   /** One quiet secondary menu in the head (final-3 F5: the own-model tools), opened over the letter. */
   menu?: { label: string; body: ReactNode };
   /** The saved letter's header, greeting, sign-off and length checks. */
@@ -246,18 +248,23 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note</h2>
         <div className="relative flex gap-1">
+          {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
           {menu && <MenuButton label={menu.label}>{menu.body}</MenuButton>}
-          <button type="button" className="btn ghost t-tab" aria-pressed={focus} onClick={() => setFocus((v) => !v)}
+          <MenuButton label="Export" compact disabled={empty}>
+            <div className="flex flex-col items-stretch gap-1">
+              <button type="button" className="btn ghost t-tab" onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
+              <button type="button" className="btn ghost t-tab" onClick={() => download(`${filename}.txt`, toTxt(text(), frameOf), "text/plain")}>Download .txt</button>
+              <button type="button" className="btn ghost t-tab" onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
+            </div>
+          </MenuButton>
+          <button type="button" className="btn primary t-tab" aria-pressed={focus} onClick={() => setFocus((v) => !v)}
             title={focus ? "Leave focus (Esc)" : "Full screen, dark"}>{focus ? "Leave focus" : "Focus"}</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.txt`, toTxt(text(), frameOf), "text/plain")}>Download .txt</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
         </div>
       </div>
-      {frameOf && (
-        <div className="sp-frame" data-testid="cover-header">
-          <pre>{frameOf.header.join("\n")}</pre>
-          <p>{frameOf.salutation}</p>
+      {(frameOf ?? draftFrame) && (
+        <div className="sp-frame" data-testid="cover-header" data-draft={frameOf ? undefined : ""}>
+          <pre>{(frameOf ?? draftFrame)!.header.join("\n")}</pre>
+          <p>{(frameOf ?? draftFrame)!.salutation}</p>
         </div>
       )}
       <div ref={root} className="sp-page">
@@ -278,7 +285,7 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial
         </template>
         <div className="sp-cursor" aria-hidden="true" />
       </div>
-      {frameOf && <pre className="sp-frame sp-signoff">{frameOf.sign_off.join("\n")}</pre>}
+      {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
         <span className="zone">
@@ -286,6 +293,8 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial
         </span>
         <button type="button" data-sp-tray="" aria-pressed={sound} aria-label="sound" onClick={() => setSoundOn(!sound)}>♪<b>{sound ? "on" : "off"}</b></button>
       </footer>
+      {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
+      <div className="sp-aside">
       {error && <p className="t-meta m-0 text-fault" role="alert">{error}</p>}
       {checked !== null && <p className="t-meta m-0 px-4" role="status">{checkedLine(checked)}</p>}
       {frameOf && (
@@ -316,17 +325,18 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial
         </section>
       )}
       {flagged.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Claims the check couldn't find">
+        <ul className="m-0 flex list-none flex-col gap-1 px-4 pb-3" aria-label="Claims the check couldn't find">
           {flagged.map(([i, why]) => <li key={i} className="t-meta"><span className="text-fault">Sentence {i + 1}:</span> {why}</li>)}
         </ul>
       )}
+      </div>
     </section>
   );
 }
 
 /** A ghost button that opens one panel under it; Esc or a press outside closes it. The panel stays mounted when
  *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
-function MenuButton({ label, children }: { label: string; children: ReactNode }) {
+function MenuButton({ label, children, compact, disabled }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -341,8 +351,8 @@ function MenuButton({ label, children }: { label: string; children: ReactNode })
   }, [open]);
   return (
     <>
-      <button type="button" className="btn ghost t-tab" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{label}</button>
-      <div ref={box} id={id} className="sp-menu" role="dialog" aria-label={label} hidden={!open}>{children}</div>
+      <button type="button" className="btn ghost t-tab" aria-expanded={open} aria-controls={id} disabled={disabled} onClick={() => setOpen((v) => !v)}>{label}</button>
+      <div ref={box} id={id} className={`sp-menu${compact ? " sp-menu-compact" : ""}`} role="dialog" aria-label={label} hidden={!open}>{children}</div>
     </>
   );
 }

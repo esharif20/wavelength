@@ -1,11 +1,12 @@
 import { letterOf } from "../../lib/coverstream";
 import { useEffect, useState } from "react";
-import { DEFAULT_DIALS, samePrompt, sentences, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, draftFrame, samePrompt, sentences, type Dials } from "../../lib/cover";
 import { sameDials, toneDials } from "../cover/handoff";
 import { SpaceshipWriter } from "../cover/SpaceshipWriter";
 import { SampleNote } from "../shell/Panel";
 import { useJobs } from "./JobRadar";
 import { CoverHandoff } from "../cover/CoverHandoff";
+import { forgetCoverPreview } from "../cover/CoverPreview";
 import type { CoverLetterFrame, JobEvent } from "../../lib/jobtypes";
 
 /**
@@ -23,6 +24,8 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
   const [savedAt, setSavedAt] = useState<string | null>(null);
   // Cover budget: the tailor builds its clients while the owner reads, not on the first rewrite.
   useEffect(() => { void api.coverWarm(); }, [api]);
+  // Leaving the writer: the Jobs preview of this letter reads it again (it may have been written or rewritten here).
+  useEffect(() => () => forgetCoverPreview(eventId), [eventId]);
   useEffect(() => {
     let live = true;
     api.tailoring(eventId).then((t) => {
@@ -46,12 +49,14 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
     setDials(next);
   }} />;
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
+    <div className="cover-col w-full">
+    <div className="cover-note mx-auto flex w-full flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
       {started && (
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           menu={ownModel ? { label: "Own model", body: ownModel } : undefined}
+          draftFrame={job ? draftFrame(job) : undefined}
           write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)}
           prewrite={async (d, kept, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {
@@ -66,6 +71,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             return { variants: [] };
           }} />
       )}
+    </div>
     </div>
   );
 }
