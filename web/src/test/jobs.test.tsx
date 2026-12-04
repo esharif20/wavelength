@@ -10,7 +10,7 @@ import { SessionProvider } from "../lib/session";
 import { devAuth } from "../lib/auth";
 import type { LiveSource } from "../lib/feed";
 import { createSampleStore } from "../lib/jobstore";
-import { TYPE_PAUSE_MS } from "../components/jobs/SearchView";
+import { litRoles, TYPE_PAUSE_MS } from "../components/jobs/SearchView";
 import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
@@ -817,6 +817,21 @@ describe("Search, sweep and market", () => {
       vi.useRealTimers();
     }
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
+  });
+
+  it("lights the level the query named, says how many were other roles, and why a row leads", async () => {
+    expect(litRoles(["graduate", "junior"], { read: { role_type: "internship" } })).toEqual(["graduate", "junior", "internship"]);
+    expect(litRoles([], { read: { role_type: "internship" } })).toEqual([]); // empty allows every type
+    await at("#/search", async (s) => {
+      const search = s.search.bind(s);
+      s.search = async (b) => {
+        const r = await search(b);
+        return { ...r, unrelated: 18, results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["engineer"] } : h)) } as typeof r;
+      };
+    });
+    await screen.findByRole("table", { name: /Search results/ });
+    await waitFor(() => expect(screen.getByText(/18 other roles/)).toBeInTheDocument());
+    expect(screen.getAllByTestId("matched")[0]).toHaveTextContent("Title has engineer");
   });
 
   it("puts the company's size and hiring chip on job rows, from one fetch", async () => {

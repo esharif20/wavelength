@@ -35,6 +35,15 @@ export function sortHits(hits: SearchHit[], by: SortBy): SearchHit[] {
   return [...hits].sort((a, b) => t(b) - t(a) || b.score - a.score);
 }
 type StageTab = "results" | "dials" | "more";
+/** What the api adds to a search for the query itself: the level it named (role_type), how many jobs in the place were
+ *  another role (unrelated), and each row's query words found in its title (matched). */
+type QueryRead = { read?: { role_type?: RoleType }; unrelated?: number };
+type Matched = { matched?: string[] };
+/** The chips with the level the query named lit: the api allowed it for this search. An empty list allows every type. */
+export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
+  const t = data?.read?.role_type;
+  return t && v.length > 0 && !v.includes(t) ? [...v, t] : v;
+}
 
 /**
  * Search: the Steer workbench pointed at jobs. A query and the dials score every recent posting exactly,
@@ -194,7 +203,7 @@ export function SearchView() {
             <QueryBox value={text} onType={onType} onSettle={onSettle} onEnter={onEnter} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(textRef.current, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
-            <RoleChips label="Role types" value={roles ?? p?.rules?.role_types ?? []}
+            <RoleChips label="Role types" value={litRoles(roles ?? p?.rules?.role_types ?? [], res.data as QueryRead | undefined)}
               onChange={(v) => { setRoles(v); rolesRef.current = v; void run(); }} />
             {roles && <p className="t-meta m-0">This search only. <button type="button" className="linkbtn" onClick={() => { setRoles(null); rolesRef.current = null; void run(); }}>Use my profile's role types</button></p>}
             <Segment label="Which postings" value={showAll ? "all" : "rules"} onChange={(v) => { setShowAll(v === "all"); void run(textRef.current, days, wRef.current, v === "all"); }}
@@ -220,7 +229,7 @@ export function SearchView() {
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
               {/* Numbers, not sentences (owner, distill pass). */}
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} · {res.data.days} d{res.data.all ? " · no rules" : ""}{asking ? ` · ${asking.skill}` : ""} · <span className="t-num text-ink-strong">{hits.length - missed}</span> ≥ {res.data.bar.toFixed(2)}{res.data.hidden ? ` · ${num(res.data.hidden)} filtered` : ""}{res.data.cached ? <span className="t-meta text-soft"> · cached</span> : res.data.took_ms ? <span className="t-meta text-soft"> · {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type, then Search."}
+              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} · {res.data.days} d{res.data.all ? " · no rules" : ""}{asking ? ` · ${asking.skill}` : ""} · <span className="t-num text-ink-strong">{hits.length - missed}</span> ≥ {res.data.bar.toFixed(2)}{res.data.hidden ? ` · ${num(res.data.hidden)} filtered` : ""}{(res.data as QueryRead).unrelated ? ` · ${num((res.data as QueryRead).unrelated ?? 0)} other roles` : ""}{res.data.cached ? <span className="t-meta text-soft"> · cached</span> : res.data.took_ms ? <span className="t-meta text-soft"> · {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type, then Search."}
             </p>}
             {tab === "results" && res.data?.read && <ReadLine read={res.data.read} />}
             {tab === "results" && res.asked && (
@@ -315,6 +324,8 @@ function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No pos
                   </span>
                   <span className="result-tags">
                     <MatchBadge score={h.score} bar={h.bar} />
+                    {/* Why a lower score can sit higher: Best match follows the query's words in the title first. */}
+                    {(h as Matched).matched?.length ? <span className="t-meta" data-testid="matched">Title has {(h as Matched).matched?.join(", ")}</span> : null}
                     <RoleBadge title={h.title} />
                     <CompanyChip id={h.company.id} />
                     <SourceMark source={h.source} />

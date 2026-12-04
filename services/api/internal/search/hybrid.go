@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
@@ -149,6 +150,9 @@ type Plan struct {
 	Remote  bool
 	// Shown is "Searching for: ..." when a word was corrected.
 	Shown string
+	// RoleType is the level the query names, read by jobclass as a title
+	// would be ("ai engineer intern": internship), or empty.
+	RoleType string
 }
 
 // Read reads a query against the archive's vocabulary.
@@ -224,7 +228,79 @@ func (lx *Lexicon) Read(q string) Plan {
 	if corrected {
 		p.Shown = strings.Join(shown, " ")
 	}
+	if rt := jobclass.RoleType(strings.Join(p.Terms, " "), ""); rt != jobclass.RoleUnstated && rt != jobclass.RoleExperienced {
+		p.RoleType = rt
+	}
 	return p
+}
+
+// relatedTop is how close to the query, by vector rank over the whole
+// archive, a job must be to count as related when its title holds none of
+// the query's role words: about the top 1% of 22k jobs. "Associate" at an
+// AI company sat at rank 1080 for "ai engineer" (cosine .70, above many
+// real AI engineer ads), so the vector alone cannot tell the role apart.
+const relatedTop = 200
+
+// roleTerms are the plan's terms that name the role: a level word
+// ("intern", "graduate", "associate") says how senior, not what job, so a
+// title sharing only that word is not a match.
+func roleTerms(terms []string) []string {
+	var out []string
+	for _, t := range terms {
+		if jobclass.TitleSeniority(t) == "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// Related is the jobs related to the query: by event id, the query's role
+// words in its title (none when it is related by vector rank alone). A
+// title must hold the query's head, its role word most titles use ("ai
+// engineer": engineer), so "Tax AI Expert" is not an AI engineer. Nil when
+// the query names no role word any title uses, so nothing is gated.
+//
+// Without it the rules picked the pool and the embedding only ordered
+// what was left: "ai engineer London" with Graduate and Junior removed
+// 693 of 699 London jobs by level and showed the rest, Associate and
+// Analyst roles among them (2026-12-04).
+func (lx *Lexicon) Related(p Plan, q []float64) map[string][]string {
+	terms := roleTerms(p.Terms)
+	head := ""
+	for _, t := range terms {
+		if lx.df[t] > 0 && lx.df[t] >= lx.df[head] {
+			head = t
+		}
+	}
+	if head == "" {
+		return nil
+	}
+	cos := make([]float64, len(lx.jobs))
+	for i, j := range lx.jobs {
+		cos[i] = -2
+		if len(j.Vector) == len(q) {
+			cos[i] = vec.Dot(j.Vector, q)
+		}
+	}
+	floor := -2.0
+	if len(cos) > relatedTop {
+		top := slices.Clone(cos)
+		slices.SortFunc(top, func(a, b float64) int { return cmp.Compare(b, a) })
+		floor = top[relatedTop-1]
+	}
+	out := map[string][]string{}
+	for i, j := range lx.jobs {
+		var hit []string
+		for _, t := range terms {
+			if slices.Contains(lx.docs[i].title, t) {
+				hit = append(hit, t)
+			}
+		}
+		if slices.Contains(hit, head) || cos[i] >= floor {
+			out[j.EventID] = hit
+		}
+	}
+	return out
 }
 
 func anyUsed(bs []bool) bool {

@@ -201,6 +201,10 @@ type Result struct {
 	Verdict *verdict.Verdict `json:"verdict,omitempty"`
 	// Pay is the ad's stated pay, absent when it states none.
 	Pay *Pay `json:"pay,omitempty"`
+	// Matched is the query's role words found in the title. Results follow
+	// the query (title words, then the vector), not Score, which is the
+	// query steered by the dials, so this is why a lower score can lead.
+	Matched []string `json:"matched,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -335,6 +339,9 @@ type Response struct {
 	// HiddenBy counts jobs hidden by the avoid list ("avoid") and by
 	// switched-on eligibility kinds ("eligibility"), for the folds.
 	HiddenBy map[string]int `json:"hidden_by,omitempty"`
+	// Unrelated counts jobs in the window that passed the query's company
+	// and place but not its role (Lexicon.Related): left out even with All.
+	Unrelated int `json:"unrelated,omitempty"`
 	// Read is how the query was read (hybrid.go): the corrected words the
 	// page shows as "Searching for: ...", and the company and place it named.
 	Read *Read `json:"read,omitempty"`
@@ -349,6 +356,9 @@ type Read struct {
 	City    string `json:"city,omitempty"`
 	Country string `json:"country,omitempty"`
 	Remote  bool   `json:"remote,omitempty"`
+	// RoleType is the level the query named: it is allowed for this
+	// search even when its chip is off, and the page lights the chip.
+	RoleType string `json:"role_type,omitempty"`
 }
 
 // Search embeds the text, steers it with the weights and scores every job
@@ -473,12 +483,20 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		r.RoleTypes = *q.RoleTypes
 		rules = &r
 	}
+	// A level typed in the query is asked for: "ai engineer intern" with
+	// Internship unticked found none.
+	if plan.RoleType != "" && rules != nil && len(rules.RoleTypes) > 0 && !slices.Contains(rules.RoleTypes, plan.RoleType) {
+		r := *rules
+		r.RoleTypes = append(slices.Clone(r.RoleTypes), plan.RoleType)
+		rules = &r
+	}
 	evVecs, bulletIDs := v.EvidenceBullets()
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, Results: []Result{}, Older: []Result{}, SpokeIDs: []string{},
-		Read: &Read{Shown: plan.Shown, Text: plan.Text, Company: plan.Company, City: plan.City, Country: plan.Country, Remote: plan.Remote}}
+		Read: &Read{Shown: plan.Shown, Text: plan.Text, Company: plan.Company, City: plan.City, Country: plan.Country, Remote: plan.Remote, RoleType: plan.RoleType}}
 	// The query decides the order: lexical and vector ranks fused, on the
 	// unsteered query. A company or place it named filters.
 	hybridIDs, _ := lx.Hybrid(plan, base)
+	related := lx.Related(plan, base)
 	place := make(map[string]int, len(hybridIDs))
 	for n, id := range hybridIDs {
 		place[id] = n
@@ -523,6 +541,14 @@ func (s *Service) search(ctx context.Context, v View, q Query) (Response, error)
 		}
 		if _, ok := place[r.EventID]; !ok {
 			continue // outside the company or place the query named
+		}
+		if related != nil {
+			m, ok := related[r.EventID]
+			if !ok {
+				res.Unrelated++
+				continue
+			}
+			r.Matched = m
 		}
 		if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 			res.Hidden++
