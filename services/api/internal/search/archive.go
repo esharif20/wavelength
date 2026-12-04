@@ -199,6 +199,13 @@ type Archive struct {
 	snapTried bool
 	snap      *snapshotState
 
+	// est is the pay estimates file (estimates.go), by event id.
+	estMu     sync.Mutex
+	est       map[string]*Pay
+	estGen    int64
+	estAt     time.Time
+	estLoaded bool
+
 	// urls indexes open jobs by NormURL (LiveByURL); nil until first used.
 	urls         map[string]*urlEntry
 	urlsBuilding bool
