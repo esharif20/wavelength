@@ -25,6 +25,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     http.delete(`${base}/push/devices`, async ({ request }) => { const b = await json(request); return run("DELETE", "/push/devices", b, () => store().removePushDevice(b?.fcm_token)); }),
     http.post(`${base}/calendar/token`, () => run("POST", "/calendar/token", undefined, () => store().calendarToken())),
     http.delete(`${base}/calendar/token`, () => run("DELETE", "/calendar/token", undefined, () => store().deleteCalendarToken())),
+    http.post(`${base}/cover/:id/research`, ({ params }) => run("POST", `/cover/${params.id}/research`, undefined, async () => ({ state: await store().coverResearch(String(params.id)) }))),
     http.post(`${base}/cover/warm`, () => run("POST", "/cover/warm", undefined, async () => { await store().coverWarm(); return undefined; })),
     http.get(`${base}/google/connections`, () => run("GET", "/google/connections", undefined, () => store().googleConnections())),
     http.post(`${base}/google/connections`, async ({ request }) => { const b = await json(request); return run("POST", "/google/connections", b, () => store().connectGoogle(b?.code)); }),

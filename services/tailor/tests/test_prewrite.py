@@ -193,3 +193,78 @@ def test_a_pre_written_letters_checks_run_side_by_side_and_a_stalled_one_does_no
     assert max(started) - min(started) < 0.3  # all four began together
     checked = [d["para"] for n, d in ev if n == "check"]
     assert checked == [0, 1, 3, 4]  # in order; only the stalled paragraph goes unmarked (the web shows it unchecked)
+
+
+def test_opening_a_job_starts_its_company_research_once_and_the_draft_waits_for_it(env, monkeypatch):
+    # Cover's first word waited 3 to 3.5 s for the company search: opening the job starts it, a draft arriving while
+    # it runs waits for it instead of paying twice, and a second open is a cache hit.
+    from fastapi.testclient import TestClient
+    import app as appmod
+    import research
+    calls, gate = [], threading.Event()
+
+    def search(prompt, system=""):
+        calls.append(prompt)
+        gate.wait(5)
+        return {"text": "- Acme runs payments for 2,000 shops.", "sources": []}
+    env.cover_llm = deps.Budgeted(StreamLLM(["Body."]), env.store, 100, name="cover")
+    monkeypatch.setattr(type(env.cover_llm), "research", lambda self, p, s="": search(p, s), raising=False)
+    monkeypatch.setattr(type(env.cover_llm.llm), "research", lambda self, p, s="": None, raising=False)
+    monkeypatch.setattr(research, "facts_of", lambda got: {"facts": [{"text": "Acme runs payments for 2,000 shops.", "sources": []}], "unverified": []})
+    monkeypatch.setattr(research, "resolve", lambda out, follow: out)
+    orig = appmod.get_deps
+    appmod.get_deps = lambda: env
+    appmod.app.dependency_overrides[orig] = lambda: env
+    try:
+        c = TestClient(appmod.app)
+        assert c.post("/cover/research", json={"uid": UID, "event_id": EID}).json()["state"] == "started"
+        assert c.post("/cover/research", json={"uid": UID, "event_id": EID}).json()["state"] == "running"
+        t = threading.Timer(0.3, gate.set)
+        t.start()
+        ev = run(env, StreamLLM(["Body."]))
+        assert len(calls) == 1 and any(n == "facts" and d["facts"] for n, d in ev)
+        assert c.post("/cover/research", json={"uid": UID, "event_id": EID}).json()["state"] == "cached"
+        assert c.post("/cover/research", json={"uid": UID, "event_id": "../x"}).status_code == 400
+        assert c.post("/cover/research", json={"uid": "nobody", "event_id": EID}).status_code == 404
+    finally:
+        appmod.get_deps = orig
+        appmod.app.dependency_overrides.clear()
+
+
+def test_research_on_open_stops_when_half_the_days_cover_calls_are_spent(env, monkeypatch):
+    from fastapi.testclient import TestClient
+    import app as appmod
+    env.cover_llm = deps.Budgeted(StreamLLM(["Body."]), env.store, 4, name="cover")
+    monkeypatch.setattr(type(env.cover_llm), "left_today", lambda self: {"left": 2, "limit": 4})
+    orig = appmod.get_deps
+    appmod.get_deps = lambda: env
+    appmod.app.dependency_overrides[orig] = lambda: env
+    try:
+        assert TestClient(appmod.app).post("/cover/research", json={"uid": UID, "event_id": EID}).json()["state"] == "cap"
+    finally:
+        appmod.get_deps = orig
+        appmod.app.dependency_overrides.clear()
+
+
+@pytest.mark.live
+@pytest.mark.skipif(__import__("os").environ.get("WAVELENGTH_LIVE_GEMINI") != "1", reason="set WAVELENGTH_LIVE_GEMINI=1 and Vertex credentials")
+def test_live_draft_first_word_after_research_on_open(env):
+    """The job opened, its research started (as POST /cover/research does), the owner clicks Write 1.5 s later."""
+    import research
+    from llm import Gemini
+    env.cover_llm = deps.Budgeted(Gemini(), env.store, 1000, name="cover")
+    env.fast = None
+    note = cover.Note(env, UID, EID, {}, "")
+    company = cover.letter.company_of(note.job)
+    t = threading.Thread(target=research.find, args=(env, company, str(note.job.get("title") or ""), ""))
+    t.start()
+    time.sleep(float(__import__("os").environ.get("OPEN_TO_WRITE_S", "1.5")))
+    t0 = time.monotonic()
+    first, done = None, None
+    for raw in cover.stream(cover.Note(env, UID, EID, {}, "", arrived=t0)):
+        if raw.startswith("event: chunk") and first is None:
+            first = int((time.monotonic() - t0) * 1000)
+        if raw.startswith("event: done"):
+            done = json.loads(raw.split("data: ", 1)[1])
+    t.join()
+    print("\nfirst word", first, "ms; hops", json.dumps(done["timing"]["hops"]))
