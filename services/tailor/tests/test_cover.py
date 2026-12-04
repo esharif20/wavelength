@@ -123,7 +123,8 @@ def test_a_letter_is_counted_once_and_its_checks_skip_the_call_cap(env):
     ev = run(env, StreamLLM(NOTE), cap=1)
     done = ev[-1][1]
     assert done["checks"] and all(c["unsupported"] != ["not checked: budget"] for c in done["checks"])
-    assert env.store.calls == {f"cover_letters_{UID}_{dt.date.today():%Y-%m-%d}": 1}
+    # Cover v4: its checks count under their own day key (covercheck_), never the call cap.
+    assert {k: v for k, v in env.store.calls.items() if not k.startswith("covercheck_")} == {f"cover_letters_{UID}_{dt.date.today():%Y-%m-%d}": 1}
 
 
 def test_checks_outside_a_letter_still_meet_the_call_cap(env):
@@ -131,9 +132,12 @@ def test_checks_outside_a_letter_still_meet_the_call_cap(env):
     # fit is marked, never dropped.
     ev = run(env, StreamLLM(NOTE), prefix="I build payment systems in Go.\n\n", cap=1)  # the stream fits
     assert ev[-1][0] == "done" and not any("_letters_" in k for k in env.store.calls)
-    # The settle check is a call outside letters: with the call cap spent it is refused, never counted as a letter.
+    # Cover v4: the settle check has its own daily count, so a spent call cap no longer leaves the letter unchecked;
+    # past that count it is refused, never counted as a letter.
+    assert cover.check_letter(cover.Note(env, UID, EID, {}, ""), ev[-1][1]["text"])
+    env.store.calls[f"covercheck_{UID}_{dt.date.today():%Y-%m-%d}"] = cover.DEFAULT_DAILY_CHECKS
     with pytest.raises(deps.BudgetExceeded):
-        cover.check_letter(cover.Note(env, UID, EID, {}, ""), ev[-1][1]["text"])
+        cover.check_letter(cover.Note(env, UID, EID, {}, ""), "A sentence not checked before.")
 
 
 def test_model_failure_mid_stream_is_an_error_event(env):
@@ -219,7 +223,7 @@ def test_pasted_letter_is_checked_not_rewritten(env):
         assert llm.pulled == 0 and llm.prompts == []  # nothing generated
         assert c.post("/cover/check", json={"uid": UID, "event_id": "nope", "text": letter}).status_code == 404
         assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": " "}).status_code == 400
-        env.cover_llm = deps.Budgeted(StreamLLM([]), env.store, 0, name="cover")
+        env.store.calls[f"covercheck_{UID}_{dt.date.today():%Y-%m-%d}"] = cover.DEFAULT_DAILY_CHECKS
         assert c.post("/cover/check", json={"uid": UID, "event_id": EID, "text": "A new sentence here."}).status_code == 429
     finally:
         appmod.app.dependency_overrides.clear()
@@ -380,7 +384,7 @@ def test_an_embedder_outage_drops_highlights_not_the_note(env):
 
 def test_cover_cap_counts_per_uid(env):
     run(env, StreamLLM(NOTE))
-    assert env.store.calls and all(k.startswith("cover_") and f"_{UID}_" in k for k in env.store.calls)
+    assert env.store.calls and all(k.startswith("cover") and f"_{UID}_" in k for k in env.store.calls)
 
 
 def run_mode(env, llm, mode, prefix="", after="", cap=100, dials=None):
