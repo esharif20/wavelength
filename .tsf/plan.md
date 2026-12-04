@@ -414,3 +414,5 @@ Acceptance for every review item: before/after shots at 1024x768, 1512x982, 1920
 ## 2026-12-04 afternoon
 lane search: search-quality (.tsf/briefs/search-quality.md). Owns services/api/internal/search/**, services/api/internal/jobclass/**, web/src/components/jobs/SearchView.tsx (moved from lane jobs). Seat: lane-builder (Opus, hard logic).
 lane jobs: gmail-connect (.tsf/briefs/gmail-connect.md), then the cover-steering redesign once .tsf/research/cover-steering.md exists. Gmail work owns GmailAccounts/Connections/LinkedInAlerts.tsx plus the api mail live flag.
+lane panes: panes (.tsf/briefs/panes.md). Owns web/src/components/shell/**, bench/dock CSS, new lib hook (moved from lane jobs). Seat: lane-builder-standard.
+lane search: after search-quality, Market families/skills quality (MarketDock in SearchView.tsx; market code in services/api/internal/search) once .tsf/research/ingest-quality.md says what the owner means.
