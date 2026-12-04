@@ -85,7 +85,13 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # lean (Cover v3 C2+C3): the fast model rewrites one paragraph to lean toward or away from one of the job's axes
 # (axes.py), with that axis's evidence; the paragraph comes back in done, never stored by the api (the web keeps it
 # with restore once shown). Fast model only: a refusal is a reason, never a Gemini call.
-MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts")
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts", "gist", "meter")
+# Cover v4 F emphasis (.tsf/research/emphasis-steering.md 3): a highlighted span becomes a theme the letter alludes to.
+THEME_SOURCES = ("cv", "letter", "ad", "research")
+THEME_WEIGHTS = {"touch": "one sentence somewhere", "thread": "the opening and one more paragraph",
+                 "motif": "recurs, each time with a new detail"}
+GIST_TOKENS = 160
+COPY_N = 4  # a 4-gram shared with a theme's span is a copy, not an allusion
 ALTS = 3  # the bar #5: versions of one paragraph, in one call, only when the owner asks
 ALTS_TOKENS = 3 * 300
 AIM_TOKENS = 200  # one span of a sentence, with room
@@ -203,7 +209,7 @@ class Note:
     def __init__(self, d: Deps, uid: str, event_id: str, dials: dict, prefix: str, mode: str = "note",
                  after: str = "", arrived: float | None = None, fresh: bool = False,
                  para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = "",
-                 prefer: list[str] | None = None, plan: list[dict] | None = None):
+                 prefer: list[str] | None = None, plan: list[dict] | None = None, themes: list[dict] | None = None):
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -248,6 +254,7 @@ class Note:
         by_id = {str(b.get("id") or ""): str(b.get("text") or "") for b in profile.get("bullets") or [] if b.get("text")}
         self.prefer = [by_id[p] for p in (prefer or [])[:5] if by_id.get(p)]
         self._plan_in = [p for p in (plan or [])[:4] if isinstance(p, dict)]
+        self.themes = [t for t in (themes or [])[:6] if isinstance(t, dict) and str(t.get("span") or "").strip()]
         self._by_id = by_id
         self.aim: tuple[str, str] | None = None
         self.saved = t.get("cover") if isinstance(t.get("cover"), dict) else {}
@@ -378,6 +385,8 @@ class Note:
         if self.mode == "note" and not self.prefix.strip() and self.prefer:
             p += ("\n\nIn earlier letters the applicant chose these CV bullets (JSON). Where one answers a requirement "
                   "of this job, lead with it; skip any that do not fit:\n" + json.dumps(self.prefer, ensure_ascii=False))
+        if self.themes and self.mode not in ("gist", "meter"):
+            p += "\n\n" + themes_block(self.themes)
         if self.mode == "sentence":
             p += ("\n\nThe note around one sentence to rewrite (JSON: the text before it and after it). Write "
                   "exactly one sentence of about 30 words to go between them, in the style above, that reads on "
@@ -397,6 +406,10 @@ class Note:
                   "other points and about its length, and say nothing the bullets or the ad do not state. Output only "
                   "the paragraph:\n" + json.dumps({"before": self.before, "paragraph": self.para, "after": self.after},
                                                    ensure_ascii=False))
+        elif self.mode == "gist":
+            p = ("A span the applicant highlighted (JSON string). Line 1: the idea it carries, in new words, with no names "
+                 "or numbers, at most 12 words. Lines 2 to 4: three different sentences a cover letter could use to "
+                 "allude to that idea without quoting it. Nothing else:\n" + json.dumps(self.para, ensure_ascii=False))
         elif self.mode == "alts":
             p += (f"\n\nWrite {ALTS} different versions of one paragraph of the note (JSON: the text before it, the "
                   "paragraph, the text after it). Each keeps the paragraph's facts and about its length, and differs in "
@@ -620,7 +633,7 @@ def _write(note: Note, prompt: str, max_output: int):
             note.provider = "cache"
             note.timing = {"first_ms": int((time.monotonic() - t0) * 1000), "t0": t0}
             return (p for p in ()), got  # a generator: the stream closes it like any model's
-    live = note.mode in ("sentence", "prefetch", "aim", "alts") or (note.mode == "note" and bool(note.prefix.strip()))
+    live = note.mode in ("sentence", "prefetch", "aim", "alts", "gist") or (note.mode == "note" and bool(note.prefix.strip()))
     gate = getattr(note.d, "fast", None)
     if live and gate is not None:
         try:
@@ -731,7 +744,7 @@ SLOP_RETRIES = 3  # per stream: a model that keeps writing slop is not asked aga
 def _unslop(note: Note, s: str) -> str:
     """Cover v4 F: a sentence with a banned pattern (letter.slop, checked locally) is rewritten once, alone, by a short
     call; the version with fewer patterns is kept. Any failure keeps the sentence as written."""
-    hits = letter.slop(s)
+    hits = letter.slop(s) + [f'the words "{g}" (say the idea another way)' for g in copied(s, note.themes)]
     if not hits:
         return s
     note.slop["hits"] += 1
@@ -752,10 +765,119 @@ def _unslop(note: Note, s: str) -> str:
         log.warning("cover unslop: %s", e)
         return s
     got = letter.clean(next((ln for ln in raw.strip().splitlines() if ln.strip()), "")).strip().strip('"')
-    if not got or len(got) > 2 * len(s) + 40 or len(letter.slop(got)) >= len(hits):
+    if not got or len(got) > 2 * len(s) + 40 or len(letter.slop(got)) + len(copied(got, note.themes)) >= len(hits):
         return s
     note.slop["fixed"] += 1
     return got
+
+
+def themes_block(themes: list[dict]) -> str:
+    """The THEMES block (emphasis-steering 3.2): each gist with its weight and licence. A span from the CV or the letter
+    is a fact the letter may state; one from the ad or the research is an angle only (understanding, never a claim)."""
+    rows = []
+    for t in themes:
+        w = t.get("weight") if t.get("weight") in THEME_WEIGHTS else "touch"
+        lic = "fact" if t.get("source") in ("cv", "letter") else "angle only"
+        rows.append(f"- {json.dumps(str(t.get('gist') or t['span'])[:200], ensure_ascii=False)}  [{w}: {THEME_WEIGHTS[w]}] [{lic}]")
+    return ("THEMES (let these colour the writing; never quote them):\n" + "\n".join(rows) + "\nAllude by a different "
+            "concrete detail or angle. Do not reuse 4 or more consecutive words of a theme. A theme marked angle only "
+            "may show understanding or interest, never a claim that the applicant did it. Strength changes how often "
+            "a theme shows, never the size of a claim.")
+
+
+def _grams(text: str) -> list[tuple[str, ...]]:
+    w = re.findall(r"[a-z0-9']+", text.lower())
+    return [tuple(w[i:i + COPY_N]) for i in range(len(w) - COPY_N + 1)]
+
+
+def copied(s: str, themes: list[dict]) -> list[str]:
+    """The 4-grams `s` shares with any theme's span (the copy check): each one once, in order."""
+    spans = {g for t in themes for g in _grams(str(t.get("span") or ""))}
+    out: list[str] = []
+    for g in _grams(s):
+        if g in spans and " ".join(g) not in out:
+            out.append(" ".join(g))
+    return out[:3]
+
+
+def _gist(note: Note) -> Iterator[str]:
+    """A highlighted span becomes an emphasis: its gist (one short call) and the meter's anchors (emphasis-steering
+    3.3: low = the median closeness of the theme to the letter and CV before it is used; high = its closeness to three
+    paraphrases). The web keeps the emphasis; every meter after this uses the same anchors."""
+    try:
+        pieces, first = _write(note, note.prompt(), GIST_TOKENS)
+        raw = first + "".join(pieces)
+    except BudgetExceeded:
+        yield _sse("done", {"refused": "cap"})
+        return
+    except LLMError as e:
+        log.warning("cover gist %s__%s: %s", note.uid, note.event_id, e)
+        yield _sse("done", {"refused": "error"})
+        return
+    lines = [letter.clean(ln).strip().strip('"-• ') for ln in raw.splitlines() if ln.strip()]
+    if not lines:
+        yield _sse("done", {"refused": "empty"})
+        return
+    gist, paras = lines[0][:200], lines[1:4]
+    try:
+        low, high = anchors(note, note.para, gist, paras)
+    except Exception as e:  # the embedder is busy: the emphasis still works, its meter waits
+        log.warning("cover gist anchors: %s", type(e).__name__)
+        low, high = None, None
+    yield _sse("done", {"gist": gist, **({"low": low, "high": high} if low is not None else {}), "provider": note.provider})
+
+
+def _cosv(a: list[float], b: list[float]) -> float:
+    na, nb = sum(x * x for x in a) ** 0.5, sum(x * x for x in b) ** 0.5
+    return sum(x * y for x, y in zip(a, b)) / (na * nb) if na and nb else 0.0
+
+
+def _theme_vec(vs: list[list[float]]) -> list[float]:
+    """The theme's vector: the normalised mean of its span and its gist (ideas, not wording)."""
+    units = [[x / (sum(y * y for y in v) ** 0.5 or 1) for x in v] for v in vs]
+    m = [sum(c) / len(units) for c in zip(*units)]
+    n = sum(x * x for x in m) ** 0.5 or 1
+    return [x / n for x in m]
+
+
+def anchors(note: Note, span: str, gist: str, paraphrases: list[str]) -> tuple[float, float]:
+    before = [s for p in sentences(note.prefix) for s in p][:20] + note.bullets[:20]
+    vecs = note.d.embedder.embed([span, gist] + paraphrases + before)
+    v = _theme_vec(vecs[:2])
+    para = [_cosv(v, x) for x in vecs[2:2 + len(paraphrases)]]
+    base = sorted(_cosv(v, x) for x in vecs[2 + len(paraphrases):])
+    low = base[len(base) // 2] if base else 0.0
+    high = sum(para) / len(para) if para else low + 0.2
+    if high <= low + 0.02:
+        high = low + 0.02
+    return round(low, 4), round(high, 4)
+
+
+def meters(note: Note, text: str, themes: list[dict]) -> list[list[float]]:
+    """Per theme, per paragraph: the mean of the paragraph's two closest sentences, scaled between the theme's anchors
+    (0 = no closer than the letter was before, 1 = as close as a paraphrase). The embedder only, no model call."""
+    paras = [p for p in sentences(text) if p]
+    flat = [s for p in paras for s in p]
+    ts = [t for t in themes if isinstance(t.get("low"), (int, float)) and isinstance(t.get("high"), (int, float))]
+    if not flat or not ts:
+        return [[] for _ in themes]
+    vecs = note.d.embedder.embed(flat + [x for t in ts for x in (str(t["span"]), str(t.get("gist") or t["span"]))])
+    sv, tv = vecs[:len(flat)], vecs[len(flat):]
+    out, k = [], 0
+    for t in themes:
+        if t not in ts:
+            out.append([])
+            continue
+        v = _theme_vec(tv[k:k + 2])
+        k += 2
+        row, i = [], 0
+        for p in paras:
+            cs = sorted((_cosv(v, sv[i + j]) for j in range(len(p))), reverse=True)[:2]
+            i += len(p)
+            score = sum(cs) / len(cs)
+            row.append(round(min(1.0, max(0.0, (score - t["low"]) / (t["high"] - t["low"]))), 3))
+        out.append(row)
+    return out
 
 
 def _evidence(note: Note) -> tuple[str, str] | None:
@@ -994,6 +1116,12 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "alts":
         yield from _alts(note)
+        return
+    if note.mode == "gist":
+        yield from _gist(note)
+        return
+    if note.mode == "meter":
+        yield _sse("done", {"meters": meters(note, note.prefix, note.themes)})
         return
     if note.mode == "note" and not note.prefix.strip():
         if not note.fresh and str(note.saved.get("text") or "").strip():

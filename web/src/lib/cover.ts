@@ -43,7 +43,9 @@ export type CoverEvent =
       /** Cover v4 aim: the claim check of the sentence the new span makes. */
       checks?: { supported: boolean; unsupported: string[] }[];
       /** Cover v4 alts (the bar #5): versions of one paragraph. */
-      alts?: string[] }
+      alts?: string[];
+      /** F emphasis: a gist and its meter anchors (gist), or the meters per theme per paragraph (meter). */
+      gist?: string; low?: number; high?: number; meters?: number[][] }
   /** Cover budget: where this stream's words come from, sent before the first of them. */
   | { type: "source"; provider: CoverSource }
   /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */

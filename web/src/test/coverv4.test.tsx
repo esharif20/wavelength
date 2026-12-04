@@ -418,3 +418,55 @@ describe("cover v4 D1: the outline before prose", () => {
     setPlan("ev9", null);
   });
 });
+
+describe("cover v4 F: emphasis", () => {
+  const E = (o: Partial<import("../lib/coveremphasis").Emphasis> = {}) => ({ id: "e" + Math.random(), span: "moved billing to queues", gist: "reliable payments", source: "cv" as const, strength: 2, pinned: false, revs: 0, low: 0.1, high: 0.6, ...o });
+
+  it("decays 0.7 per full rewrite unless pinned, and weight follows strength", async () => {
+    const m = await import("../lib/coveremphasis");
+    const e = E({ strength: 3 });
+    expect(m.weightOf(e)).toBe("motif");
+    const once = m.decayed([e])[0], twice = m.decayed(m.decayed([e]))[0];
+    expect(m.weightOf(once)).toBe("thread"); // 2.1
+    expect(m.weightOf(twice)).toBe("touch"); // 1.47
+    expect(m.weightOf(m.decayed([{ ...e, pinned: true }])[0])).toBe("motif");
+    expect(m.licence(E({ source: "ad" }))).toBe("angle only");
+  });
+
+  it("keeps live strength within the budget by fading the oldest; skips a theme already on target", async () => {
+    const m = await import("../lib/coveremphasis");
+    let list = [E({ strength: 3, span: "a" })];
+    list = m.addWithin(list, E({ strength: 2, span: "b" }));
+    expect(list.reduce((s, x) => s + m.effective(x), 0)).toBeLessThanOrEqual(m.BUDGET);
+    expect(list[0].strength).toBe(2);
+    const meters = [[0.9, 0.1], [0.1, 0.1]];
+    expect(m.themesOf(list, meters, 0).map((t) => t.span)).toEqual(["b"]);
+    expect(m.themesOf(list, meters, 1).map((t) => t.span)).toEqual(["a", "b"]);
+  });
+
+  it("highlight to emphasise: one gist call, the panel shows its licence, meters, and rewrites carry THEMES", async () => {
+    const LETTER = "I ship Go services.\n\nAt Kestrel I moved billing to queues.\n\nI enjoy clear docs.";
+    const gist = vi.fn(async () => ({ gist: "reliable payments", low: 0.1, high: 0.6 }));
+    const meter = vi.fn(async () => [[0.1, 0.8, 0.0]]);
+    localStorage.removeItem("wl.cover.emph.cover-ev7");
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} gist={gist} meter={meter} filename="cover-ev7" keep={async () => {}} />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    knob.focus();
+    await u.keyboard("{End}" + "{ArrowLeft}".repeat(3) + "l");
+    await u.keyboard("l");
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    await u.click(within(pick).getByRole("button", { name: "Emphasise" }));
+    const panel = await screen.findByRole("region", { name: "Emphasis" });
+    expect(within(panel).getByText("reliable payments")).toBeInTheDocument();
+    expect(within(panel).getByText("fact")).toBeInTheDocument();
+    expect(gist).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(within(panel).getAllByRole("meter")).toHaveLength(3));
+    const { themesFor } = await import("../lib/coveremphasis");
+    // Paragraph 2 is on target (0.8 >= 0.55, thread): a rewrite there goes without the theme; paragraph 1 carries it.
+    expect(themesFor("ev7", 1)).toEqual([]);
+    expect(themesFor("ev7", 0)[0]).toMatchObject({ gist: "reliable payments", source: "letter", weight: "thread" });
+    await u.click(within(panel).getByRole("button", { name: "Remove reliable payments" }));
+    expect(screen.queryByRole("region", { name: "Emphasis" })).toBeNull();
+  }, 20000);
+});

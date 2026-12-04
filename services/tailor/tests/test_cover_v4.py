@@ -169,3 +169,50 @@ def test_bar7_a_first_draft_leads_with_the_bullets_chosen_before(env):
     env.cover_llm = deps.Budgeted(llm2, env.store, 100, name="cover")
     list(cover.stream(cover.Note(env, UID, EID, {}, "Opening line.", prefer=[b["id"]])))
     assert all("In earlier letters" not in q for q in llm2.prompts)
+
+
+# F emphasis (.tsf/research/emphasis-steering.md 3): gist, anchors, meter, THEMES block, copy check.
+QUEUES = {"span": "moved billing to queues so payments never dropped", "gist": "reliable payment pipelines",
+          "source": "cv", "weight": "thread"}
+
+
+def _done(raws):
+    return json.loads([r for r in raws][-1].split("data: ", 1)[1])
+
+
+def test_f_gist_is_one_call_and_gives_the_meter_its_anchors(env):
+    llm = SeqLLM(["Reliable payment pipelines\nI keep money moving when systems fail.\nPayments should never drop.\n"
+                  "I care that billing survives an outage.\n"])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    got = _done(cover.stream(cover.Note(env, UID, EID, {}, "I build Go services.\n\nI enjoy clear docs.", mode="gist",
+                                        para=QUEUES["span"])))
+    assert len(llm.prompts) == 1 and got["gist"] == "Reliable payment pipelines"
+    assert got["high"] > got["low"]
+
+
+def test_f_the_meter_rises_where_the_letter_carries_the_theme_and_costs_no_call(env):
+    llm = SeqLLM(["x"])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    note = cover.Note(env, UID, EID, {}, "")
+    low, high = cover.anchors(note, QUEUES["span"], QUEUES["gist"], ["payments never drop when billing moves to queues"])
+    t = {**QUEUES, "low": low, "high": high}
+    got = _done(cover.stream(cover.Note(env, UID, EID, {}, "I enjoy clear docs and tidy code.\n\nAt Kestrel billing moved to "
+                                        "queues so payments never dropped.", mode="meter", themes=[t])))
+    assert llm.prompts == [] and len(got["meters"][0]) == 2 and got["meters"][0][1] > got["meters"][0][0]
+
+
+def test_f_themes_block_names_weight_and_licence_and_never_quote():
+    b = cover.themes_block([QUEUES, {"span": "carbon-aware scheduling", "gist": "greener compute", "source": "ad", "weight": "touch"}])
+    assert "never quote them" in b and "[thread: the opening and one more paragraph] [fact]" in b
+    assert '"greener compute"  [touch: one sentence somewhere] [angle only]' in b
+
+
+def test_f_a_sentence_that_copies_a_theme_is_reworded_once(env):
+    llm = SeqLLM(["I moved billing to queues so payments never dropped at Kestrel.\n"],
+                 ["At Kestrel I made sure no payment was lost when systems failed."])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    raws = list(cover.stream(cover.Note(env, UID, EID, {}, "", fresh=True, themes=[QUEUES])))
+    assert cover.copied("I moved billing to queues so payments never dropped.", [QUEUES])[0] == "moved billing to queues"
+    assert "THEMES" in llm.prompts[0]
+    text = "".join(json.loads(r.split("data: ", 1)[1]).get("text", "") for r in raws if r.startswith("event: chunk") or r.startswith("event: token"))
+    assert "no payment was lost" in text and "billing to queues so" not in text

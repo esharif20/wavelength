@@ -96,6 +96,18 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             }
             return { refused: "no answer" };
           }}
+          gist={async (span, letterText) => {
+            for await (const e of api.coverEdit(eventId, dials, { mode: "gist", from: letterText, para: span }, new AbortController().signal)) {
+              if (e.type === "done") return e.gist ? { gist: e.gist, ...(e.low !== undefined && e.high !== undefined ? { low: e.low, high: e.high } : {}) } : { refused: e.refused ?? "no answer" };
+            }
+            return { refused: "no answer" };
+          }}
+          meter={async (letterText, themes) => {
+            for await (const e of api.coverEdit(eventId, dials, { mode: "meter", from: letterText, themes }, new AbortController().signal)) {
+              if (e.type === "done") return e.meters ?? [];
+            }
+            return [];
+          }}
           alts={async (d, before, para, after, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "alts", from: before, after, para }, signal)) {
               if (e.type === "done") return { alts: e.alts ?? [], ...(e.refused ? { refused: e.refused } : {}) };
