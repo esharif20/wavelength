@@ -118,6 +118,33 @@ func (c *Client) WarmCover(ctx context.Context) error {
 	return nil
 }
 
+// CoverResearch asks the tailor to start the company search for a job the owner opened (cached 7 days), so the
+// Cover's first word does not wait for it. The tailor answers at once with its state: started, running, cached,
+// cap or none.
+func (c *Client) CoverResearch(ctx context.Context, uid, eventID string) (string, error) {
+	body, _ := json.Marshal(map[string]string{"uid": uid, "event_id": eventID})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/cover/research", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("tailor /cover/research: HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<10)).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.State, nil
+}
+
 // CoverCheck runs the claim check over a letter written elsewhere (JR-52).
 func (c *Client) CoverCheck(ctx context.Context, uid, eventID, text string) ([]store.SentenceCheck, error) {
 	body, _ := json.Marshal(map[string]string{"uid": uid, "event_id": eventID, "text": text})

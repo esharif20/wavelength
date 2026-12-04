@@ -15,3 +15,18 @@ func TestCoverWarmRoute(t *testing.T) {
 		t.Fatalf("anonymous warm: %d", w.Code)
 	}
 }
+
+// Opening a job starts its company search: a state comes back for the owner, a bad id is refused, no one else gets in.
+func TestCoverResearchRoute(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.setup(creds{user: "alice"})
+	if w := h.do("POST", "/cover/ev1/research", nil, creds{user: "alice"}); w.Code != 200 {
+		t.Fatalf("research: %d %s", w.Code, w.Body.String())
+	}
+	if w := h.do("POST", "/cover/..%2Fx/research", nil, creds{user: "alice"}); w.Code != 400 && w.Code != 404 {
+		t.Fatalf("bad id: %d", w.Code)
+	}
+	if w := h.do("POST", "/cover/ev1/research", nil, creds{}); w.Code != 401 {
+		t.Fatalf("anonymous: %d", w.Code)
+	}
+}

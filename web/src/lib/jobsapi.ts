@@ -121,6 +121,8 @@ export interface JobsApi {
   setCoverExample(file: File): Promise<CoverKit>;
   /** The Cover tab opened: the tailor builds its clients now, so the first rewrite does not wait for them. */
   coverWarm(): Promise<void>;
+  /** A job was opened: the tailor starts its company search now (a state back, never facts). */
+  coverResearch(eventId: string): Promise<string>;
   deleteCoverExample(): Promise<CoverKit>;
   checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
@@ -274,6 +276,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     coverKit: () => call("GET", "/profile/cover"),
     setCoverKit: (k) => call("PUT", "/profile/cover", k),
     coverWarm: () => call<void>("POST", "/cover/warm").catch(() => undefined),
+    coverResearch: (id) => call<{ state: string }>("POST", `/cover/${encodeURIComponent(id)}/research`).then((r) => r.state, () => "error"),
     setCoverExample: (file) => call("PUT", `/profile/cover/example?name=${encodeURIComponent(file.name)}`, file),
     deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
     checkCover: (id, text) => call<{ checks: SentenceCheck[] | null }>("POST", `/cover/${enc(id)}/check`, { text }).then((r) => ({ checks: list(r.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) })),

@@ -689,6 +689,7 @@ export function createSampleStore(): JobsApi {
     },
     cover(id, dials, shown, from) { lastKept = shown; return writeNote(id, dials, from, true); },
     async coverWarm() { warmed += 1; },
+    async coverResearch(id) { return jobs.some((x) => x.event_id === id) ? "started" : "none"; },
     async *coverEdit(id, dials, edit) {
       const p = need();
       const j = jobs.find((x) => x.event_id === id);

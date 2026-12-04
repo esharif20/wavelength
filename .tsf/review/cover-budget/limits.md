@@ -90,3 +90,18 @@ over 16.7 ms.
 - **Where the time goes:** in a CPU profile of the future-knob step, JS is under 0.4 s of about 5 s. The rest is native style, layout and paint. The pre-write path does no work until the snapped stop changes.
 - **The playhead's source colour** is a colour and animation-speed change only, with no layout.
 - **Every run ended with `data-source="cache"`:** the release after the drag was served from the pre-written stop.
+
+## Company research on job open (follow-up, live models, fake store)
+
+The job stage calls `POST /cover/{id}/research` after a 1.2 s dwell, through `useCompanyResearch` in `web/src/lib/coverresearch.ts`. The tailor starts the 7-day-cached search behind the scenes. A draft that arrives while the search is still running waits for it rather than paying for a second search.
+
+| Open to Write | Research wait in the draft | First word | Done |
+|---|---|---|---|
+| None (before) | 2,988 to 3,487 ms | 3,636 to 3,950 ms | 6,415 to 9,166 ms |
+| 1.5 s | 2,035 ms (the search was still running) | 2,548 ms | 5,612 ms |
+| 4.5 s | 253 ms | 784 ms | 3,380 ms |
+
+Limits on the search:
+- At most 30 an hour per user (api).
+- Each search counts as one cover call; it starts only while over half of the day's cover calls are left (tailor).
+- Once per job per page load (web).
