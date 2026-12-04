@@ -393,6 +393,11 @@ describe("Job workbench", () => {
   });
 
   it("a removed job on the Live radar says why in two words, and Show anyway lists it and labels the rule wrong", async () => {
+    // The dock lists today's jobs (since local midnight) and the sample's are hours old: just after midnight it had none
+    // and this failed (CI and ready.sh at 00:1x). Midday, Date only.
+    const noon = new Date(); noon.setHours(13, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: noon });
+    onTestFinished(() => { vi.useRealTimers(); });
     await at("#/jobs");
     const u = userEvent.setup();
     const dock = await screen.findByRole("region", { name: "Live" });
