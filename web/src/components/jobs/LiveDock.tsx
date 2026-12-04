@@ -253,9 +253,9 @@ export const LiveDock = memo(function LiveDock({ mode, items, activity, arrival,
       {/* In both modes: dropping the column on a switch resized the canvas mid-replay (a 33 ms frame at 6x). */}
       {(
         <dl className="live-stats m-0" aria-label="Today">
-          <div><dt className="t-label">Today</dt><dd className="t-num">{num(arrived)}</dd></div>
-          <div><dt className="t-label">Good fits</dt><dd className="t-num is-hue">{num(above)}</dd></div>
-          <div><dt className="t-label">Removed</dt><dd className="t-num">{num(removed)}</dd></div>
+          <div><dt className="t-eyebrow">Today</dt><dd className="t-num">{num(arrived)}</dd></div>
+          <div><dt className="t-eyebrow">Good fits</dt><dd className="t-num is-hue">{num(above)}</dd></div>
+          <div><dt className="t-eyebrow">Removed</dt><dd className="t-num">{num(removed)}</dd></div>
         </dl>
       )}
       {/* The canvas can't take focus: the same jobs as links, shown when a keyboard user tabs into them. */}

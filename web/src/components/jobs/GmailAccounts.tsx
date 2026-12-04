@@ -95,7 +95,7 @@ export function GmailAccounts({ onList }: { onList?(accounts: EmailAccount[]): v
   const full = !!list && accounts.length >= list.max;
   return (
     <div className="flex flex-col gap-3 border-t pt-3" style={{ borderColor: "var(--line-soft)" }} role="group" aria-labelledby="gm-title">
-      <span className="flex items-center"><span id="gm-title" className="t-label">Gmail accounts</span>
+      <span className="flex items-center"><span id="gm-title" className="t-eyebrow">Gmail accounts</span>
         <Help label="Gmail accounts">Each account runs its own copy of a small script in your Gmail. It looks for recruiting mail (applications, assessments, interviews, offers) every 15 minutes and sends only what it finds. It also forwards LinkedIn job alerts. Up to {list?.max ?? 3} accounts.</Help></span>
       {list && accounts.length === 0 && <p className="t-meta m-0">No accounts yet.</p>}
       <ul className="m-0 flex list-none flex-col gap-4 p-0" aria-label="Your Gmail accounts">

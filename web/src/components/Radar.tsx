@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { Concept, Weights } from "../lib/types";
+import { shortLabel } from "../lib/shortlabel";
 import { clampWeight, roundWeight } from "../lib/weights";
 
 /** Radar geometry. Spokes run from the centre; the zero ring sits at R/2 so negative weights have room inward. */
@@ -46,7 +47,7 @@ export function poles(c: Concept): { pos: string; neg: string } {
 }
 
 const KEY_STEP = 0.05;
-const CHAR_W = 7.1; // condensed 12px caps with +0.06em tracking, measured on Asap at 85% width
+const CHAR_W = 6.2; // condensed 12px sentence case with +0.02em tracking (type-pass: labels are no longer caps)
 
 export interface RadarProps {
   concepts: Concept[];
@@ -162,7 +163,8 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
             {pushed && <line x1={g.cx + g.r * cos} y1={g.cy + g.r * sin} x2={x - (cos * w) / 2} y2={y - (sin * h) / 2} stroke="var(--line-mid)" />}
             <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={8 * k} fill="var(--panel)" stroke={lit ? "var(--active)" : "var(--line-soft)"} />
             <text x={x} y={y - ((lines.length - 1) * (fs + 4 * k)) / 2} textAnchor="middle" dominantBaseline="central"
-              fill={lit ? "var(--ink-strong)" : "var(--ink)"} style={{ fontWeight: 700, fontSize: `${fs}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".06em" }}>
+              fill={lit ? "var(--ink-strong)" : "var(--ink)"} style={{ fontWeight: 700, fontSize: `${fs}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".02em" }}>
+              <title>{poles(c).pos}</title>
               {lines.map((l, li) => <tspan key={li} x={x} dy={li === 0 ? 0 : fs + 4 * k}>{l}</tspan>)}
             </text>
           </g>
@@ -180,8 +182,8 @@ export function Radar({ concepts, weights, onChange, disabled, highlight = [], o
           <g key={c.id}>
             {active && (
               <text x={g.cx + inner * Math.cos(a)} y={g.cy + inner * Math.sin(a)} textAnchor="middle" dominantBaseline="central" aria-hidden="true"
-                fill="var(--ink-soft)" style={{ fontWeight: 600, fontSize: `${12 * k}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".04em" }}>
-                {`← ${p.neg}`.toUpperCase().slice(0, 28)}
+                fill="var(--ink-soft)" style={{ fontWeight: 600, fontSize: `${12 * k}px`, lineHeight: 1, fontFamily: "var(--font-cond)", fontStretch: "85%", letterSpacing: ".02em" }}>
+                {`← ${shortLabel(p.neg)}`}
               </text>
             )}
             {focus === c.id && <circle cx={x} cy={y} r={11 * k} fill="none" stroke="var(--active)" strokeWidth="2" aria-hidden="true" />}
@@ -226,7 +228,7 @@ export function placeChips(concepts: Concept[], fs: number, k: number, g: Geom =
   concepts.forEach((c, i) => {
     const a = spokeAngle(i, n);
     const cos = Math.cos(a), sin = Math.sin(a);
-    const lines = splitLabel(poles(c).pos.toUpperCase());
+    const lines = splitLabel(shortLabel(poles(c).pos));
     const w = Math.max(...lines.map((l) => l.length)) * CHAR_W * (fs / 12) + 16 * k;
     const h = lines.length * (fs + 4 * k) + 8 * k;
     // Pushed out along the spoke by half its own extent, so the chip's near edge sits 12 units off the ring.

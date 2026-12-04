@@ -4,6 +4,7 @@ import { draftFrame, snapDials } from "./cover";
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
+import { shortLabel } from "./shortlabel";
 import type { CoverKit, JobsApi } from "./jobsapi";
 import type { CoverAxes, CoverEvent, Dials } from "./cover";
 import { SAMPLE_GOOGLE_CLIENT } from "./gis";
@@ -236,23 +237,7 @@ export function createSampleStore(): JobsApi {
   // The label is the requirement's own words: the window of one to three words with the most content words (five
   // letters or more, or a capitalised name) that no other requirement of the job uses (so "experience", shared by
   // several, never names one), shortest first, never starting or ending on a short lowercase joint.
-  const sampleLabel = (t: string, others: string[]) => {
-    const shared = new Set(others.flatMap((o) => o.toLowerCase().match(/[a-z0-9+#]+/g) ?? []));
-    const w = t.match(/[A-Za-z0-9][\w+#./-]*/g) ?? [];
-    const joint = (x: string) => x.length <= 3 && x === x.toLowerCase();
-    const content = (x: string) => (x.length >= 5 || /^[A-Z]/.test(x) && x.length > 1) && !shared.has(x.toLowerCase());
-    let best: string[] = w.slice(0, 1), score = -1;
-    for (let n = 1; n <= 3; n++) {
-      for (let k = 0; k + n <= w.length; k++) {
-        const win = w.slice(k, k + n);
-        if (joint(win[0]!) || joint(win[n - 1]!)) continue;
-        const sc = win.filter(content).length;
-        if (sc > score + 0.75) { best = win; score = sc; }
-      }
-    }
-    const l = best.join(" ");
-    return l.charAt(0).toUpperCase() + l.slice(1);
-  };
+  const sampleLabel = shortLabel;
   const sampleThemes = (id: string) => {
     const j = jobs.find((x) => x.event_id === id);
     const reqs = (j?.event.requirements ?? j?.requirement_fit?.map((f) => f.requirement) ?? []).slice(0, 8);

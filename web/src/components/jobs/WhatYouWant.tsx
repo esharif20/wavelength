@@ -58,7 +58,7 @@ export function WhatYouWant() {
   return (
     <section aria-labelledby="want-title" className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 id="want-title" className="t-label m-0">What you want<Help label="What you want">Say what you are open to and confirm the proposed interests; each pulls matching jobs up by its weight. Avoid phrases fold matching jobs away, counted, never deleted. Skills to learn add a note to jobs that use them.</Help></h3>
+        <h3 id="want-title" className="t-eyebrow m-0">What you want<Help label="What you want">Say what you are open to and confirm the proposed interests; each pulls matching jobs up by its weight. Avoid phrases fold matching jobs away, counted, never deleted. Skills to learn add a note to jobs that use them.</Help></h3>
       </div>
       <AimBox propose={(t) => api.proposeAim(t)} allowed={p.rules?.role_types ?? []}
         onAdd={async (label, text, weight) => {
