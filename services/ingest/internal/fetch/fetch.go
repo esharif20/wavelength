@@ -5,6 +5,7 @@ package fetch
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -56,6 +57,40 @@ type budgetKey struct{}
 // mid-body on 2026-12-04 15:47 (the whole poll then waited 24 h).
 func WithBudget(ctx context.Context, d time.Duration) context.Context {
 	return context.WithValue(ctx, budgetKey{}, d)
+}
+
+type spoolKey struct{}
+
+// WithSpool makes a GET read its whole body (at most max bytes on the wire, asked for as gzip) before it
+// returns, then gunzip as the caller reads. Workable's feed is 148 MB gzip / 894 MB XML: parsed while it
+// streamed, the connection stayed open past Workable's cut-off at about 60 s (2026-12-04 17:31, HTTP/2 stream
+// reset at 62.7 s), though the download alone takes about 46 s.
+func WithSpool(ctx context.Context, max int64) context.Context {
+	return context.WithValue(ctx, spoolKey{}, max)
+}
+
+// spool reads r into 4 MB chunks, so a body of unknown length never doubles a buffer.
+func spool(r io.Reader, max int64) (io.Reader, error) {
+	var parts []io.Reader
+	var n int64
+	lr := io.LimitReader(r, max+1)
+	for {
+		b := make([]byte, 4<<20)
+		k, err := io.ReadFull(lr, b)
+		n += int64(k)
+		if k > 0 {
+			parts = append(parts, bytes.NewReader(b[:k]))
+		}
+		if n > max {
+			return nil, fmt.Errorf("body over %d bytes", max)
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return io.MultiReader(parts...), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 // Budget is the longer budget a context carries for its request, if any.
@@ -141,13 +176,34 @@ func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Respons
 	if v.LastModified != "" {
 		req.Header.Set("If-Modified-Since", v.LastModified)
 	}
+	max, spooled := ctx.Value(spoolKey{}).(int64)
+	if spooled {
+		// Asked for by hand so the transport hands back the gzip bytes undecoded: spooled is 148 MB, not 894.
+		req.Header.Set("Accept-Encoding", "gzip")
+	}
 	resp, err := c.httpFor(ctx).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return &Response{Body: resp.Body, Validators: Validators{
+		body := resp.Body
+		if spooled {
+			r, err := spool(resp.Body, max)
+			resp.Body.Close()
+			if err != nil {
+				return nil, fmt.Errorf("GET %s: %w", rawURL, err)
+			}
+			if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+				zr, err := gzip.NewReader(r)
+				if err != nil {
+					return nil, fmt.Errorf("GET %s: %w", rawURL, err)
+				}
+				r = zr
+			}
+			body = io.NopCloser(r)
+		}
+		return &Response{Body: body, Validators: Validators{
 			ETag:         resp.Header.Get("ETag"),
 			LastModified: resp.Header.Get("Last-Modified"),
 		}}, nil
