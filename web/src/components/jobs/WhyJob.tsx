@@ -63,7 +63,7 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
   const kept = state && state !== "new" && state !== "skipped";
 
   return (
-    <Panel area="a-details" title="Why" titleId="why-job-title">
+    <Panel area="a-details" title="Why" titleId="why-job-title" drawer="Why">
       <div className="scroll flex flex-1 flex-col gap-4 p-4">
         {it ? (
           <div key={it.event_id} className="why-flow swap-in">
