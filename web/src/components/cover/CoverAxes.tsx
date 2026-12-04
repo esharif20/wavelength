@@ -12,7 +12,7 @@ const STYLE: { key: keyof Dials; label: string; hint: string }[] = [
   { key: "length", label: "Length", hint: "shorter to longer" },
 ];
 
-export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, busy, base, onLean, onHover, onBase, onKnob }: {
+export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, busy, base, onLean, onHover, onBase }: {
   data: Axes | null;
   /** The axes could not be read (the embedder or the api failed): said, with Retry, and Style open instead. */
   failed?: boolean;
@@ -26,8 +26,6 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
   onLean: (axis: number, pull: number) => void;
   onHover: (axis: number | null) => void;
   onBase?: (d: Dials) => void;
-  /** Adds a Spaceship dial knob for one style dial beside the playhead (it steers what is written past it). */
-  onKnob?: (key: keyof Dials) => void;
 }) {
   const [style, setStyle] = useState(false);
   // Without the job's axes, Style is what steers: open it rather than leave a panel that only says "failed".
@@ -65,12 +63,6 @@ export function CoverAxes({ data, failed, writing, onRetry, requested, deltas, b
               <PullBar key={s.key} label={s.label} hint={s.hint} requested={base[s.key] * 2 - 1} measured={base[s.key] * 2 - 1}
                 stops={[-1, -0.5, 0, 0.5, 1]} onCommit={(v) => onBase({ ...base, [s.key]: (v + 1) / 2 })} />
             ))}
-            {onKnob && (
-              <p className="sp-axes-knobs t-meta">Dial knob at the playhead:{" "}
-                {STYLE.map((s) => <button key={s.key} type="button" className="btn ghost t-tab"
-                  aria-label={`Add a ${s.key} knob`} onClick={() => onKnob(s.key)}>+{s.label}</button>)}
-              </p>
-            )}
           </div>
         </div>
       )}
