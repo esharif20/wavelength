@@ -868,7 +868,7 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   --hot-wash: rgb(255 90 31 / 0.3);
   --hair: 1px; --stroke: 1.5px; --selected-stroke: 3px; --dash: 3 3;
   --text-size: 13px; --line: 22px;
-  --hud-size: 10px; --hud-line: 14px; --numeral-size: 9px;
+  --hud-size: 12px; --hud-line: 16px; --numeral-size: 11px; /* final-3 F6: the live readings were the faintest thing on the page */
   --knob: 14px; --knob-future: 12px; --gap: 8px;
   --fast: 120ms; --settle: 300ms; --pin: 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --dimmed: 0.3;
@@ -969,6 +969,12 @@ pre.sp-frame { white-space: pre-wrap; }
   transition: opacity var(--fast), border-color var(--settle), --buffer var(--settle);
 }
 .sp .sp-main::before { content: ""; position: absolute; inset: calc(50% - 1px); border-radius: 50%; background: var(--ink-1); }
+/* final-3 F5: the own-model tools, one quiet panel under the head's menu button. */
+.sp-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(560px, 90vw); max-height: 70vh; overflow: auto;
+  padding: 12px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); text-align: start; }
+.sp-menu[hidden] { display: none; }
+/* final-3 F6: a 14 px knob with a 30 px hit area (the child takes the press; the knob takes the capture). */
+.sp .sp-main > .sp-hit { position: absolute; inset: -8px; border-radius: 50%; }
 .sp .sp-main::after {
   content: ""; position: absolute; inset: -5px; border: var(--hair) solid var(--ink-3); border-radius: 50%;
   opacity: var(--near, 0); scale: calc(0.7 + 0.3 * var(--near, 0)); transition: opacity var(--fast), scale var(--fast);
@@ -1004,8 +1010,8 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp .future[data-dimmed] > span { background: transparent; }
 .sp .future[data-side="left"] > span { left: auto; right: calc(100% + var(--gap)); }
 .sp-tray {
-  display: flex; justify-content: center; align-items: center; height: 18px; padding-inline: 12px; border-top: var(--hair) solid var(--ink-5);
-  color: var(--ink-3); font-size: var(--numeral-size); line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  display: flex; justify-content: center; align-items: center; height: 24px; padding-inline: 12px; border-top: var(--hair) solid var(--ink-5);
+  color: var(--ink-2); font-size: var(--numeral-size); line-height: 24px; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .sp-tray .zone { display: flex; }
 .sp-tray .zone + .zone, .sp-tray > button, .sp-tray > .zone { border-left: var(--hair) solid var(--ink-5); }
@@ -1020,7 +1026,7 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-tray [data-field="steering"] b { width: 2ch; }
 .sp-tray [data-field="calls"] b { width: 5ch; }
 .sp-status { display: contents; }
-.sp-status[data-streaming] :is([data-field="rate"] b, [data-field="words"] small) { color: var(--hot); }
+.sp-status[data-streaming] :is([data-field="rate"] b, [data-field="latency"] b, [data-field="words"] small) { color: var(--hot); }
 .sp-tray button {
   padding: 0 var(--gap); border: none; background: none; font: inherit; text-align: start; cursor: pointer;
   color: color-mix(in srgb, var(--ink-1) calc(var(--near, 0) * 100%), var(--ink-2));

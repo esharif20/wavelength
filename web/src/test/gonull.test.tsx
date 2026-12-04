@@ -169,7 +169,6 @@ describe.each<Mode>(["empty", "leaves", "objects", "all"])("Go nil from the api 
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await waitFor(() => expect(within(stage).getByRole("button", { name: "Cover note" })).toBeEnabled());
     await click(await within(stage).findByRole("button", { name: "Cover note" }));
-    await click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await heading("Cover note");
     // Cover v2: the letter shows up to the knob; End on the knob shows all of it.
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 8000 });

@@ -316,8 +316,9 @@ describe("Job workbench", () => {
     await u.click(await within(stage()).findByRole("button", { name: "Cover note" }));
     expect(bench).toHaveClass("writing");
     expect(within(stage()).queryByRole("tablist", { name: "Stage view" })).toBeNull();
-    // Esc typed in the letter box stays in the letter.
-    const box = await within(stage()).findByRole("textbox", {}, { timeout: 4000 });
+    // Esc typed in the letter box (in the Own model menu) stays in the letter.
+    await u.click(await within(stage()).findByRole("button", { name: "Own model" }, { timeout: 4000 }));
+    const box = await within(stage()).findByRole("textbox", { name: "Paste letter" });
     box.focus();
     await u.keyboard("{Escape}");
     expect(bench).toHaveClass("writing");
@@ -356,7 +357,8 @@ describe("Job workbench", () => {
     expect(within(stage()).getAllByText(/Keeping this job and writing your tailored bullets/).length).toBeGreaterThan(0);
     await waitFor(() => expect(sent("POST", `/applications/${job.event_id}`)[0]?.body).toEqual({ state: "shortlist" }));
     await waitFor(() => expect(within(stage()).getByRole("button", { name: "Cover note" })).toHaveAttribute("aria-pressed", "true"));
-    expect(await within(stage()).findByRole("button", { name: "Write a cover note" })).toBeInTheDocument();
+    // Cover opens straight into the writer, drafting (final-3 F1/F5).
+    expect(await within(stage()).findByTestId("cover-text")).toBeInTheDocument();
     expect(within(stage()).getByRole("button", { name: "Tailor CV" })).toBeEnabled();
   });
 
@@ -849,13 +851,13 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
   const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
     await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout });
     knobOf(stage).focus();
     await u.keyboard("{End}");
     return within(stage).getByTestId("cover-text");
   };
-  const coverStreams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream"));
+  // Pre-writes (cover budget) are asked for behind the owner's back: not the streams these tests count.
+  const coverStreams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream") && (c.body as { mode?: string } | undefined)?.mode !== "prewrite");
 
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
@@ -870,7 +872,6 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const back = await within(stage).findByTestId("cover-text", {}, { timeout: 4000 });
     // A saved letter opens with all of it shown and its check said.
     await waitFor(() => expect(back.textContent!.replace(/\s+/g, " ")).toBe(written));
-    expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
     expect(within(stage).getByText(/^Saved /)).toBeInTheDocument();
     expect(within(stage).getByText(/^Checked: 1 unbacked/)).toBeInTheDocument();
     expect(coverStreams()).toHaveLength(1);
@@ -946,11 +947,11 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     // Nothing read yet: the knob is at the start, so all of the letter is past it.
     expect(coverStreams()).toHaveLength(1);
-    await u.click(within(stage).getByRole("button", { name: "Steer with the spider" }));
+    await u.click(within(stage).getByRole("button", { name: "Own model" }));
+    await u.click(within(stage).getByRole("button", { name: "Tone spider" }));
     const req = within(stage).getAllByRole("slider").find((el) => !["Technical", "Warm", "Concise"].includes(el.getAttribute("aria-label") ?? "") && el.getAttribute("type") !== "range")!;
     req.focus();
     await u.keyboard("{End}");
@@ -970,7 +971,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
-    await u.click(await within(stage).findByRole("button", { name: "Write a cover note" }));
+    // A new draft plays itself; any key on the knob stops it, here before it has moved.
+    (await within(stage).findByRole("button", { name: /^Drag to read the letter/ })).focus();
+    await u.keyboard("{Shift}");
     await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
     const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
     knobOf(stage).focus();
@@ -1015,17 +1018,52 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(screen.queryByText(/failed to draw/)).toBeNull();
   }, 15000);
 
+  it("final-3 F1/F5: Cover opens straight into a draft that plays itself; a key stops it; own-model tools sit in one menu", async () => {
+    await at("#/jobs");
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    // No pre-screen: no Write button, no hand-off on the page, no hint sentence; the draft starts at once.
+    expect(within(stage).queryByRole("button", { name: "Write a cover note" })).toBeNull();
+    expect(within(stage).queryByRole("button", { name: "Copy for Claude" })).toBeNull();
+    const text = await within(stage).findByTestId("cover-text");
+    await waitFor(() => expect(coverStreams()).toHaveLength(1));
+    // Untouched, the knob reads forward on its own.
+    await waitFor(() => expect(text.textContent!.trim().split(/\s+/).length).toBeGreaterThan(3), { timeout: 4000 });
+    expect(within(stage).queryByText(/press below the knob/)).toBeNull();
+    const knob = knobOf(stage);
+    knob.focus();
+    await u.keyboard("{Shift}");
+    const held = text.textContent;
+    await new Promise((r) => setTimeout(r, 600));
+    expect(text.textContent).toBe(held);
+    // The tools behind one quiet menu, every label three words or fewer.
+    const menu = within(stage).getByRole("button", { name: "Own model" });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    await u.click(menu);
+    const panel = within(stage).getByRole("dialog", { name: "Own model" });
+    for (const b of within(panel).getAllByRole("button")) expect((b.textContent ?? "").trim().split(/\s+/).length).toBeLessThanOrEqual(3);
+    within(panel).getByRole("button", { name: "Copy for Claude" });
+    await u.keyboard("{Escape}");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelector(".bench.jobs")).toHaveClass("writing"); // Esc closed the menu, not the writer
+  }, 20000);
+
   it("Cover budget: opening Cover warms the tailor; moving a future knob pre-writes its stop and the rest serves it", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await writeNote(stage, u);
-    expect(sent("POST", "/cover/warm")).toHaveLength(1);
-    const knob = knobOf(stage);
-    // The first draft is Gemini's: the playhead says so by colour, no words.
-    await waitFor(() => expect(knob.dataset.source).toBe("gemini"));
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    // Autoplay stopped at once (any key on the knob), so the whole draft lies past the knob.
+    const knob = await within(stage).findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
-    await u.keyboard("{Home}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    await u.keyboard("{Shift}");
+    await waitFor(() => expect(within(stage).getByText(/^Checked:/)).toBeInTheDocument(), { timeout: 6000 });
+    expect(sent("POST", "/cover/warm")).toHaveLength(1);
+    // The first draft is Gemini's: the playhead says so by colour, no words.
+    expect(knob.dataset.source).toBe("gemini");
+    knob.focus();
+    await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
     await u.click(within(stage).getByRole("button", { name: "Add a warmth knob" }));
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
     await waitFor(() => expect(log.some((c) => (c.body as { mode?: string })?.mode === "prewrite")).toBe(true));
@@ -1056,14 +1094,15 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    await u.click(await within(stage).findByRole("button", { name: "Own model" }));
     await u.click(await within(stage).findByRole("button", { name: "Set your prompt" }));
-    expect(within(stage).getByText(/^Private\. Replaces the built-in letter structure/)).toBeInTheDocument();
-    await u.upload(within(stage).getByLabelText("Upload example (.txt, .md, .docx)"), new File(["Dear team,\r\n\r\nI like ledgers."], "mine.txt", { type: "text/plain" }));
-    await waitFor(() => expect(within(stage).getByLabelText("Example letter (style only)")).toHaveValue("Dear team,\n\nI like ledgers."));
+    expect(within(stage).getByText(/^Private\. The claim check still holds/)).toBeInTheDocument();
+    await u.upload(within(stage).getByLabelText("Upload example"), new File(["Dear team,\r\n\r\nI like ledgers."], "mine.txt", { type: "text/plain" }));
+    await waitFor(() => expect(within(stage).getByLabelText("Example letter")).toHaveValue("Dear team,\n\nI like ledgers."));
     expect(within(stage).getByText("From mine.txt")).toBeInTheDocument();
     expect(log.find((c) => c.path === "/profile/cover/example")).toMatchObject({ m: "PUT", body: { name: "mine.txt" } });
     await u.click(within(stage).getByRole("button", { name: "Remove example" }));
-    await waitFor(() => expect(within(stage).getByLabelText("Example letter (style only)")).toHaveValue(""));
+    await waitFor(() => expect(within(stage).getByLabelText("Example letter")).toHaveValue(""));
     expect(within(stage).queryByText("From mine.txt")).toBeNull();
   });
 
