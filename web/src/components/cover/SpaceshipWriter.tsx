@@ -155,6 +155,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       void keep?.(next).catch(() => {});
       setAimed({ at: a, old: full.slice(a, b), next: put });
       setSelText("");
+      // The swap's own cue first: within the 60 ms spacing a claim cue after it is not heard (one sound per action).
+      cues.evidenceSwap(xOfEl(root.current));
       const c = i >= 0 ? got.checks?.[0] : undefined;
       if (i < 0) settleRef.current(); // a paragraph swap is checked once the letter settles
       if (c && !unchecked(c)) {
@@ -162,7 +164,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         else { claims.current.set(i, reasonOf(c.unsupported)); backed.current.delete(i); cues.claimFlagged(xOfEl(root.current)); }
         setFlagged([...claims.current.entries()].sort((x, y) => x[0] - y[0]));
       }
-      cues.evidenceSwap(xOfEl(root.current));
       w.mark();
       measureMargin();
       measureAxes();
@@ -359,6 +360,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     settleRef.current();
     measureMargin();
     setGhost({ i, state: "applied", old: from, next: to, axis: id, pull });
+    cues.accept(xOfEl(root.current));
     setRequested((r) => ({ ...r, [id]: pull }));
     // The bar moves by the changed paragraph's measure (cover-axes-signal: about 3.5x the letter's); within the dead
     // band it reads "no change", so a paraphrase never looks like a steer.
@@ -379,6 +381,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     settleRef.current();
     measureMargin();
     setGhost(null);
+    cues.reject(xOfEl(root.current));
     setRequested((r) => ({ ...r, [g.axis]: 0 }));
     setDeltas((x) => ({ ...x, [g.axis]: null }));
     measureAxes();
@@ -487,7 +490,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       },
       autoplay: !initial,
       // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
-      onFastSpent: () => setFastSpent(true),
+      onFastSpent: () => { setFastSpent(true); cues.limitReached(xOfEl(root.current)); },
       onStopped: (why) => { setStopped(why); measureAxes(); measureMargin(); },
       onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
@@ -552,8 +555,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 for (const k of [...backed.current]) if (k >= e.from) backed.current.delete(k);
                 flag();
               } else if (e.type === "claim") {
-                if (e.ok) { claims.current.delete(e.sentence); backed.current.add(e.sentence); }
-                else { claims.current.set(e.sentence, e.reason ?? "Not in your CV or the ad."); backed.current.delete(e.sentence); }
+                const was = claims.current.has(e.sentence);
+                if (e.ok) { claims.current.delete(e.sentence); backed.current.add(e.sentence); if (was) cues.claimCleared(xOfEl(root.current)); }
+                else { claims.current.set(e.sentence, e.reason ?? "Not in your CV or the ad."); backed.current.delete(e.sentence); if (!was) cues.claimFlagged(xOfEl(root.current)); }
                 flag();
                 w.mark();
               } else if (e.type === "done") {
@@ -561,6 +565,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
                 if (rest) { wrote.current = true; yield lead(rest); }
                 if (e.cap) { cap.current = e.cap; setLetters(e.cap); }
                 setLimited(null);
+                if (prefix) cues.rewriteLanded(xOfEl(root.current));
                 // A rewrite past the knob was not checked in the stream: check the letter once it has settled.
                 if (prefix && check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS);
                 if (e.letter) setFrameOf(e.letter);
@@ -574,6 +579,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             // live-final: a spent day (or month) cap is not retried; the writer's clock stops until a new ask.
             if (isCap(err)) (err as { final?: boolean }).final = true;
             if (err instanceof ApiRequestError && String(err.code) === "letters") setLimited({ limit: Number(/(\d+)/.exec(err.message)?.[1]) || null });
+            if (isCap(err)) cues.limitReached(xOfEl(root.current));
             throw err;
           } finally {
             setWriting(false);

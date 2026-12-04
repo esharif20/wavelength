@@ -255,3 +255,69 @@ describe("cover v4 D3: grounding on hover", () => {
     expect(groundOf(3, [], { bullet: null }, [], "Hello there.")).toBe("No CV line found close to this sentence.");
   });
 });
+
+describe("cover v4 Sound: each cover action calls cue()", () => {
+  const SPACE = 80; // over the 60 ms spacing, so each cue is heard on its own
+  const pause = () => new Promise((r) => setTimeout(r, SPACE));
+
+  it("lock, unlock, evidence swap, reject (undo), claim flagged, rewrite landed, limit reached", async () => {
+    const { heard } = await import("../lib/sound/engine");
+    await pause(); // past the spacing window of the previous test's last cue
+    heard.length = 0;
+    const LETTER = "I ship Go services. At Kestrel I ran a team. I enjoy clear docs.";
+    const axes = vi.fn(async (): Promise<CoverAxes> => ({ axes: [{ id: 0, label: "Queues", source: "requirement", value: 0.2, headroom: 0.8, para: 0, para_value: 0.2,
+      evidence: [{ bullet_id: "b7", text: "Moved billing to queues." }] }], gaps: [], dead_band: 0.05 }));
+    const aim = vi.fn(async () => ({ text: "At Kestrel I moved billing to queues.", checks: [{ supported: true, unsupported: [] }] }));
+    let pass = 0;
+    const write = async function* (): AsyncGenerator<CoverEvent> {
+      pass++;
+      if (pass === 1) {
+        yield { type: "token", text: " I would like to talk." };
+        yield { type: "claim", sentence: 3, ok: false, reason: 'Not in your CV or the ad: "talk"' };
+        await pause();
+        yield { type: "done" };
+        return;
+      }
+      throw new ApiRequestError(429, "letters", "all 15 of today's letters are used");
+    };
+    render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} axes={axes} aim={aim} keep={async () => {}} filename="sound-test"
+      initialChecks={[{ supported: true, unsupported: [] }, { supported: false, unsupported: ["a team"] }, { supported: true, unsupported: [] }]} />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    knob.focus();
+    await u.keyboard("{ArrowLeft}".repeat(5) + "l");
+    await pause();
+    await u.keyboard("l");
+    await pause();
+    const pick = await screen.findByRole("region", { name: "Selected sentence" });
+    await u.click(await within(pick).findByRole("button", { name: /Moved billing to queues/ }));
+    await waitFor(() => expect(heard).toContain("evidenceSwap"));
+    await pause();
+    await u.click(within(pick).getByRole("button", { name: "Undo" }));
+    await pause();
+    // A rewrite past the knob lands; the next one hits the letters limit.
+    const chip = document.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
+    knob.focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(chip.hidden).toBe(false));
+    chip.click();
+    await waitFor(() => expect(heard).toContain("rewriteLanded"), { timeout: 4000 });
+    await pause();
+    knob.focus();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(chip.hidden).toBe(false));
+    chip.click();
+    await waitFor(() => expect(heard).toContain("limitReached"), { timeout: 4000 });
+    const got = heard.filter((n) => n !== "word"); for (const name of ["lock", "unlock", "evidenceSwap", "reject", "claimFlagged", "rewriteLanded", "limitReached"]) expect(got).toContain(name);
+  }, 20000);
+
+  it("the spacing gate: two cover cues within 60 ms are one sound", async () => {
+    const { heard } = await import("../lib/sound/engine");
+    const { sounds } = await import("../lib/spaceship/sounds");
+    heard.length = 0;
+    await pause();
+    sounds.lock(0);
+    sounds.unlock(0);
+    expect(heard.filter((n) => n === "lock" || n === "unlock")).toEqual(["lock"]);
+  });
+});
