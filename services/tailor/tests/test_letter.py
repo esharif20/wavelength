@@ -45,3 +45,14 @@ def test_lengths_flag_paragraphs_outside_their_range():
 
 def test_lint_names_stock_phrases():
     assert letter.lint("I want to delve into it. It is not just code, it's craft.") == ["delve", "not just X, it's Y"]
+
+
+def test_frame_puts_padded_board_fields_on_one_line():
+    # Live: a Workable job's company came as "\n      Validus Risk Management\n    ", which indented the header
+    # line and added a blank one.
+    job = {"title": "\n  Full Stack Engineer \n", "company": {"name": "\n      Fictional Risk Ltd\n    "},
+           "location": {"city": " London\n", "country": ""}}
+    head = letter.frame("", job, dt.date(2026, 12, 3))["header"]
+    assert "Fictional Risk Ltd" in head and "London" in head
+    assert "Subject: Application for Full Stack Engineer" in head
+    assert all(line == line.strip() and "\n" not in line for line in head)

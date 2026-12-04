@@ -251,6 +251,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     css = null
     if (measure) { measure.font = style.font; widths.clear() }
     if (prepared) {
+      // Focus mode changes the type: the lines were broken with the old font's widths, so break them again.
+      if (measure) prepared = { text: prepared.text, layout: prepare(prepared.text, widthOf) }
       pageLines = -1
       sizePage(prepared.layout)
     }

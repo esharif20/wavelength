@@ -393,6 +393,11 @@ describe("Job workbench", () => {
   });
 
   it("a removed job on the Live radar says why in two words, and Show anyway lists it and labels the rule wrong", async () => {
+    // The dock lists today's jobs (since local midnight) and the sample's are hours old: just after midnight it had none
+    // and this failed (CI and ready.sh at 00:1x). Midday, Date only.
+    const noon = new Date(); noon.setHours(13, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: noon });
+    onTestFinished(() => { vi.useRealTimers(); });
     await at("#/jobs");
     const u = userEvent.setup();
     const dock = await screen.findByRole("region", { name: "Live" });
@@ -956,6 +961,25 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.keyboard("{ArrowRight}{Escape}{End}");
     expect(all()).toMatch(/^ran in production for two years/);
   }, 20000);
+
+  it("Cover v2: a saved letter whose empty lists came back null (Firestore) reopens instead of crashing", async () => {
+    // final-2 live check: lint, lengths, facts and a check's unsupported list were null on a saved cover, and the page
+    // failed to draw ("Cannot read properties of null (reading 'length')").
+    await at("#/jobs", async (st) => {
+      const real = st.tailoring.bind(st);
+      vi.spyOn(st, "tailoring").mockImplementation(async (id: string) => ({ ...(await real(id)), cover: {
+        text: "I am applying for the role. I built a fictional thing.", dials: { warmth: 0.5, technical: 0.5, length: 0.5 }, created_at: new Date().toISOString(),
+        checks: [{ text: "I am applying for the role. ", supported: true, unsupported: null }, { text: "I built a fictional thing.", supported: false, unsupported: null }],
+        letter: { header: ["Sam Sample"], salutation: "Dear Hiring Manager,", sign_off: ["Kind regards,"], words: 10, lint: null, lengths: null, facts: null },
+      } as never }));
+    });
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(within(stage).getByRole("tab", { name: "Cover note" }));
+    expect(await within(stage).findByText("Dear Hiring Manager,")).toBeInTheDocument();
+    expect(within(stage).getByText(/No CV bullet or line in the ad shows this claim/)).toBeInTheDocument();
+    expect(screen.queryByText(/failed to draw/)).toBeNull();
+  }, 15000);
 
   it("Cover v2: Focus fills the screen and Esc leaves it", async () => {
     await at("#/jobs");

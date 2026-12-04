@@ -182,7 +182,8 @@ def test_live_cover_note_first_token_latency(env):
     with pytest.MonkeyPatch.context():
         print(f"\nmodel={g.model} first_token_s={first[0]:.2f} done_s={total:.2f} "
               f"words={len(done['text'].split())} sentences={len(done['checks'])} "
-              f"unsupported={sum(not c['supported'] for c in done['checks'])}")
+              f"unsupported={sum(not c['supported'] for c in done['checks'])} "
+              f"paras={[(x['words'], x['min'], x['max']) for x in done.get('letter', {}).get('lengths', [])]}")
     assert ev[-1][0] == "done"
 
 

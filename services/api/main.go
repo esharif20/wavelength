@@ -484,6 +484,8 @@ func main() {
 			mr.Server = gs
 			svc.GoogleDelete = gs.DeleteAll
 			srv.Extra = append(srv.Extra, (&gconnect.Routes{Svc: gs}).Register)
+		} else {
+			srv.Extra = append(srv.Extra, gconnect.RegisterOff)
 		}
 		srv.Extra = append(srv.Extra, mr.Register)
 	}
