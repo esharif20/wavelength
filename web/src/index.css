@@ -1202,11 +1202,8 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
   .bench.search { grid-template-rows: auto minmax(0, 1fr); }
   .bench.search > .a-dock { display: none; }
 }
-/* Why's middle: the cover preview slot (final-4 N5), a card in the space above Keep and Skip. */
+/* Why's middle: lane mail's cover preview (final-4 N5), between the folds and Keep/Skip. */
 .why-preview { margin-top: 16px; }
-.cover-slot { all: unset; box-sizing: border-box; display: flex; width: 100%; flex-direction: column; gap: 4px; padding: 12px 14px; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--active); }
-@media (hover: hover) { .cover-slot:hover { background: var(--tint); } }
-.cover-slot:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 /* Re-ranking: a pulsing dot beside Today's "?", zero width so the header row never reflows (final-4 N7). */
 .rerank-dot { position: relative; display: inline-block; width: 0; height: 0; }
 .rerank-dot::before { content: ""; position: absolute; left: 8px; top: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--active); animation: rerank-pulse 0.9s ease-in-out infinite alternate; }

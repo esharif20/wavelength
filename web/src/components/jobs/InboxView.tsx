@@ -1,3 +1,4 @@
+import { CoverPreview } from "../cover/CoverPreview";
 import { pinOpen, type Pin } from "../../lib/pin";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { age, daysLeft, postedKnown, useLoad } from "../../lib/jobs";
@@ -382,13 +383,10 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // JR-64: Tailor CV and Cover note are never disabled. On a job that isn't kept yet, the click keeps it and opens the
   // tab, which shows the loader until the application exists.
   const [keeping, setKeeping] = useState(false);
-  // Why's middle (final-4 N5): lane mail's <CoverPreview eventId/> mounts here when it lands; until then a slot that
-  // opens the writer, so the panel's empty middle sells it. Not while the writer is open.
+  // Why's middle (final-4 N5/N4): the selected job's cover preview (lane mail's), which opens the writer. Not while
+  // the writer is open, and not on a phone (Why is a drawer there).
   const coverSlot = current && !writing ? (
-    <button type="button" className="cover-slot hide-phone" onClick={() => openTab("cover")} aria-label={`Cover note for ${current.event.title}: write it live`}>
-      <span className="t-label">Cover note</span>
-      <span className="t-body">Write it live <span aria-hidden="true">→</span></span>
-    </button>
+    <div className="hide-phone"><CoverPreview eventId={current.event_id} job={current.event} onOpen={() => openTab("cover")} /></div>
   ) : null;
   const openTab = (t: Stage) => {
     chose.current = true;

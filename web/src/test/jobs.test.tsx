@@ -352,18 +352,18 @@ describe("Job workbench", () => {
   });
 
   // final-4 N5: Why's chips are three words (the sentence in a tooltip), and its middle holds the cover slot.
-  it("Why: three-word chips, and a cover slot in the middle that opens the writer", async () => {
+  it("Why: three-word chips, and the cover preview in the middle opens the writer", async () => {
     await at("#/jobs");
-    const panel = await screen.findByRole("region", { name: "Why" }).catch(() => screen.getByLabelText("Why"));
+    const panel = await screen.findByRole("region", { name: "Why" });
     const chips = within(await within(document.body).findByRole("list", { name: "Why this score" })).getAllByRole("listitem");
     for (const c of chips) {
       expect(c.querySelector("[aria-hidden]")!.textContent!.replace(/^[+−]/, "").trim().split(/\s+/).length).toBeLessThanOrEqual(3);
       expect(c.title.length).toBeGreaterThan(0);
     }
     expect(panel).toBeTruthy();
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Cover note for .+: write it live$/ }));
+    await userEvent.setup().click(await within(panel).findByRole("button", { name: "Open the cover note" }));
     expect(document.querySelector(".bench.jobs")).toHaveClass("writing");
-    expect(screen.queryByRole("button", { name: /: write it live$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open the cover note" })).toBeNull();
   });
 
   it("keeps a job: POSTs shortlist, the list stays, and Tailor CV opens the editor wide", async () => {
