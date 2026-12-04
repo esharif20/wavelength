@@ -38,12 +38,14 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal) => AsyncIterabl
  * and hold the knob for a fan of future knobs (warmth, technical, length) that steer what comes next. React renders
  * the frame once; the port draws everything that moves.
  */
-export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, base, initial, initialChecks, initialLetter, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
   variants?: (dials: Dials, before: string, ending: string, signal: AbortSignal) => Promise<{ variants: Variant[]; reason?: string }>;
   /** Cover budget: write a stop ahead into the tailor's cache (no text back); resolves whether it was written. */
   prewrite?: (dials: Dials, kept: string, signal: AbortSignal) => Promise<{ prewritten: boolean; reason?: string }>;
+  /** The frame as it will be (lib/cover draftFrame), shown until the stream's own arrives: the body never jumps. */
+  draftFrame?: Pick<CoverLetterFrame, "header" | "salutation" | "sign_off">;
   /** One quiet secondary menu in the head (final-3 F5: the own-model tools), opened over the letter. */
   menu?: { label: string; body: ReactNode };
   /** The saved letter's header, greeting, sign-off and length checks. */
@@ -254,10 +256,10 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial
           <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
         </div>
       </div>
-      {frameOf && (
-        <div className="sp-frame" data-testid="cover-header">
-          <pre>{frameOf.header.join("\n")}</pre>
-          <p>{frameOf.salutation}</p>
+      {(frameOf ?? draftFrame) && (
+        <div className="sp-frame" data-testid="cover-header" data-draft={frameOf ? undefined : ""}>
+          <pre>{(frameOf ?? draftFrame)!.header.join("\n")}</pre>
+          <p>{(frameOf ?? draftFrame)!.salutation}</p>
         </div>
       )}
       <div ref={root} className="sp-page">
@@ -278,7 +280,7 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, base, initial
         </template>
         <div className="sp-cursor" aria-hidden="true" />
       </div>
-      {frameOf && <pre className="sp-frame sp-signoff">{frameOf.sign_off.join("\n")}</pre>}
+      {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
         <span className="zone">

@@ -1,6 +1,6 @@
 import { letterOf } from "../../lib/coverstream";
 import { useEffect, useState } from "react";
-import { DEFAULT_DIALS, samePrompt, sentences, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, draftFrame, samePrompt, sentences, type Dials } from "../../lib/cover";
 import { sameDials, toneDials } from "../cover/handoff";
 import { SpaceshipWriter } from "../cover/SpaceshipWriter";
 import { SampleNote } from "../shell/Panel";
@@ -52,6 +52,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
       {started && (
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           menu={ownModel ? { label: "Own model", body: ownModel } : undefined}
+          draftFrame={job ? draftFrame(job) : undefined}
           write={(d, prefix, signal) => api.cover(eventId, d, prefix, sentences(prefix).length, signal)}
           prewrite={async (d, kept, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "prewrite", from: kept }, signal)) {

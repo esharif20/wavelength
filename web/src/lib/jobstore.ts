@@ -1,6 +1,6 @@
 // In-browser stand-in for the Job Radar api: the M5 contract's behaviour on made-up data. Used for public
 // visitors (who must never see a real CV), for owners with ?jobs=sample, and by mock.html's msw handlers.
-import { snapDials } from "./cover";
+import { draftFrame, snapDials } from "./cover";
 import { ApiRequestError } from "./api";
 import { postedKnown } from "./jobs";
 import { roleType } from "./roletype";
@@ -216,7 +216,8 @@ export function createSampleStore(): JobsApi {
     const paras = body.trim().split(/\n{2,}/).filter(Boolean);
     return {
       header: ["Sam Sample", "07700 900123 | sam@example.org | github.com/sam-sample", "", `${d.getDate()} ${d.toLocaleString("en-GB", { month: "long" })} ${d.getFullYear()}`, "", "Hiring Manager",
-        ...(j?.event.company?.name ? [j.event.company.name] : []), "", `Subject: Application for ${j?.event.title ?? "the role"}`],
+        // The tailor's shape (letter.py frame): company, then place, then the subject.
+        ...(j ? draftFrame(j.event).header.slice(6) : ["", "Subject: Application for the role"])],
       salutation: "Dear Hiring Manager,", sign_off: ["Kind regards,", "Sam Sample"],
       words: body.split(/\s+/).filter(Boolean).length, lint: [],
       lengths: paras.map((p, i) => { const [name, lo, hi] = ranges[i] ?? ["Extra", 0, 0]; const n = p.split(/\s+/).filter(Boolean).length; return { para: i, name, words: n, min: r(lo), max: r(hi), ok: n >= r(lo) && n <= r(hi) }; }),
