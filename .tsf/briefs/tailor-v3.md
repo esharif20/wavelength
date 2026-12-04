@@ -9,3 +9,6 @@ Note: the owner's shots came from a stale tab (pre tailor-v2). Read tailor-v2 as
 - Same rules: no model on drag, 60 FPS at 6x (fps.js on a prod build), fictional data only, Gemini ladder default, TAILOR_FAST still off.
 Files: web/src/components/jobs/TailorEditor.tsx, web/src/lib/tailorv2.ts, the CV paper/preview components, and their tests.
 Verify: make test-web; sample shots at 1512 and 2560 under .tsf/review/tailor-v3/; fps.js. Commit on lane/jobs; end with `lane jobs ready <sha>: ready.sh PASS`.
+
+## Sound (owner 19:20Z: "the sound effects… we're still not using them when we need to")
+Every interaction you add or touch plays a sound through the existing engine (cue() in web/src/lib/sound/engine.ts and sounds.ts; useSteerSound in jobs). Covered: drag tick and release, lock and unlock, accept and reject, a variant flip, an evidence swap, a claim flagged and cleared, a rewrite landing, and a limit reached. All gated by the header toggle, nothing on page load, at most one sound per 60 ms. Add a test that each of these handlers calls cue(). If a needed sound doesn't exist, add it to sounds.ts by synthesis, with no new audio files.

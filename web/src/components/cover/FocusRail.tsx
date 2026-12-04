@@ -65,7 +65,7 @@ export const FocusRail = memo(function FocusRail({ area, draws, requirements }: 
       <p className="t-meta m-0" aria-live="polite">{head}</p>
       <div className="focus-rail-cols">
         <div>
-          <h3 className="t-label m-0">Draws on</h3>
+          <h3 className="t-eyebrow m-0">Draws on</h3>
           <ul aria-label="Draws on" className="m-0 list-none p-0">
             {Array.from({ length: NEAR_ROWS }, (_, k) => (
               <Row key={k} lit={nearLit[k] ?? 0} score={near[k]?.score} text={near[k] ? (near[k].text ?? near[k].bullet_id) : ""} />
@@ -73,7 +73,7 @@ export const FocusRail = memo(function FocusRail({ area, draws, requirements }: 
           </ul>
         </div>
         <div>
-          <h3 className="t-label m-0">Addresses</h3>
+          <h3 className="t-eyebrow m-0">Addresses</h3>
           <ul aria-label="Addresses" className="m-0 list-none p-0">
             {requirements.map((r, k) => <Row key={k} lit={reqLit[k] ?? 0} score={d?.reqs?.[k]} text={r} focused={!!focus && "req" in focus && focus.req === k} />)}
           </ul>

@@ -631,7 +631,7 @@ function SoonRow({ it, onUnwatch, busy }: { it: InboxItem; onUnwatch(): void; bu
   const types = [...new Set(signals.map((x) => x.type))];
   return (
     <li className="border-b px-4 py-3" style={{ borderColor: "var(--line-soft)", background: "var(--tint)" }}>
-      <span className="t-label block">Likely hiring soon</span>
+      <span className="t-eyebrow block">Likely hiring soon</span>
       <span className="t-body mt-1 block font-semibold text-ink-strong">{co?.name}</span>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-1 p-0" aria-label={`Signals for ${co?.name}`}>
         {types.map((t) => <li key={t} className="pill below t-label">{SIGNAL_LABEL[t] ?? t}</li>)}
@@ -688,7 +688,7 @@ const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: RowPro
           {/* final-3 F14: on every card only match, eligibility, deadline and the owner's own state; the rest, and
               the notes, on the selected card (the name above still speaks all of it). */}
           <MatchBadge score={it.score} bar={it.threshold} />
-          {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-label">Shown anyway</span>}
+          {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-eyebrow">Shown anyway</span>}
           <BandBadge e={it.eligibility} />
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}
           {st && st !== "new" && st !== "skipped" && <span className="pill match t-label">{st === "shortlist" ? "Kept" : STATE_LABEL[st]}</span>}

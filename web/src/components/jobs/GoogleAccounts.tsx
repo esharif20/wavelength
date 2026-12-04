@@ -62,9 +62,9 @@ export function GoogleAccounts({ onTemplate, onState }: { onTemplate(id: string)
     <div className="flex flex-col gap-2 py-2">
       <div className="flex items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center"><span className="t-body truncate font-semibold">Google accounts</span>
+          <span className="flex items-center"><span className="t-body font-semibold">Google accounts</span>
             <Help label="Google accounts">Calendar: Wavelength makes its own "Wavelength" calendar and writes interviews and assessment deadlines there; it cannot see your other calendars. Docs: Wavelength can open only the one document you pick. Gmail is read by the Gmail script, not here.</Help></span>
-          <span className={`t-meta truncate ${list.length ? "text-match-text" : ""}`} role="status">{data === null ? "checking…" : list.length ? `${list.length} connected` : "none yet"}</span>
+          <span className={`t-meta ${list.length ? "text-match-text" : ""}`} role="status">{data === null ? "checking…" : list.length ? `${list.length} connected` : "none yet"}</span>
         </div>
         <button type="button" className="btn ghost t-tab flex-none" disabled={data === null || busy === "connect"} onClick={() => void connect()} aria-label="Connect a Google account">{busy === "connect" ? "Connecting…" : "Connect"}</button>
       </div>
@@ -77,13 +77,13 @@ export function GoogleAccounts({ onTemplate, onState }: { onTemplate(id: string)
                 <button type="button" className="linkbtn t-meta flex-none" aria-label={`Disconnect ${c.email}`} onClick={() => setConfirm(c.id)}>Disconnect</button>
               </div>
               <div className="flex items-center gap-2">
-                <span className="t-label w-[72px] flex-none">Calendar</span>
+                <span className="t-eyebrow w-[72px] flex-none">Calendar</span>
                 {!c.calendar ? <span className="t-meta">not granted: connect again and tick calendar</span>
                   : c.calendar_writer ? <span className="t-meta text-match-text">Writing to your Wavelength calendar</span>
                   : <button type="button" className="btn ghost t-tab" disabled={busy === `cal-${c.id}`} onClick={() => void useCal(c)}>Use for calendar</button>}
               </div>
               <div className="flex items-center gap-2">
-                <span className="t-label w-[72px] flex-none">Docs</span>
+                <span className="t-eyebrow w-[72px] flex-none">Docs</span>
                 {!c.docs ? <span className="t-meta">not granted: connect again and tick Docs</span> : (
                   <>
                     {c.template && <span className="t-meta min-w-0 flex-1 truncate" title={c.template.name}>Template: {c.template.name}</span>}

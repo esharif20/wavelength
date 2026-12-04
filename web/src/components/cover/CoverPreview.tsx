@@ -114,7 +114,7 @@ export function CoverPreview({ eventId, job, onOpen, compact }: {
   return (
     <button ref={button} type="button" className="cover-preview" onClick={onOpen} aria-label="Open the cover note" data-saved={opening ? "" : undefined}
       data-over={fit === 14 ? "" : undefined} style={fit ? { ["--fit" as string]: `${fit}px` } : undefined}>
-      <span className="t-label">Cover note</span>
+      <span className="t-eyebrow">Cover note</span>
       <span className={`cover-preview-text${opening ? "" : " cover-preview-frame"}`}><span ref={text} /><i className="cover-preview-knob" aria-hidden="true" /></span>
     </button>
   );

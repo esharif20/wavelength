@@ -432,3 +432,5 @@ lane jobs: after cover-v3 C2, tailor-v2 (.tsf/briefs/tailor-v2.md); TailorEditor
 lane search (now also UI): owns InboxView.tsx, WhyJob.tsx, Dial.tsx, LiveDock.tsx, web/src/components/shell/** (moved from lanes jobs/panes). Queue: pay passthrough -> hot-stage fix -> Jobs redesign (after design tokens scaffold) -> Meilisearch spike.
 Design language: one token scaffold (type scale, spacing, panel, key/value rows, PullBar) committed before Cover C3 / Tailor v2 / Jobs redesign build their views (.tsf/research/protocol-explorer.md + jobs-design.md).
 lane cover: cover-v4 (.tsf/briefs/cover-v4.md). Owns web/src/components/cover/**, web/src/lib/cover*.ts, web/src/lib/coverstream.ts, web/src/lib/spaceship/**, services/tailor/cover.py, services/tailor/letter.py (moved from lane jobs). Seat: lane-builder (Opus).
+lane ui: type-pass (.tsf/briefs/type-pass.md). Owns web/src/components/jobs/** except TailorEditor.tsx, shell/**, search, profile/queue views, index.css type-roles section. Seat: lane-builder-standard.
+lane jobs: tailor-v3 (.tsf/briefs/tailor-v3.md): TailorEditor.tsx, lib/tailorv2.ts, CV paper/preview components.

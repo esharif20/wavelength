@@ -32,7 +32,7 @@ const Family = memo(function Family({ f }: { f: RoleFamily }) {
     <li className="fam" aria-labelledby={titleId}>
       <div className="fam-head">
         <h4 id={titleId} className="t-body m-0 font-semibold">{f.name}</h4>
-        <span className="fam-week"><span className="t-data">{num(f.week)}</span> <span className="t-label">this week</span></span>
+        <span className="fam-week"><span className="t-data">{num(f.week)}</span> <span className="t-eyebrow">this week</span></span>
       </div>
       <Spark trend={f.trend} label={`${f.name}: jobs posted per day over ${f.trend.length} days, ${num(f.jobs)} in all`} />
       {f.above > 0 && <p className="t-meta m-0"><span className="t-data">{num(f.above)}</span> over your bar</p>}

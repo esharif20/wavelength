@@ -271,7 +271,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             {sample && render.out && <SampleNote>No PDF in the sample</SampleNote>}
             {applied.err && <span role="alert" className="t-meta text-fault">{applied.err}</span>}
             <span className="ml-auto" />
-            {applied.done ? <span className="pill match t-label">Applied</span>
+            {applied.done ? <span className="pill match t-eyebrow">Applied</span>
               : <button type="button" className="btn t-tab" onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
             <a className="btn ghost t-tab no-underline" download="cv-tailored.tex" href={`data:text/x-tex;charset=utf-8,${encodeURIComponent(texOut)}`}><Download />Download .tex</a>
             {render.out?.pdf_url && <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />Download PDF</a>}
@@ -293,7 +293,7 @@ function MatchRing({ before, now }: { before: number; now: number }) {
         <circle cx="36" cy="36" r={r} className="tv2-ring-before" strokeDasharray={`1.5 ${c}`} strokeDashoffset={-(c * before) / 100 + 0.75} transform="rotate(-90 36 36)" />
       </svg>
       <figcaption>
-        <span className="t-label">Match</span>
+        <span className="t-eyebrow">Match</span>
         <span className="tv2-ring-num">{before === now ? now : <>{before} <span aria-hidden="true">→</span> {now}</>}</span>
         <Help label="the match">How well your CV covers the job's requirements, 0 to 100: for each requirement, the line of your CV closest to it (0 is about something else, 100 says the same thing), averaged. The first number is your CV as written; the second, with the versions you accepted.</Help>
       </figcaption>

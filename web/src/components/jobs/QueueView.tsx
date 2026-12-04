@@ -66,7 +66,7 @@ export function QueueView() {
         <SampleLine />
         {soon.length > 0 && (
           <ul className="nudge m-0 flex list-none flex-wrap items-center gap-2 p-0 px-4 py-2" aria-label="Closing soon">
-            <li className="pill warn t-label">Closing soon</li>
+            <li className="pill warn t-eyebrow">Closing soon</li>
             {soon.map((r) => (
               <li key={r.event_id}><a className={`pill t-label no-underline ${daysLeft(closing(r)!) < 0 ? "fault" : "warn"}`} href={`#card-${r.event_id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`card-${r.event_id}`)?.focus(); }}>{r.event.title} · {fmtShort(daysLeft(closing(r)!))}</a></li>
             ))}
@@ -203,13 +203,13 @@ function Proposals({ onApplied }: { onApplied(said: string): void }) {
   };
   return (
     <section aria-label="From your mail" className="flex flex-col gap-2 border-b px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
-      <span className="t-label">From your mail<Help label="mail suggestions">Your mail suggests these. Nothing changes until you confirm.</Help></span>
+      <span className="t-eyebrow">From your mail<Help label="mail suggestions">Your mail suggests these. Nothing changes until you confirm.</Help></span>
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Suggestions from your mail">
         {(more ? data.proposals : data.proposals.slice(0, SHOW_PROPOSALS)).map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <div className="flex min-w-[min(260px,100%)] flex-1 flex-col gap-0.5">
             <span className="t-body"><strong>{p.company || p.sender_domain}</strong>{p.role ? `, ${p.role}` : ""}: looks like {PROPOSAL_TEXT[p.label] ?? p.label}{p.platform ? ` (${p.platform})` : ""} <span className="t-meta inline-flex items-center gap-2 align-middle">
-              {p.deadline_found !== false && p.deadline ? <span className="pill warn t-label">{new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span> : p.deadline_found === false ? <span className="pill below t-label">No deadline</span> : null}
+              {p.deadline_found !== false && p.deadline ? <span className="pill warn t-label">{new Date(p.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span> : p.deadline_found === false ? <span className="pill below t-eyebrow">No deadline</span> : null}
               <Help label="this suggestion"><span className="flex flex-col gap-1"><span>“{p.sentence}”</span><span>{WHY_PROPOSAL[p.reason ?? ""] ?? (p.by === "model" ? WHY_PROPOSAL.model : "Read by rules.")}</span>{p.link && <a href={p.link} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer">Open on {p.link_host || new URL(p.link).host}</a>}</span></Help>
             </span></span>
 

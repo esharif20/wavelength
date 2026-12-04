@@ -51,14 +51,14 @@ export function Connections() {
   // accessible name; the visible word is short so the row fits the CV column).
   return (
     <section aria-label="Connections" className="flex flex-col gap-1 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
-      <div className="flex items-baseline justify-between gap-2"><span className="t-label">Connections</span><span className="t-meta">{on} of {total} on</span></div>
+      <div className="flex items-baseline justify-between gap-2"><span className="t-eyebrow">Connections</span><span className="t-meta">{on} of {total} on</span></div>
       <ul className="m-0 flex list-none flex-col p-0">
         {rows.map((r) => (
           <li key={r.id} className="flex flex-col gap-2 py-2">
             <div className="flex items-center gap-2">
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="flex items-center"><span className="t-body truncate font-semibold">{r.name}</span><Help label={r.name}>{r.what}</Help></span>
-                <span className={`t-meta truncate ${r.status.on ? "text-match-text" : ""}`} role="status">{r.status.text}</span>
+                <span className="flex items-center"><span className="t-body font-semibold">{r.name}</span><Help label={r.name}>{r.what}</Help></span>
+                <span className={`t-meta ${r.status.on ? "text-match-text" : ""}`} role="status">{r.status.text}</span>
               </div>
               {r.button && <button type="button" className="btn ghost t-tab flex-none" aria-label={open === r.id ? `Close ${r.name}` : r.button} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : r.status.on ? "Edit" : "Set up"}</button>}
             </div>

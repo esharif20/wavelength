@@ -98,7 +98,7 @@ export function AimBox({ propose, onAdd, onAllowRole, allowed }: {
   return (
     <div className="flex flex-col gap-2">
       <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); run(); }}>
-        <span className="flex items-center"><label htmlFor={id} className="t-label">Open to</label><Help label="Open to">Say it in a sentence; we propose interests and role types. Nothing is saved until you add it.</Help></span>
+        <span className="flex items-center"><label htmlFor={id} className="t-eyebrow">Open to</label><Help label="Open to">Say it in a sentence; we propose interests and role types. Nothing is saved until you add it.</Help></span>
         <div className="flex gap-2">
           <textarea id={id} rows={3} maxLength={500} className="field t-body min-w-0 flex-1 resize-none" value={text} readOnly={busy} aria-busy={busy}
             placeholder="e.g. AI engineering, open to FDE and data" onChange={(e) => setText(e.target.value)}
@@ -115,7 +115,7 @@ export function AimBox({ propose, onAdd, onAllowRole, allowed }: {
       )}
       {res && res.role_types.length > 0 && (
         <div role="group" aria-label="Proposed role types" className="flex flex-wrap items-center gap-2">
-          <span className="t-label">Role types</span>
+          <span className="t-eyebrow">Role types</span>
           {res.role_types.map(({ type, on }) => (on || allowed.length === 0 || allowed.includes(type) || roles[type] === "added")
             ? <span key={type} className="t-meta">{label(type)} already allowed</span>
             : <button key={type} type="button" className="btn ghost t-tab" disabled={roles[type] === "adding"} onClick={() => void allow(type)}>Allow {label(type)}</button>)}

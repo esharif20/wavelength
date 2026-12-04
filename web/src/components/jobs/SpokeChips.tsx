@@ -42,7 +42,7 @@ export function SpokeChips({ own, onAdd, onRemove, preview, disabled }: {
   return (
     <div role="group" aria-label="Interests" className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1">
-        <span className="t-label mr-1">Interests</span>
+        <span className="t-eyebrow mr-1">Interests</span>
         {own.map((s) => (
           <span key={s.id} className="chip t-tab is-on inline-flex items-center gap-1">
             {s.label}

@@ -290,7 +290,7 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
         </fieldset>
         {total > 0 && (
           <label className="dial">
-            <span className="t-label">Rewrite from sentence</span>
+            <span className="t-eyebrow">Rewrite from sentence</span>
             <input type="range" className="range-dial" style={{ "--fill": `${(handle / total) * 100}%` } as React.CSSProperties} min={0} max={total} step={1} value={handle} aria-label="Rewrite from sentence"
               aria-valuetext={handle >= total ? `End of the note, ${total} sentences kept` : `Sentence ${handle + 1} of ${total}: keeps ${handle}, rewrites the rest`}
               onChange={(e) => setDrag(Number(e.target.value))}
@@ -311,7 +311,7 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
         {editable && (
           <div className="cover-rewrite flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
-              <span className="t-label">Rewrite</span>
+              <span className="t-eyebrow">Rewrite</span>
               <select className="t-meta" aria-label="Sentence to rewrite" value={selected ?? ""} disabled={!!rewrite}
                 onChange={(e) => setSelected(e.target.value === "" ? null : Number(e.target.value))}>
                 <option value="">Click a sentence or pick one</option>
@@ -347,7 +347,7 @@ export function CoverWriter({ source, dials, onDials, onRestart, onPin, renderTe
         {/* A page that renders the note itself lists the flagged sentences under it: one list, not two. */}
         {flagged.length > 0 && !renderText && (
           <div>
-            <h3 className="t-label">Unsupported sentences</h3>
+            <h3 className="t-eyebrow">Unsupported sentences</h3>
             <ul>{flagged.map((p) => <li key={p.index} className="t-meta">Sentence {p.index + 1}: {p.reason}</li>)}</ul>
           </div>
         )}
@@ -404,7 +404,7 @@ function RequirementPins({ pins, textKey, draws, requirements, children }: {
       {pins.length > 0 && (
         <>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="t-label">Requirements</span>
+            <span className="t-eyebrow">Requirements</span>
             <span className="t-meta" aria-live="polite">Covers {met}/{pins.length}</span>
           </div>
           <ul className="req-open m-0 flex list-none flex-wrap gap-1 p-0">{pins.filter((p) => p.sentence === undefined).map(chip)}</ul>
