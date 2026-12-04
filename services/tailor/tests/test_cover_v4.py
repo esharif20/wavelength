@@ -39,3 +39,45 @@ def test_a_rewrite_past_the_knob_spends_no_call_on_research(env, monkeypatch):
     monkeypatch.setattr(cover.research, "find", lambda *a, **k: found.append(a) or None)
     run(env, StreamLLM(NOTE), prefix="I build payment systems in Go. ")
     assert found == []
+
+
+def _bytes(env, mode, prefix=""):
+    return len(cover.Note(env, UID, EID, {}, prefix, mode=mode).prompt().encode())
+
+
+def test_e1_a_rewrite_prompt_is_at_least_three_times_smaller(env, monkeypatch):
+    # A long ad and a long example letter, as the owner's are: the rewrite sends neither in full.
+    import json as _j
+    job = _j.loads(env.blob.objs[f"archive/jobs/{EID}.json"])
+    job["text"] = (job.get("text") or "") + "\n" + ("We build clinical tools for hospital teams across the region. " * 80)
+    env.blob.objs[f"archive/jobs/{EID}.json"] = _j.dumps(job).encode()
+    env.store.docs["profiles/" + UID]["cover"] = {"example": "Dear team, I write as someone who ships. " * 120}
+    prefix = "I build payment systems in Go. "
+    small = _bytes(env, "note", prefix)
+    with monkeypatch.context() as m:
+        m.setattr(cover.Note, "compact", property(lambda self: False))
+        full = _bytes(env, "note", prefix)
+    print(f"E1 rewrite prompt bytes: full {full}, compact {small}")
+    assert small * 3 <= full, (small, full)
+    # The opening bytes are the same for every rewrite of this letter (prompt cache).
+    a = cover.Note(env, UID, EID, {}, "First kept text. ", mode="note").prompt()
+    b = cover.Note(env, UID, EID, {}, "Other kept text here. ", mode="note").prompt()
+    head = a.split("The note so far")[0]
+    assert b.startswith(head) and len(head) > 200
+
+
+def test_e_each_fast_call_is_logged_by_mode(env, caplog):
+    import logging
+
+    class Gate:
+        def stream(self, prompt, system, max_output, uid="", priority="live"):
+            return iter(["My service ", "reconciled 2k payments."])
+
+        def spare(self):
+            return 10
+
+    env.fast = Gate()
+    with caplog.at_level(logging.INFO, logger=cover.log.name):
+        run(env, StreamLLM(["unused"]), prefix="I build payment systems in Go. ")
+    line = next(r.getMessage() for r in caplog.records if "cover fast call" in r.getMessage())
+    assert "mode=note kind=steer" in line and "in_bytes=" in line and "out_bytes=" in line

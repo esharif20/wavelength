@@ -105,7 +105,8 @@ describe("Cover v3 C2+C3 axes", () => {
     expect(within(panel).getByRole("slider", { name: "Tone" })).toBeInTheDocument();
     fail = false;
     await u.click(within(panel).getByRole("button", { name: "Retry" }));
-    expect(await within(panel).findByRole("slider", { name: "Go services" })).toBeInTheDocument();
+    // Cover v4: a retry waits out the 3 s floor between readings.
+    expect(await within(panel).findByRole("slider", { name: "Go services" }, { timeout: 6000 })).toBeInTheDocument();
     expect(within(panel).queryByRole("alert")).toBeNull();
   });
 });

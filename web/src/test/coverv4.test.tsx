@@ -107,8 +107,32 @@ describe("cover v4 A4: a stream that ends mid-letter never leaves half a sentenc
       const { seen, axes } = axesSpy();
       render(<SpaceshipWriter write={write} base={BASE} axes={axes} />);
       await vi.advanceTimersByTimeAsync(30000);
+      await vi.advanceTimersByTimeAsync(4000); // the axes reading after the roll-back waits out its 3 s floor
       await waitFor(() => expect(seen.at(-1)).toBe("Fernhill Labs builds tools for clinics."));
       expect(screen.getByText(/stopped mid-sentence/i)).toBeInTheDocument();
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("cover v4 E3: plain messaging when the fast share or call budget is spent", () => {
+  it("never says Daily limit reached while letters remain", async () => {
+    const { capLine, PAUSED } = await import("../components/cover/SpaceshipWriter");
+    expect(capLine("the daily cover note budget is spent", { left: 12, limit: 15 })).toBe(PAUSED);
+    expect(capLine("today's fast budget is spent", { left: 3, limit: 15 })).toBe(PAUSED);
+    expect(capLine("all 15 of today's letters are used", { left: 0, limit: 15 })).toBe("Today's letters are used");
+    expect(PAUSED).toBe("Live rewrites paused until 00:00 · drafts still work");
+  });
+
+  it("a spent share hides the Endings chip instead of explaining it", async () => {
+    const LETTER = "I ship Go services at Kestrel. I enjoy clear docs.";
+    const variants = vi.fn(async () => ({ variants: [], reason: "cap" }));
+    render(<SpaceshipWriter write={async function* () { /* saved */ }} base={BASE} initial={LETTER} variants={variants} />);
+    const chip = document.querySelector<HTMLButtonElement>('[data-chip="endings"]')!;
+    await waitFor(() => expect(chip.hidden).toBe(false));
+    chip.click();
+    await waitFor(() => expect(variants).toHaveBeenCalled());
+    await waitFor(() => expect(chip.hidden).toBe(true));
+    expect(await screen.findByText("Live rewrites paused until 00:00 · drafts still work")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/fast budget/);
   });
 });

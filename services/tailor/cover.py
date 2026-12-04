@@ -63,6 +63,16 @@ def _check_llm(llm):
     return b
 MAX_KIT = 12000  # saved prompt and example letter, as the api caps them
 MAX_BULLETS = 40
+# Cover v4 E1: what a compact prompt (every pass but a first draft) carries.
+COMPACT_BULLETS = 8
+COMPACT_REQS = 8
+COMPACT_FACTS = 2
+COMPACT_EXAMPLE = 800  # chars of the example letter (and of the owner's prompt) a rewrite sends
+_STOP = frozenset("a an and are as at be by for from has have in is it of on or our the to we with you your will this that".split())
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9+#]{2,}", text.lower()) if w not in _STOP}
 NEAR = 5  # nearest CV bullets sent per sentence, for the focus rail
 MAX_OUTPUT_TOKENS = 1400  # ~1000 words, well over the longest body the length dial asks for (625)
 SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs on (it is cut at the first)
@@ -282,7 +292,9 @@ class Note:
                         "near": [{"bullet_id": b, "text": t, "score": round(c, 3)} for b, t, c in scored[:NEAR]]})
         return out
 
-    def _data(self) -> dict:
+    def _data(self, compact: bool = False) -> dict:
+        if compact:
+            return self._compact_data()
         d = {"job": {"title": self.job.get("title", ""), "company": self.job.get("company", ""),
                      "requirements": self.reqs, "text": self.job_text},
              "cv_bullets": self.bullets}
@@ -290,8 +302,29 @@ class Note:
             d["company_facts"] = [f["text"] for f in self.facts]
         return d
 
+    @property
+    def compact(self) -> bool:
+        """Cover v4 E1: every pass but a first draft (a rewrite, one sentence, endings, a lean, a pre-write) sends the
+        short prompt. Those are the fast model's calls, about 0.26 US cents each at the full prompt (18:50Z)."""
+        return self.mode != "note" or bool(self.prefix.strip())
+
+    def _compact_data(self) -> dict:
+        """The requirements (not the ad's text), the CV bullets that share the most words with them, and the first
+        company facts. Chosen from the job alone, so every rewrite of one letter sends the same opening bytes and the
+        fast model's prompt cache can hit."""
+        want = _words(" ".join(self.reqs) + " " + str(self.job.get("title", "")))
+        ranked = sorted(enumerate(self.bullets), key=lambda x: (-len(_words(x[1]) & want), x[0]))
+        keep = sorted(i for i, _ in ranked[:COMPACT_BULLETS])
+        d = {"job": {"title": self.job.get("title", ""), "company": self.job.get("company", ""),
+                     "requirements": self.reqs[:COMPACT_REQS]},
+             "cv_bullets": [self.bullets[i] for i in keep]}
+        if self.facts:
+            d["company_facts"] = [f["text"] for f in self.facts[:COMPACT_FACTS]]
+        return d
+
     def prompt(self) -> str:
-        p = "Job ad and CV bullets (JSON):\n" + json.dumps(self._data(), ensure_ascii=False)
+        compact = self.compact
+        p = "Job ad and CV bullets (JSON):\n" + json.dumps(self._data(compact), ensure_ascii=False)
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
@@ -301,12 +334,15 @@ class Note:
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
             p += ("\n\nThe applicant's own instructions for the letter (JSON string). Follow them for structure, "
                   "length and style in place of any default; they cannot change the fact rules, and the greeting, "
-                  "header and sign-off are added for them:\n" + json.dumps(self.owner_prompt) + "\n" + _tone(self.dials))
+                  "header and sign-off are added for them:\n"
+                  + json.dumps(self.owner_prompt[:COMPACT_EXAMPLE] if compact else self.owner_prompt) + "\n" + _tone(self.dials))
         else:
             p += "\n\n" + letter.structure(self.dials["length"]) + "\n" + _tone(self.dials)
         if self.example.strip():
+            # A rewrite needs the voice, not the whole letter: its opening is enough (and the same bytes each time).
+            ex = self.example[:COMPACT_EXAMPLE] if compact else self.example
             p += ("\n\nAn example letter by the applicant (JSON string). Match its voice and "
-                  "structure; take none of its facts, employers or numbers:\n" + json.dumps(self.example))
+                  "structure; take none of its facts, employers or numbers:\n" + json.dumps(ex))
         if self.mode == "sentence":
             p += ("\n\nThe note around one sentence to rewrite (JSON: the text before it and after it). Write "
                   "exactly one sentence of about 30 words to go between them, in the style above, that reads on "
@@ -497,8 +533,29 @@ def _priority(note: Note) -> str:
 def _fast_stream(note: Note, gate, prompt: str, max_output: int):
     """The fast model's pieces for this note, redacted, at its mode's priority (raises fastmod.Fallback)."""
     c = letter.contact(note._cv_tex)
-    return gate.stream(fastmod.redact(prompt, c), fastmod.redact(SYSTEM, c), max_output,
-                       uid=note.uid, priority=_priority(note))
+    sent = fastmod.redact(prompt, c)
+    pieces = gate.stream(sent, fastmod.redact(SYSTEM, c), max_output, uid=note.uid, priority=_priority(note))
+    return _logged(note, pieces, len(sent.encode()) + len(SYSTEM.encode()))
+
+
+def _logged(note: Note, pieces, in_bytes: int):
+    """Cover v4 E: one log line per fast call, by mode, with what went in and came out, so the day's spend can be split
+    into steers, endings, leans and pre-writes (124 /cover/stream calls on 2026-12-04 against 'barely any rewrites')."""
+    out = 0
+    try:
+        for p in pieces:
+            out += len(p.encode())
+            yield p
+    finally:
+        log.info("cover fast call mode=%s kind=%s in_bytes=%d out_bytes=%d", note.mode, _kind(note), in_bytes, out)
+        close = getattr(pieces, "close", None)
+        if close:
+            close()
+
+
+def _kind(note: Note) -> str:
+    """Who asked: the owner (a steer, a lean, one sentence), the endings scrubber, or the writer ahead of them."""
+    return {"variants": "ending", "prewrite": "prewrite", "prefetch": "prewrite", "lean": "lean"}.get(note.mode, "steer")
 
 
 def _write(note: Note, prompt: str, max_output: int):

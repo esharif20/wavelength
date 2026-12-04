@@ -8,6 +8,7 @@ import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
 import { MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
+import { axesReader } from "../../lib/coveraxes";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
 
@@ -85,6 +86,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   /** A saved letter: shown in full, nothing written until the owner steers or drags back. */
   initial?: string; filename?: string;
 }) {
+  // Cover v4: the job's axes, read through one throttled, retried and cached reader per job (filename names the job).
+  const readAxes = useRef(axes ? axesReader(filename, (t) => axes(t)) : null).current;
   const root = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLElement>(null);
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
@@ -111,6 +114,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [error, setError] = useState<string | null>(null);
   /** Cover v4 A4: the last pass stopped inside a sentence and its half sentence was taken out. */
   const [stopped, setStopped] = useState<"ended" | "failed" | "stalled" | null>(null);
+  /** Cover v4 E3: today's fast-model share is spent (endings or a lean said so): said once, plainly. */
+  const [fastSpent, setFastSpent] = useState(false);
   /** Cover v3: today's letters, as the last done said, and the refusal when they ran out. */
   const [letters, setLetters] = useState<Cap | null>(null);
   const [limited, setLimited] = useState<{ limit: number | null } | null>(null);
@@ -128,6 +133,11 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   /** Cover v4: a settle check is in flight ("Checking…"), and the one the Checks panel can ask for now. */
   const [checking, setChecking] = useState(false);
   const checkNow = useRef<() => void>(() => {});
+  /** The flagged sentence under the pointer gives its reason as the text's title (one read per pointer move). */
+  const hoverReason = (el: HTMLElement, x: number, y: number) => {
+    const why = flagged.length ? reasonAt(el, x, y, flagged) : null;
+    if (why) el.title = why; else el.removeAttribute("title");
+  };
   /** Brings the page to a sentence the side panel names (a flag, a fact's use). */
   const showSentence = (i: number) => {
     const spans = sentenceSpans(writer.current?.text() ?? "");
@@ -164,7 +174,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const text = writer.current?.text() ?? "";
     if (!axes || !text.trim()) return;
     axesBusy.current = true;
-    axes(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); after?.(got); },
+    readAxes!(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); after?.(got); },
       () => { if (!axesNow.current) setAxesFailed(true); }).finally(() => { axesBusy.current = false; });
   };
   const measureAxes = (after?: (got: CoverAxesData) => void) => {
@@ -206,6 +216,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       leans.current.set(key, got);
     }
     if (!got.text) {
+      if (got.refused === "cap") setFastSpent(true);
       setGhost({ i, state: "refused", old: sp.text, reason: got.refused ?? "no rewrite", axis: id, pull });
       setRequested((r) => ({ ...r, [id]: 0 }));
       return;
@@ -285,7 +296,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const w = createWriter({
       root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
-      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), boxes: q(".sp-boxes"), scrub: q(".sp-scrub"), chips: q(".sp-chips"),
+      template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), scrub: q(".sp-scrub"), chips: q(".sp-chips"),
     }, {
       // Cover v4 (owner): no free-floating dial knobs on this surface; tone and length live under Style only.
       dimensions: [],
@@ -351,6 +362,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       },
       autoplay: !initial,
       // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
+      onFastSpent: () => setFastSpent(true),
       onStopped: (why) => { setStopped(why); measureAxes(); measureMargin(); },
       onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
@@ -509,8 +521,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         </div>
       )}
       <div ref={root} className="sp-page">
-        <div className="sp-boxes" aria-hidden="true" />
-        <div className="sp-text" data-testid="cover-text" />
+        {/* Cover v4 E4: no box around every sentence; a flagged claim has one quiet underline (the cover-unsupported
+            highlight) and its reason as the text's title while the pointer is on it. */}
+        <div className="sp-text" data-testid="cover-text" onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
+          onPointerLeave={(e) => e.currentTarget.removeAttribute("title")} />
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">
             <g className="sp-hud" />
@@ -545,8 +559,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             {limited ? <>
               <p className="t-body m-0 font-semibold">{limited.limit ? `${limited.limit} of ${limited.limit} letters used today` : "Today's letters are used"}</p>
               <p className="t-meta m-0">New letters in <Countdown /></p>
-            </> : capLine(error ?? "") ? (
-              <p className="t-body m-0">{capLine(error ?? "")}{" "}
+            </> : capLine(error ?? "", letters) ? (
+              <p className="t-body m-0">{capLine(error ?? "", letters)}{" "}
                 <Help label="the limit">Each account has a set number of letters a day and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help></p>
             ) : <p className="t-body m-0">{error}</p>}
             {limited && lastDraft?.trim() && (
@@ -557,7 +571,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
               </div>
             )}
             <div className="flex flex-wrap justify-center gap-2">
-              {!limited && !capLine(error ?? "") && <button type="button" className="btn t-tab" onClick={() => { setError(null); writer.current?.retry(); }}>Try again</button>}
+              {!limited && !capLine(error ?? "", letters) && <button type="button" className="btn t-tab" onClick={() => { setError(null); writer.current?.retry(); }}>Try again</button>}
               {menu && <button type="button" className={`btn t-tab${limited ? "" : " ghost"}`} onClick={() => setMenuOpen(true)}>Use own model</button>}
               {limited && onWriteSelf && <button type="button" className="btn ghost t-tab" onClick={() => { setMenuOpen(true); onWriteSelf(); }}>Write it myself</button>}
             </div>
@@ -583,11 +597,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
       {letters && letters.left > 0 && letters.left < 5 && <p className="t-meta m-0 px-4" role="status">{letters.left} {letters.left === 1 ? "letter" : "letters"} left today</p>}
-      {error && !empty && (capLine(error) ? (
-        <p className="t-meta m-0 px-4 text-fault" role="alert">{capLine(error)}{" "}
+      {error && !empty && (capLine(error, letters) ? (
+        <p className="t-meta m-0 px-4 text-fault" role="alert">{capLine(error, letters)}{" "}
           <Help label="the limit">Each account has a set number of letters a day (a first draft or a Regenerate; rewrites past the knob do not count) and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help>
         </p>
       ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
+      {fastSpent && <p className="t-meta m-0 px-4" role="status">{PAUSED}</p>}
       {stopped && !writing && (
         <p className="t-meta m-0 px-4" role="status">
           {stopped === "stalled" ? "The writer went quiet and stopped mid-sentence" : "The writer stopped mid-sentence"}; the half sentence was taken out.{" "}
@@ -624,9 +639,14 @@ function isCap(err: unknown) {
   return err instanceof ApiRequestError && err.status === 429;
 }
 
+/** Cover v4 E3: what a spent fast share or call budget means to the owner. */
+export const PAUSED = "Live rewrites paused until 00:00 · drafts still work";
+
 /** The cap's three words, from the message the api sends ("the daily model budget is spent"), else null. */
-function capLine(message: string) {
+export function capLine(message: string, letters?: Cap | null) {
   if (/letters/i.test(message) && /used/i.test(message)) return "Today's letters are used";
+  // Cover v4 E3: a spent call budget while letters remain pauses the live rewrites only; never "Daily limit reached".
+  if (letters && letters.left > 0 && /dai|day|fast/i.test(message) && /budget|limit|spent/i.test(message)) return PAUSED;
   if (/month/i.test(message) && /budget|limit/i.test(message)) return "Monthly limit reached";
   if (/dai|day/i.test(message) && /budget|limit/i.test(message)) return "Daily limit reached";
   return null;
@@ -750,4 +770,18 @@ function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; 
       )}
     </section>
   );
+}
+
+/** The reason of the flagged sentence at a point in the shown text, or null. */
+function reasonAt(el: HTMLElement, x: number, y: number, flagged: [number, string][]): string | null {
+  const doc = document as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
+  const pos = doc.caretPositionFromPoint?.(x, y) ?? (() => { const r = document.caretRangeFromPoint?.(x, y); return r ? { offsetNode: r.startContainer, offset: r.startOffset } : null; })();
+  if (!pos || !el.contains(pos.offsetNode)) return null;
+  const range = document.createRange();
+  range.setStart(el, 0);
+  range.setEnd(pos.offsetNode, pos.offset);
+  const at = range.toString().length;
+  const spans = sentenceSpans(el.textContent ?? "");
+  const i = spans.findIndex((sp) => at >= sp.start && at <= sp.end);
+  return flagged.find(([j]) => j === i)?.[1] ?? null;
 }
