@@ -353,3 +353,68 @@ describe("the bar #5: paragraph versions in place", () => {
     expect(alts).toHaveBeenCalledTimes(1);
   }, 20000);
 });
+
+describe("the bar #7: memory of chosen evidence", () => {
+  it("remembers a bullet swap, forgets it on undo, and ranks by how often it was chosen", async () => {
+    const m = await import("../lib/covermemory");
+    localStorage.removeItem("wl.cover.memory");
+    m.remember("bullet:b7"); m.remember("bullet:b2"); m.remember("bullet:b2"); m.remember("fact:0");
+    expect(m.preferred()).toEqual(["b2", "b7"]);
+    m.forget("bullet:b2"); m.forget("bullet:b2");
+    expect(m.preferred()).toEqual(["b7"]);
+  });
+
+  it("a first draft sends them; a rewrite past the knob does not", async () => {
+    const m = await import("../lib/covermemory");
+    const { coverSource } = await import("../lib/coverstream");
+    localStorage.removeItem("wl.cover.memory");
+    m.remember("bullet:b7");
+    const bodies: unknown[] = [];
+    const open = async (_p: string, _s: AbortSignal, body: unknown) => { bodies.push(body); return new ReadableStream<Uint8Array>({ start: (c) => c.close() }); };
+    const ac = new AbortController();
+    for await (const _ of coverSource(open as never, "ev1", BASE, "", 0, ac.signal)) { /* drain */ }
+    for await (const _ of coverSource(open as never, "ev1", BASE, "One. Two.", 1, ac.signal)) { /* drain */ }
+    expect((bodies[0] as { prefer?: string[] }).prefer).toEqual(["b7"]);
+    expect((bodies[1] as { prefer?: string[] }).prefer).toBeUndefined();
+    localStorage.removeItem("wl.cover.memory");
+  });
+});
+
+describe("cover v4 D1: the outline before prose", () => {
+  const OUTLINE = {
+    outline: [
+      { requirement: "Go services", bullets: [{ bullet_id: "b1", text: "Built a Go job scheduler." }, { bullet_id: "b2", text: "Ran billing on queues." }], fact: -1 },
+      { requirement: "Feature stores", bullets: [{ bullet_id: "b3", text: "Built a feature store." }], fact: 0 },
+      { requirement: "Kubernetes", bullets: [{ bullet_id: "b4", text: "Moved services onto Kubernetes." }], fact: -1 },
+    ],
+    facts: ["Fernhill serves 4 billion lookups a day."],
+  };
+
+  it("swaps a CV line, moves and removes a paragraph, then writes the plan it shows", async () => {
+    const { OutlinePanel } = await import("../components/cover/OutlinePanel");
+    const { planOf } = await import("../lib/cover");
+    const wrote: unknown[] = [];
+    render(<OutlinePanel outline={OUTLINE} onWrite={(o) => wrote.push(planOf(o))} />);
+    const u = (await import("@testing-library/user-event")).default.setup();
+    const first = screen.getByRole("article", { name: "Paragraph 2: Go services" });
+    await u.selectOptions(within(first).getByRole("combobox", { name: "CV line" }), "b2");
+    await u.click(screen.getByRole("button", { name: "Move paragraph 4 up" }));
+    await u.click(screen.getByRole("button", { name: "Remove paragraph 4" }));
+    await u.click(screen.getByRole("button", { name: "Write this letter" }));
+    expect(wrote).toEqual([[{ requirement: "Go services", bullet: "b2", fact: -1 }, { requirement: "Kubernetes", bullet: "b4", fact: -1 }]]);
+  });
+
+  it("the plan goes with the job's first draft only", async () => {
+    const { setPlan } = await import("../lib/covermemory");
+    const { coverSource } = await import("../lib/coverstream");
+    setPlan("ev9", [{ requirement: "Go services", bullet: "b2", fact: -1 }]);
+    const bodies: { plan?: unknown }[] = [];
+    const open = async (_p: string, _s: AbortSignal, body: unknown) => { bodies.push(body as { plan?: unknown }); return new ReadableStream<Uint8Array>({ start: (c) => c.close() }); };
+    const ac = new AbortController();
+    for await (const _ of coverSource(open as never, "ev9", BASE, "", 0, ac.signal)) { /* drain */ }
+    for await (const _ of coverSource(open as never, "ev9", BASE, "One. Two.", 1, ac.signal)) { /* drain */ }
+    for await (const _ of coverSource(open as never, "other", BASE, "", 0, ac.signal)) { /* drain */ }
+    expect(bodies.map((b) => b.plan)).toEqual([[{ requirement: "Go services", bullet: "b2", fact: -1 }], undefined, undefined]);
+    setPlan("ev9", null);
+  });
+});

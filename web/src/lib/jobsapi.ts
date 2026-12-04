@@ -2,7 +2,7 @@ import { ApiRequestError } from "./api";
 import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
-import type { CoverAxes, CoverEvent, Dials } from "./cover";
+import type { CoverAxes, CoverOutline, CoverEvent, Dials } from "./cover";
 import { coverEditSource, coverSource, type CoverEdit } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
 import type { SubDots } from "./rescore";
@@ -134,6 +134,8 @@ export interface JobsApi {
   checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
   /** Cover v3 C2+C3: the job's axes and the letter's place on each (the embedder only). */
   coverAxes(eventId: string, text: string): Promise<CoverAxes>;
+  /** Cover v4 D1: the outline before a letter is written (the same axes, no text, no model call). */
+  coverOutline?(eventId: string): Promise<CoverOutline>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
   market(scope: MarketScope): Promise<Market>;
   /** JR-54: skills you lack, ranked by the near-miss jobs one bullet naming them would lift. */
@@ -292,6 +294,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
     coverAxes: (id, text) => call<CoverAxes>("POST", `/cover/${enc(id)}/axes`, { text }).then((r) => ({
       axes: list(r.axes).map((a) => ({ ...a, evidence: list(a.evidence) })), gaps: list(r.gaps), dead_band: Number(r.dead_band) || 0 })),
+    coverOutline: (id) => call<CoverOutline>("POST", `/cover/${enc(id)}/axes`, { outline: true }).then((r) => ({
+      outline: list(r.outline).map((p) => ({ requirement: String(p.requirement ?? ""), bullets: list(p.bullets).map((b) => ({ bullet_id: String(b.bullet_id), text: String(b.text) })), fact: Number.isInteger(p.fact) ? p.fact : -1 })),
+      facts: list(r.facts).map(String) })),
     checkCover: (id, text) => call<{ checks: SentenceCheck[] | null }>("POST", `/cover/${enc(id)}/check`, { text }).then((r) => ({ checks: list(r.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) })),
     setApplication: (id, b) => call("POST", `/applications/${enc(id)}`, b),
     applications: () => call<ApplicationRow[] | null>("GET", "/applications").then((rows) => list(rows).map((r) => ({ ...r, event: normEvent(r.event) }))),

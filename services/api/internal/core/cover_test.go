@@ -340,7 +340,24 @@ func TestStreamCoverAimForwardsAndIsNeverStored(t *testing.T) {
 	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
 		t.Fatalf("alts were stored: %+v", tl.Cover)
 	}
-	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}, {Mode: "alts"}} {
+	// The bar #7: a first draft forwards the bullets the owner chose before.
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "note", Fresh: true, Prefer: []string{"b3", "b7"}},
+		func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Cover.Calls[len(e.Cover.Calls)-1].Prefer; len(got) != 2 || got[0] != "b3" {
+		t.Fatalf("prefer %v", got)
+	}
+	// D1: the outline is forwarded with the first draft.
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "note", Fresh: true,
+		Plan: []core.PlanPara{{Requirement: "Go services", Bullet: "b3", Fact: -1}}}, func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Cover.Calls[len(e.Cover.Calls)-1].Plan; len(got) != 1 || got[0].Bullet != "b3" || got[0].Fact != -1 {
+		t.Fatalf("plan %v", got)
+	}
+	for _, bad := range []core.CoverEdit{{Mode: "aim", Evidence: "bullet:b3"}, {Mode: "aim", Para: "x"}, {Mode: "alts"},
+		{Prefer: []string{"a", "b", "c", "d", "e", "f"}}, {Prefer: []string{""}}, {Plan: []core.PlanPara{{Bullet: ""}}}} {
 		if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, bad, func(string, []byte) error { return nil }); code(err) != "invalid" {
 			t.Fatalf("%+v: %v", bad, err)
 		}
@@ -355,6 +372,10 @@ func TestCoverAxesPassesTailorsJSONAndChecksTheText(t *testing.T) {
 	}
 	if _, err := e.Core.CoverAxes(ctx, "alice", "ev1", " "); code(err) != "invalid" {
 		t.Fatalf("empty: %v", err)
+	}
+	// D1: the outline asks the same tailor route with no text.
+	if _, err := e.Core.CoverOutline(ctx, "alice", "ev1"); err != nil || e.Cover.AxesAsked[len(e.Cover.AxesAsked)-1] != "" {
+		t.Fatalf("outline: %v %v", err, e.Cover.AxesAsked)
 	}
 	e.Cover.Err = tailor.ErrUnavailable
 	if _, err := e.Core.CoverAxes(ctx, "alice", "ev1", "A letter."); code(err) != "model_unavailable" {

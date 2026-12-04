@@ -1,3 +1,4 @@
+import { planFor, preferred } from "./covermemory";
 // GET /cover/{event_id}/stream (JR-24, lane profile) as the CoverWriter's source (JR-25, lane ui2).
 // SSE frames: chunk {text, para} · draws {para, start, sentences[{text, bullet_id, bullet, score}]} ·
 // check {para, sentences[{text, supported, unsupported[]}]} · done · error.
@@ -123,7 +124,10 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
   // POST: the kept text is the owner's letter, and URLs end up in request logs (e2e-live #9).
   const round = (v: number) => Math.round(v * 100) / 100;
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
-    { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}), ...(fresh ? { fresh: true } : {}) });
+    { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}), ...(fresh ? { fresh: true } : {}),
+      // The bar #7: a first draft hears which CV lines the owner chose in earlier letters.
+      ...(!kept && preferred().length ? { prefer: preferred() } : {}),
+      ...(!kept && planFor(eventId) ? { plan: planFor(eventId) } : {}) });
   yield* coverEvents(sseFrames(body, signal), kept);
 }
 

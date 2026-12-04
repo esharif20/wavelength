@@ -1,6 +1,8 @@
 import { letterOf } from "../../lib/coverstream";
 import { useEffect, useState } from "react";
-import { DEFAULT_DIALS, draftFrame, samePrompt, sentences, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, draftFrame, planOf, samePrompt, sentences, type CoverOutline, type Dials } from "../../lib/cover";
+import { setPlan } from "../../lib/covermemory";
+import { OutlinePanel } from "../cover/OutlinePanel";
 import { sameDials, toneDials } from "../cover/handoff";
 import { SpaceshipWriter } from "../cover/SpaceshipWriter";
 import { SampleNote } from "../shell/Panel";
@@ -25,15 +27,19 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
   const [savedText, setSavedText] = useState<string | null>(null);
   /** Bumped by the limit card's "Write it myself": the own-model menu opens on its paste box. */
   const [paste, setPaste] = useState(0);
+  // Cover v4 D1: with no saved letter, the outline comes first; the writer opens when the owner writes from it.
+  const [outline, setOutline] = useState<CoverOutline | null>(null);
   // Cover budget: the tailor builds its clients while the owner reads, not on the first rewrite.
   useEffect(() => { void api.coverWarm(); }, [api]);
   // Leaving the writer: the Jobs preview of this letter reads it again (it may have been written or rewritten here).
   useEffect(() => () => forgetCoverPreview(eventId), [eventId]);
   useEffect(() => {
     let live = true;
+    let hadSaved = false;
     api.tailoring(eventId).then((t) => {
       const saved = t.cover;
       if (!live || !saved?.text) return;
+      hadSaved = true;
       setStarted((cur) => {
         if (cur) return cur; // the owner already started writing
         setDials(saved.dials);
@@ -42,7 +48,16 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
         // Through letterOf: a saved letter's empty lists come back from Firestore as null (final-2: Cover crashed).
         return { initial: saved.text, checks: saved.checks?.map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })), letter: letterOf(saved.letter) };
       });
-    }).catch(() => undefined).finally(() => { if (live) setStarted((cur) => cur ?? {}); });
+    }).catch(() => undefined).finally(async () => {
+      if (!live) return;
+      // No outline (the embedder is busy, or no requirement has CV evidence): the writer opens at once, as before.
+      if (!hadSaved && api.coverOutline) {
+        const o = await api.coverOutline(eventId).catch(() => null);
+        if (!live) return;
+        if (o?.outline.length) { setOutline(o); return; }
+      }
+      setStarted((cur) => cur ?? {});
+    });
     return () => { live = false; };
   }, [api, eventId]);
 
@@ -57,6 +72,9 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
     <div className="cover-note mx-auto flex w-full flex-col gap-4">
       {sample && <SampleNote>Sample note, no model</SampleNote>}
       {savedAt && <p className="t-meta m-0">Saved {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
+      {outline && !started && (
+        <OutlinePanel outline={outline} onWrite={(o) => { setPlan(eventId, planOf(o)); setOutline(null); setStarted({}); }} />
+      )}
       {started && (
         <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
           menu={ownModel ? { label: "Own model", body: ownModel } : undefined}

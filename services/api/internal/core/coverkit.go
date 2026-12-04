@@ -81,6 +81,16 @@ func (s *Service) CoverAxes(ctx context.Context, uid, eventID, text string) (jso
 	if text == "" || utf8.RuneCountInString(text) > maxPastedLetter {
 		return nil, errf("invalid", "the letter is 1 to %d characters", maxPastedLetter)
 	}
+	return s.coverAxes(ctx, uid, eventID, text)
+}
+
+// CoverOutline is cover v4 D1: the plan before prose (each paragraph's requirement, CV bullet and at most one fact),
+// read from the job's axes with no text and no model call.
+func (s *Service) CoverOutline(ctx context.Context, uid, eventID string) (json.RawMessage, error) {
+	return s.coverAxes(ctx, uid, eventID, "")
+}
+
+func (s *Service) coverAxes(ctx context.Context, uid, eventID, text string) (json.RawMessage, error) {
 	if err := s.coverProfileOK(ctx, uid); err != nil {
 		return nil, err
 	}

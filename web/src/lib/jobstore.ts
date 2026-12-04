@@ -749,6 +749,15 @@ export function createSampleStore(): JobsApi {
       if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");
       return delay(sampleMeasure(id, text));
     },
+    async coverOutline(id) {
+      need();
+      const j = jobs.find((x) => x.event_id === id);
+      const m = sampleMeasure(id, ".");
+      const facts = j ? sampleFactsFor(j).map((f) => f.text) : [];
+      const outline = m.axes.filter((a) => a.source !== "research" && a.evidence.length).slice(0, 3)
+        .map((a, i) => ({ requirement: a.label, bullets: a.evidence.map((e) => ({ bullet_id: e.bullet_id, text: e.text })), fact: facts.length && i === 1 ? 0 : -1 }));
+      return delay({ outline, facts });
+    },
     async checkCover(_id, text) {
       need();
       if (!text.trim()) throw new ApiRequestError(400, "invalid", "the letter is 1 to 8000 characters");

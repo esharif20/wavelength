@@ -155,3 +155,17 @@ def test_bar5_alts_are_three_versions_of_one_paragraph_in_one_call(env):
     done = json.loads(out[-1].split("data: ", 1)[1])
     assert len(llm.prompts) == 1 and done["alts"][:2] == ["I built Go services at Kestrel.", "At Kestrel I built Go services."]
     assert len(done["alts"]) == 3
+
+
+def test_bar7_a_first_draft_leads_with_the_bullets_chosen_before(env):
+    b = env.store.docs["profiles/" + UID]["bullets"][1]
+    llm = StreamLLM(["I moved billing to queues.\n"])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    list(cover.stream(cover.Note(env, UID, EID, {}, "", fresh=True, prefer=[b["id"], "nope"])))
+    p = llm.prompts[0]
+    assert "In earlier letters the applicant chose" in p and json.dumps([b["text"]], ensure_ascii=False) in p
+    # A rewrite past the knob does not carry it (its prompt prefix stays the same bytes for the cache).
+    llm2 = StreamLLM(["More.\n"])
+    env.cover_llm = deps.Budgeted(llm2, env.store, 100, name="cover")
+    list(cover.stream(cover.Note(env, UID, EID, {}, "Opening line.", prefer=[b["id"]])))
+    assert all("In earlier letters" not in q for q in llm2.prompts)

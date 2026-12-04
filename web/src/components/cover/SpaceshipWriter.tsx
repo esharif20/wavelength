@@ -9,6 +9,7 @@ import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHand
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
+import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
 import type { Span } from "../../lib/spaceship/segments";
 import { isSoundOn, onSoundChange, setSoundOn, startSound } from "../../lib/sound/engine";
@@ -118,7 +119,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // (its before and after, shown in place in the panel, with Undo).
   const [selText, setSelText] = useState("");
   const [aiming, setAiming] = useState<string | null>(null);
-  const [aimed, setAimed] = useState<{ at: number; old: string; next: string; refused?: string } | null>(null);
+  const [aimed, setAimed] = useState<{ at: number; old: string; next: string; refused?: string; evidence?: string } | null>(null);
   const aimCtl = useRef<AbortController | null>(null);
   const runAim = async (i: number, evidence: string) => {
     const w = writer.current;
@@ -155,7 +156,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       const put = i < 0 ? keepLocked(full.slice(a, b), got.text, locks.current) : got.text;
       const next = w.replaceParagraph(a, b, put);
       void keep?.(next).catch(() => {});
-      setAimed({ at: a, old: full.slice(a, b), next: put });
+      remember(evidence);
+      setAimed({ at: a, old: full.slice(a, b), next: put, evidence });
       setSelText("");
       // The swap's own cue first: within the 60 ms spacing a claim cue after it is not heard (one sound per action).
       cues.evidenceSwap(xOfEl(root.current));
@@ -251,6 +253,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     if (full.slice(g.at, g.at + g.next.length) !== g.next) { setAimed(null); return; }
     const next = w.replaceParagraph(g.at, g.at + g.next.length, g.old);
     void keep?.(next).catch(() => {});
+    if (g.evidence) forget(g.evidence);
     setAimed(null);
     cues.reject(xOfEl(root.current));
     w.mark();
