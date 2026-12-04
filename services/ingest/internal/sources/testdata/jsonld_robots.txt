@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /applybutton/
+Disallow: */apply
+Disallow: /private/
+
+Sitemap: {{base}}/sitemap.xml
