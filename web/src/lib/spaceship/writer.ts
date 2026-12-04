@@ -747,8 +747,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function openScrub(x: number, keyboard = false) {
     if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
     const full = stream.text
-    const before = firstWords(full, shownCount ?? 0)
-    const after = full.slice(before.length)
+    let before = firstWords(full, shownCount ?? 0)
+    let after = full.slice(before.length)
+    // The knob at the letter's end (where autoplay leaves it, and where the pulse invites a press): scrub the last
+    // sentence. It used to return here with nothing on screen, so hold and V silently did nothing (final-5 R1).
+    if (!after.trim()) [before, after] = lastSentence(full)
     const lead = after.match(/^\s*/)![0]
     const end = after.slice(lead.length).match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
     const ending = end ? end[0] : after.slice(lead.length)
@@ -872,4 +875,12 @@ export function offsetMap(full: string, shown: string) {
     } else at[i] = j
   }
   return (i: number) => at[i]
+}
+
+/** `text` split before its last sentence: [everything before it, the sentence and what trails it]. */
+export function lastSentence(text: string): [string, string] {
+  const body = text.replace(/\s+$/, "")
+  let start = 0
+  for (const m of body.matchAll(/[.!?]["')\]]*\s+/g)) if (m.index! + m[0].length < body.length) start = m.index! + m[0].length
+  return [text.slice(0, start), text.slice(start)]
 }
