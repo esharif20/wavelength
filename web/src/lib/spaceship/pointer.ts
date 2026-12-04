@@ -29,7 +29,9 @@ const TEXT_PAD_PX = 3
  * Something the hand can act on: its boxes in viewport coordinates (one per line for text), the room its brackets leave, the element that wakes by nearness, its label,
  * and whether its brackets turn orange while the hand is on it.
  */
-export type PointerTarget = { rects: DOMRect[]; pad: number; wake?: HTMLElement; label?: () => string; isHotOnHover?: boolean }
+export type PointerTarget = { rects: DOMRect[]; pad: number; wake?: HTMLElement; label?: () => string; isHotOnHover?: boolean
+  /** Where the label's top left goes (viewport), when not above the first box: the main knob's sits in the gutter. */
+  labelAt?: () => { x: number; y: number } }
 
 /** Where the hand points, as the main knob would take it: `gap` words ahead of the knob (negative behind), the last word the knob shows now, the knob's center. */
 export type Aim = { gap: number; tip?: DOMRect; knob: Point }
@@ -258,8 +260,9 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     fieldLabel.innerHTML = label
     if (label) {
       const first = nearest!.target.rects.reduce((a, b) => (b.top < a.top ? b : a))
-      // Clear of the knob's own line: the chip is 18 px tall plus a 4 px gap.
-      fieldLabel.style.translate = `${first.left - 3}px ${first.top - 22}px`
+      const at = nearest!.target.labelAt?.()
+      // Above the box otherwise, clear of its own line: the chip is 18 px tall plus a 4 px gap.
+      fieldLabel.style.translate = at ? `${at.x}px ${at.y}px` : `${first.left - 3}px ${first.top - 22}px`
     }
   }
 
