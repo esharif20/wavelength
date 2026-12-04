@@ -110,3 +110,33 @@ def test_bar2_aim_refuses_unknown_evidence_without_a_call(env):
     llm = StreamLLM(["x"])
     ev = _aim(env, llm, "A. ", "b", " c.", "bullet:nope")
     assert ev == [("done", {"refused": "no such evidence"})] and llm.prompts == []
+
+
+class SeqLLM(StreamLLM):
+    """Each stream call gets the next script; claim checks pass."""
+
+    def __init__(self, *scripts):
+        super().__init__(scripts[0])
+        self.scripts = list(scripts)
+
+    def stream(self, prompt, system="", max_output=1024):
+        self.prompts.append(prompt)
+        return iter(self.scripts[min(len(self.prompts), len(self.scripts)) - 1])
+
+
+def test_f_a_slop_sentence_is_rewritten_once_alone_before_it_is_sent(env):
+    llm = SeqLLM(["I am writing to express my interest in the role. I moved billing to queues at Kestrel.\n"],
+                 ["At Kestrel I moved billing to queues, which is the work this role asks for."])
+    ev = run(env, llm)
+    text = "".join(d["text"] for n, d in ev if n == "chunk")
+    assert "I am writing to" not in text and "At Kestrel I moved billing to queues, which is the work" in text
+    assert len(llm.prompts) == 2 and "generic opener" in llm.prompts[1] and "I moved billing" not in llm.prompts[1]
+    from letter import slop
+    assert slop(ev[-1][1]["text"]) == []
+
+
+def test_f_a_retry_that_is_no_better_keeps_the_sentence(env):
+    s = "I truly moved billing to queues."
+    llm = SeqLLM([s + "\n"], ["I really truly moved billing to queues."])
+    ev = run(env, llm)
+    assert s in "".join(d["text"] for n, d in ev if n == "chunk")

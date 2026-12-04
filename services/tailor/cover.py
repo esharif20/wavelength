@@ -101,7 +101,8 @@ SYSTEM = (
     "result, motive or trait they do not state, and never claim a skill, quality or role label "
     "(full stack, leadership, attention to detail) because the ad asks for it. Say only what the ad states about the company "
     "and role. Plain text, no salutation line, no sign-off, no name; separate paragraphs with "
-    "one blank line."
+    "one blank line. Use at most one company fact per paragraph, and only beside the applicant's own evidence: why "
+    "it matters to them and what they would bring. " + letter.STYLE
 )
 
 CHECK_SYSTEM = (
@@ -236,6 +237,8 @@ class Note:
         self.axis = axis
         self.pull = min(PULLS, key=lambda k: abs(k - pull)) if pull else 0.0
         self.lean: dict | None = None
+        # Cover v4 F: sentences the local slop check flagged in this stream, and how many one retry made clean.
+        self.slop = {"hits": 0, "fixed": 0}
         # aim: the owner's chosen evidence (resolved by _aim to its kind and text).
         self.evidence = evidence[:160]
         self.aim: tuple[str, str] | None = None
@@ -688,6 +691,39 @@ def _lean(note: Note) -> Iterator[str]:
                         "timing": {"total_ms": int((time.monotonic() - t0) * 1000)}})
 
 
+SLOP_RETRIES = 3  # per stream: a model that keeps writing slop is not asked again and again
+
+
+def _unslop(note: Note, s: str) -> str:
+    """Cover v4 F: a sentence with a banned pattern (letter.slop, checked locally) is rewritten once, alone, by a short
+    call; the version with fewer patterns is kept. Any failure keeps the sentence as written."""
+    hits = letter.slop(s)
+    if not hits:
+        return s
+    note.slop["hits"] += 1
+    if note.slop["hits"] > SLOP_RETRIES:
+        return s
+    prompt = ("Rewrite this one sentence of a cover letter so it has none of these: " + ", ".join(hits) + ". Keep every "
+              "fact, name and number exactly as it is and add nothing. Output only the sentence:\n" + json.dumps(s, ensure_ascii=False))
+    try:
+        gate = getattr(note.d, "fast", None)
+        if gate is not None:
+            try:
+                raw = "".join(_fast_stream(note, gate, prompt, SENTENCE_TOKENS))
+            except fastmod.Fallback:
+                raw = "".join(note.d.cover_llm.stream(prompt, SYSTEM, SENTENCE_TOKENS))
+        else:
+            raw = "".join(note.d.cover_llm.stream(prompt, SYSTEM, SENTENCE_TOKENS))
+    except LLMError as e:
+        log.warning("cover unslop: %s", e)
+        return s
+    got = letter.clean(next((ln for ln in raw.strip().splitlines() if ln.strip()), "")).strip().strip('"')
+    if not got or len(got) > 2 * len(s) + 40 or len(letter.slop(got)) >= len(hits):
+        return s
+    note.slop["fixed"] += 1
+    return got
+
+
 def _evidence(note: Note) -> tuple[str, str] | None:
     """The owner's pick as (kind, text): a CV bullet by id, or a company fact by its place in the research."""
     kind, _, ref = note.evidence.partition(":")
@@ -980,7 +1016,7 @@ def stream(note: Note) -> Iterator[str]:
             nonlocal para, current, lead
             batch: list[str] = []
             for n, (s, end) in enumerate(ready):
-                s = letter.clean(s)
+                s = _unslop(note, letter.clean(s))
                 batch.append(s)
                 current.append(s)
                 last = n == len(ready) - 1
@@ -1021,4 +1057,6 @@ def stream(note: Note) -> Iterator[str]:
         checker.shutdown(wait=False, cancel_futures=True)
 
     _finish_timing(note)
+    if note.slop["hits"]:
+        log.info("cover slop %s__%s: %s", note.uid, note.event_id, note.slop)
     yield _done(note, (note.prefix + "".join(written)).strip())
