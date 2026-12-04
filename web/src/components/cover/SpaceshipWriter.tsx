@@ -248,12 +248,17 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note</h2>
         <div className="relative flex gap-1">
+          {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
           {menu && <MenuButton label={menu.label}>{menu.body}</MenuButton>}
-          <button type="button" className="btn ghost t-tab" aria-pressed={focus} onClick={() => setFocus((v) => !v)}
+          <MenuButton label="Export" compact disabled={empty}>
+            <div className="flex flex-col items-stretch gap-1">
+              <button type="button" className="btn ghost t-tab" onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
+              <button type="button" className="btn ghost t-tab" onClick={() => download(`${filename}.txt`, toTxt(text(), frameOf), "text/plain")}>Download .txt</button>
+              <button type="button" className="btn ghost t-tab" onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
+            </div>
+          </MenuButton>
+          <button type="button" className="btn primary t-tab" aria-pressed={focus} onClick={() => setFocus((v) => !v)}
             title={focus ? "Leave focus (Esc)" : "Full screen, dark"}>{focus ? "Leave focus" : "Focus"}</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => { void navigator.clipboard?.writeText(toTxt(text(), frameOf)); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.txt`, toTxt(text(), frameOf), "text/plain")}>Download .txt</button>
-          <button type="button" className="btn ghost t-tab" disabled={empty} onClick={() => download(`${filename}.tex`, toTex(text(), frameOf), "text/x-tex")}>Download .tex</button>
         </div>
       </div>
       {(frameOf ?? draftFrame) && (
@@ -331,7 +336,7 @@ export function SpaceshipWriter({ write, variants, prewrite, menu, draftFrame, b
 
 /** A ghost button that opens one panel under it; Esc or a press outside closes it. The panel stays mounted when
  *  closed, so what it holds (a pasted letter, the spider) is still there when it opens again. */
-function MenuButton({ label, children }: { label: string; children: ReactNode }) {
+function MenuButton({ label, children, compact, disabled }: { label: string; children: ReactNode; compact?: boolean; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -346,8 +351,8 @@ function MenuButton({ label, children }: { label: string; children: ReactNode })
   }, [open]);
   return (
     <>
-      <button type="button" className="btn ghost t-tab" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{label}</button>
-      <div ref={box} id={id} className="sp-menu" role="dialog" aria-label={label} hidden={!open}>{children}</div>
+      <button type="button" className="btn ghost t-tab" aria-expanded={open} aria-controls={id} disabled={disabled} onClick={() => setOpen((v) => !v)}>{label}</button>
+      <div ref={box} id={id} className={`sp-menu${compact ? " sp-menu-compact" : ""}`} role="dialog" aria-label={label} hidden={!open}>{children}</div>
     </>
   );
 }
