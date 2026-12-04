@@ -878,6 +878,25 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   // Pre-writes (cover budget) are asked for behind the owner's back: not the streams these tests count.
   const coverStreams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream") && (c.body as { mode?: string } | undefined)?.mode !== "prewrite");
 
+  it("live-final: a spent day cap says so in three words and is not asked again", async () => {
+    let asked = 0;
+    await at("#/jobs");
+    server.use(http.post(`${API}/cover/:id/stream`, async ({ request }) => {
+      const body = (await request.json()) as { mode?: string };
+      if (body.mode !== "prewrite") asked++;
+      return HttpResponse.json({ code: "budget_exhausted", message: "the daily model budget is spent" }, { status: 429 });
+    }));
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await u.click(await within(stage).findByRole("button", { name: "Cover note" }));
+    const alert = await within(stage).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Daily limit reached/);
+    within(alert).getByRole("button", { name: "About the limit" });
+    // The writer retries a failed stream after 1, 2, 4 s; a day cap is not retried.
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(asked).toBe(1);
+  }, 15000);
+
   it("e2e-live #10: a written note is still there when the Cover tab is opened again, with no new model call", async () => {
     await at("#/jobs");
     const u = userEvent.setup();

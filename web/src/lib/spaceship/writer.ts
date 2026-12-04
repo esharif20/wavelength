@@ -509,6 +509,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       },
       (error) => {
         console.error(error)
+        // A source error marked final (a spent day cap) is not retried: only a new ask (a release, a steer) writes again.
+        if ((error as { final?: boolean } | null)?.final) { retryAt = Infinity; return report() }
         retryAt = performance.now() + retryMs
         window.setTimeout(scheduleTopUp, retryMs)
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)
