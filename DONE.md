@@ -232,7 +232,7 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - Workday stays off (blocked from every network we tried).
   - A pay bug fixed: "weekly lunch stipend of $75" no longer shows as pay.
 - **Speed and robustness.**
-  - The embedder runs on onnxruntime with identical vectors (min cosine 0.9999999): image 563 → 229 MB, cold start 9–12 s → ~3 s in tests.
+  - The embedder runs on onnxruntime with identical vectors (min cosine above 0.99999): image 563 → 229 MB, cold start 9–12 s → ~3 s in tests.
   - The model now loads at start-up (concurrent first requests had each loaded a copy: 33–44 s).
   - CI builds images alongside the tests (~1 min faster).
 - **Cold start now (live 07:38Z, every service scaled to zero):** Cover dials drawn 2.2 s after opening (was 52 s); first draft stream 2.3 s; first search after idle ~5 s.
