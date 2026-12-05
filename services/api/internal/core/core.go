@@ -86,7 +86,11 @@ type Service struct {
 	// score the client shows and the radar counts, not the one it was
 	// delivered with (e2e-live P0 #4). Nil, or a job it does not know:
 	// the delivery's own score.
-	LiveScore func(ctx context.Context, uid string) (func(eventID string) (float64, bool), error)
+	LiveScore func(ctx context.Context, uid string) (func(eventID string) (Live, bool), error)
+	// DialSample is a sample of the archive's job vectors the dials'
+	// stats (steer.Stat) are measured over, the same slice until it is
+	// refreshed; nil scores job profiles with the steered vector.
+	DialSample func(ctx context.Context) ([][]float64, error)
 	// Skills is the tech taxonomy for pasted jobs; nil extracts no skills.
 	Skills   *skills.Taxonomy
 	Store    store.Store
@@ -131,6 +135,8 @@ type Service struct {
 	// dials caches each profile's bullet-to-dial tags (BulletDials) by
 	// the key of the CV, spokes and day they were worked out for.
 	dials map[string]cachedDials
+	// dialStats caches the dials' archive stats (JobSet).
+	dialStats *dialCache
 
 	Events    Publisher // events.raw: pasted jobs
 	TailorReq Publisher // tailor.requests: shortlisted jobs
@@ -274,7 +280,22 @@ func (s *Service) calibrate(ctx context.Context, sub *store.Subscription, base [
 			k = DefaultProfilePickK
 		}
 	}
-	bar, n, err := s.Calibrate(ctx, *sub, s.entry(*sub, base).Vec, k)
+	vec := s.entry(*sub, base).Vec
+	if s.additive(*sub) {
+		// The bar is the k-th best CV match, under the rules alone: the
+		// dials (and the gate their weights drive) must not move it.
+		calSub := *sub
+		calSub.Weights = nil
+		bar, n, err := s.Calibrate(ctx, calSub, vec, k)
+		return s.setBar(ctx, sub, bar, n, err)
+	}
+	bar, n, err := s.Calibrate(ctx, *sub, vec, k)
+	return s.setBar(ctx, sub, bar, n, err)
+}
+
+// setBar stores a calibrated bar; a failure or an empty archive keeps the
+// old one.
+func (s *Service) setBar(ctx context.Context, sub *store.Subscription, bar float64, n int, err error) bool {
 	if err != nil {
 		slog.WarnContext(ctx, "calibrate bar", "sub", sub.ID, "err", err)
 		return false
@@ -345,7 +366,16 @@ func (s *Service) recalibrate(ctx context.Context, sub store.Subscription) (bool
 	return true, nil
 }
 
+// entry is sub's index row for the matcher. A job profile's row is its CV
+// match alone at the bar less DialDelta: the matcher cannot add per-dial
+// terms, so it passes every job the dials could lift over the bar, and
+// deliver scores it in full (Above). Its bar is calibrated on this row too,
+// so the bar is the CV match's own and never moves with the dials.
 func (s *Service) entry(sub store.Subscription, base []float64) index.Entry {
+	if s.additive(sub) {
+		u, _ := vec.Normalize(base)
+		return index.Entry{SubID: sub.ID, Threshold: sub.Threshold - DialDelta, Vec: u, Rules: sub.Rules, Radar: "job"}
+	}
 	st, _ := s.ConceptsFor(sub).Steer(base, sub.Weights)
 	e := index.Entry{SubID: sub.ID, Threshold: sub.Threshold, Vec: st, Rules: sub.Rules}
 	if sub.JobRadar() {

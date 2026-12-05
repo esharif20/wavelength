@@ -483,7 +483,7 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 			return in, err
 		}
 	}
-	score := func(string) (float64, bool) { return 0, false }
+	score := func(string) (Live, bool) { return Live{}, false }
 	if s.LiveScore != nil {
 		if f, err := s.LiveScore(ctx, uid); err == nil {
 			score = f
@@ -494,10 +494,10 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	var items, older, alerts []InboxItem
 	dated := map[string]bool{}
 	for _, d := range ds {
-		if x, ok := score(d.EventID); ok {
-			d.Score = x
-		}
 		below := d.Score < p.Threshold
+		if x, ok := score(d.EventID); ok {
+			d.Score, below = x.Score, !x.Above(p.Threshold)
+		}
 		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
 			continue
 		}
