@@ -29,6 +29,7 @@ import { useScrollCue } from "../../lib/scrollcue";
 import { basisOf, dialLift, rerankPool } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
+import { withApplication } from "./keep";
 import type { ExtraSkip } from "./WhyJob";
 import { SHOW_ANYWAY } from "../../lib/liveradar";
 import { HiddenBy } from "./HiddenBy";
@@ -428,19 +429,19 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     setBusy(it.event_id); setErr(null);
     try {
       const a = await api.setApplication(it.event_id, { state, ...(reason ? { skip_reason: reason } : {}) });
-      const patch = (xs: InboxItem[]) => xs.map((x) => (x.event_id === it.event_id ? { ...x, application: a } : x));
+      const setApp = () => { const r = withApplication(data, forced, it.event_id, a); setInbox(r.data); setForced(r.forced); };
       if (state === "skipped") {
         // Skipped jobs leave the list at once; Undo puts them back where they were.
         setInbox({ ...data, top: data.top.filter((x) => x.event_id !== it.event_id), below: { count: data.below.count, items: data.below.items.filter((x) => x.event_id !== it.event_id) } });
         setSaid({ text: `Skipped ${it.event.title}: ${SKIP_LABEL[reason ?? "other"]}.`, undo: () => void act(it, "new") });
       } else if (state === "applied") {
-        setInbox({ top: patch(data.top), below: { count: data.below.count, items: patch(data.below.items) } });
+        setApp();
         setSaid({ text: `Marked ${it.event.title} as applied.` });
       } else if (state === "new") {
         setSaid({ text: `${it.event.title} is back in your inbox.` });
         reload();
       } else {
-        setInbox({ top: patch(data.top), below: { count: data.below.count, items: patch(data.below.items) } });
+        setApp();
         setSaid({ text: `Kept ${it.event.title}. Tailored bullets are being written for it.` });
       }
       return true;
@@ -479,6 +480,7 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
     setTab(t);
     if ((t === "tailor" || t === "cover") && current && !canTailor && !keeping) {
       setKeeping(true);
+      snd.keep(innerWidth - 160);
       void act(current, "shortlist").then((ok) => { if (ok) setTab(t); }).finally(() => setKeeping(false));
     }
   };
