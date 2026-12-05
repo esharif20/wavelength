@@ -165,3 +165,19 @@ def test_review4_prefetch_never_falls_back_to_gemini_under_half_the_letters(env)
     except deps.BudgetExceeded:
         pass
     assert llm.prompts == []
+
+
+def test_a_letter_stored_before_the_uk_pass_is_served_in_uk_spelling_with_its_checks(env):
+    from tailoring import doc_id
+    text = "I specialized in payment systems.\n\nThat work emphasized rigor."
+    env.store.docs["tailorings/" + doc_id(UID, EID)] = {"cover": {
+        "text": text, "checks": [{"text": "I specialized in payment systems.", "supported": True, "unsupported": []},
+                                 {"text": "That work emphasized rigor.", "supported": False, "unsupported": ["rigor"]}],
+        "letter": {"header": ["A"], "salutation": "Dear team,", "sign_off": ["B"], "words": 9, "lint": []}}}
+    llm = StreamLLM(NOTE)
+    ev = _events(env, llm)
+    assert llm.prompts == []
+    served = "".join(d["text"] for n, d in ev if n == "chunk")
+    assert served == "I specialised in payment systems.\n\nThat work emphasised rigour."
+    checks = [c for n, d in ev if n == "check" for c in d["sentences"]]
+    assert [c["supported"] for c in checks] == [True, False]  # the checks still find their sentences

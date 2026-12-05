@@ -43,4 +43,18 @@ describe("cover v7: the Requirement map", () => {
     await act(async () => { await new Promise((x) => setTimeout(x, 300)); });
     expect(onSteer).toHaveBeenCalledWith("building and running feature stores", "I built a feature store in Go.");
   });
+
+  it("the Why here pin shows the research hook; selecting in it steers as research", async () => {
+    const onSteer = vi.fn();
+    const data = { ...DATA, why_here: { text: "Acme competes with Feast by running fully self-hosted." } };
+    const { getByTestId } = render(<RequirementMap data={data} textEl={() => null} layer={() => null} version="1" deltas={{}} onSteer={onSteer} />);
+    const pin = getByTestId("why-here").querySelector<HTMLElement>(".rm-pin-t")!;
+    expect(pin.textContent).toBe(data.why_here.text);
+    const r = document.createRange();
+    r.setStart(pin.firstChild!, 28); r.setEnd(pin.firstChild!, 53);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(r);
+    fireEvent.mouseUp(pin);
+    await act(async () => { await new Promise((x) => setTimeout(x, 300)); });
+    expect(onSteer).toHaveBeenCalledWith("running fully self-hosted", undefined, "research");
+  });
 });

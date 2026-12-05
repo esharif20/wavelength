@@ -1767,3 +1767,7 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
    lower paragraphs fell into the aside's hidden scroll area (the ad words could not be reached). With the map the
    aside scrolls with the letter. */
 .cover-note .sp:not(:popover-open) > .sp-aside:has(.sp-reqmap) { position: static; max-height: none; overflow: visible; }
+/* Cover v7 map: the "Why here" pin, the strongest company research hook; select in it to steer (as an angle). */
+.sp-reqmap .rm-pin { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 2px; }
+.sp-reqmap .rm-pin-k { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.sp-reqmap .rm-pin-t { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

@@ -34,6 +34,7 @@ import threading
 import research
 import fast as fastmod
 import selectsteer
+import ukenglish
 import spokes
 import copy
 import os
@@ -1083,9 +1084,11 @@ def _restore(note: Note) -> Iterator[str]:
 def _serve_saved(note: Note) -> Iterator[str]:
     """The stored letter, as the stream that wrote it would send it: its paragraphs, their stored checks, then done
     (marked served, so the api does not store it again). No model call, no letter counted."""
-    text = str(note.saved.get("text") or "").strip()
+    # Lead 06:3x: letters stored before the UK pass (line 17) read in UK spelling when served, with no rewrite. The
+    # stored checks are keyed by their sentence in the same spelling, so they still find their sentences.
+    text = ukenglish.uk(str(note.saved.get("text") or "").strip())
     stored = [c for c in note.saved.get("checks") or [] if isinstance(c, dict)]
-    by_key = {key(str(c.get("text") or "")): c for c in stored}
+    by_key = {key(ukenglish.uk(str(c.get("text") or ""))): c for c in stored}
     note.provider = "cache"
     yield _sse("source", {"provider": "cache"})
     paras = sentences(text)
