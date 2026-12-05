@@ -10,6 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+import ukenglish
+
 import cvparse
 
 # (name, low, high) words at length 0.5: the owner's structure.
@@ -48,7 +50,8 @@ STYLE = (
     "Write like a person, not a template: no generic opener (never 'I am writing to', 'I am excited to apply', "
     "'express my interest'); no adverbs such as truly, deeply, really, very or just; no jargon such as leverage, "
     "synergy, robust, cutting-edge, seamless, fast-paced or passionate; no 'not X but Y' contrasts; no Moreover, "
-    "Furthermore or Additionally; no em dashes; active voice with the applicant as the subject; vary sentence length."
+    "Furthermore or Additionally; no em dashes; active voice with the applicant as the subject; vary sentence length. "
+    + ukenglish.PROMPT_RULE
 )
 
 
@@ -105,7 +108,8 @@ def structure(length: float) -> str:
         "words in all, each inside its range:\n" + "\n".join(lines) + "\n"
         "Paragraphs 2 and 4 are the longest; drafts usually fall short there, so give each its full sentence count, "
         "every sentence carrying a fact, figure or named tool rather than filler.\n"
-        "British English with Oxford spelling (organize, recognize, specialize; but analyse). No em dashes, en "
+        # Owner 03:50: UK English with -ise ("Oxford spelling" asked for -ize, and the letter said "specialized").
+        "British English with -ise spelling (organise, recognise, specialise, analyse). No em dashes, en "
         "dashes or semicolons. No headings, labels, lists or markdown. No greeting, sign-off or name. Avoid stock "
         "phrases (delve, tapestry, passionate about leveraging, fast-paced world) and the 'not just X, it's Y' "
         "construction."
@@ -117,14 +121,14 @@ _SEMI = re.compile(r";\s*(\w?)")
 
 
 def clean(sentence: str) -> str:
-    """One sentence without em dashes, spaced en dashes, semicolons or markdown emphasis."""
+    """One sentence without em dashes, spaced en dashes, semicolons or markdown emphasis, in UK spelling."""
     s = sentence.replace("**", "").replace("__", "")
     s = re.sub(r"^#+\s*", "", s)
     s = _DASH.sub(", ", s)
     s = _SEMI.sub(lambda m: ". " + m.group(1).upper(), s)
     s = re.sub(r",\s*,", ",", s)
     s = re.sub(r",\s*([.!?])", r"\1", s)
-    return s
+    return ukenglish.uk(s)  # owner 03:50: UK spelling, whatever the model wrote
 
 
 def words(text: str) -> int:
