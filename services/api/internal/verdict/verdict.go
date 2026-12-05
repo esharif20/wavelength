@@ -52,16 +52,11 @@ type avoidPhrase struct {
 	dir   []float64 // centred, unit
 }
 
-// New compiles p. A gated profile drops the field rule: the gate replaces
-// it (JR-58), so an AI role at a consultancy can pass on its phrase.
+// New compiles p. A raised own spoke's phrase lets a job past the field
+// rule (Gate), so an AI role at a consultancy can pass on its phrase.
 func New(p Profile) *Judge {
 	j := &Judge{rules: p.Rules, gate: NewGate(p.Mean, p.Spokes, p.Weights), mean: p.Mean,
 		learn: p.Learn, facts: p.Facts, hide: p.Hide}
-	if j.gate != nil && p.Rules != nil && len(p.Rules.Fields) > 0 {
-		r := *p.Rules
-		r.Fields = nil
-		j.rules = &r
-	}
 	if len(p.Mean) > 0 {
 		for _, a := range p.Avoid {
 			if len(a.Phrase) == len(p.Mean) {
@@ -75,13 +70,7 @@ func New(p Profile) *Judge {
 // WithGate is a Judge of rules and an already built gate only, for views
 // that have no avoid list or facts to hand (activity, what-if).
 func WithGate(rules *store.Rules, g *Gate) *Judge {
-	j := &Judge{rules: rules, gate: g}
-	if g != nil && rules != nil && len(rules.Fields) > 0 {
-		r := *rules
-		r.Fields = nil
-		j.rules = &r
-	}
-	return j
+	return &Judge{rules: rules, gate: g}
 }
 
 // Job is what Judge reads of a job.
@@ -117,7 +106,12 @@ func (j *Judge) Judge(job Job) Verdict {
 		v.Show, v.Reason = false, reason
 		return v
 	}
-	if r := Removed(j.rules, attrs); r != "" {
+	// Radar v2: an own spoke boosts, it never gates. Raising one from 0
+	// used to hide every job near none of the raised phrases, so adding a
+	// dial removed jobs the curated dials matched. Now a job near a raised
+	// phrase (or with a strong tech title) only gets past the field rule,
+	// the last rule Removed checks, so raising a dial can only add jobs.
+	if r := Removed(j.rules, attrs); r != "" && !(r == RuleField && j.gate != nil && j.gate.Pass(job.Title, job.Vector)) {
 		return hide(r)
 	}
 	// The avoid list beats a tech title: "software engineer at a betting
@@ -125,9 +119,6 @@ func (j *Judge) Judge(job Job) Verdict {
 	if a := j.avoided(job.Vector); a != "" {
 		v.Avoided = a
 		return hide(RuleAvoid)
-	}
-	if !j.gate.Pass(job.Title, job.Vector) {
-		return hide(RuleInterest)
 	}
 	if j.hide.Hides(v.Eligibility) {
 		return hide(RuleEligible)
