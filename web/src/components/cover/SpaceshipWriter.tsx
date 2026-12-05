@@ -16,7 +16,7 @@ import { GapQuestion } from "./GapQuestion";
 import { RequirementMap } from "./RequirementMap";
 import { GhostDemo } from "./GhostDemo";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
-import { addWithin, BOX_MAX_WORDS, boxesIn, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
+import { addWithin, BOX_MAX_WORDS, boxesIn, snapToWords, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
@@ -1162,7 +1162,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           onClick={(e) => { if (getSelection()?.isCollapsed !== false && stepBox(e.currentTarget, e.clientX, e.clientY)) return; if (!plan) return; const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
           onMouseUp={(e) => {
             const sel = getSelection();
-            const s = sel && !sel.isCollapsed ? sel.toString() : "";
+            // A drag that starts or ends inside a word takes the whole word (owner 10:40: "dete|ction").
+            const node = e.currentTarget.firstChild, at = sel && !sel.isCollapsed && sel.rangeCount ? offsetsIn(e.currentTarget, sel.getRangeAt(0)) : null;
+            const whole = at && node ? snapToWords(node.textContent ?? "", at[0], at[1]) : null;
+            const s = whole ? (node!.textContent ?? "").slice(whole.start, whole.end) : sel && !sel.isCollapsed ? sel.toString() : "";
             setSelText(s);
             // Cover v6: a drag over a few words boxes them (a small emphasis); a longer selection is for Swap.
             const n = s.trim().split(/\s+/).filter(Boolean).length;

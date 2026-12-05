@@ -955,23 +955,20 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-main[data-endings]::before { content: ""; position: absolute; top: -2px; left: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3, #888); pointer-events: none; }
 /* Cover v6: the right-click sentence menu, at the pointer. */
 .sp-ctx { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 4px; min-width: 150px; background: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); }
-/* Cover v6 word boxes: small, medium and big emphasis (touch, thread, motif). */
-.sp-boxes > i[data-kind="emph"] { border-color: color-mix(in srgb, var(--accent, #6b7cff) 55%, transparent); }
-.sp-boxes > i[data-kind="emph"][data-size="2"] { border-width: 2px; background: color-mix(in srgb, var(--accent, #6b7cff) 7%, transparent); }
-.sp-boxes > i[data-kind="emph"][data-size="3"] { border-width: 3px; background: color-mix(in srgb, var(--accent, #6b7cff) 14%, transparent); }
+/* Cover v6 word boxes: small, medium and big emphasis (touch, thread, motif). Owner 10:40: outlines broken at each
+   line read as stray brackets; a soft fill per line, darker with size, reads as one highlight across a wrap. */
+.sp-boxes > i[data-kind="emph"] { border: 0; border-radius: 3px; background: color-mix(in srgb, var(--accent, #6b7cff) 14%, transparent); }
+.sp-boxes > i[data-kind="emph"][data-size="2"] { background: color-mix(in srgb, var(--accent, #6b7cff) 22%, transparent); }
+.sp-boxes > i[data-kind="emph"][data-size="3"] { background: color-mix(in srgb, var(--accent, #6b7cff) 32%, transparent); }
 /* The variant scrubber: under the knob, a slot strip and the chosen ending diffed against the current one. */
 .sp-scrub { position: absolute; left: 0; top: 0; z-index: 3; width: min(46ch, 70vw); padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: none; will-change: transform; }
 .sp-scrub[hidden] { display: none; }
 .sp-scrub p { margin: 0; }
-.sp-scrub-slots { display: flex; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; }
-.sp-scrub-slots li { min-width: 3ch; padding: 0 4px; border: var(--hair) solid var(--ink-5); text-align: center; font-variant-numeric: tabular-nums; }
-.sp-scrub-slots li[aria-current] { border-color: var(--hot); color: var(--ink-1); }
-.sp-scrub-slots li[data-unbacked] { text-decoration: underline dashed #e5484d; }
-.sp-scrub-diff { color: var(--ink-1); font-size: var(--text-size); line-height: var(--line); }
-.sp-scrub-diff del { color: #e5484d; text-decoration: line-through; }
-.sp-scrub-diff ins { color: #2ea043; text-decoration: underline; }
-.sp-scrub-check { margin-top: 4px !important; }
-.sp-scrub-check.is-unbacked { color: #e5484d; }
+/* Owner 10:40: the endings as a list of their words; the one pointed at is shown in the letter. */
+.sp-scrub-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.sp-scrub-item { display: block; width: 100%; padding: 4px 6px; border: 0; border-left: 2px solid transparent; background: none; text-align: left; color: var(--ink-1); font-size: var(--text-size); line-height: var(--line); cursor: pointer; }
+.sp-scrub-item:hover, .sp-scrub-item:focus-visible, .sp-scrub-item[aria-current] { border-left-color: var(--hot); background: color-mix(in srgb, var(--hot) 7%, transparent); }
+.sp-scrub-note { display: block; color: #e5484d; font: var(--hud-size)/var(--hud-line) var(--font-data); }
 .sp-facts { display: flex; flex-direction: column; gap: 6px; padding: 0 16px; }
 .sp-source { display: inline-block; margin-left: 4px; padding: 0 6px; border: var(--hair, 1px) solid var(--ink-4); border-radius: 999px; font: 11px/18px var(--font-data); color: var(--ink-2); text-decoration: none; vertical-align: baseline; }
 .sp-source:hover, .sp-source:focus-visible { border-color: var(--active); color: var(--active); }
@@ -1145,10 +1142,9 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-page:not([data-cursor="custom"]) .sp-cursor { display: none; }
 .sp-cursor[data-live] { --line: rgb(255 90 31 / 0.3); }
 .sp-cursor .hairline { position: absolute; top: 0; left: 0; }
-/* Owner 03:50: the edge-to-edge crosshair read as stray guide lines through the letter. It shows only while the hand
-   changes something (a held or dragged knob, a pull, a selection); otherwise the dot marks the hand where no I-beam or
-   bracket does. */
-.sp-cursor:not([data-live]) .hairline { display: none; }
+/* Owner 03:50 and 10:40: the edge-to-edge crosshair read as stray guide lines through the letter. It shows only while
+   the knob is held or dragged (or pulls); otherwise the dot marks the hand where no I-beam or bracket does. */
+.sp-cursor:not([data-held]) .hairline { display: none; }
 .sp-cursor[data-zone="other"]:not([data-live]) .dot { display: block; }
 .sp-cursor .vertical { bottom: 0; width: 1px; translate: var(--x) 0; background: linear-gradient(to bottom, var(--line) calc(var(--y) - 6px), transparent 0 calc(var(--y) + 6px), var(--line) 0); }
 .sp-cursor .horizontal { right: 0; height: 1px; translate: 0 var(--y); background: linear-gradient(to right, var(--line) calc(var(--x) - 6px), transparent 0 calc(var(--x) + 6px), var(--line) 0); }
@@ -1327,8 +1323,6 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .sp-chip:hover, .sp-chip:focus-visible { border-color: var(--hot); color: var(--ink-1); }
 .sp-chip[data-chip="write"] { border-color: var(--hot); }
 .sp-scrub[data-clickable] { pointer-events: auto; }
-.sp-scrub[data-clickable] .sp-scrub-slots li { cursor: pointer; }
-.sp-scrub-acts { display: flex; gap: 6px; margin: 6px 0 0; }
 /* Until the first steer: a ghost playhead slides back along the line and fades, looping (no words). */
 /* Translate and opacity only, so it runs on the compositor: an animated box-shadow here repainted the whole page
    every frame for as long as the hint showed, and dropped frames from any drag beside it (the Cover axis PullBar,

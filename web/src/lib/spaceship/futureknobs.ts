@@ -391,7 +391,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       element.style.setProperty("--fill", `${knob.progress}`)
       labelWith(knob.label, PENDING_VALUE)
       element.setAttribute("aria-label", `future knob, choosing a dimension, double click to delete`)
-      return knob.candidate === undefined ? [] : [{ text: previewOf(knob.menu[knob.candidate]) }]
+      // A status line ("Finding spokes…") is said once, by its label on the fan: no readout repeating it.
+      return knob.candidate === undefined || isStatus(knob.menu[knob.candidate]) ? [] : [{ text: previewOf(knob.menu[knob.candidate]) }]
     }
     const strength = strengthOf(knob)
     const value = valueOf({ dimension, position: positionOf(knob) })
@@ -405,7 +406,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function viewOf(knob: FutureKnob) {
     if (knob.dimension) return { phase: "tuning" as const, dimension: knob.dimension, swing: clampedSwingOf(knob) }
     const top = best?.()
-    return { phase: "choosing" as const, names: knob.menu.map(({ name }) => name), candidate: knob.candidate, ...(top !== undefined ? { best: top } : {}) }
+    const candidate = knob.candidate !== undefined && !isStatus(knob.menu[knob.candidate]) ? knob.candidate : undefined
+    return { phase: "choosing" as const, names: knob.menu.map(({ name }) => name), candidate, ...(top !== undefined ? { best: top } : {}) }
   }
 
   function positionOf(knob: FutureKnob) {
@@ -438,6 +440,9 @@ function onDoubleClick(element: HTMLElement, onDouble: () => void) {
 function isSteering(knob: FutureKnob) {
   return knob.dimension !== undefined
 }
+
+/** A fan entry that only says something (finding, nothing to offer): a scale with no ends. Never drawn as picked. */
+const isStatus = (d: Dimension | undefined) => !!d && d.kind === "scale" && !d.low && !d.high
 
 function previewOf(dimension: Dimension) {
   const offer = dimension.kind === "scale" ? `${dimension.low} ↔ ${dimension.high}` : dimension.options.join(" · ")
