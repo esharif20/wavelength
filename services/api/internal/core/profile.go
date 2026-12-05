@@ -14,6 +14,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/index"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
@@ -174,10 +175,17 @@ func (s *Service) embedOne(ctx context.Context, text string) ([]float64, error) 
 // putProfileSub writes the profile subscription's base vector, index row and
 // document under the subscription's lock, so a delivery sees either the old
 // or the new state, never a mix.
-func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, base []float64, create bool) (store.Subscription, error) {
+//
+// recal recalibrates the bar: a new CV or a new pick count. A job profile's
+// bar is its CV match's own (calibrate), so a weights, spoke or Stretch
+// save keeps it (radar v2: the bar moving on every dial release pushed out
+// the marginal job of every other dial). A bar never set is set.
+func (s *Service) putProfileSub(ctx context.Context, sub store.Subscription, base []float64, create, recal bool) (store.Subscription, error) {
 	defer s.lockSub(sub.ID)()
 	s.ownDirs(ctx, &sub, base)
-	s.calibrate(ctx, &sub, base)
+	if recal || create || sub.BarAt == nil || !s.additive(sub) {
+		s.calibrate(ctx, &sub, base)
+	}
 	if err := s.Blob.Put(ctx, baseKey(sub.ID), vec.EncodeF32(base)); err != nil {
 		return sub, err
 	}
@@ -310,7 +318,7 @@ func (s *Service) UploadCV(ctx context.Context, uid, tex string) (store.Profile,
 	}
 	sub.Text, sub.Weights, sub.Threshold, sub.Rules, sub.Stretch = subText(p), p.Weights, p.Threshold, rules, p.Stretch
 	sub.PickK = p.PickK
-	sub, err = s.putProfileSub(ctx, sub, cv, createSub)
+	sub, err = s.putProfileSub(ctx, sub, cv, createSub, true)
 	if err != nil {
 		return p, err
 	}
@@ -492,7 +500,7 @@ func (s *Service) PatchProfile(ctx context.Context, uid string, in ProfileInput)
 	p.LastActiveAt = s.now().UTC()
 	sub.Text, sub.Weights, sub.Threshold, sub.Stretch = subText(p), p.Weights, p.Threshold, p.Stretch
 	sub.PickK = p.PickK
-	sub, err = s.putProfileSub(ctx, sub, cv, false)
+	sub, err = s.putProfileSub(ctx, sub, cv, false, in.PickK != nil)
 	if err != nil {
 		return p, 0, err
 	}
@@ -659,8 +667,8 @@ func (s *Service) forgetBullets(uid string) {
 // explain returns the contributions for an event against a cached
 // subscription. A profile's base is its CV, so "base" is named "cv"; the
 // old "target" part is kept at 0 for clients that read it.
-func (s *Service) explain(ev []float64, c cached) map[string]float64 {
-	_, contrib := s.ConceptsFor(c.sub).Explain(ev, c.base, c.sub.Weights)
+func (s *Service) explain(ev []float64, c cached, set *steer.Set) map[string]float64 {
+	_, _, contrib := JobScore(set, ev, c.base, c.sub.Weights)
 	if c.sub.Kind != store.KindProfile {
 		return contrib
 	}

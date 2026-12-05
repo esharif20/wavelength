@@ -20,6 +20,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 	"github.com/esharif20/wavelength/services/api/internal/verdict"
@@ -139,6 +140,12 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	}
 	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, f.Hide)
 	bar := v.Sub.Threshold
+	// Radar v2: the dials add to the CV match and the bar is the CV
+	// match's own (core.JobSet); nil without a core keeps v.Vector.
+	var set *steer.Set
+	if f.Core != nil {
+		set = f.Core.JobSet(ctx, v.Sub)
+	}
 	// Stretch scales the positively weighted interest phrases
 	// (core.OwnScale); say so when one was set with none to scale.
 	res.Stats.StretchIgnored = v.Profile.Stretch > 0 && !core.HasAim(v.Sub)
@@ -182,8 +189,15 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 			continue
 		}
 		res.Stats.PassedRules++
-		sc := vec.Dot(j.Vector, v.Vector)
-		if sc >= bar {
+		sc, ok := vec.Dot(j.Vector, v.Vector), false
+		if set != nil {
+			var cos float64
+			sc, cos, _ = core.JobScore(set, j.Vector, v.Base, v.Sub.Weights)
+			ok = core.Live{Score: sc, CV: cos, Additive: set.Additive()}.Above(bar)
+		} else {
+			ok = sc >= bar
+		}
+		if ok {
 			above = append(above, cand{j: j, attrs: attrs, score: sc, dated: rec == search.PostedRecent})
 		}
 	}

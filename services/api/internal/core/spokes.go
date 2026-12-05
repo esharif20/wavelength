@@ -175,7 +175,7 @@ func (s *Service) reindexProfileSub(ctx context.Context, sub store.Subscription)
 	if cv, err := s.getVec(ctx, cvVecKey(sub.OwnerUID)); err != nil {
 		return sub, err
 	} else if cv != nil {
-		return s.putProfileSub(ctx, sub, cv, false)
+		return s.putProfileSub(ctx, sub, cv, false, false)
 	}
 	b, _, err := s.Blob.Get(ctx, baseKey(sub.ID))
 	if err != nil {
@@ -185,7 +185,7 @@ func (s *Service) reindexProfileSub(ctx context.Context, sub store.Subscription)
 	if err != nil || len(rows) != 1 {
 		return sub, errf("not_found", "profile base vector missing: upload the CV again")
 	}
-	return s.putProfileSub(ctx, sub, rows[0], false)
+	return s.putProfileSub(ctx, sub, rows[0], false, false)
 }
 
 func itoa(n int) string {
