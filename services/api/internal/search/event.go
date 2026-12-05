@@ -27,17 +27,19 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 			City    *string `json:"city"`
 			Raw     string  `json:"raw"`
 		} `json:"location"`
-		Seniority   string           `json:"seniority"`
-		Remote      string           `json:"remote"`
-		Sponsor     *bool            `json:"sponsor"`
-		Field       string           `json:"field"`
-		RoleType    string           `json:"role_type"`
-		Skills      []string         `json:"skills"`
-		Stated      []verdict.Stated `json:"stated"`
-		Salary      *eventPay        `json:"salary"`
-		PayEstimate *eventPay        `json:"pay_estimate"`
-		FullText    string           `json:"full_text"`
-		Trace       struct {
+		Seniority     string           `json:"seniority"`
+		Remote        string           `json:"remote"`
+		Sponsor       *bool            `json:"sponsor"`
+		Field         string           `json:"field"`
+		RoleType      string           `json:"role_type"`
+		LevelSource   string           `json:"level_source"`
+		LevelEvidence string           `json:"level_evidence"`
+		Skills        []string         `json:"skills"`
+		Stated        []verdict.Stated `json:"stated"`
+		Salary        *eventPay        `json:"salary"`
+		PayEstimate   *eventPay        `json:"pay_estimate"`
+		FullText      string           `json:"full_text"`
+		Trace         struct {
 			PublishedAt string `json:"published_at"`
 			EmbeddedAt  string `json:"embedded_at"`
 		} `json:"trace"`
@@ -80,6 +82,8 @@ func JobFromEvent(raw []byte) (j Job, ok bool, err error) {
 	put("remote", e.Remote)
 	put("field", e.Field)
 	put("role_type", e.RoleType)
+	put("level_source", e.LevelSource)
+	put("level_evidence", e.LevelEvidence)
 	if e.Sponsor != nil {
 		put("sponsor", strconv.FormatBool(*e.Sponsor))
 	}

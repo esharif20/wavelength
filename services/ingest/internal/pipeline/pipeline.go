@@ -6,6 +6,7 @@ package pipeline
 import (
 	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"github.com/esharif20/wavelength/libs/go/posting"
+	"strconv"
 	"strings"
 
 	"context"
@@ -52,6 +53,21 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	e.Stated = reqs.Tag(e.Title, c.Lines)
 	// The ad's own years ask beats an entry word in the title or tag.
 	e.RoleType = jobclass.WithStatedYears(jobs.RoleType(e.Title, e.Seniority), reqs.MinYears(e.Stated))
+	if e.RoleType == jobclass.RoleUnstated {
+		// No level in the title or tag: read the ad's years or words, and say so.
+		my, quote := reqs.MinYears(e.Stated), ""
+		for _, st := range e.Stated {
+			if st.Kind == reqs.Years && st.Essential && st.Value == strconv.Itoa(my) {
+				quote = st.Quote
+				break
+			}
+		}
+		if role, ev := jobclass.InferEntry(c.Visible, my, quote); role != "" {
+			e.RoleType, e.LevelSource, e.LevelEvidence = role, jobclass.LevelInferred, ev
+		}
+	} else {
+		e.LevelSource = jobclass.LevelTitle
+	}
 	if e.Salary == nil {
 		pr := reqs.Pay(c.Lines)
 		e.Salary = pr.Salary
@@ -379,7 +395,9 @@ func cardFixed(prev Stored, e jobs.Event) bool {
 		// Stored before the archive kept locations: one refresh carries it.
 		prev.LocVersion < locVersion && e.Location.Raw != "" ||
 		// Stored before the archive kept stated requirements: likewise.
-		prev.StatedVersion < statedVersion && len(e.Stated) > 0
+		prev.StatedVersion < statedVersion && len(e.Stated) > 0 ||
+		// Stored before ingest inferred levels: an unstated job that reads as entry level refreshes once.
+		prev.LevelVersion < levelVersion && e.LevelSource == jobclass.LevelInferred
 }
 
 // noDate is a posted date that says nothing: empty, or Go's zero time as

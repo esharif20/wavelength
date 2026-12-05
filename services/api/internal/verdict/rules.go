@@ -51,7 +51,21 @@ func RetagStated(title string, attrs map[string]string, stated []Stated) map[str
 	if f := titleField(title); f != "" {
 		out["field"] = f
 	}
-	out["role_type"] = jobclass.WithStatedYears(roleType(title, out["seniority"]), MinYears(stated))
+	rt := jobclass.WithStatedYears(roleType(title, out["seniority"]), MinYears(stated))
+	// Ingest read an unstated job as entry level from its ad (level_source
+	// "inferred"): keep that type while the title still states no level and
+	// the ad asks at most jobclass.EntryMaxYears. Otherwise the inference
+	// no longer holds, and its source and evidence go with it.
+	if attrs["level_source"] == jobclass.LevelInferred {
+		if inf := attrs["role_type"]; rt == jobclass.RoleUnstated && (inf == jobclass.RoleGraduate || inf == jobclass.RoleJunior) &&
+			MinYears(stated) <= jobclass.EntryMaxYears {
+			rt = inf
+		} else {
+			delete(out, "level_source")
+			delete(out, "level_evidence")
+		}
+	}
+	out["role_type"] = rt
 	return out
 }
 

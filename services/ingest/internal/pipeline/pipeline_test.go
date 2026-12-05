@@ -336,3 +336,37 @@ func TestStatedYearsOverruleAnEntryTitle(t *testing.T) {
 		}
 	}
 }
+
+// An "AI Engineer" with no level in title or tag reads its level from the ad:
+// entry-level words give an inferred role type with the evidence phrase; an
+// ad asking 5 years or a titled job is left as it is.
+func TestBuildInfersEntryLevel(t *testing.T) {
+	p := ghPosting("20", "AI Engineer", "Build agents")
+	p.HTML += `<p>This role suits recent graduates.</p>`
+	e := Build(p, nil, nil)
+	if e.RoleType != "graduate" || e.LevelSource != "inferred" || e.LevelEvidence != "recent graduates" {
+		t.Fatalf("%q %q %q", e.RoleType, e.LevelSource, e.LevelEvidence)
+	}
+	q := ghPosting("21", "AI Engineer", "Build agents")
+	q.HTML += `<p>You have 5+ years of experience.</p>`
+	if e := Build(q, nil, nil); e.RoleType != "unstated" || e.LevelSource != "" {
+		t.Fatalf("5 years: %q %q", e.RoleType, e.LevelSource)
+	}
+	if e := Build(ghPosting("5", "Graduate Software Engineer", "x"), nil, nil); e.RoleType != "graduate" || e.LevelSource != "title" {
+		t.Fatalf("titled: %q %q", e.RoleType, e.LevelSource)
+	}
+}
+
+// A job stored before ingest inferred levels refreshes once, so the archive
+// learns it; one already at levelVersion does not.
+func TestCardFixedBackfillsInferredLevel(t *testing.T) {
+	e := jobs.Event{LevelSource: "inferred", PublishedAt: "2026-12-01T00:00:00Z"}
+	prev := Stored{PublishedAt: e.PublishedAt, LocVersion: locVersion, StatedVersion: statedVersion}
+	if !cardFixed(prev, e) {
+		t.Fatal("old doc not refreshed")
+	}
+	prev.LevelVersion = levelVersion
+	if cardFixed(prev, e) {
+		t.Fatal("current doc refreshed again")
+	}
+}

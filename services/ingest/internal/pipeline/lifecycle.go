@@ -43,6 +43,9 @@ type Stored struct {
 	// older doc once when its ad states any, so the archive learns them
 	// (seniority reads stated years).
 	StatedVersion int `firestore:"stated_v"`
+	// LevelVersion says this doc was stored by an ingest that infers a level
+	// for unstated jobs; cardFixed refreshes an older doc once when it infers one.
+	LevelVersion int `firestore:"level_v"`
 	// IngestAt is when ingest last published this job (opened, edited or
 	// closed); the activity feed orders by it.
 	IngestAt time.Time `firestore:"ingest_at"`
@@ -114,7 +117,7 @@ func storedFrom(e jobs.Event, scope string, h uint64) Stored {
 		PublishedAt: e.PublishedAt, ContentHash: e.ContentHash, CanonicalKey: e.CanonicalKey,
 		Lifecycle: e.Lifecycle, Scope: scope, SimHash: hex64(h), Bands: jobs.Bands(h),
 		Company: e.Company, Remote: e.Remote, Seniority: e.Seniority, Field: e.Field,
-		Location: e.Location.Raw, LocVersion: locVersion, StatedVersion: statedVersion,
+		Location: e.Location.Raw, LocVersion: locVersion, StatedVersion: statedVersion, LevelVersion: levelVersion,
 	}
 }
 
@@ -124,6 +127,9 @@ const locVersion = 2
 
 // statedVersion is the Stored.StatedVersion this ingest writes.
 const statedVersion = 1
+
+// levelVersion is the Stored.LevelVersion this ingest writes.
+const levelVersion = 1
 
 // closedEvent is the Event for a job gone from its listing. The text is the
 // title only: the ad body is gone, and a closed Event exists to retire the

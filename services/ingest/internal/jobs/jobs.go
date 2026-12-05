@@ -112,8 +112,13 @@ type Event struct {
 	Field       string    `json:"field,omitempty"`
 	// RoleType is jobclass.RoleType of the title and level (JR-51); the
 	// matcher drops it for profiles whose role_types do not list it.
-	RoleType string  `json:"role_type,omitempty"`
-	Salary   *Salary `json:"salary"`
+	RoleType string `json:"role_type,omitempty"`
+	// LevelSource is "inferred" when RoleType was read from the ad's years
+	// or words because the title and tag stated no level, else "title"
+	// (absent for unstated). LevelEvidence is the phrase it rests on.
+	LevelSource   string  `json:"level_source,omitempty"`
+	LevelEvidence string  `json:"level_evidence,omitempty"`
+	Salary        *Salary `json:"salary"`
 	// PayDisclosed is false when the ad says pay is "competitive" or "DOE"
 	// and states no figure; nil when it says nothing either way.
 	PayDisclosed *bool `json:"pay_disclosed,omitempty"`

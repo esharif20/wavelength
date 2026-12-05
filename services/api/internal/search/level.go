@@ -37,6 +37,20 @@ var (
 	experiencedText = regexp.MustCompile(`(?i)\b(?:[3-9]|1[0-9])\s*\+?\s*(?:(?:-|–|to)\s*\d+\s*)?\+?\s*years?\b`)
 )
 
+// InferredLabel is the label on a job whose role type ingest inferred from
+// its ad (attrs level_source "inferred"), or "". Years evidence reads as
+// LabelLikelyEntry; a phrase is quoted, as entryFromText does.
+func InferredLabel(attrs map[string]string) string {
+	if attrs["level_source"] != jobclass.LevelInferred {
+		return ""
+	}
+	ev := strings.Join(strings.Fields(attrs["level_evidence"]), " ")
+	if ev == "" || strings.ContainsAny(ev, "0123456789") {
+		return LabelLikelyEntry
+	}
+	return "Likely entry level (ad says \"" + strings.ToLower(ev) + "\")"
+}
+
 // entryFromText is the label for an ad whose text reads as entry level,
 // or "".
 func entryFromText(text string) string {
