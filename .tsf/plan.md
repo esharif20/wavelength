@@ -438,5 +438,5 @@ lane cover (v5): .tsf/briefs/cover-v5.md. Owner said yes (2026-12-04 ~22:30Z) to
 lane qa: .tsf/briefs/qa-fixes.md. Owns cover/** UI, TailorEditor.tsx layout (after cover v5 step 1), Job overview number display. Lane cover v5 restricted to services/**, api, lib/*.ts, rules, Profile evidence, and NEW cover components. Seat: lane-builder (Opus).
 lane search (v3): .tsf/briefs/search-v3.md. Seat: lane-builder (Opus).
 lane research: .tsf/briefs/research-v2.md. Owns services/tailor/research.py, cover/CompanyBrief.tsx (new). Seat: lane-builder-standard.
-lane search: .tsf/briefs/search-v4.md (Opus). Owns services/api/internal/search/**, web/src/components/search/**.
+lane search: .tsf/briefs/search-v4.md (Opus). Owns services/api/internal/search/**, web/src/components/jobs/SearchView.tsx (+ its tests in jobs.test.tsx).
 lane tailor: .tsf/briefs/tailor-v4.md. Owns TailorEditor.tsx, BulletDiff.tsx, LiveRow.tsx, lib/tailorv2.ts, tailoring.py, steer.py.

@@ -56,15 +56,15 @@ func TestLexiconWordFamilies(t *testing.T) {
 	}
 }
 
-// "ai engineering" reads engineering as the role and finds AI Engineer
-// titles first: before, it matched only titles with the literal word and
-// gated on whichever of ai and engineering more titles used.
+// "ai engineering" reads both words as the role (engineering's family
+// holds engineer) and finds AI Engineer titles first: before, it gated on
+// whichever of ai and engineering more titles used.
 func TestEngineeringFindsEngineers(t *testing.T) {
 	jobs, q := morphJobs()
 	lx := NewLexicon(jobs)
 	p := lx.Read("ai engineering")
-	if p.Role != "engineering" {
-		t.Fatalf("role %q, want engineering", p.Role)
+	if p.Role != "ai engineering" {
+		t.Fatalf("role %q, want ai engineering", p.Role)
 	}
 	ids, _, related := lx.Retrieve(p, q)
 	n := 0
@@ -91,7 +91,9 @@ func TestEngineeringFindsEngineers(t *testing.T) {
 	if m := related["support-associate-0"]; len(m) != 0 {
 		t.Errorf("support associate matched %v", m)
 	}
-	if !slices.ContainsFunc(p.Chips(), func(c Chip) bool { return c.Kind == KindRole && c.Value == "engineering" && c.Source == SourceInferred }) {
+	if !slices.ContainsFunc(p.Chips(), func(c Chip) bool {
+		return c.Kind == KindRole && c.Value == "ai engineering" && c.Source == SourceInferred
+	}) {
 		t.Errorf("chips %+v, want an inferred role chip", p.Chips())
 	}
 	// Dropped, the role gates nothing.

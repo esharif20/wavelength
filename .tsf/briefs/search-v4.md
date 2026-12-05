@@ -47,3 +47,20 @@ Pick what fits: a ~25k-job archive, p50 ≤300 ms, the cost cap (Cerebras ≈ £
 - Lane search owns services/api/internal/search/**, its eval and tests, the Search page components (web/src/components/search/**) and web/src/lib/fit.ts.
 - make test-go test-web.
 - Commit on lane/search and send small ready lines.
+
+## Part 2 (owner, 04:55Z): "a way stronger, more intelligent approach… if a new role comes up it should pick it out"
+Hand-written phrases and synonyms don't generalise. Make role understanding semantic, the way LinkedIn and Indeed standardise titles:
+1. **Title vectors.**
+   - Embed every job TITLE on its own (bge-small, the existing embedder; batch at pack time, ~24k titles once, then new jobs on upsert).
+   - Store them next to the job vectors.
+   - The role gate becomes: title vector close to the query's role-phrase vector (threshold set by the eval), OR the lexical phrase/synonym match.
+   - So "AI engineer" also finds "Applied ML Engineer", "LLM Engineer", "GenAI Developer" and "Forward Deployed Engineer (AI)", with no list.
+2. **Role map, learned.**
+   - Cluster the title vectors (e.g. HDBSCAN or k-means on ~24k) into role families, named by their most common title phrase.
+   - Re-run daily in the packer.
+   - New clusters, or ones growing fast, are "emerging roles". Show them as suggestions under the search box ("New: AI Engineer, Forward Deployed").
+   - The synonym seed then comes from cluster membership, not hand-typing.
+3. **Query → role family.** A query maps to the nearest families: READ AS shows "AI engineer · also: ML engineer, LLM engineer" from the cluster, and each can be removed.
+4. **Description evidence.** For titles outside the family, the description vector + requirement terms decide the "also relevant" band.
+5. **Optional LLM enrichment at ingest:** a structured role, skills and seniority per job, via Gemini Flash-Lite in the EU. It's a money decision: estimate £/month for the backfill and ~1–2k new jobs a day, and write it to .tsf/research/search-intel.md. Do NOT enable it. The Lead asks the owner.
+6. **Eval** adds unseen-role queries (titles held out from any list): "llm engineer", "applied scientist", "forward deployed engineer", "prompt engineer", "mlops", "analytics engineer", "developer advocate", "solutions architect graduate". The pass mark is the same.

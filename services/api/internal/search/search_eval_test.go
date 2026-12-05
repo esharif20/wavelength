@@ -213,26 +213,28 @@ func TestSearchEvalWithLevelChips(t *testing.T) {
 		confirm   []string
 		other     string
 		unrelated int
-	}{{false, nil, "analyst", 1}, {true, nil, "analyst", 2}, {false, []string{KindRole}, "", 2}, {true, []string{KindRole}, "", 2}} {
+	}{{false, nil, "grad analyst", 2}, {true, nil, "grad analyst", 3}, {false, []string{KindRole}, "", 3}, {true, []string{KindRole}, "", 3}} {
 		res, err := s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, All: c.all, Confirm: c.confirm})
 		if err != nil {
 			t.Fatal(err)
 		}
 		role, other := split(res)
-		// The AI engineer leads even with a lower vector score.
-		if got := ids(role); strings.Join(got, " ") != "junior-ai grad" {
-			t.Errorf("%+v: ai engineer London showed %v, want junior-ai grad", c, got)
+		// The AI engineer is the role even with a lower vector score; a
+		// Graduate Software Engineer is not (search v4: the role is the
+		// phrase, not its commonest word).
+		if got := ids(role); strings.Join(got, " ") != "junior-ai" {
+			t.Errorf("%+v: ai engineer London showed %v, want junior-ai", c, got)
 		}
 		if got := strings.Join(ids(other), " "); got != c.other {
 			t.Errorf("%+v: other roles %q, want %q", c, got, c.other)
 		}
-		if len(role) == 2 && strings.Join(role[1].Matched, " ") != "engineer" {
-			t.Errorf("matched %v", role[1].Matched)
+		if len(role) == 1 && strings.Join(role[0].Matched, " ") != "ai engineer" {
+			t.Errorf("matched %v", role[0].Matched)
 		}
 		if res.Unrelated != c.unrelated {
 			t.Errorf("%+v: unrelated %d, want %d", c, res.Unrelated, c.unrelated)
 		}
-		want := Chip{Kind: KindRole, Value: "engineer", Source: SourceInferred, Applied: true}
+		want := Chip{Kind: KindRole, Value: "ai engineer", Source: SourceInferred, Applied: true}
 		if len(c.confirm) > 0 {
 			want.Source = SourceConfirmed
 		}
@@ -257,8 +259,8 @@ func TestSearchEvalWithLevelChips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if role, _ := split(res); len(role) != 3 || role[0].EventID != "intern" {
-		t.Errorf("ai engineer intern showed %v, want intern first of 3", ids(role))
+	if role, _ := split(res); len(role) != 2 || role[0].EventID != "intern" {
+		t.Errorf("ai engineer intern showed %v, want intern first of 2", ids(role))
 	}
 	// Internship is lit as a guess; no place is read.
 	if c := noRole(res.Read.Chips); res.Read == nil || res.Read.RoleType != "internship" || res.Read.City != "" ||
