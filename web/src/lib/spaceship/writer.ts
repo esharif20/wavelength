@@ -251,7 +251,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     {
       onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
       onSweepEnd: (completed) => completed || holdSound?.stop(),
-      secondPressWithin: DOUBLE_PRESS_MS,
+      // Owner 03:50: on the cover a single press held still opens the fan (the double press-and-hold read as "hold
+      // does nothing"). The dial-knob writer keeps the double press.
+      ...(opts.fan ? {} : { secondPressWithin: DOUBLE_PRESS_MS }),
     },
   )
   // Dragging scrubs at once, forward or back.
@@ -378,6 +380,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     mark: paintMarks,
     /** Adds a knob already tuned to `dimension`, midway at half strength, beside the main knob (the tray's buttons). */
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
+    /** Cover v6: the fan's spokes changed (they arrived while it was open): an open fan shows them. */
+    refreshFan: () => futureKnobs.refresh(),
     /** Starts the first draft. */
     start: () => topUp(),
     /**
