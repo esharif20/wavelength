@@ -145,7 +145,9 @@ export const isHiringSoon = (it: InboxItem) => it.kind === "hiring_soon" || it.r
 
 /** `older`: open jobs delivered in the last 30 days but posted before the window ("older, still open"). */
 /** `spoke_ids` is the order of every ed[] and bd[] (curated dials, then own spokes); `dots` are the profile subscription's. */
-export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots; /** The Stretch the dots were made at, for a live Stretch preview (rescore.ts rebase). */ mix?: MixDots }
+export interface Inbox { hidden_by?: Record<string, number>; top: InboxItem[]; below: { count: number; items: InboxItem[] };
+  /** Radar v2: delivered jobs the dials now leave under the bar, listed "below your bar" rather than dropped. */
+  under_bar?: { count: number; items: InboxItem[] }; older?: { count: number; items: InboxItem[] }; spoke_ids?: string[]; dots?: SubDots; /** The Stretch the dots were made at, for a live Stretch preview (rescore.ts rebase). */ mix?: MixDots }
 
 export interface ApplicationRow extends Application { event_id: string; event: JobEvent }
 

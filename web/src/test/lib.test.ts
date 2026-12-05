@@ -148,3 +148,17 @@ describe("additive rescore (radar v2)", () => {
   });
 });
 
+
+// Radar v2: the browser picks exactly as the api (services/api/internal/core picks_test.go writes the fixture).
+describe("selectPicks (radar v2)", () => {
+  it("picks the same jobs in the same order as Go", async () => {
+    const { selectPicks } = await import("../lib/picks");
+    const g = (await import("./fixtures/picks.json")).default as unknown as {
+      cases: { cands: { id: string; score: number; cv: number; parts: Record<string, number> | null; tier: number }[]; n: number; w: Record<string, number>; prev: string[]; picks: number[] }[];
+    };
+    expect(g.cases.length).toBe(4);
+    for (const c of g.cases) {
+      expect(selectPicks(c.cands.map((x) => ({ ...x, parts: x.parts ?? undefined })), c.n, c.w, new Set(c.prev))).toEqual(c.picks);
+    }
+  });
+});

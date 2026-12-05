@@ -154,6 +154,8 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		j     search.Job
 		attrs map[string]string
 		score float64
+		cv    float64
+		parts map[string]float64
 		dated bool
 		ev    float64
 	}
@@ -190,15 +192,15 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		}
 		res.Stats.PassedRules++
 		sc, ok := vec.Dot(j.Vector, v.Vector), false
+		cos, parts := sc, map[string]float64(nil)
 		if set != nil {
-			var cos float64
-			sc, cos, _ = core.JobScore(set, j.Vector, v.Base, v.Sub.Weights)
+			sc, cos, parts = core.JobScore(set, j.Vector, v.Base, v.Sub.Weights)
 			ok = core.Live{Score: sc, CV: cos, Additive: set.Additive()}.Above(bar)
 		} else {
 			ok = sc >= bar
 		}
 		if ok {
-			above = append(above, cand{j: j, attrs: attrs, score: sc, dated: rec == search.PostedRecent})
+			above = append(above, cand{j: j, attrs: attrs, score: sc, cv: cos, parts: parts, dated: rec == search.PostedRecent})
 		}
 	}
 	res.Stats.AboveBar = len(above)
@@ -228,6 +230,30 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	limit := v.Profile.DailyCap
 	if limit <= 0 {
 		limit = defaultCap
+	}
+	// Radar v2: each raised dial's best job goes first (core.ReservedPicks,
+	// the inbox's reserved slots), so a raised dial is never left without
+	// its job to pick; the rest keep the evidence order above.
+	pc := make([]core.PickCand, len(above))
+	for i, c := range above {
+		tier := 0
+		if c.dated {
+			tier = 1
+		}
+		pc[i] = core.PickCand{ID: c.j.EventID, Score: c.score, CV: c.cv, Parts: c.parts, Tier: tier}
+	}
+	if res := core.ReservedPicks(pc, limit, v.Sub.Weights); len(res) > 0 {
+		first := make([]bool, len(above))
+		ordered := make([]cand, 0, len(above))
+		for _, i := range res {
+			first[i], ordered = true, append(ordered, above[i])
+		}
+		for i, c := range above {
+			if !first[i] {
+				ordered = append(ordered, c)
+			}
+		}
+		above = ordered
 	}
 	// A dry run lists up to DryRunList so a reviewer sees what sits just
 	// below the cap too; only the first limit are ever delivered.

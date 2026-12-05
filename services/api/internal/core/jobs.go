@@ -388,6 +388,13 @@ type Inbox struct {
 		Count int         `json:"count"`
 		Items []InboxItem `json:"items"`
 	} `json:"from_linkedin"`
+	// UnderBar are delivered jobs the dials (or a new CV) now leave under
+	// the bar, best first (radar v2): listed as "below your bar" rather
+	// than dropped, outside the counts of what clears it.
+	UnderBar struct {
+		Count int         `json:"count"`
+		Items []InboxItem `json:"items"`
+	} `json:"under_bar"`
 	// HiddenBy counts deliveries the verdict hid, by reason (avoid,
 	// interest, eligibility, or a rule name), for the inbox folds.
 	HiddenBy map[string]int `json:"hidden_by,omitempty"`
@@ -432,9 +439,13 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 // after dated ones; open jobs delivered in the last 30 days but posted
 // before the window are folded into Older. Closed jobs, skipped jobs, and
 // jobs the current threshold or rules exclude are left out.
-func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) {
+//
+// keep is the picks the client shows now: each keeps its place unless a
+// challenger beats it by PickMargin (SelectPicks), so a dial release does
+// not re-draw the list.
+func (s *Service) Inbox(ctx context.Context, uid, within string, keep ...string) (Inbox, error) {
 	var in Inbox
-	in.Top, in.Below.Items, in.FromLinkedIn.Items, in.SpokeIDs = []InboxItem{}, []InboxItem{}, []InboxItem{}, []string{}
+	in.Top, in.Below.Items, in.FromLinkedIn.Items, in.UnderBar.Items, in.SpokeIDs = []InboxItem{}, []InboxItem{}, []InboxItem{}, []InboxItem{}, []string{}
 	in.Older.Items = []InboxItem{}
 	if within == "" {
 		within = "30d"
@@ -491,22 +502,28 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 			slog.WarnContext(ctx, "inbox: live scores", "err", err)
 		}
 	}
-	var items, older, alerts []InboxItem
+	var items, older, alerts, under []InboxItem
 	dated := map[string]bool{}
+	parts := map[string]map[string]float64{}
 	for _, d := range ds {
 		below := d.Score < p.Threshold
 		if x, ok := score(d.EventID); ok {
 			d.Score, below = x.Score, !x.Above(p.Threshold)
+			parts[d.EventID] = x.Parts
 		}
-		if d.ClosedAt != nil || below && !d.BelowBar || !rulesAllow(sub.Rules, d.Event) {
+		if d.ClosedAt != nil || !rulesAllow(sub.Rules, d.Event) {
 			continue
 		}
+		// Radar v2: a delivered job the dials now leave under the bar is
+		// listed below it, never dropped (it vanished before, so a dial
+		// move read as losing jobs).
+		underBar := below && !d.BelowBar
 		if v, ok := current[d.EventID]; ok {
 			d.Verdict = &v
 		}
 		// A LinkedIn alert job below the bar is the owner's own capture:
 		// labelled, never hidden.
-		if d.Verdict != nil && !d.Verdict.Show && !below {
+		if d.Verdict != nil && !d.Verdict.Show && (!below || underBar) {
 			// Counted for the folds ("hidden by your avoid list (N)").
 			if in.HiddenBy == nil {
 				in.HiddenBy = map[string]int{}
@@ -520,6 +537,10 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 				continue
 			}
 			it.State, it.SkipReason = a.State, a.SkipReason
+		}
+		if underBar {
+			under = append(under, it)
+			continue
 		}
 		if below {
 			alerts = append(alerts, it)
@@ -546,11 +567,40 @@ func (s *Service) Inbox(ctx context.Context, uid, within string) (Inbox, error) 
 	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].Score > alerts[j].Score })
 	in.FromLinkedIn.Items = append(in.FromLinkedIn.Items, alerts...)
 	in.FromLinkedIn.Count = len(alerts)
-	n := min(p.DailyCap, len(items))
-	s.lazyFits(ctx, uid, items[:n])
-	in.Top = append(in.Top, items[:n]...)
-	in.Below.Items = append(in.Below.Items, items[n:]...)
+	// The picks: each raised dial's best job, then the best by score, the
+	// client's current picks held unless beaten by PickMargin.
+	cands := make([]PickCand, len(items))
+	for i, it := range items {
+		tier := 0
+		if dated[it.EventID] {
+			tier = 1
+		}
+		cv := it.Score
+		if pt, ok := parts[it.EventID]["base"]; ok {
+			cv = pt
+		}
+		cands[i] = PickCand{ID: it.EventID, Score: it.Score, CV: cv, Parts: parts[it.EventID], Tier: tier}
+	}
+	prev := map[string]bool{}
+	for _, id := range keep {
+		prev[id] = true
+	}
+	picked := make([]bool, len(items))
+	var top []InboxItem
+	for _, i := range SelectPicks(cands, p.DailyCap, sub.Weights, prev) {
+		picked[i], top = true, append(top, items[i])
+	}
+	s.lazyFits(ctx, uid, top)
+	in.Top = append(in.Top, top...)
+	for i, it := range items {
+		if !picked[i] {
+			in.Below.Items = append(in.Below.Items, it)
+		}
+	}
 	in.Below.Count = len(in.Below.Items)
+	sort.SliceStable(under, func(i, j int) bool { return under[i].Score > under[j].Score })
+	in.UnderBar.Items = append(in.UnderBar.Items, under...)
+	in.UnderBar.Count = len(under)
 	s.attachSightings(ctx, uid, &in)
 	return in, nil
 }
@@ -582,7 +632,7 @@ func (s *Service) attachSightings(ctx context.Context, uid string, in *Inbox) {
 	if len(by) == 0 {
 		return
 	}
-	for _, items := range [][]InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items} {
+	for _, items := range [][]InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items, in.UnderBar.Items} {
 		for i := range items {
 			items[i].Sightings = by[items[i].EventID]
 		}

@@ -2,6 +2,7 @@
 // so a dial drag moves the list at once with the exact maths of the Research feed (lib/rescore.ts) and the api is
 // asked only when the drag is released.
 import { rebase, rescore, type MixDots, type SubDots } from "./rescore";
+import { above, selectPicks, type PickCand } from "./picks";
 import { TECH_DIALS, type InboxItem, type OwnSpoke, type SearchHit } from "./jobtypes";
 import type { Concept, Weights } from "./types";
 
@@ -43,23 +44,38 @@ export function rerankInbox(items: InboxItem[], b: Basis, w: Weights): InboxItem
   return keepEvidenceOrder(items, items.map((it) => rescoreItem(it, b, w)));
 }
 
+/** rerankPool's radar v2 inputs: the bar (with the additive dots a job is above it by `above`), the jobs under it the
+ *  api sent (a drag can lift them back) and how many picks (default: today's count as the api sent it). */
+export interface PoolOpts { bar?: number; under?: InboxItem[]; n?: number }
+
 /**
- * Today's list and the rest at weights `w`, split the way the api splits them (services/api core.Inbox): top and below
- * are one pool, dated postings first and then by score, cut where the api cut (today's count); today's list is then
- * ordered by CV evidence when the api sent it. A drag therefore moves jobs across the cut as the api's reply will, and
- * that reply lands without reshuffling the list (lag trace, .tsf/review/lag.md).
+ * Today's list and the rest at weights `w`, picked the way the api picks them (services/api core.Inbox, core.SelectPicks):
+ * each raised dial keeps its best job in a reserved slot, the rest go by score with dated postings first, and today's
+ * jobs as the api sent them hold their places unless beaten by PICK_MARGIN, so a drag never trades one dial's jobs for
+ * another's. Today's list is then ordered by CV evidence when the api sent it. A job the drag leaves under the bar moves
+ * to `under` ("below your bar"), never out of sight. The api's reply lands without reshuffling (lag trace, lag.md).
  */
-export function rerankPool(top: InboxItem[], below: InboxItem[], b: Basis, w: Weights, dated: (it: InboxItem) => boolean, stretch?: number): { top: InboxItem[]; below: InboxItem[] } {
-  const pool = [...top, ...below].map((it) => rescoreItem(it, b, w, stretch));
+export function rerankPool(top: InboxItem[], below: InboxItem[], b: Basis, w: Weights, dated: (it: InboxItem) => boolean, stretch?: number, opts: PoolOpts = {}): { top: InboxItem[]; below: InboxItem[]; under: InboxItem[] } {
+  const all = [...top, ...below, ...(opts.under ?? [])].map((it) => rescoreItem(it, b, w, stretch));
+  const additive = (b.sub.sigma?.length ?? 0) > 0;
+  const cvOf = (it: InboxItem) => (it.contributions.cv ?? 0) + (it.contributions.target ?? 0) + (it.contributions.base ?? 0);
+  // Without a bar (or the steered dots) nothing is judged here: what the api listed stays listed.
+  const isUnder = (it: InboxItem, i: number) => (opts.bar !== undefined && additive && it.dots ? !above(it.score, cvOf(it), opts.bar) : i >= top.length + below.length);
+  const pool = all.filter((it, i) => !isUnder(it, i));
+  const under = all.filter((it, i) => isUnder(it, i)).sort((a, c) => c.score - a.score);
+  const cands: PickCand[] = pool.map((it) => ({ id: it.event_id, score: it.score, cv: cvOf(it), tier: dated(it) ? 1 : 0,
+    parts: Object.fromEntries(b.ids.filter((id) => id in it.contributions).map((id) => [id, it.contributions[id]])) }));
+  const picks = selectPicks(cands, opts.n ?? top.length, w, new Set(top.map((x) => x.event_id)));
+  const picked = new Set(picks);
+  const today = picks.map((i) => pool[i]);
   const isDated = new Map(pool.map((it) => [it, dated(it)] as const));
-  pool.sort((a, c) => Number(isDated.get(c)) - Number(isDated.get(a)) || c.score - a.score);
-  const today = pool.slice(0, top.length);
+  const rest = pool.filter((_, i) => !picked.has(i)).sort((a, c) => Number(isDated.get(c)) - Number(isDated.get(a)) || c.score - a.score);
   if (today.some((x) => x.evidence_score !== undefined)) {
     const ev = (x: InboxItem) => x.evidence_score ?? -Infinity;
     const head = today.slice(0, EVIDENCE_TOP).sort((a, c) => ev(c) - ev(a) || c.score - a.score);
-    return { top: [...head, ...today.slice(EVIDENCE_TOP)], below: pool.slice(top.length) };
+    return { top: [...head, ...today.slice(EVIDENCE_TOP)], below: rest, under };
   }
-  return { top: today, below: pool.slice(top.length) };
+  return { top: today, below: rest, under };
 }
 
 /** `stretch`: a Stretch being dragged; the dots are rebased to it first (exact: own spokes scale, nothing else moves). */

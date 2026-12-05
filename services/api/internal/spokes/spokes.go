@@ -248,7 +248,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	// Items carry the verdict as it is now (core.Inbox already dropped
 	// those it hides, through Verdicts).
 	var ids []string
-	for _, g := range [][]core.InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items} {
+	for _, g := range [][]core.InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items, in.UnderBar.Items} {
 		for _, it := range g {
 			ids = append(ids, it.EventID)
 		}
@@ -286,6 +286,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	in.Below.Items = dot(in.Below.Items)
 	in.Older.Items = dot(in.Older.Items)
 	in.FromLinkedIn.Items = dot(in.FromLinkedIn.Items)
+	in.UnderBar.Items = dot(in.UnderBar.Items)
 	// JR-67: the best picks are ordered by evidence; the alert and
 	// captured groups keep their own order.
 	if bulletIDs != nil {
@@ -457,8 +458,8 @@ func (s *Service) Scorer(ctx context.Context, uid string) (func(string) (core.Li
 			x := vec.Dot(e, v.Vector)
 			return core.Live{Score: x, CV: x}, true
 		}
-		sc, cos, _ := core.JobScore(set, e, v.Base, v.Sub.Weights)
-		return core.Live{Score: sc, CV: cos, Additive: set.Additive()}, true
+		sc, cos, parts := core.JobScore(set, e, v.Base, v.Sub.Weights)
+		return core.Live{Score: sc, CV: cos, Additive: set.Additive(), Parts: parts}, true
 	}, nil
 }
 

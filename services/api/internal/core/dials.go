@@ -102,6 +102,8 @@ func (s *Service) JobSet(ctx context.Context, sub store.Subscription) *steer.Set
 type Live struct {
 	Score, CV float64
 	Additive  bool
+	// Parts are the dial terms by dial id (SelectPicks' reserved slots).
+	Parts map[string]float64
 }
 
 // Above reports whether l clears bar.

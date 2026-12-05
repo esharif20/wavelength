@@ -168,7 +168,13 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 	}
 	// One profile view for the whole request (verdicts, scores, dots).
 	r = r.WithContext(search.WithViewCache(r.Context()))
-	in, err := s.Core.Inbox(r.Context(), uid, r.URL.Query().Get("within"))
+	// keep: the picks the page shows, held unless beaten (core.SelectPicks).
+	var keep []string
+	if k := r.URL.Query().Get("keep"); k != "" {
+		keep = strings.Split(k, ",")
+		keep = keep[:min(len(keep), 50)]
+	}
+	in, err := s.Core.Inbox(r.Context(), uid, r.URL.Query().Get("within"), keep...)
 	if err != nil {
 		writeErr(w, r, err)
 		return
