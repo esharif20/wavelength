@@ -43,14 +43,16 @@ type StageTab = "results" | "dials" | "more";
 type Chip = Omit<SearchChip, "kind"> & { kind: SearchChip["kind"] | "role" };
 /** What the api adds to a search for the query itself: the level it named (role_type), how many jobs were another role
  *  (unrelated), and each row's query words found in its title (matched). */
-type QueryRead = { read?: { role_type?: RoleType; chips?: Chip[]; note?: string }; unrelated?: number };
+type QueryRead = { read?: { role_type?: RoleType; role_also?: string[]; chips?: Chip[]; note?: string }; unrelated?: number; hidden_role?: number };
 /** How long typing pauses before the box's reading is asked for: shorter than a search, it costs no embedding. */
 export const READ_PAUSE_MS = 80;
+/** How many of the role's synonym titles the role chip names before "+N". */
+const ALSO_SHOWN = 3;
 const CHIP_LABEL: Record<Chip["kind"], string> = { company: "at", city: "in", country: "in", work_mode: "", role_type: "level", role: "role" };
 
 /** The query's readings as chips. A guess (inferred) can be confirmed, making it a hard filter; any reading can be
  *  removed. A guess the api dropped because it left almost nothing shows struck through. Completions fill the box. */
-function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: Chip[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
+function Reading({ chips, also = [], suggestions, onDrop, onConfirm, onPick }: { chips: Chip[]; also?: string[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
   if (!chips.length && !suggestions.length) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="reading">
@@ -59,6 +61,8 @@ function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: Chi
         {chips.map((c) => (
           <span key={c.kind} className={`chip t-tab ${c.applied ? "" : "line-through text-soft"}`}>
             {CHIP_LABEL[c.kind] && <span className="text-soft">{CHIP_LABEL[c.kind]} </span>}{c.value}
+            {/* The titles the role also covers (search v4: synonyms), so the reading is the one the search ran. */}
+            {c.kind === "role" && also.length > 0 && <span className="text-soft" data-testid="role-also"> (also {also.slice(0, ALSO_SHOWN).join(", ")}{also.length > ALSO_SHOWN ? ` +${also.length - ALSO_SHOWN}` : ""})</span>}
             {c.source === "inferred" && c.applied && <button type="button" className="linkbtn ml-1" onClick={() => onConfirm(c.kind)} aria-label={`Keep ${c.value} as a filter`}>guess, keep</button>}
             <button type="button" className="linkbtn ml-1" onClick={() => onDrop(c.kind)} aria-label={`Remove ${c.value}`}>×</button>
           </span>
@@ -70,7 +74,7 @@ function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: Chi
     </div>
   );
 }
-type Matched = { matched?: string[]; other_role?: boolean };
+type Matched = { matched?: string[]; other_role?: boolean; level?: string };
 const isOther = (h: SearchHit) => !!(h as Matched).other_role;
 /** The chips with the level the query named lit: the api allowed it for this search. An empty list allows every type. */
 export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
@@ -266,7 +270,7 @@ export function SearchView() {
             <label htmlFor="job-q" className="t-label">What are you looking for?</label>
             <QueryBox value={text} onType={onType} onSettle={onSettle} onEnter={onEnter} />
             {/* The search's own chips (with what it applied) once it lands; the box's reading before then. */}
-            <Reading chips={chipsNow} suggestions={reading?.suggestions ?? []}
+            <Reading chips={chipsNow} also={(res.data as QueryRead | undefined)?.read?.role_also ?? (reading?.read as QueryRead["read"] | undefined)?.role_also ?? []} suggestions={reading?.suggestions ?? []}
               onDrop={(k) => editChips({ drop: [...chipEdits.drop.filter((x) => x !== k), k], confirm: chipEdits.confirm.filter((x) => x !== k) })}
               onConfirm={(k) => editChips({ drop: chipEdits.drop.filter((x) => x !== k), confirm: [...chipEdits.confirm.filter((x) => x !== k), k] })}
               onPick={(x) => { textRef.current = x; setText(x); setReading(null); void run(x); }} />
@@ -299,7 +303,7 @@ export function SearchView() {
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
               {/* Plain words, each count a way to see what it counts (search v3). */}
               {res.state === "loading" ? "Searching." : res.data ? <Summary matches={roleHits.length + roleOlder.length} days={res.data.days} all={res.data.all} asking={asking?.skill}
-                hidden={res.data.hidden} other={(res.data as QueryRead).unrelated ?? 0} cached={res.data.cached} took={res.data.took_ms}
+                hidden={(res.data as QueryRead).hidden_role ?? res.data.hidden} other={(res.data as QueryRead).unrelated ?? 0} cached={res.data.cached} took={res.data.took_ms}
                 onHidden={() => { setShowAll(true); void run(textRef.current, days, wRef.current, true); }} onOther={showOthers} /> : "Type, then Search."}
             </p>}
             {tab === "results" && res.data?.read && <ReadLine read={res.data.read} />}
@@ -393,7 +397,7 @@ function Summary({ matches, days, all, asking, hidden, other, cached, took, onHi
   return (
     <>
       <span className="t-num text-ink-strong">{num(matches)}</span> {matches === 1 ? "match" : "matches"} · {days} days{all ? " · no rules" : ""}{asking ? ` · ${asking}` : ""}
-      {!!hidden && <> · {num(hidden)} hidden by your rules (<button type="button" className="linkbtn" onClick={onHidden} aria-label={`Show the ${num(hidden)} jobs your rules hid`}>show</button>)</>}
+      {!!hidden && <> · {num(hidden)} matching {hidden === 1 ? "job" : "jobs"} hidden by your rules (<button type="button" className="linkbtn" onClick={onHidden} aria-label={`Show the ${num(hidden)} jobs your rules hid`}>show them</button>)</>}
       {other > 0 && <> · {num(other)} other {other === 1 ? "role" : "roles"} (<button type="button" className="linkbtn" onClick={onOther} aria-label={`Show the ${num(other)} other roles`}>show</button>)</>}
       {cached ? <span className="t-meta text-soft"> · cached</span> : took ? <span className="t-meta text-soft"> · {(took / 1000).toFixed(1)} s</span> : null}
     </>
@@ -441,6 +445,7 @@ function Results({ hits, sel, onSelect, by, older, label, fresh, still, empty = 
               <span className="flex flex-col items-start gap-1">
                 <span className={`pill t-label shrink-0 ${outcomePill(h)}`}>{outcomeText(h)}</span>
                 <span className="t-meta" data-testid="matched">{rankReason(h)}</span>
+                {(h as Matched).level && <span className="t-meta text-soft" data-testid="level-guess">{(h as Matched).level}</span>}
               </span>
             </td>
           </tr>

@@ -421,3 +421,61 @@ func TestReadRoleIsThePhrase(t *testing.T) {
 		t.Errorf("data analyst matched %v %v", ok, m)
 	}
 }
+
+// A role phrase covers its synonym runs: "ai engineer" is also an ML or
+// Machine Learning Engineer, "swe" a Software Engineer, and those rank
+// with the typed phrase, above titles holding only its common word.
+func TestRoleSynonyms(t *testing.T) {
+	var jobs []Job
+	add := func(id, title string) { jobs = append(jobs, Job{EventID: id, Title: title}) }
+	add("ai", "AI Engineer")
+	add("ml", "ML Engineer")
+	add("mle", "Machine Learning Engineer")
+	add("swe", "Software Engineer")
+	add("sre", "Site Reliability Engineer")
+	add("fe", "Front End Developer")
+	for i := 0; i < 30; i++ {
+		add(fmt.Sprintf("it%d", i), "IT Engineer")
+	}
+	q := testutil.RandUnit(1)
+	for i := range jobs {
+		jobs[i].Vector = testutil.RandUnit(uint64(10 + i))
+	}
+	for i := 0; i < relatedTop; i++ {
+		jobs = append(jobs, Job{EventID: fmt.Sprintf("near%d", i), Title: "Courier", Vector: testutil.Toward(q, 0.9, uint64(1000+i))})
+	}
+	lx := NewLexicon(jobs)
+	for _, c := range []struct{ q, role, related string }{
+		{"ai engineer", "ai engineer", "ai ml mle"},
+		{"machine learning engineer", "machine learning engineer", "ai ml mle"},
+		{"swe", "swe", "swe"},
+		{"sre", "sre", "sre"},
+		{"frontend developer", "frontend developer", "fe"},
+	} {
+		p := lx.Read(c.q)
+		if p.Role != c.role {
+			t.Errorf("%q: role %q, want %q", c.q, p.Role, c.role)
+		}
+		rel := lx.Related(p, q)
+		var got []string
+		for _, j := range jobs[:36] {
+			if _, ok := rel[j.EventID]; ok {
+				got = append(got, j.EventID)
+			}
+		}
+		if strings.Join(got, " ") != c.related {
+			t.Errorf("%q: related %v, want %s", c.q, got, c.related)
+		}
+	}
+	p := lx.Read("ai engineer")
+	if also := p.Also(); len(also) < 2 || also[0] != "ml engineer" || also[1] != "machine learning engineer" {
+		t.Errorf("also %v", also)
+	}
+	if m := lx.Related(p, q)["mle"]; strings.Join(m, " ") != "engineer machine learning" {
+		t.Errorf("mle matched %v", m)
+	}
+	bm := lx.lexScorer(p)
+	if ai, ml, it := bm(lx.pos["ai"]), bm(lx.pos["ml"]), bm(lx.pos["it0"]); !(ai > ml && ml > 2*it) {
+		t.Errorf("bm25 ai %.2f ml %.2f it %.2f", ai, ml, it)
+	}
+}
