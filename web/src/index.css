@@ -1729,3 +1729,29 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
   100% { opacity: 0; transform: translate(var(--bx), var(--by)) scaleX(1); }
 }
 @media (prefers-reduced-motion: reduce) { .sp-demo { display: none; } }
+
+/* Cover v7: the Requirement map beside the letter (RequirementMap.tsx). Rows sit at their sentence's height; links are
+   thin curves to the sentences; a lit row or sentence brightens its links. Hollow: not in the letter yet. */
+.sp-reqmap { position: relative; min-width: 0; }
+.rm-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
+.rm-links path { fill: none; stroke: var(--ink-5); stroke-width: var(--hair); transition: stroke var(--fast); }
+.rm-links path[data-lit] { stroke: var(--active, #1f4fd1); }
+.sp-reqmap .rm-row { position: absolute; left: 0; right: 0; display: grid; gap: 2px; padding: 2px 0; }
+.sp-reqmap .rm-head { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font: var(--hud-size)/1.3 var(--font-ui, inherit); color: var(--ink-2); }
+.sp-reqmap .rm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); flex: none; }
+.sp-reqmap .rm-row[data-hollow] .rm-dot { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-3); }
+.sp-reqmap .rm-row[data-lit] .rm-head { color: var(--ink-1); }
+.sp-reqmap .rm-row[data-lit] .rm-dot { background: var(--active, #1f4fd1); }
+.sp-reqmap .rm-row[data-hollow][data-lit] .rm-dot { background: transparent; box-shadow: inset 0 0 0 1px var(--active, #1f4fd1); }
+.sp-reqmap .rm-fill { display: block; height: 2px; margin-left: 16px; max-width: 140px; background: var(--ink-5); }
+.sp-reqmap .rm-fill > i { display: block; height: 100%; background: var(--ink-3); transition: width 400ms ease; }
+.sp-reqmap .rm-same { color: var(--ink-3); }
+.sp-reqmap .rm-why { margin-left: 16px; color: var(--ink-3); opacity: 0; transition: opacity var(--fast); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-reqmap .rm-row:is([data-lit], [data-open]) .rm-why { opacity: 1; }
+.sp-reqmap .rm-ad { margin: 4px 0 0 16px; padding: 6px 8px; border-left: 2px solid var(--ink-5); color: var(--ink-2); user-select: text; cursor: text; font-size: var(--hud-size); }
+.sp-reqmap .rm-row:is([data-lit], [data-open]) { z-index: 2; background: var(--bg); }
+::highlight(sp-link) { background-color: rgb(31 79 209 / 0.10); }
+@media (max-width: 1199px) {
+  .sp-reqmap .rm-label, .sp-reqmap .rm-why, .sp-reqmap .rm-fill, .rm-links, .sp-reqmap .rm-same { display: none; }
+}
+.sp:popover-open :is(.sp-reqmap, .rm-links) { display: none; }

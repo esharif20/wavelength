@@ -263,14 +263,16 @@ export function createSampleStore(): JobsApi {
       const body = paras.length > 1 ? per.map((_, i) => i).slice(1) : [0];
       const para = body.reduce((a, b) => (per[b] > per[a] ? b : a), body[0]);
       const value = Math.round(onTheme(paras.join(" "), t.words) * 1000) / 1000;
+      // Cover v7 map: the sentences naming one of the theme's words, at most three.
+      const covers = (text.match(/[^.!?\n]+[.!?]/g) ?? []).map((s) => s.trim()).filter((s) => t.words.some((w) => s.toLowerCase().includes(w))).slice(0, 3);
       return { id: t.id, label: t.label, source: "requirement", evidence: t.evidence, value, headroom: Math.round((1 - value) * 1000) / 1000,
-        para, para_value: Math.round((per[para] ?? 0) * 1000) / 1000 };
+        para, para_value: Math.round((per[para] ?? 0) * 1000) / 1000, text: t.text, covers };
     });
     sampleChosen[id] ??= rows.filter((r) => r.evidence.length).sort((a, b) => b.headroom - a.headroom).slice(0, 4).map((r) => r.id);
     const chosen = sampleChosen[id];
     return {
       axes: rows.filter((r) => chosen.includes(r.id)).sort((a, b) => b.headroom - a.headroom),
-      gaps: rows.filter((r) => !r.evidence.length).slice(0, 2).map((r) => ({ id: r.id, label: r.label, source: r.source })),
+      gaps: rows.filter((r) => !r.evidence.length).slice(0, 2).map((r) => ({ id: r.id, label: r.label, source: r.source, text: r.text })),
       dead_band: 0.05,
     };
   };

@@ -269,7 +269,13 @@ def measure(note, ax: dict, text: str) -> dict:
             by_para.setdefault(pi, []).append(x)
         body = [pi for pi in by_para if pi > 0] or list(by_para)
         target = max(body, key=lambda pi: sum(by_para[pi]) / len(by_para[pi]))
-        rows.append({"id": th["id"], "label": th["label"], "source": th["source"],
+        # Cover v7 Requirement map: the sentences that carry this theme (at most 3, as text, strongest first): those
+        # within COVER_SHARE of the strongest and past COVER_MIN, measured against the theme's emphasis.
+        top = max(per) / em if per else 0.0
+        covers = [sents[i][1] for i in sorted(range(len(per)), key=lambda i: -per[i])
+                  if per[i] / em >= max(COVER_MIN, COVER_SHARE * top)][:3]
+        rows.append({"id": th["id"], "label": th["label"], "source": th["source"], "text": th.get("text", ""),
+                     "covers": covers,
                      "evidence": th["evidence"], "value": round(p / em, 3), "headroom": round((em - p) / em, 3),
                      "para": target, "sentences": [i for i, (pi, _) in enumerate(sents) if pi == target],
                      "para_value": round(sum(by_para[target]) / len(by_para[target]) / em, 3)})
@@ -282,11 +288,13 @@ def measure(note, ax: dict, text: str) -> dict:
     axes = sorted((r for r in steer if r["id"] in chosen), key=lambda r: -r["headroom"])
     gaps = sorted((r for r in rows if not r["evidence"]), key=lambda r: -next(
         t["emphasis"] for t in ax["themes"] if t["id"] == r["id"]))[:MAX_GAPS]
-    return {"axes": axes, "gaps": [{"id": g["id"], "label": g["label"], "source": g["source"]} for g in gaps],
+    return {"axes": axes, "gaps": [{"id": g["id"], "label": g["label"], "source": g["source"], "text": g["text"]} for g in gaps],
             "dead_band": DEAD_BAND}
 
 
 OUTLINE_PARAS = 3
+COVER_MIN = 0.35  # a sentence carries a theme from a third of the job's emphasis on it
+COVER_SHARE = 0.7  # and within 70% of the letter's strongest sentence for it
 
 
 def outline(note, ax: dict) -> dict:

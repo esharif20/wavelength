@@ -90,12 +90,14 @@ export function nextStop(d: Dials, key: keyof Dials, dir: number): Dials | null 
 export interface CoverAxis {
   id: number; label: string; source: string; value: number; headroom: number; para: number; para_value: number;
   evidence: { bullet_id: string; text: string }[];
+  /** Cover v7 Requirement map: the ad's own words for the theme, and the letter's sentences that carry it (text). */
+  text?: string; covers?: string[];
 }
 /** Signal check consequence 1: "away" is offered only where the paragraph has some of the theme to remove (beyond
  *  the dead band); elsewhere a lean away is refused, so the bar does not offer it. */
 export const canLeanAway = (a: CoverAxis, deadBand: number) => a.para_value > deadBand;
 
-export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string }[]; dead_band: number }
+export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string; text?: string }[]; dead_band: number }
 
 /** Cover v4 D1: the plan before prose. Each body paragraph answers a requirement with a CV bullet (the first of its
  *  options) and at most one company fact (an index into facts, or -1). From the job's axes: no model call. */
