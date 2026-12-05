@@ -26,7 +26,7 @@ import { KeysSheet, useJobKeys } from "./JobKeys";
 import { WhyJob } from "./WhyJob";
 import { useFlip } from "../../lib/flip";
 import { useScrollCue } from "../../lib/scrollcue";
-import { basisOf, rerankPool } from "../../lib/live";
+import { basisOf, dialLift, rerankPool } from "../../lib/live";
 import { FillCounts, IdleStage } from "./IdleStage";
 import { FromLinkedIn, fromLinkedIn } from "./FromLinkedIn";
 import type { ExtraSkip } from "./WhyJob";
@@ -677,6 +677,7 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
   if (a.on !== b.on || a.below !== b.below || a.onSelect !== b.onSelect || a.onHover !== b.onHover) return false;
   if (a.it === b.it) return true;
   if (a.it.score.toFixed(2) !== b.it.score.toFixed(2)) return false;
+  if (dialLift(a.it.contributions)?.name !== dialLift(b.it.contributions)?.name) return false;
   const ka = Object.keys(a.it) as (keyof InboxItem)[];
   return ka.length === Object.keys(b.it).length && ka.every((k) => k === "score" || k === "contributions" || a.it[k] === b.it[k]);
 }
@@ -686,11 +687,13 @@ const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: RowPro
   const closes = it.event.closes_at ? daysLeft(it.event.closes_at) : null;
   const fresh = freshness(it);
   const met = fits.filter((f) => f.score >= 0.6).length;
+  const lift = dialLift(it.contributions);
   // One spoken sentence for the card (impeccable #23: its text ran together as "FLFerrous Labs3 h ago…").
   const name = [
     `${it.event.title} at ${it.event.company?.name ?? "an unknown company"}`,
     `${MATCH_TEXT[matchLevel(it.score, it.threshold)]} match, ${it.score.toFixed(2)}`,
     fits.length ? `${met} of ${fits.length} requirements met` : "",
+    lift ? `lifted by ${lift.name}` : "",
     `posted ${age(it.event.published_at)}`,
     st && st !== "new" && st !== "skipped" ? (st === "shortlist" ? "kept" : (STATE_LABEL[st] ?? st).toLowerCase()) : "",
     closes !== null && closes <= 3 ? (closes <= 0 ? "closes today" : `${closes} days left`) : "",
@@ -710,6 +713,8 @@ const JobRow = memo(function JobRow({ it, on, onSelect, onHover, below }: RowPro
           {/* final-3 F14: on every card only match, eligibility, deadline and the owner's own state; the rest, and
               the notes, on the selected card (the name above still speaks all of it). */}
           <MatchBadge score={it.score} bar={it.threshold} />
+          {/* Radar v2: which dial lifted this job; the dials only add, so it is exactly that dial's part of the score. */}
+          {lift && <span className="pill match t-label" data-testid="dial-lift" title={`${lift.name} added +${lift.value.toFixed(2)}`}>{lift.name} +</span>}
           {(it as { shown_anyway?: boolean }).shown_anyway && <span className="pill below t-eyebrow">Shown anyway</span>}
           <BandBadge e={it.eligibility} />
           {closes !== null && closes <= 3 && <span className="pill warn t-label">{closes <= 0 ? "Closes today" : `${closes} d left`}</span>}

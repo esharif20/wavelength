@@ -102,3 +102,15 @@ export function rerankHits(hits: SearchHit[], b: Basis, w: Weights): SearchHit[]
     return { ...h, score, gap: score - h.bar, outcome };
   });
 }
+
+/** Radar v2's explain pill ("ML +"): the dial that added most to a job, when one added at least LIFT_MIN. The score is a
+ *  sum of per-dial terms (steer Score), so each term is exactly what that dial added and moves only with that dial. */
+export const LIFT_MIN = 0.005;
+const SHORT: Record<string, string> = { ml_ai: "ML", frontend: "Frontend", platform: "Infra", security: "Security", data: "Data", research: "Research", startup: "Startup" };
+const BASE_PARTS = new Set(["cv", "target", "base"]);
+export function dialLift(contributions: Record<string, number> | undefined): { id: string; name: string; value: number } | null {
+  let best: { id: string; value: number } | null = null;
+  for (const [id, x] of Object.entries(contributions ?? {})) if (!BASE_PARTS.has(id) && x >= LIFT_MIN && (!best || x > best.value)) best = { id, value: x };
+  return best && { ...best, name: SHORT[best.id] ?? best.id.replace(/^own:/, "").replace(/-/g, " ") };
+}
+
