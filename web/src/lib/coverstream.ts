@@ -61,8 +61,13 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
     if (kind === "chunk") {
       const p = Number(d.para ?? para);
       let t = String(d.text ?? "");
-      // A new paragraph starts on a blank line, so the note keeps its paragraphs.
-      if (p > para && text.trim()) t = "\n\n" + t.replace(/^\s+/, "");
+      // A new paragraph starts on a blank line, so the note keeps its paragraphs. Owner 03:50: only ever one blank
+      // line, counting the newlines the text already ends with (a paragraph's last chunk can end in "\n\n", and adding
+      // another two left three blank lines), and none from inside a chunk beyond that.
+      const tail = /\n*$/.exec(text)![0].length;
+      if (p > para && text.trim()) t = "\n".repeat(Math.max(0, 2 - tail)) + t.replace(/^\s+/, "");
+      else if (tail) t = t.replace(/^\n+/, (m) => "\n".repeat(Math.min(m.length, Math.max(0, 2 - tail))));
+      t = t.replace(/\n{3,}/g, "\n\n");
       para = Math.max(para, p);
       text += t;
       yield { type: "token", text: t };
