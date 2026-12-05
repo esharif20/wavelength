@@ -58,6 +58,8 @@ type CoverEdit struct {
 	Themes []Theme
 	// Fast (cover v5): a first draft from nothing on Cerebras, offered once the day's letters are spent.
 	Fast bool
+	// Locked (cover v7 select): sentences the owner locked; a selection never rewrites them.
+	Locked []string
 }
 
 // Theme is one emphasis: the span, its gist, where it came from (cv, letter, ad, research: the licence), its weight
@@ -93,6 +95,24 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 		if strings.TrimSpace(prefix) == "" || len(ed.Para) > maxCoverPrefix {
 			return errf("invalid", "spokes needs the text up to the knob")
 		}
+	case "select":
+		// Cover v7: a selection in the letter (Para, the sentences at it) or an ad phrase (a theme with source "ad";
+		// the tailor picks the nearest sentences of the whole letter in Prefix). Never stored, like a lean.
+		hasAd := false
+		for _, t := range ed.Themes {
+			hasAd = hasAd || t.Source == "ad"
+		}
+		if len(ed.Themes) == 0 || (strings.TrimSpace(ed.Para) == "" && !hasAd) || len(ed.Para) > maxCoverPrefix {
+			return errf("invalid", "select needs a highlight and the sentences at it, or an ad phrase")
+		}
+		if len(ed.Locked) > 20 {
+			return errf("invalid", "at most 20 locked sentences")
+		}
+		for _, l := range ed.Locked {
+			if len(l) > 600 {
+				return errf("invalid", "a locked sentence is at most 600 bytes")
+			}
+		}
 	case "gist":
 		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > 300 {
 			return errf("invalid", "gist needs the highlighted span (at most 300 bytes)")
@@ -114,7 +134,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts, gist, meter, spokes or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts, gist, meter, spokes, select or restore")
 	}
 	if ed.Fast && ((ed.Mode != "" && ed.Mode != "note") || strings.TrimSpace(prefix) != "") {
 		return errf("invalid", "a fast draft is a first draft: mode note and no text")
@@ -145,8 +165,8 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "each outline paragraph names a bullet id, a requirement of at most 200 bytes and a fact index")
 		}
 	}
-	if len(ed.After) > maxCoverPrefix {
-		return errf("invalid", "after is longer than %d bytes", maxCoverPrefix)
+	if afterMax := map[bool]int{true: maxPastedLetter, false: maxCoverPrefix}[ed.Mode == "select"]; len(ed.After) > afterMax {
+		return errf("invalid", "after is longer than %d bytes", afterMax)
 	}
 	for _, d := range []float64{dials.Warmth, dials.Technical, dials.Length} {
 		if !(d >= 0 && d <= 1) {
@@ -156,7 +176,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	// Live 2026-12-04: restore keeps the whole letter, and meter reads it, so they take a letter's size, not a
 	// rewrite prefix's: a 4.2 KB letter answered 400 and the web lost the owner's edits without a word.
 	limit := maxCoverPrefix
-	if ed.Mode == "restore" || ed.Mode == "meter" {
+	if ed.Mode == "restore" || ed.Mode == "meter" || ed.Mode == "select" {
 		limit = maxPastedLetter
 	}
 	if len(prefix) > limit {
@@ -168,7 +188,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes), Fast: ed.Fast})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes), Fast: ed.Fast, Locked: ed.Locked})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -240,7 +260,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 				sawDone = true
 			}
 			// A lean is one paragraph the owner may never keep: the web stores the letter with restore if they do.
-			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" && ed.Mode != "alts" && ed.Mode != "gist" && ed.Mode != "meter" && ed.Mode != "spokes" {
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" && ed.Mode != "alts" && ed.Mode != "gist" && ed.Mode != "meter" && ed.Mode != "spokes" && ed.Mode != "select" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}

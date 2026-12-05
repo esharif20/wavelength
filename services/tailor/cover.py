@@ -33,6 +33,7 @@ import axes
 import threading
 import research
 import fast as fastmod
+import selectsteer
 import spokes
 import copy
 import os
@@ -90,7 +91,8 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # lean (Cover v3 C2+C3): the fast model rewrites one paragraph to lean toward or away from one of the job's axes
 # (axes.py), with that axis's evidence; the paragraph comes back in done, never stored by the api (the web keeps it
 # with restore once shown). Fast model only: a refusal is a reason, never a Gemini call.
-MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts", "gist", "meter", "spokes")
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts", "gist", "meter", "spokes",
+         "select")
 # Cover v4 F emphasis (.tsf/research/emphasis-steering.md 3): a highlighted span becomes a theme the letter alludes to.
 THEME_SOURCES = ("cv", "letter", "ad", "research")
 THEME_WEIGHTS = {"touch": "one sentence somewhere", "thread": "the opening and one more paragraph",
@@ -230,7 +232,9 @@ class Note:
                  after: str = "", arrived: float | None = None, fresh: bool = False,
                  para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = "",
                  prefer: list[str] | None = None, plan: list[dict] | None = None, themes: list[dict] | None = None,
-                 fast: bool = False):
+                 fast: bool = False, locked: list[str] | None = None):
+        # Cover v7 select: sentences the owner locked; a selection never rewrites them.
+        self.locked = [str(x).strip() for x in (locked or [])][:20]
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
         self.t_arrive = arrived if arrived is not None else time.monotonic()
         self.hops: dict[str, int] = {}
@@ -256,11 +260,11 @@ class Note:
         self.dials = snap({k: _clamp((dials or {}).get(k, 0.5)) for k in ("warmth", "technical", "length")})
         self.mode = mode if mode in MODES else "note"
         # Restore and meter carry the whole letter (live 2026-12-04: a 4.2 KB letter could not be kept).
-        cap = MAX_LETTER if mode in ("restore", "meter") else MAX_PREFIX
+        cap = MAX_LETTER if mode in ("restore", "meter", "select") else MAX_PREFIX
         self.prefix = prefix.replace("\r", "").strip(" ")[:cap]
         # A rewrite keeps its neighbours byte for byte (their spacing included), so the note around it is unchanged.
         self.before = prefix.replace("\r", "")[:cap]
-        self.after = after.replace("\r", "")[:MAX_PREFIX]
+        self.after = after.replace("\r", "")[:MAX_LETTER if mode == "select" else MAX_PREFIX]
         t = d.store.get_tailoring(doc_id(uid, event_id)) or {}
         # Checks from earlier streams of this note, by sentence: a dial change must not pay
         # again for paragraphs already checked.
@@ -399,7 +403,7 @@ class Note:
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
-        if self.mode in ("sentence", "variants", "lean", "aim", "alts", "spokes"):
+        if self.mode in ("sentence", "variants", "lean", "aim", "alts", "spokes", "select"):
             p += "\n\n" + _tone(self.dials)
         elif self.owner_prompt.strip():
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
@@ -421,7 +425,8 @@ class Note:
         if self.mode == "note" and not self.prefix.strip() and self.prefer:
             p += ("\n\nIn earlier letters the applicant chose these CV bullets (JSON). Where one answers a requirement "
                   "of this job, lead with it; skip any that do not fit:\n" + json.dumps(self.prefer, ensure_ascii=False))
-        if self.themes and self.mode not in ("gist", "meter"):
+        # Select (v7) says what each highlight is for in its own task: the owner's letter words are kept, not alluded to.
+        if self.themes and self.mode not in ("gist", "meter", "select"):
             p += "\n\n" + themes_block(self.themes)
         if self.mode == "sentence":
             p += ("\n\nWrite exactly one sentence of about 30 words to go between BEFORE and AFTER in the note, in the style "
@@ -1220,6 +1225,9 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "spokes":
         yield from spokes.stream(note, _sse)
+        return
+    if note.mode == "select":
+        yield from selectsteer.stream(note, _sse, note.locked)
         return
     if note.mode == "meter":
         yield _sse("done", {"meters": meters(note, note.prefix, note.themes)})

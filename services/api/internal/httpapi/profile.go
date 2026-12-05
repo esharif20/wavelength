@@ -409,6 +409,8 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			Themes []core.Theme `json:"themes"`
 			// Cover v5: a first draft on Cerebras once the day's letters are spent.
 			Fast bool `json:"fast"`
+			// Cover v7 select: the owner's locked sentences.
+			Locked []string `json:"locked"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(w, "invalid", "the body must be JSON: warmth, technical, length, from")
@@ -423,7 +425,7 @@ func (s *Server) coverStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		from = in.From
-		edit.Mode, edit.After, edit.Fresh, edit.Fast = in.Mode, in.After, in.Fresh, in.Fast
+		edit.Mode, edit.After, edit.Fresh, edit.Fast, edit.Locked = in.Mode, in.After, in.Fresh, in.Fast, in.Locked
 		edit.Para, edit.Axis, edit.Pull, edit.Evidence, edit.Prefer, edit.Plan, edit.Themes = in.Para, -1, in.Pull, in.Evidence, in.Prefer, in.Plan, in.Themes
 		if in.Axis != nil {
 			edit.Axis = *in.Axis
