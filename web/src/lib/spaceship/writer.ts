@@ -202,6 +202,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** The scrubber, while open: the letter around the sentence at the knob, the endings, the chosen slot (0 = as is). */
   let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean } | null = null
 
+  /** Whether each claim highlight was last set with any ranges. */
+  const hadMarks = { unsupported: true, focus: true }
+  /** Set while showText swaps the text in: the move that follows draws it once. */
+  let quiet = false
   const stream = createTextStream(opts.source, render)
   const futureKnobs = createFutureKnobs({
     template: el.template,
@@ -439,13 +443,18 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       // Cover v7: a caller that streams a rewrite through several texts says once whether the knob was at the end
       // (a longer interim text would otherwise leave it mid-letter, hiding the rest).
       const atEnd = toEnd ?? (shownCount ?? 0) >= countWords(stream.text)
-      stream.restore(full)
+      // Owner 10:40 hover lag: a rewrite streams through here once per token. The restore used to render (writing
+      // the text), then the knob's move read the layer's box and rendered again, so every token forced a layout
+      // and drew the text, the chips and the marks twice. Now the text is drawn once, by the move, after its reads.
+      const shown = element.textContent
+      quiet = true
+      try { stream.restore(full) } finally { quiet = false }
       isComplete = true
       isFutureStale = false
       const end = atEnd ? caretAfterWords(countWords(stream.text)) : undefined
       moveTo(pointAt(end ?? caret, metricsOf()))
-      placeChips()
-      paintMarks()
+      // render() painted the marks if the text changed; new marks over the same text still need painting.
+      if (element.textContent === shown) paintMarks()
       return stream.text
     },
     /** Cover v6: a pass is being written (spokes wait until it is done). */
@@ -555,7 +564,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
 
   function render() {
-    if (disposed) return
+    if (disposed || quiet) return
     if (stream.text.length !== grownTo) { grownTo = stream.text.length; grewAt = Date.now() }
     const lines = layoutLines(prepareWords(), caret, columnWidth())
     const text = lines.join(" ")
@@ -895,7 +904,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       range.setEnd(...domPointAt(element, b))
       return [range]
     })
-    CSS.highlights.set("cover-unsupported", new Highlight(...ranges))
+    // An empty highlight set again on every streamed token still restyles the page: written only when it matters.
+    if (ranges.length || hadMarks.unsupported) CSS.highlights.set("cover-unsupported", new Highlight(...ranges))
+    hadMarks.unsupported = ranges.length > 0
     // Locked sentences (the bar #1) wear the page's focus tint (index.css ::highlight(cover-focus)).
     const locks = (opts.locked?.() ?? []).flatMap(({ start, end }) => {
       const a = map(start), b = map(end)
@@ -905,7 +916,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       range.setEnd(...domPointAt(element, b))
       return [range]
     })
-    CSS.highlights.set("cover-focus", new Highlight(...locks))
+    if (locks.length || hadMarks.focus) CSS.highlights.set("cover-focus", new Highlight(...locks))
+    hadMarks.focus = locks.length > 0
     scheduleBoxes()
   }
 
