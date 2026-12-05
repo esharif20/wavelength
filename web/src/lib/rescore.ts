@@ -1,7 +1,12 @@
 import type { Weights } from "./types";
 
-/** Weight-independent dot products for one Subscription (b) and its Concepts (d_i), in `ids` order. */
-export interface SubDots { bb: number; bd: number[]; dd: number[][]; add?: boolean[] }
+/** Weight-independent dot products for one Subscription (b) and its Concepts (d_i), in `ids` order. A job profile's dots
+ *  also carry each dial's archive median (mu) and spread (sigma) of e.d_i, its gain and kappa: then the score is additive
+ *  (radar v2, services/api/internal/steer Score). Without them it is the steered-vector maths the Research feed uses. */
+export interface SubDots { bb: number; bd: number[]; dd: number[][]; add?: boolean[]; mu?: number[]; sigma?: number[]; gain?: number[]; kappa?: number }
+
+const additive = (sub: SubDots) => (sub.sigma?.length ?? 0) > 0;
+
 /** Per Event: e.b and e.d_i. */
 export interface EventDots { eb: number; ed: number[] }
 /**
@@ -17,7 +22,10 @@ export interface MixDots { stretch: number }
  */
 export function rebase(sub: SubDots, mix: MixDots, ev: EventDots, stretch: number): [SubDots, EventDots] {
   const k = (1 + Math.max(stretch, 0)) / (1 + Math.max(mix.stretch, 0));
-  return [sub, { ...ev, ed: ev.ed.map((x, i) => (sub.add?.[i] === true ? x * k : x)) }];
+  const own = (i: number) => sub.add?.[i] === true;
+  // Additive: the gain scales with e.d, so e.d over the gain is unchanged and the dial's term scales by k.
+  const s = additive(sub) ? { ...sub, gain: sub.gain?.map((g, i) => (own(i) ? g * k : g)) } : sub;
+  return [s, { ...ev, ed: ev.ed.map((x, i) => (own(i) ? x * k : x)) }];
 }
 
 /**
@@ -26,6 +34,20 @@ export function rebase(sub: SubDots, mix: MixDots, ev: EventDots, stretch: numbe
  */
 export function rescore(ids: string[], sub: SubDots, ev: EventDots, w: Weights) {
   const wv = ids.map((id) => w[id] ?? 0);
+  if (additive(sub)) {
+    // score = cos(e, b) + kappa * sum w_i * g_i * max(0, (e.d_i / g_i - mu_i) / sigma_i): a dial lifts only jobs on its
+    // concept side, so raising one never lowers another dial's jobs.
+    const contributions: Record<string, number> = { base: ev.eb / Math.sqrt(Math.max(sub.bb, 1e-12)) };
+    let score = contributions.base;
+    ids.forEach((id, i) => {
+      const sg = sub.sigma?.[i] ?? 0;
+      if (!wv[i] || !sg) return;
+      const g = sub.gain?.[i] ?? 1;
+      contributions[id] = (sub.kappa ?? 0) * wv[i] * g * Math.max(0, ((ev.ed?.[i] ?? 0) / g - (sub.mu?.[i] ?? 0)) / sg);
+      score += contributions[id];
+    });
+    return { score, contributions };
+  }
   // Own interest spokes (sub.add) are added after the normalisation, so a job unrelated to them keeps its
   // score exactly (services/api/internal/steer Concept.Additive, e2e-live P0 #4).
   const add = (i: number) => sub.add?.[i] === true;
