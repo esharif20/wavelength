@@ -12,7 +12,7 @@ import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
 import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
-import { addWithin, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
+import { addWithin, BOX_MAX_WORDS, boxesIn, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
@@ -154,6 +154,26 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   emphNow.current = emph;
   useEffect(() => { saveEmphases(filename, emph); setLiveEmphases(filename, emph, emphMeters); }, [emph, emphMeters, filename]);
   useEffect(() => () => setLiveEmphases(filename, [], null), [filename]);
+  // Cover v6: the word boxes are drawn by the writer with its claim boxes; redraw when they change.
+  useEffect(() => { writer.current?.mark(); }, [emph]);
+  /** Cover v6: a click on a word box steps it small, medium, big, then off. True when the click was on a box. */
+  const stepBox = (el: HTMLElement, x: number, y: number) => {
+    const at = offsetAt(el, x, y);
+    const hit = at >= 0 && boxesIn(el.textContent ?? "", emphNow.current).find((b) => at >= b.start && at <= b.end);
+    if (!hit) return false;
+    const e = emphNow.current.find((x2) => x2.id === hit.id)!;
+    const n = nextSize(e.strength);
+    if (n === null) {
+      const k = emphNow.current.indexOf(e);
+      setEmph((l) => l.filter((x2) => x2.id !== e.id));
+      setEmphMeters((m) => (m && k >= 0 ? m.filter((_, j) => j !== k) : m));
+      cues.reject(xOfEl(root.current));
+    } else {
+      setEmph((l) => l.map((x2) => (x2.id === e.id ? { ...x2, strength: n, revs: 0 } : x2)));
+      cues.variantFlip(n, xOfEl(root.current));
+    }
+    return true;
+  };
   const askMeter = (list = emphNow.current) => {
     const text = writer.current?.text() ?? "";
     // Every emphasis, faded or on target too, so the meters line up with the list.
@@ -162,14 +182,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     meter(text, wire).then(setEmphMeters, () => {});
   };
   /** Highlight to emphasise: the span (or the picked sentence), its source, one gist call; then it steers. */
-  const emphasise = async (span: string, source: EmphasisSource) => {
+  const emphasise = async (span: string, source: EmphasisSource, strength = 2) => {
     const s = span.trim().slice(0, 300);
     if (!gist || !s || emphBusy) return;
     setEmphBusy(s);
     try {
       const got = await gist(s, writer.current?.text() ?? "");
       if ("refused" in got) { setError(got.refused === "cap" ? PAUSED : `No emphasis this time: ${got.refused}.`); cues.reject(xOfEl(root.current)); return; }
-      const e: Emphasis = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, span: s, gist: got.gist, source, strength: 2, pinned: false, revs: 0,
+      const e: Emphasis = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, span: s, gist: got.gist, source, strength, pinned: false, revs: 0,
         ...(got.low !== undefined && got.high !== undefined ? { low: got.low, high: got.high } : {}) };
       const next = addWithin(emphNow.current, e);
       setEmph(next);
@@ -565,6 +585,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
+      emphasised: () => boxesIn(writer.current?.text() ?? "", emphNow.current),
       unsupported: () => {
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
@@ -884,8 +905,15 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         {/* Cover v4 E4: no box around every sentence; a flagged claim has one quiet underline (the cover-unsupported
             highlight) and its reason as the text's title while the pointer is on it. */}
         <div className="sp-text" data-testid="cover-text"
-          onClick={(e) => { const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
-          onMouseUp={() => { const sel = getSelection(); setSelText(sel && !sel.isCollapsed ? sel.toString() : ""); }}
+          onClick={(e) => { if (getSelection()?.isCollapsed !== false && stepBox(e.currentTarget, e.clientX, e.clientY)) return; const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
+          onMouseUp={() => {
+            const sel = getSelection();
+            const s = sel && !sel.isCollapsed ? sel.toString() : "";
+            setSelText(s);
+            // Cover v6: a drag over a few words boxes them (a small emphasis); a longer selection is for Swap.
+            const n = s.trim().split(/\s+/).filter(Boolean).length;
+            if (gist && n >= 1 && n <= BOX_MAX_WORDS && !emphNow.current.some((x) => x.span === s.trim())) void emphasise(s, "letter", 1);
+          }}
           onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
           onPointerLeave={(e) => { e.currentTarget.removeAttribute("title"); leaveSoon(); }} />
         {bar && !empty && !writing && <>
@@ -1171,15 +1199,21 @@ function FactsPanel({ facts, letter, onShow }: { facts: { facts: CompanyFact[]; 
 
 /** The index of the sentence at a point in the shown text, or -1. */
 function sentenceAt(el: HTMLElement, x: number, y: number): number {
+  const at = offsetAt(el, x, y);
+  if (at < 0) return -1;
+  const spans = sentenceSpans(el.textContent ?? "");
+  return spans.findIndex((sp) => at >= sp.start && at <= sp.end);
+}
+
+/** The character offset in `el`'s text under the point, or -1. */
+function offsetAt(el: HTMLElement, x: number, y: number): number {
   const doc = document as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
   const pos = doc.caretPositionFromPoint?.(x, y) ?? (() => { const r = document.caretRangeFromPoint?.(x, y); return r ? { offsetNode: r.startContainer, offset: r.startOffset } : null; })();
   if (!pos || !el.contains(pos.offsetNode)) return -1;
   const range = document.createRange();
   range.setStart(el, 0);
   range.setEnd(pos.offsetNode, pos.offset);
-  const at = range.toString().length;
-  const spans = sentenceSpans(el.textContent ?? "");
-  return spans.findIndex((sp) => at >= sp.start && at <= sp.end);
+  return range.toString().length;
 }
 
 function readLocks(key: string): string[] {
