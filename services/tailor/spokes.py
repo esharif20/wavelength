@@ -1,0 +1,139 @@
+"""Cover v6: the knob's fan for the text ahead. When the knob rests at a sentence boundary, ONE fast-model call writes one
+continuation of the paragraph per spoke, each bringing in different material: a CV line the letter does not use yet,
+one of the owner's gap answers, or a company fact ("why here"). The materials are chosen without a model (the job's
+axes and the embedder), each continuation is measured on the axes once, and a spoke whose continuation does not move
+the paragraph beyond the dead band on any axis is dropped. `best` is the spoke that serves the axis with the most
+headroom: the letter's weakest point, chosen before any call.
+
+Nothing is stored and nothing is checked here: the web puts a spoke's text in when the owner drags to it, and the
+claim check runs on the kept letter (POST /cover/check), as for the other rewrites."""
+import logging
+import re
+import time
+from typing import Iterator
+
+import axes
+import fast as fastmod
+import letter
+from deps import LLMError
+
+log = logging.getLogger("tailor.spokes")
+
+SPOKES = 4  # at most: one call writes them all
+SPOKE_TOKENS = SPOKES * 260
+USED_COS = 0.82  # a material this close to a sentence of the letter is already in it (bge-small paraphrases ~0.85+)
+LABEL_WORDS = 3
+
+
+def _cos(a: list[float], b: list[float]) -> float:
+    return axes._cos(a, b)
+
+
+def _words(text: str, n: int = LABEL_WORDS) -> str:
+    w = re.findall(r"[A-Za-z0-9][\w+#./-]*", text)
+    return " ".join(w[:n])
+
+
+def _value(v: list[float], ax: dict, th: dict) -> float:
+    return axes._dot(axes._sub(v, ax["centre"]), th["dir"]) / (th["emphasis"] or 1.0)
+
+
+def materials(note, ax: dict, letter_text: str) -> list[dict]:
+    """Up to SPOKES materials the letter does not use yet, most useful first: the gap answer and CV lines that best serve
+    the axes with the most headroom (an answer first when there is one), and one company fact. Embedder only."""
+    themes = [t for t in ax.get("themes") or [] if t.get("source") == "requirement"]
+    sents = [s for p in re.split(r"\n\s*\n", letter_text) for s in re.split(r"(?<=[.!?])\s+", p.strip()) if s.strip()]
+    if not themes or not sents:
+        return []
+    sv = note.d.embedder.embed(sents)
+    letter_v = axes._unit(axes._mean(sv))
+    headroom = {t["id"]: 1.0 - _value(letter_v, ax, t) for t in themes}
+    # Every theme's direction, to say which one a material serves.
+    out: list[dict] = []
+    for bid, text, v in note.bullet_vectors():
+        if not text.strip() or max(_cos(v, s) for s in sv) >= USED_COS:
+            continue
+        serve = max(themes, key=lambda t: _value(v, ax, t) * max(0.0, headroom[t["id"]]))
+        score = _value(v, ax, serve) * max(0.0, headroom[serve["id"]])
+        kind = "answer" if bid.startswith("answer:") else "cv"
+        out.append({"id": bid, "kind": kind, "text": text, "axis": serve["id"], "label": serve["label"], "score": score})
+    answers = sorted((m for m in out if m["kind"] == "answer"), key=lambda m: -m["score"])
+    lines = sorted((m for m in out if m["kind"] == "cv"), key=lambda m: -m["score"])
+    low = letter_text.lower()
+    fact = next((f for f in note.facts or [] if f.get("text") and _words(f["text"], 6).lower() not in low), None)
+    picked = answers[:1]
+    picked += lines[: SPOKES - len(picked) - (1 if fact else 0)]
+    if fact:
+        i = (note.facts or []).index(fact)
+        picked.append({"id": f"fact:{i}", "kind": "fact", "text": fact["text"], "axis": -1, "label": "Why here", "score": 0.0})
+    # Labels name what the spoke brings in: the theme it serves (at most three words), or "Why here" for a fact.
+    seen: set[str] = set()
+    for m in picked:
+        lab = _words(m["label"]) or "Your CV"
+        if lab in seen:
+            lab = _words(m["text"])
+        seen.add(lab)
+        m["label"] = lab
+    return picked[:SPOKES]
+
+
+def prompt(note, mats: list[dict]) -> str:
+    kinds = {"cv": "CV bullet", "answer": "the applicant's own answer about their experience", "fact": "company fact"}
+    lines = "\n".join(f"{i + 1}. ({kinds[m['kind']]}) {m['text']}" for i, m in enumerate(mats))
+    return (note.prompt() + f"\n\nBEFORE is the note up to the reader's knob and REST is how its paragraph goes on now. "
+            f"Write {len(mats)} different versions of REST, numbered as the MATERIAL list: version k continues from "
+            "exactly where BEFORE stops, makes the paragraph's point with MATERIAL k (a fact or claim from it, said in "
+            "new words), stays about as long as REST, and says nothing the material, the bullets or the ad do not "
+            "state. Do not repeat BEFORE or AFTER. Output only the versions as plain prose, separated by a line that "
+            "holds only ---.\n\n"
+            f"MATERIAL:\n{lines}\n\nBEFORE:\n{note.before[-600:]}\n\nREST:\n{note.para}\n\nAFTER:\n{note.after[:300]}")
+
+
+def stream(note, sse) -> Iterator[str]:
+    """One `done` event: {spokes: [{id, kind, label, text, values}], best, dropped} or {refused}."""
+    def refuse(reason: str):
+        return sse("done", {"refused": reason, "spokes": []})
+
+    gate = getattr(note.d, "fast", None)
+    if gate is None:
+        yield refuse("off")
+        return
+    ax = axes.cached(note)
+    mats = materials(note, ax, note.before + note.para + note.after)
+    if not mats:
+        yield refuse("nothing new to bring in")
+        return
+    t0 = time.monotonic()
+    c = letter.contact(note._cv_tex)
+    from cover import SYSTEM, _logged  # the cover module imports this one; import late to keep one direction
+    p = prompt(note, mats)
+    try:
+        sent = fastmod.redact(p, c)
+        cost: dict = {}
+        raw = "".join(_logged(note, gate.stream(sent, fastmod.redact(SYSTEM, c), SPOKE_TOKENS, uid=note.uid, priority="live", cost=cost),
+                              len(sent.encode()) + len(SYSTEM.encode())))
+    except fastmod.Fallback as e:
+        yield refuse(e.reason)
+        return
+    except LLMError as e:
+        log.warning("cover spokes fast: %s", e)
+        yield refuse("error")
+        return
+    parts = [re.sub(r"^\s*\d+[.)]\s*", "", x.strip()) for x in re.split(r"(?m)^\s*-{3,}\s*$", raw)]
+    parts = [letter.clean(x) for x in parts if x.strip()][: len(mats)]
+    themes = [t for t in ax.get("themes") or [] if t["id"] in (ax.get("chosen") or [t["id"] for t in ax.get("themes") or []])]
+    vecs = note.d.embedder.embed([note.para or note.before[-300:]] + parts) if parts else []
+    cur = vecs[0] if vecs else []
+    out, dropped = [], 0
+    for m, text, v in zip(mats, parts, vecs[1:]):
+        values = {t["id"]: round(_value(v, ax, t), 3) for t in themes}
+        moved = max((abs(values[t["id"]] - _value(cur, ax, t)) for t in themes), default=0.0)
+        if moved <= axes.DEAD_BAND or text.strip() == note.para.strip():
+            dropped += 1
+            continue
+        out.append({"id": m["id"], "kind": m["kind"], "label": m["label"], "axis": m["axis"], "text": text, "values": values})
+    best = out[0]["id"] if out else None  # materials come most useful first
+    log.info("cover spokes micro_usd=%d spokes=%d dropped=%d", int(cost.get("micro_usd", 0)), len(out), dropped)
+    yield sse("done", {"spokes": out, "best": best, "dropped": dropped, "provider": "cerebras",
+                       "timing": {"total_ms": int((time.monotonic() - t0) * 1000)},
+                       **({} if out else {"refused": "no spoke moved the paragraph"})})

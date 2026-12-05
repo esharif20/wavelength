@@ -253,7 +253,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
             or len(body.prefer) > 5 or any(not 0 < len(p) <= 64 for p in body.prefer) or len(body.plan) > 4
             or len(body.themes) > 6 or any(len(str(t.get("span") or "")) > 300 or len(str(t.get("gist") or "")) > 200
                                            or t.get("source") not in cover.THEME_SOURCES for t in body.themes)
-            or (body.mode == "gist" and not (body.para.strip() and len(body.para) <= 300))):
+            or (body.mode == "gist" and not (body.para.strip() and len(body.para) <= 300))
+            or (body.mode == "spokes" and not body.prefix.strip())):
         return error(400, "invalid", "mode is note, prefetch, sentence, restore, variants, prewrite, lean, aim or alts "
                      "(restore needs the text; pull is -1 to 1; aim needs the span and the evidence)")
     try:
