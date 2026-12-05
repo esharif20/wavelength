@@ -546,6 +546,552 @@
     "tech",
     "graduate"
    ]
+  },
+  {
+   "name": "Deliveroo",
+   "domain": "deliveroo.co.uk",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "deliveroo"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Graphcore",
+   "domain": "graphcore.ai",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "graphcore"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Jane Street",
+   "domain": "janestreet.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "janestreet"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Monzo",
+   "domain": "monzo.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "monzo"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Databricks",
+   "domain": "databricks.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "databricks"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Stripe",
+   "domain": "stripe.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "stripe"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Wayve",
+   "domain": "wayve.ai",
+   "ats": {
+    "type": "ashby",
+    "slug": "wayve"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Palantir",
+   "domain": "palantir.com",
+   "ats": {
+    "type": "lever",
+    "slug": "palantir"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Spotify",
+   "domain": "spotify.com",
+   "ats": {
+    "type": "lever",
+    "slug": "spotify"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Trainline",
+   "domain": "trainline.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "trainline"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "GitLab",
+   "domain": "gitlab.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "gitlab"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Zopa",
+   "domain": "zopa.com",
+   "ats": {
+    "type": "lever",
+    "slug": "zopa"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Elastic",
+   "domain": "elastic.co",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "elastic"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Intercom",
+   "domain": "intercom.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "intercom"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Cohere",
+   "domain": "cohere.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "cohere"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Quantexa",
+   "domain": "quantexa.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "quantexa"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Man Group",
+   "domain": "man.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "mangroup"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Tide",
+   "domain": "tide.co",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "tide"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Ripple",
+   "domain": "ripple.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "ripple"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Canonical",
+   "domain": "canonical.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "canonical"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Hargreaves Lansdown",
+   "domain": "hl.co.uk",
+   "ats": {
+    "type": "ashby",
+    "slug": "hargreaves-lansdown"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Multiverse",
+   "domain": "multiverse.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "multiverse"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Hellofresh",
+   "domain": "hellofresh.co.uk",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "hellofresh"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Datadog",
+   "domain": "datadoghq.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "datadog"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Scott Logic",
+   "domain": "scottlogic.com",
+   "ats": {
+    "type": "lever",
+    "slug": "scottlogic"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "OakNorth",
+   "domain": "oaknorth.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "oaknorth"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Coinbase",
+   "domain": "coinbase.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "coinbase"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "MongoDB",
+   "domain": "mongodb.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "mongodb"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Synthesia",
+   "domain": "synthesia.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "synthesia"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Adyen",
+   "domain": "adyen.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "adyen"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Block",
+   "domain": "block.xyz",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "block"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Sophos",
+   "domain": "sophos.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "sophos"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Beamery",
+   "domain": "beamery.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "beamery"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "ComplyAdvantage",
+   "domain": "complyadvantage.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "complyadvantage"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Oxa",
+   "domain": "oxa.tech",
+   "ats": {
+    "type": "ashby",
+    "slug": "oxa"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Wolt",
+   "domain": "wolt.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "wolt"
+   },
+   "stage": "big",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "ClearBank",
+   "domain": "clear.bank",
+   "ats": {
+    "type": "ashby",
+    "slug": "clearbank"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Marshmallow",
+   "domain": "marshmallow.com",
+   "ats": {
+    "type": "ashby",
+    "slug": "marshmallow"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Elliptic",
+   "domain": "elliptic.co",
+   "ats": {
+    "type": "ashby",
+    "slug": "elliptic"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "PolyAI",
+   "domain": "poly.ai",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "polyai"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Snyk",
+   "domain": "snyk.io",
+   "ats": {
+    "type": "ashby",
+    "slug": "snyk"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
+  },
+  {
+   "name": "Twilio",
+   "domain": "twilio.com",
+   "ats": {
+    "type": "greenhouse",
+    "slug": "twilio"
+   },
+   "stage": "scaleup",
+   "tags": [
+    "tech",
+    "graduate"
+   ]
   }
  ]
 }
