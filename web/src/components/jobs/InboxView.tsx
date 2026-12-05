@@ -192,7 +192,18 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // The job that opened by itself stays open when a re-rank gives the list a new #1 (final-4 N7: Why switched
   // from the job being read to whichever rose to the top); a click, or that job leaving the list, moves on.
   const auto = useRef<string | null>(null);
-  const natural = all.find((x) => x.event_id === selected) ?? (auto.current ? all.find((x) => x.event_id === auto.current) : undefined) ?? top[0] ?? below[0] ?? anyTop ?? null;
+  // A linked job (#/jobs/<id>, #/tailor/<id>, a pasted job) opens even when the list does not show it: under the bar,
+  // outside the date window, or folded away (live 07:38: #/jobs/12017f, under the bar, opened the top job instead).
+  const linked = useMemo(() => (!selected ? undefined : [...(data?.top ?? []), ...(data?.below.items ?? []), ...(data?.under_bar?.items ?? []),
+    ...(data?.older?.items ?? []), ...fromLinkedIn(data), ...forced].find((x) => x.event_id === selected)), [selected, data, forced]);
+  // A job added since the inbox loaded (a pasted job opens #/tailor/<id> in this same view): load the inbox once more.
+  const askedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selected || !data || linked || askedFor.current === selected) return;
+    askedFor.current = selected;
+    reload();
+  }, [selected, data, linked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const natural = all.find((x) => x.event_id === selected) ?? linked ?? (auto.current ? all.find((x) => x.event_id === auto.current) : undefined) ?? top[0] ?? below[0] ?? anyTop ?? null;
   if (!selected) auto.current = natural?.event_id ?? null;
   // A drag keeps the open job; a click still opens another (lib/pin.ts).
   const pinned = useRef<Pin>({ id: null });

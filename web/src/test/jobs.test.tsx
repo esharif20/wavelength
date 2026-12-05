@@ -2418,3 +2418,14 @@ describe("search selection", () => {
     expect(shownSel({ results: [] }, "a")).toBeNull();
   });
 });
+
+describe("live 07:38: a linked job opens itself, not the list's first", () => {
+  it("a job pasted after the inbox loaded opens on #/tailor/<id>", async () => {
+    await at("#/jobs");
+    const why = await screen.findByRole("region", { name: "Job overview" });
+    await waitFor(() => expect(why.textContent).toMatch(/\S/));
+    const r = await store.captureJob({ text: "Lighthouse Systems Engineer\nFernhill Lighthouses\nRun the lamp scheduler." });
+    location.hash = `#/tailor/${r.event_id}`;
+    await waitFor(() => expect(screen.getByRole("region", { name: "Job overview" }).textContent).toContain("Lighthouse Systems Engineer"), { timeout: 8000 });
+  }, 15000);
+});

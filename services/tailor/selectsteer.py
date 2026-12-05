@@ -75,6 +75,15 @@ def _embed(note, texts: list[str]) -> list[list[float]]:
     return [_VECS[t] for t in texts]
 
 
+def warm(note, text: str) -> None:
+    """Embed what a first selection on `text` will need (the requirements and the letter's sentences), so the owner's
+    first ad phrase embeds only the phrase (live 07:20: 1.36 s to the first token cold, 0.33 s warm). Never raises."""
+    try:
+        _embed(note, [str(r) for r in (note.reqs or []) if str(r).strip()][:10] + [text[a:b] for a, b, _ in spans(text)])
+    except Exception as e:  # a warm-up: the selection embeds what it needs anyway
+        log.info("cover select warm: %s", type(e).__name__)
+
+
 def _cos(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
