@@ -951,6 +951,8 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
 .sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
 .sp-boxes > i[hidden] { display: none; }
+/* Owner 10:50: a paragraph that repeats the ad says so on one line under it, with a one-click redraft. */
+.sp-paraflag { position: absolute; z-index: 2; max-width: 60ch; color: var(--ink-2); pointer-events: auto; }
 /* Cover v6: the endings for the sentence at the knob are cached: a second dot, left, says V or a press is instant. */
 .sp-main[data-endings]::before { content: ""; position: absolute; top: -2px; left: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3, #888); pointer-events: none; }
 /* Cover v6: the right-click sentence menu, at the pointer. */
