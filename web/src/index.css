@@ -1684,3 +1684,4 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .brief-fact { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 8px; border-bottom: var(--rule); }
 .brief-src { display: flex; flex-wrap: wrap; gap: 6px; }
 .brief-src .sp-source { padding: 0 6px; border: var(--rule); border-radius: 2px; }
+.brief-head .pill { text-decoration: none; }
