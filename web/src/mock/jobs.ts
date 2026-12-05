@@ -88,7 +88,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             else if (e.type === "source") c.enqueue(frame("source", { provider: e.provider }));
             else if (e.type === "variants") c.enqueue(frame("variants", { variants: e.variants, provider: e.provider ?? null, ...(e.reason ? { reason: e.reason } : {}) }));
             else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
-            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? (mode === "lean" ? undefined : current.trim()), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten, refused: e.refused }));
+            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? (mode === "lean" ? undefined : current.trim()), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten, refused: e.refused, ...(e.spokes ? { spokes: e.spokes, best: e.best } : {}) }));
           }
           c.close();
         },

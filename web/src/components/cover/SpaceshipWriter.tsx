@@ -637,6 +637,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean;
     state: "pending" | "ready" | "empty"; line?: string } | null>(null);
   const askSpokesNow = useRef<() => void>(() => {});
+  /** The spokes key for the knob's rest now (null: no rest), to tell a pending call for this rest from a stale one. */
+  const spokeKeyNow = () => {
+    const ww = writer.current, full = ww?.text() ?? "";
+    const r = ww ? restAt(full, ww.knobOffset()) : null;
+    return r ? spokeKey(full, r) : null;
+  };
   const fanTimer = useRef(0);
   const [fanReady, setFanReady] = useState(0);
   const axesBusy = useRef(false);
@@ -835,7 +841,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           // Cover v7: the owner's own highlights are spokes too, for strength only (choose one: lean on it harder).
           const own = ownSpokes().map((o) => ({ name: o.name, kind: "scale" as const, low: "", high: "more" }));
           if (!f || f.list.length === 0) {
-            if (!f || f.state !== "pending") askSpokesNow.current();
+            // Asked again unless this rest's call is in flight (askSpokes keeps a pending call with the same key; a
+            // pending call for another rest is stale and is replaced, so the fan cannot wait on an answer it drops).
+            if (!f || f.state !== "pending" || f.key !== spokeKeyNow()) askSpokesNow.current();
             const g = fan.current;
             return [{ name: g?.state === "empty" ? g.line ?? NOTHING_NEW : g ? FINDING : NO_REST, kind: "scale" as const, low: "", high: "" }, ...own];
           }
@@ -995,6 +1003,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const askSpokes = (held = false) => {
       // A hold asks even while a stopped pass left the writer mid-sentence (the rest timer only runs on text changes).
       if (!spokes || writer.current !== w || (w.generating() && !held)) return;
+      // Owner 12:05Z: while the fan is open the page may show a previewed spoke. A rest timer that fired then asked
+      // for the preview's text: the new call replaced the pending one (its answer was dropped, so the fan sat on
+      // "Finding spokes…") and the next preview was stacked on the last. An open fan keeps the call it has.
+      if (fan.current?.previewing || (fan.current && w.fanOpen())) return;
       const full = w.text();
       const rest = restAt(full, w.knobOffset());
       // Nothing after the knob (it is at the letter's end): no text ahead to steer, so no call.
