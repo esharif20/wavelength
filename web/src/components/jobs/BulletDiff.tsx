@@ -37,7 +37,7 @@ const INS: React.CSSProperties = { color: "var(--match-text)", textDecorationLin
  * The bullet as one line of text: removed words struck through in red, added words underlined in green.
  * Screen readers get the new version as plain text; the marks are for the eye.
  */
-export const BulletDiff = memo(function BulletDiff({ from, to, className }: { from: string; to: string; className?: string }) {
+export const BulletDiff = memo(function BulletDiff({ from, to, className, animate }: { from: string; to: string; className?: string; animate?: boolean }) {
   const pieces = from === to ? [{ text: to, kind: "same" as const }] : wordDiff(from, to);
   return (
     <span className={className}>
@@ -45,7 +45,7 @@ export const BulletDiff = memo(function BulletDiff({ from, to, className }: { fr
         {pieces.map((p, k) => (
           <span key={k}>
             {k > 0 && " "}
-            {p.kind === "del" ? <del style={DEL}>{p.text}</del> : p.kind === "ins" ? <ins style={INS}>{p.text}</ins> : p.text}
+            {p.kind === "del" ? <del style={DEL} className={animate ? "tv3-wordout" : undefined}>{p.text}</del> : p.kind === "ins" ? <ins style={animate ? { ...INS, animationDelay: `${Math.min(k, 12) * 45}ms` } : INS} className={animate ? "tv3-wordin" : undefined}>{p.text}</ins> : p.text}
           </span>
         ))}
       </span>

@@ -283,12 +283,12 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                   <div key={p.id} role="group" aria-label={`Bullet ${i + 1}`} className="tv3-row" data-bid={b.bullet_id} data-state={state} data-cur={cur === b.bullet_id ? "" : undefined} data-lit={on ? "" : undefined}>
                     <div className="tv3-main">
                       <p className="tv3-b" title={c !== undefined && text !== b.original ? `Your wording: ${b.original}` : undefined}>
-                        {c === undefined && (sg || drafted) ? <BulletDiff from={b.original} to={text} /> : text}
+                        {c === undefined && (sg || drafted) ? <BulletDiff from={b.original} to={text} animate={!!drafted} /> : text}
                       </p>
                       {why && <p className="tv3-src t-meta m-0" title={`From your CV: ${b.original}`}>From your CV: “{b.original}”</p>}
                       {why && <p className="tv3-why t-meta m-0"><span aria-hidden="true">→ </span>{why}{sg?.lifts && c === undefined ? " (not covered by your CV yet)" : ""}</p>}
                       {st?.busy && <p className="tv3-nope t-meta m-0" role="status">Rewriting toward “{reqs[st.req]}”…</p>}
-                      {st?.why && <p className="tv3-nope t-meta m-0" title={`Not used: ${st.why}.`}><span aria-hidden="true">ⓘ </span>Not used: {st.why}. Your wording stays.</p>}
+                      {st?.why && <p className="tv3-nope t-meta m-0" title={`Not used: ${st.why}.`}><span aria-hidden="true">ⓘ </span>Not used: {st.why.replace(/\.$/, "")}. Your wording stays.</p>}
                       {refused && (
                         <p className="tv3-nope t-meta m-0" title={`Not used: ${refusedWhy(refused.guard)}.`}><span aria-hidden="true">ⓘ </span>Not used: {refusedWhy(refused.guard)}.</p>
                       )}
