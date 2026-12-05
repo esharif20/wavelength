@@ -13,6 +13,7 @@ import { sounds as cues } from "../../lib/spaceship/sounds";
 import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
 import { SentenceMenu } from "./SentenceMenu";
 import { GapQuestion } from "./GapQuestion";
+import { RequirementMap } from "./RequirementMap";
 import { GhostDemo } from "./GhostDemo";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, BOX_MAX_WORDS, boxesIn, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
@@ -408,6 +409,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const selCtl = useRef<AbortController | null>(null);
   const selTimer = useRef(0);
   const selCache = useRef(new Map<string, string>());
+  const [selDeltas, setSelDeltas] = useState<Record<number, number | null>>({});
   const selUndo = useRef<{ before: string; after: string; old: string; next: string } | null>(null);
   /**
    * Steers by a selection: letter words (source "letter", the range [a, b) of the letter) or an ad phrase ("ad", no
@@ -444,6 +446,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         saveLetter(now);
         settleRef.current();
         measureMargin();
+        // The map's fills move by the new reading; inside the dead band they say "same".
+        const was = axesNow.current;
+        measureAxes((got) => setSelDeltas(Object.fromEntries(got.axes.map((a) => [a.id, was?.axes.find((x) => x.id === a.id) ? Math.round((a.value - was.axes.find((x) => x.id === a.id)!.value) * 1000) / 1000 : null]))));
       }
     };
     if (cached !== undefined) {
@@ -1209,6 +1214,11 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
+      {axes && !empty && !plan && (
+        <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
+          version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}
+          onSteer={select ? (phrase) => void steerBySelection(phrase, "ad") : undefined} />
+      )}
       {axes && !empty && plan && (
         <CoverAxes onSwap={aim ? swapPara : undefined} onEmphasise={gist ? (label) => void emphasise(label, "ad") : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
