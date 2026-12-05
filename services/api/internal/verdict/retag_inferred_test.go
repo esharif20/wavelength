@@ -25,3 +25,16 @@ func TestRetagKeepsInferredRoleType(t *testing.T) {
 		t.Fatalf("no inference: %v", got)
 	}
 }
+
+// A stored inferred type is dropped when an essential years ask reaches past entry level by its top.
+func TestRetagDropsAnInferenceWhoseRangeTopIsPastEntryLevel(t *testing.T) {
+	attrs := map[string]string{"role_type": "junior", "level_source": "inferred", "level_evidence": "2 – 4+ years"}
+	stated := []Stated{{Kind: "years", Value: "2", Essential: true, Quote: "2 – 4+ years of experience in an implementation role"}}
+	if got := RetagStated("Implementation Consultant", attrs, stated); got["role_type"] != "unstated" || got["level_source"] != "" {
+		t.Fatalf("%v", got)
+	}
+	stated[0].Quote = "1+ years of experience in a closing sales role"
+	if got := RetagStated("Account Executive", attrs, stated); got["role_type"] != "junior" {
+		t.Fatalf("%v", got)
+	}
+}

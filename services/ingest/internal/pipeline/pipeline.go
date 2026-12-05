@@ -55,14 +55,18 @@ func Build(p jobs.Posting, sponsor *bool, tx *skills.Taxonomy) jobs.Event {
 	e.RoleType = jobclass.WithStatedYears(jobs.RoleType(e.Title, e.Seniority), reqs.MinYears(e.Stated))
 	if e.RoleType == jobclass.RoleUnstated {
 		// No level in the title or tag: read the ad's years or words, and say so.
-		my, quote := reqs.MinYears(e.Stated), ""
+		my := reqs.MinYears(e.Stated)
+		var quotes []string // every essential years ask, the lowest first
 		for _, st := range e.Stated {
-			if st.Kind == reqs.Years && st.Essential && st.Value == strconv.Itoa(my) {
-				quote = st.Quote
-				break
+			if st.Kind == reqs.Years && st.Essential {
+				if st.Value == strconv.Itoa(my) {
+					quotes = append([]string{st.Quote}, quotes...)
+				} else {
+					quotes = append(quotes, st.Quote)
+				}
 			}
 		}
-		if role, ev := jobclass.InferEntry(c.Visible, my, quote); role != "" {
+		if role, ev := jobclass.InferEntry(c.Visible, my, quotes); role != "" {
 			e.RoleType, e.LevelSource, e.LevelEvidence = role, jobclass.LevelInferred, ev
 		}
 	} else {
