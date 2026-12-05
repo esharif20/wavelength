@@ -73,6 +73,41 @@ type Profiles struct {
 	// Skills picks the CV bullets that count as evidence (EvidenceBullets);
 	// nil counts every bullet.
 	Skills *skills.Taxonomy
+
+	// bases caches each subscription's base vector by id and index
+	// version: every write of the base (putProfileSub) moves the version,
+	// so a stale vector is never read, and a search skips a blob read.
+	mu    sync.Mutex
+	bases map[string]cachedBase
+}
+
+type cachedBase struct {
+	version int
+	vec     []float64
+}
+
+// base is sub's base vector, from the cache when sub's version matches.
+func (p *Profiles) base(ctx context.Context, sub store.Subscription) ([]float64, error) {
+	p.mu.Lock()
+	c, ok := p.bases[sub.ID]
+	p.mu.Unlock()
+	if ok && c.version == sub.IndexVersion {
+		return c.vec, nil
+	}
+	rows, err := p.vectors(ctx, "subs/"+sub.ID+"/base.f32")
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 {
+		return nil, fmt.Errorf("profile base vector: %d rows", len(rows))
+	}
+	p.mu.Lock()
+	if p.bases == nil {
+		p.bases = map[string]cachedBase{}
+	}
+	p.bases[sub.ID] = cachedBase{version: sub.IndexVersion, vec: rows[0]}
+	p.mu.Unlock()
+	return rows[0], nil
 }
 
 func notFound(msg string) error { return &core.Error{Code: "not_found", Message: msg} }
@@ -111,6 +146,16 @@ func (p *Profiles) Load(ctx context.Context, uid string) (View, error) {
 }
 
 func (p *Profiles) load(ctx context.Context, uid string) (View, error) {
+	// The bullet vectors depend on nothing read below: fetched alongside.
+	type bullets struct {
+		vs  [][]float64
+		err error
+	}
+	bc := make(chan bullets, 1)
+	go func() {
+		vs, err := p.vectors(ctx, "private/"+uid+"/bullets.f32")
+		bc <- bullets{vs, err}
+	}()
 	prof, err := p.Store.GetProfile(ctx, uid)
 	if errors.Is(err, store.ErrNotFound) {
 		return View{}, core.ErrNoProfile
@@ -125,19 +170,17 @@ func (p *Profiles) load(ctx context.Context, uid string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	base, err := p.vectors(ctx, "subs/"+sub.ID+"/base.f32")
+	base, err := p.base(ctx, sub)
 	if err != nil {
 		return View{}, err
 	}
-	if len(base) != 1 {
-		return View{}, fmt.Errorf("profile base vector: %d rows", len(base))
-	}
 	set := core.ConceptSet(p.Concepts, sub)
-	v := View{Profile: prof, Sub: sub, Base: base[0], Set: set, Vector: base[0], skills: p.Skills}
+	v := View{Profile: prof, Sub: sub, Base: base, Set: set, Vector: base, skills: p.Skills}
 	if set != nil {
-		v.Vector, _ = set.Steer(base[0], sub.Weights)
+		v.Vector, _ = set.Steer(base, sub.Weights)
 	}
-	if v.BulletVecs, err = p.vectors(ctx, "private/"+uid+"/bullets.f32"); err != nil {
+	b := <-bc
+	if v.BulletVecs, err = b.vs, b.err; err != nil {
 		return View{}, err
 	}
 	if len(v.BulletVecs) != len(prof.Bullets) {
@@ -695,12 +738,18 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	// collect fills the result lists for plan p. The query decides the
 	// order: lexical and vector ranks fused, on the unsteered query. A
 	// company or place it named filters.
-	// decorate adds a result's dots (live re-rank) and CV evidence.
+	// decorate adds a result's dots (live re-rank), CV evidence and stored
+	// level guess, only for results that are sent: RetagJob costs about
+	// 47 µs a job, 1.15 s over the archive's 24k (measured 2026-12-05).
 	decorate := func(r *Result) {
+		attrs := RetagJob(jobs[byID[r.EventID]])
+		if r.Level == "" {
+			r.Level = InferredLabel(attrs)
+		}
 		if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 			d := set.EventDots(e, base)
 			r.Dots = &d
-			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, RetagJob(jobs[byID[r.EventID]])["field"])
+			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, attrs["field"])
 		}
 		if e := vecs[r.EventID]; len(e) == len(base) {
 			r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
@@ -744,20 +793,19 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 				}
 				matched, other = m, !ok
 			}
-			r := judgeWith(*j, qv, res.Bar, *sj.v)
-			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
-			r.Level = entry[j.EventID]
-			if r.Level == "" {
-				r.Level = InferredLabel(RetagJob(*j))
-			}
-			r.TitleNear = near[j.EventID]
-			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
+			// Hidden first, before any per-result work: judgeWith's
+			// OutcomeRemoved is an open job its verdict hides.
+			if !q.All && (j.Lifecycle != "closed" && !sj.v.Show || JunkTitle(j.Title)) {
 				out.Hidden++
 				if !other {
 					out.HiddenRole++
 				}
 				continue
 			}
+			r := judgeWith(*j, qv, res.Bar, *sj.v)
+			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
+			r.Level = entry[j.EventID]
+			r.TitleNear = near[j.EventID]
 			if other {
 				out.Unrelated++
 			}
