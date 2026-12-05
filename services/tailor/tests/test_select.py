@@ -106,3 +106,12 @@ def test_an_ad_phrase_on_a_finished_letter_costs_one_embedder_call_then_none(env
     # fixture stores no bullet vectors); the second time only the bullets (a fresh note), never the letter again.
     assert len(first) == 2 and 6 in first
     assert calls == [6]
+
+
+def test_a_research_hook_picks_the_nearest_sentence_as_an_angle_not_a_claim(env):
+    ev, f = _run(env, ["Acme moves card payments for 4,000 shops, which is why I built reconciliation that never drops one."],
+                 LETTER, themes=[{"span": "Acme reconciles card payments for 4,000 shops", "source": "research"}])
+    s, e = ev[0][1]["start"], ev[0][1]["end"]
+    assert ev[0][0] == "scope" and "card payments" in LETTER[s:e]
+    assert "as understanding, never as something the applicant did" in f.prompts[0]
+    assert ev[-1][1].get("text")

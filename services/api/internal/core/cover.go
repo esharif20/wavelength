@@ -100,7 +100,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 		// the tailor picks the nearest sentences of the whole letter in Prefix). Never stored, like a lean.
 		hasAd := false
 		for _, t := range ed.Themes {
-			hasAd = hasAd || t.Source == "ad"
+			hasAd = hasAd || t.Source == "ad" || t.Source == "research" // a research hook: the map's "Why here" pin
 		}
 		if len(ed.Themes) == 0 || (strings.TrimSpace(ed.Para) == "" && !hasAd) || len(ed.Para) > maxCoverPrefix {
 			return errf("invalid", "select needs a highlight and the sentences at it, or an ad phrase")

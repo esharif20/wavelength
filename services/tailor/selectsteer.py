@@ -178,10 +178,12 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
             yield sse("done", {"gap": {"requirement": str(ad["span"])[:200]}})
             return
     if not note.para.strip():
-        if not ad:
+        # An ad phrase, or a research hook (the map's "Why here" pin): the nearest sentence of the letter.
+        lead = ad or next((t for t in note.themes if t.get("source") == "research"), None)
+        if not lead:
             yield refuse("nothing selected")
             return
-        got = pick_scope(note, full, str(ad["span"]), locked)
+        got = pick_scope(note, full, str(lead["span"]), locked)
         if not got:
             yield refuse("nothing to rewrite")
             return

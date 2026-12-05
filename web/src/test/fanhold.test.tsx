@@ -47,4 +47,13 @@ describe("owner 03:50: hold opens the fan", () => {
     await hold(container);
     await waitFor(() => expect(hudText(container)).toMatch(/Nothing new to bring in here: add a gap answer/));
   });
+
+  it("cover v7: the owner's own highlights are spokes too", async () => {
+    const { saveEmphases } = await import("../lib/coveremphasis");
+    saveEmphases("fan-own", [{ id: "e1", span: "Go services at scale", gist: "g", source: "letter", strength: 1, pinned: false, revs: 0 }]);
+    const spokes = vi.fn(async () => ({ spokes: [{ id: "b2", kind: "cv" as const, label: "Go scheduler", text: "I also built a Go scheduler.", values: {} }], best: "b2" }));
+    const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} spokes={spokes} filename="fan-own" />);
+    await hold(container);
+    await waitFor(() => expect(hudText(container)).toMatch(/More: Go services at/));
+  });
 });
