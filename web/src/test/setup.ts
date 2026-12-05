@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 
 // The full suite runs files in parallel on a laptop; 1 s (the default) flaked under load, 3 s has headroom.
@@ -18,6 +18,9 @@ if (typeof ResizeObserver !== "function") {
 }
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+// Cover v6: the writer opens on the Letter view; the suites written before it test the Plan view's cards and tools,
+// so they start there. Tests of the Letter view remove this key.
+beforeEach(() => localStorage.setItem("wl.cover.view", "plan"));
 afterEach(() => {
   cleanup();
   server.resetHandlers();

@@ -11,6 +11,7 @@ import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
 import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
+import { SentenceMenu } from "./SentenceMenu";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, BOX_MAX_WORDS, boxesIn, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
@@ -435,6 +436,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [axesFailed, setAxesFailed] = useState(false);
   // The axes show while a letter is written, but a steer waits until it rests: a lean rewrites a whole paragraph.
   const [writing, setWriting] = useState(false);
+  /** Cover v6: Letter (the default: letter, knob, fan, boxes, status line) or Plan (cards, checks, facts, tools). */
+  const [view, setView] = useState<"letter" | "plan">(() => { try { return localStorage.getItem(VIEW_KEY) === "plan" ? "plan" : "letter"; } catch { return "letter"; } });
+  const plan = view === "plan";
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number; i: number } | null>(null);
   /** Cover v6: the spokes for the knob's current rest (the letter they were written for, and the span they replace). */
   const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean } | null>(null);
   const fanTimer = useRef(0);
@@ -876,6 +881,13 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <h2 className="t-panel m-0">Cover note{(frameOf?.style === "example" || frameOf?.style === "prompt") && (
           <span className="pill match ml-2" title={frameOf.style === "example" ? "Your example letter sets the voice and structure; none of its facts are used." : "Your own instructions set the structure and style."}>In your style</span>)}{frameOf?.fast_draft && <FastDraftPill />}</h2>
         <div className="relative flex gap-1">
+          {/* Cover v6: the letter is the surface; the cards, checks, facts and sentence tools are behind Plan. */}
+          <div role="tablist" aria-label="View" className="flex gap-1">
+            {(["letter", "plan"] as const).map((v) => (
+              <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn t-tab${view === v ? "" : " ghost"}`}
+                onClick={() => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* this visit only */ } }}>{v === "letter" ? "Letter" : "Plan"}</button>
+            ))}
+          </div>
           {/* final-4 N10: one primary action (Focus); the rest behind two quiet menus. */}
           {menu && <MenuButton label={menu.label} open={menuOpen} onOpen={setMenuOpen}>{menu.body}</MenuButton>}
           <MenuButton label="Export" compact disabled={empty}>
@@ -891,7 +903,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       </div>
       {toolHint && !empty && (
         <p className="sp-tip t-meta m-0" role="note">
-          <span>Point at a sentence to <b>Lock</b> it <kbd>L</kbd>, <b>Swap</b> the evidence behind it <kbd>S</kbd> or see other <b>Versions</b> <kbd>V</kbd>.</span>
+          {plan ? <span>Point at a sentence to <b>Lock</b> it <kbd>L</kbd>, <b>Swap</b> the evidence behind it <kbd>S</kbd> or see other <b>Versions</b> <kbd>V</kbd>.</span>
+            : <span>Hold the circle to steer · drag over words to emphasise · right-click a sentence to <b>Lock</b>, <b>Swap</b> or see <b>Versions</b>.</span>}
           <button type="button" className="icon-btn" aria-label="Dismiss the tip" title="Dismiss" onClick={() => { doneHint(); cues.reject(xOfEl(root.current)); }}>✕</button>
         </p>
       )}
@@ -905,7 +918,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         {/* Cover v4 E4: no box around every sentence; a flagged claim has one quiet underline (the cover-unsupported
             highlight) and its reason as the text's title while the pointer is on it. */}
         <div className="sp-text" data-testid="cover-text"
-          onClick={(e) => { if (getSelection()?.isCollapsed !== false && stepBox(e.currentTarget, e.clientX, e.clientY)) return; const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
+          onContextMenu={(e) => { const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i < 0 || empty) return; e.preventDefault(); cues.boxHop(xOfEl(root.current)); setMenuAt({ x: e.clientX, y: e.clientY, i }); }}
+          onClick={(e) => { if (getSelection()?.isCollapsed !== false && stepBox(e.currentTarget, e.clientX, e.clientY)) return; if (!plan) return; const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
           onMouseUp={() => {
             const sel = getSelection();
             const s = sel && !sel.isCollapsed ? sel.toString() : "";
@@ -918,9 +932,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           onPointerLeave={(e) => { e.currentTarget.removeAttribute("title"); leaveSoon(); }} />
         {bar && !empty && !writing && <>
           {picked !== null && bar.rects.map((b, k) => <span key={k} className="sp-picked" aria-hidden="true" style={{ transform: `translate(${Math.round(b.left)}px, ${Math.round(b.top)}px)`, width: Math.round(b.width), height: Math.round(b.height) }} />)}
-          <SentenceTools at={toolsAt(bar.rects, margin?.column.left ?? 0, margin?.width ?? root.current?.clientWidth ?? 640)} locked={lockedAt(bar.i)}
+          {plan && <SentenceTools at={toolsAt(bar.rects, margin?.column.left ?? 0, margin?.width ?? root.current?.clientWidth ?? 640)} locked={lockedAt(bar.i)}
             onEnter={() => window.clearTimeout(hoverOff.current)} onLeave={leaveSoon}
-            onLock={() => toolLock(bar.i)} onSwap={aim ? () => toolSwap(bar.i) : undefined} onVersions={alts ? () => toolVersions(bar.i) : undefined} />
+            onLock={() => toolLock(bar.i)} onSwap={aim ? () => toolSwap(bar.i) : undefined} onVersions={alts ? () => toolVersions(bar.i) : undefined} />}
         </>}
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">
@@ -935,7 +949,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
             <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
           </div>
-          {margin && lean && !empty && (
+          {margin && lean && !empty && plan && (
             <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} top={axesData?.axes[0] ?? null}
               away={(i) => { const t = axesData?.axes[0]; return !!t && t.para === i && canLeanAway(t, axesData!.dead_band); }}
               ghost={ghost} ruleFor={ruleFor}
@@ -991,7 +1005,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside">
-      {axes && !empty && (
+      {axes && !empty && plan && (
         <CoverAxes onSwap={aim ? swapPara : undefined} onEmphasise={gist ? (label) => void emphasise(label, "ad") : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
           onHover={(id) => setRuleFor(id === null ? null : axesData?.axes.find((a) => a.id === id)?.para ?? null)}
           onLean={(id, pull) => {
@@ -1008,7 +1022,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <Help label="the limit">Each account has a set number of letters a day (a first draft or a Regenerate; rewrites past the knob do not count) and a shared budget for the month. The day resets at 00:00 UTC. Own model still works.</Help>
         </p>
       ) : <p className="t-meta m-0 px-4 text-fault" role="alert">{error}</p>)}
-      {(picked !== null || lockCount > 0) && (
+      {(picked !== null || (plan && lockCount > 0)) && (
         <PickPanel text={picked !== null ? sentences(text())[picked]?.trim() ?? null : null}
           locked={picked !== null && locks.current.has(sentences(text())[picked]?.trim() ?? "")} lockCount={lockCount}
           onLock={() => picked !== null && toggleLock(picked)} onClose={() => { setPicked(null); setAimed(null); }}
@@ -1039,17 +1053,22 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <button type="button" className="linkbtn t-meta" onClick={() => { setStopped(null); setError(null); writer.current?.resume(); }}>Write on</button>
         </p>
       )}
-      {(checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
+      {plan && (checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
         onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
-      {facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
-      {facts && aim && <CompanyBrief facts={facts.facts} canUse={picked !== null && !aiming} onUse={(i) => picked !== null && void runAim(picked, `fact:${i}`)} />}
-      {emph.length > 0 && (
+      {plan && facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
+      {plan && facts && aim && <CompanyBrief facts={facts.facts} canUse={picked !== null && !aiming} onUse={(i) => picked !== null && void runAim(picked, `fact:${i}`)} />}
+      {plan && emph.length > 0 && (
         <EmphasisPanel list={emph} meters={emphMeters}
           onStrength={(id, s) => { setEmph((l) => l.map((e) => (e.id === id ? { ...e, strength: s, revs: 0 } : e))); cues.variantFlip(s, xOfEl(root.current)); }}
           onPin={(id) => { const on = !emph.find((e) => e.id === id)?.pinned; setEmph((l) => l.map((e) => (e.id === id ? { ...e, pinned: on, revs: 0 } : e))); (on ? cues.lock : cues.unlock)(xOfEl(root.current)); }}
           onRemove={(id) => { const k = emph.findIndex((e) => e.id === id); setEmph((l) => l.filter((e) => e.id !== id)); setEmphMeters((m) => m && k >= 0 ? m.filter((_, j) => j !== k) : m); cues.reject(xOfEl(root.current)); }} />
       )}
       </div>
+      {menuAt && (
+        <SentenceMenu x={menuAt.x} y={menuAt.y} locked={lockedAt(menuAt.i)} onClose={() => setMenuAt(null)}
+          onLock={() => toolLock(menuAt.i)} onSwap={aim ? () => toolSwap(menuAt.i) : undefined} onVersions={alts ? () => toolVersions(menuAt.i) : undefined}
+          onEmphasise={gist ? () => void emphasise(sentences(text())[menuAt.i] ?? "", "letter") : undefined} />
+      )}
     </section>
   );
 }
@@ -1353,6 +1372,7 @@ export function echoesPrompt(t: string, after: string): boolean {
 
 /** First visit: the one-line tip naming the sentence tools is shown until dismissed or a tool is used. */
 const HINT_KEY = "wl.cover.hint.tools";
+const VIEW_KEY = "wl.cover.view";
 
 type Box = { left: number; top: number; width: number; height: number };
 

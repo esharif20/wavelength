@@ -947,6 +947,8 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
 .sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
 .sp-boxes > i[hidden] { display: none; }
+/* Cover v6: the right-click sentence menu, at the pointer. */
+.sp-ctx { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 4px; min-width: 150px; background: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); }
 /* Cover v6 word boxes: small, medium and big emphasis (touch, thread, motif). */
 .sp-boxes > i[data-kind="emph"] { border-color: color-mix(in srgb, var(--accent, #6b7cff) 55%, transparent); }
 .sp-boxes > i[data-kind="emph"][data-size="2"] { border-width: 2px; background: color-mix(in srgb, var(--accent, #6b7cff) 7%, transparent); }

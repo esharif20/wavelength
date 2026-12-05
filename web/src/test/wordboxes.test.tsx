@@ -49,7 +49,7 @@ describe("cover v6 word boxes", () => {
     }
     fireEvent.click(el);
     await waitFor(() => expect(loadEmphases(FILE)).toEqual([]));
-    delete doc.caretRangeFromPoint;
+    Reflect.deleteProperty(doc, "caretRangeFromPoint");
     await act(async () => {});
   });
 });
