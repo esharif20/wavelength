@@ -1,6 +1,6 @@
 """Cover v6: the knob's fan for the text ahead. When the knob rests at a sentence boundary, ONE fast-model call writes one
 continuation of the paragraph per spoke, each bringing in different material: a CV line the letter does not use yet,
-one of the owner's gap answers, or a company fact ("why here"). The materials are chosen without a model (the job's
+one of the owner's gap answers, a "why here" hook from the research, or a role-context fact. The materials are chosen without a model (the job's
 axes and the embedder), each continuation is measured on the axes once, and a spoke whose continuation does not move
 the paragraph beyond the dead band on any axis is dropped. `best` is the spoke that serves the axis with the most
 headroom: the letter's weakest point, chosen before any call.
@@ -15,6 +15,7 @@ from typing import Iterator
 import axes
 import fast as fastmod
 import letter
+import research
 from deps import LLMError
 
 log = logging.getLogger("tailor.spokes")
@@ -59,13 +60,10 @@ def materials(note, ax: dict, letter_text: str) -> list[dict]:
         out.append({"id": bid, "kind": kind, "text": text, "axis": serve["id"], "label": serve["label"], "score": score})
     answers = sorted((m for m in out if m["kind"] == "answer"), key=lambda m: -m["score"])
     lines = sorted((m for m in out if m["kind"] == "cv"), key=lambda m: -m["score"])
-    low = letter_text.lower()
-    fact = next((f for f in note.facts or [] if f.get("text") and _words(f["text"], 6).lower() not in low), None)
     picked = answers[:1]
-    picked += lines[: SPOKES - len(picked) - (1 if fact else 0)]
-    if fact:
-        i = (note.facts or []).index(fact)
-        picked.append({"id": f"fact:{i}", "kind": "fact", "text": fact["text"], "axis": -1, "label": "Why here", "score": 0.0})
+    company = company_materials(note, letter_text)
+    picked += lines[: max(1, SPOKES - len(picked) - len(company))]
+    picked += company[: SPOKES - len(picked)]
     # Labels name what the spoke brings in: the theme it serves (at most three words), or "Why here" for a fact.
     seen: set[str] = set()
     for m in picked:
@@ -75,6 +73,22 @@ def materials(note, ax: dict, letter_text: str) -> list[dict]:
         seen.add(lab)
         m["label"] = lab
     return picked[:SPOKES]
+
+
+def company_materials(note, letter_text: str) -> list[dict]:
+    """Research v2: the best "why here" hook (a competitors or work fact that meets a requirement) and one role-context
+    fact, each only if the letter does not say it yet. Cached research only; no model call."""
+    facts = note.facts or []
+    low = letter_text.lower()
+    fresh = lambda f: f.get("text") and _words(f["text"], 6).lower() not in low  # noqa: E731
+    out = []
+    hook = next((h for h in research.hooks(facts, note.reqs or []) if fresh(facts[h["fact"]])), None)
+    if hook:
+        out.append({"id": f"fact:{hook['fact']}", "kind": "fact", "text": hook["text"], "axis": -1, "label": "Why here", "score": 0.0})
+    role = next((i for i, f in enumerate(facts) if f.get("section") == "role" and fresh(f)), None)
+    if role is not None:
+        out.append({"id": f"fact:{role}", "kind": "fact", "text": facts[role]["text"], "axis": -1, "label": "The role", "score": 0.0})
+    return out
 
 
 def prompt(note, mats: list[dict]) -> str:

@@ -63,3 +63,18 @@ def test_no_fast_model_refuses_without_a_call(env):
     env.fast = None
     ev = [r for r in cover.stream(cover.Note(env, UID, EID, {}, BEFORE, mode="spokes", para=REST))]
     assert '"refused": "off"' in ev[-1]
+
+
+def test_company_material_is_the_best_hook_and_a_role_fact_not_yet_in_the_letter(env):
+    note = cover.Note(env, UID, EID, {}, BEFORE, mode="spokes", para=REST)
+    req = (note.reqs or ["Build payment services in Go"])[0]
+    note.reqs = [req]
+    note.facts = [
+        {"section": "competitors", "text": f"Unlike its rivals it lets teams {req.lower()}", "sources": ["https://example.com/a"]},
+        {"section": "role", "text": "The team owns the card ledger end to end", "sources": ["https://example.com/b"]},
+        {"section": "news", "text": "Opened an office in Lisbon", "sources": ["https://example.com/c"]},
+    ]
+    got = spokes.company_materials(note, BEFORE + REST)
+    assert [(m["id"], m["label"]) for m in got] == [("fact:0", "Why here"), ("fact:1", "The role")]
+    # Already said in the letter: not offered again.
+    assert [m["id"] for m in spokes.company_materials(note, BEFORE + "The team owns the card ledger end to end.")] == ["fact:0"]
