@@ -382,6 +382,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
     /** Cover v6: the fan's spokes changed (they arrived while it was open): an open fan shows them. */
     refreshFan: () => futureKnobs.refresh(),
+    /** Cover v6: a fan knob is out (choosing or previewing a spoke): the letter shown may be a preview, not the letter. */
+    fanOpen: () => futureKnobs.count() > 0,
     /** Starts the first draft. */
     start: () => topUp(),
     /**
