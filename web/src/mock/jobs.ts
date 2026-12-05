@@ -57,7 +57,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       const from = sentences(kept).length;
       const enc = new TextEncoder();
       const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" || b.mode === "lean" || b.mode === "spokes" ? b.mode : null;
+      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" || b.mode === "lean" || b.mode === "spokes" || b.mode === "gist" ? b.mode : null;
       const events = (mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after, para: b.para, axis: b.axis, pull: b.pull }, request.signal)
         : store().cover(String(params.id), dials, kept, from, request.signal, b.fresh, b.fast))[Symbol.asyncIterator]();
       // The first event is pulled before answering, so a refusal (the letters 429) is a status, as the api sends it.
@@ -88,7 +88,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
             else if (e.type === "source") c.enqueue(frame("source", { provider: e.provider }));
             else if (e.type === "variants") c.enqueue(frame("variants", { variants: e.variants, provider: e.provider ?? null, ...(e.reason ? { reason: e.reason } : {}) }));
             else if (e.type === "facts") c.enqueue(frame("facts", { facts: e.facts, unverified: e.unverified }));
-            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? (mode === "lean" ? undefined : current.trim()), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten, refused: e.refused, ...(e.spokes ? { spokes: e.spokes, best: e.best } : {}) }));
+            else if (e.type === "done") c.enqueue(frame("done", { text: e.text ?? (mode === "lean" ? undefined : current.trim()), cap: e.cap, letter: e.letter, provider: e.provider, prewritten: e.prewritten, refused: e.refused, ...(e.spokes ? { spokes: e.spokes, best: e.best } : {}), ...(e.gist ? { gist: e.gist, low: e.low, high: e.high } : {}) }));
           }
           c.close();
         },
