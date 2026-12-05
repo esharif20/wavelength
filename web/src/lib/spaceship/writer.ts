@@ -1142,7 +1142,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (i === scrub!.index) pick.setAttribute("aria-current", "true")
       if (!v.supported) {
         pick.dataset.unbacked = ""
-        pick.append(add("span", "sp-scrub-note", `not in your CV or the ad: ${v.unsupported.join(", ") || "a claim"}`))
+        pick.append(add("span", "sp-scrub-note", `not in your CV or the ad: ${(v.unsupported ?? []).join(", ") || "a claim"}`))
       }
       pick.addEventListener("pointerenter", () => setSlot(i))
       pick.addEventListener("focus", () => setSlot(i))
