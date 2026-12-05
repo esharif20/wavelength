@@ -94,7 +94,14 @@ def warm():
         log.warning("warm store: %s", type(e).__name__)
     if d.fast is not None:
         d.fast.llm.warm()
-    return {"ok": True, "ms": int((time.monotonic() - t0) * 1000)}
+    # Cover v6: the embedder scales to zero, and a first axes build on a cold one took 45.2 s (live 2026-12-05). One
+    # short embed here starts it while the owner reads the job, before the draft asks for the axes.
+    t1 = time.monotonic()
+    try:
+        d.embedder.embed(["warm"])
+    except Exception as e:
+        log.warning("warm embedder: %s", type(e).__name__)
+    return {"ok": True, "ms": int((time.monotonic() - t0) * 1000), "embed_ms": int((time.monotonic() - t1) * 1000)}
 
 
 class ResearchIn(BaseModel):

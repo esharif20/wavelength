@@ -275,3 +275,23 @@ def test_live_draft_first_word_after_research_on_open(env):
             done = json.loads(raw.split("data: ", 1)[1])
     t.join()
     print("\nfirst word", first, "ms; hops", json.dumps(done["timing"]["hops"]))
+
+
+def test_warm_starts_the_embedder_with_one_short_text(env):
+    from fastapi.testclient import TestClient
+    import app as appmod
+    seen = []
+
+    class Emb:
+        def embed(self, texts):
+            seen.append(list(texts))
+            return [[0.0] * 4 for _ in texts]
+    env.embedder = Emb()
+    env.fast = None
+    orig = appmod.get_deps
+    try:
+        appmod.get_deps = lambda: env
+        r = TestClient(appmod.app).get("/warm")
+    finally:
+        appmod.get_deps = orig
+    assert r.status_code == 200 and "embed_ms" in r.json() and seen == [["warm"]]
