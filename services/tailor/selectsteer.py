@@ -186,6 +186,7 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
         if not ev:
             yield sse("done", {"gap": {"requirement": str(ad["span"])[:200]}})
             return
+    prep_ms = int((time.monotonic() - t0) * 1000)  # evidence: the bullet vectors and the phrase's embedding
     if not note.para.strip():
         # An ad phrase, or a research hook (the map's "Why here" pin): the nearest sentence of the letter.
         lead = ad or next((t for t in note.themes if t.get("source") == "research"), None)
@@ -201,6 +202,7 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
     if note.para.strip() in locked:
         yield refuse("locked")
         return
+    scope_ms = int((time.monotonic() - t0) * 1000)
     a, b = len(note.before), len(note.before) + len(note.para)
     yield sse("scope", {"start": a, "end": b})
     c = letter.contact(note._cv_tex)
@@ -238,8 +240,9 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
     trail = note.para[len(note.para.rstrip()):]
     micro = int(cost.get("micro_usd", 0))
     total = int((time.monotonic() - t0) * 1000)
-    log.info("cover select micro_usd=%d first_ms=%s total_ms=%d in_bytes=%d ad=%s", micro, first, total,
-             len(sent.encode()), bool(ad))
+    # Live 08:02: a first ad phrase took 2.1 s with the vectors warm; prep and scope say how much was embedding.
+    log.info("cover select micro_usd=%d first_ms=%s total_ms=%d prep_ms=%d scope_ms=%d in_bytes=%d ad=%s", micro, first,
+             total, prep_ms, scope_ms, len(sent.encode()), bool(ad))
     yield sse("done", {"text": lead + out + trail, "scope": {"start": a, "end": b},
                        "evidence": [e["id"] for e in ev], "provider": "cerebras", "micro_usd": micro,
                        "timing": {"first_ms": first, "total_ms": total}})

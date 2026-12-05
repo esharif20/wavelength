@@ -196,12 +196,23 @@ export function InboxView({ selected, tab: tabArg }: { selected?: string; tab?: 
   // outside the date window, or folded away (live 07:38: #/jobs/12017f, under the bar, opened the top job instead).
   const linked = useMemo(() => (!selected ? undefined : [...(data?.top ?? []), ...(data?.below.items ?? []), ...(data?.under_bar?.items ?? []),
     ...(data?.older?.items ?? []), ...fromLinkedIn(data), ...forced].find((x) => x.event_id === selected)), [selected, data, forced]);
-  // A job added since the inbox loaded (a pasted job opens #/tailor/<id> in this same view): load the inbox once more.
+  // A job the inbox does not list at all opens from its application (live 08:02: a pasted job is in /applications
+  // only, so #/tailor/<id> opened the top job). It joins the list as a job shown anyway, with the light event the
+  // application carries; the writer and Tailor read the job server side by its id.
   const askedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!selected || !data || linked || askedFor.current === selected) return;
     askedFor.current = selected;
-    reload();
+    let gone = false;
+    api.applications().then((rows) => {
+      const r = rows.find((x) => x.event_id === selected);
+      if (gone || !r) return;
+      setForced((f) => (f.some((x) => x.event_id === r.event_id) ? f : [{
+        event_id: r.event_id, kind: "job", score: 0, threshold: bar, contributions: {}, shown_anyway: true,
+        event: r.event, application: { state: r.state, updated_at: r.updated_at, closes_at: r.closes_at ?? null },
+      } as unknown as InboxItem, ...f]));
+    }, () => {});
+    return () => { gone = true; };
   }, [selected, data, linked]); // eslint-disable-line react-hooks/exhaustive-deps
   const natural = all.find((x) => x.event_id === selected) ?? linked ?? (auto.current ? all.find((x) => x.event_id === auto.current) : undefined) ?? top[0] ?? below[0] ?? anyTop ?? null;
   if (!selected) auto.current = natural?.event_id ?? null;
