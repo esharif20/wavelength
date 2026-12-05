@@ -18,7 +18,7 @@ async function pickSecond() {
   return u;
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => { localStorage.clear(); localStorage.setItem("wl.cover.view", "plan"); }); // these test the Plan view (cover v6)
 
 describe("QA fixes 1: the sentence tools sit beside the sentence", () => {
   it("a picked sentence shows Lock, Swap evidence and Versions with their keys; each one acts", async () => {
