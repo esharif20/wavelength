@@ -1173,7 +1173,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {toolHint && !empty && (
         <p className="sp-tip t-meta m-0" role="note">
           {plan ? <span>Point at a sentence to <b>Lock</b> it <kbd>L</kbd>, <b>Swap</b> the evidence behind it <kbd>S</kbd> or see other <b>Versions</b> <kbd>V</kbd>.</span>
-            : <span>Hold the circle to steer · drag over words to emphasise · right-click a sentence to <b>Lock</b>, <b>Swap</b> or see <b>Versions</b>.</span>}
+            : <span>Select words or an ad phrase to rewrite · hold the circle for directions · <kbd>Esc</kbd> undoes</span>}
           <button type="button" className="icon-btn" aria-label="Dismiss the tip" title="Dismiss" onClick={() => { doneHint(); cues.reject(xOfEl(root.current)); }}>✕</button>
         </p>
       )}
