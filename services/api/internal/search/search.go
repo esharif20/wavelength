@@ -747,6 +747,9 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			r := judgeWith(*j, qv, res.Bar, *sj.v)
 			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
 			r.Level = entry[j.EventID]
+			if r.Level == "" {
+				r.Level = InferredLabel(RetagJob(*j))
+			}
 			r.TitleNear = near[j.EventID]
 			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 				out.Hidden++

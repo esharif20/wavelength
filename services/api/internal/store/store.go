@@ -142,8 +142,12 @@ type DeliveryEvent struct {
 	Remote    string `firestore:"remote,omitempty" json:"remote,omitempty"`
 	Seniority string `firestore:"seniority,omitempty" json:"seniority,omitempty"`
 	Sponsor   *bool  `firestore:"sponsor,omitempty" json:"sponsor,omitempty"`
-	ClosesAt  string `firestore:"closes_at,omitempty" json:"closes_at,omitempty"`
-	ApplyURL  string `firestore:"apply_url,omitempty" json:"apply_url,omitempty"`
+	// InferredRole is the role type ingest read from the ad when the title
+	// stated no level (level_source "inferred"); the rules re-check uses it
+	// in place of the title's.
+	InferredRole string `firestore:"inferred_role,omitempty" json:"inferred_role,omitempty"`
+	ClosesAt     string `firestore:"closes_at,omitempty" json:"closes_at,omitempty"`
+	ApplyURL     string `firestore:"apply_url,omitempty" json:"apply_url,omitempty"`
 	// LinkedInURL is the alert's link, kept when a board posting later
 	// upgrades the same event_id so the card still opens on LinkedIn.
 	LinkedInURL string `firestore:"linkedin_url,omitempty" json:"linkedin_url,omitempty"`

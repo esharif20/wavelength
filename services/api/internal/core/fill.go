@@ -42,7 +42,7 @@ func (s *Service) DeliverFill(ctx context.Context, subID string, threshold float
 		m := Matches{EventID: p.EventID, Vector: p.Vector, Route: store.Route{Mode: "fill", Shards: []int{}, Calls: []store.Call{}},
 			Event: EventInfo{Source: sourceOf(p.URL), URL: p.URL, Title: p.Title, PublishedAt: p.PublishedAt,
 				JobInfo: JobInfo{Kind: "job", Lifecycle: "opened", Remote: p.Attrs["remote"], Seniority: p.Attrs["seniority"],
-					Field: p.Attrs["field"], RoleType: p.Attrs["role_type"], Skills: p.Skills, Stated: p.Stated, Salary: p.Salary}}}
+					Field: p.Attrs["field"], RoleType: p.Attrs["role_type"], LevelSource: p.Attrs["level_source"], LevelEvidence: p.Attrs["level_evidence"], Skills: p.Skills, Stated: p.Stated, Salary: p.Salary}}}
 		if sp, err := strconv.ParseBool(p.Attrs["sponsor"]); err == nil {
 			m.Event.Sponsor = &sp
 		}

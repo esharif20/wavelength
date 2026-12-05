@@ -52,11 +52,14 @@ type JobInfo struct {
 	Requirements []string `json:"requirements,omitempty"`
 	// Field, RoleType, Skills, Stated and Salary feed the one verdict
 	// (JR-59) on the push path, as the archive feeds it for fill and search.
-	Field    string          `json:"field,omitempty"`
-	RoleType string          `json:"role_type,omitempty"`
-	Skills   []string        `json:"skills,omitempty"`
-	Stated   []store.Stated  `json:"stated,omitempty"`
-	Salary   json.RawMessage `json:"salary,omitempty"`
+	Field    string `json:"field,omitempty"`
+	RoleType string `json:"role_type,omitempty"`
+	// LevelSource and LevelEvidence say a RoleType was inferred from the ad.
+	LevelSource   string          `json:"level_source,omitempty"`
+	LevelEvidence string          `json:"level_evidence,omitempty"`
+	Skills        []string        `json:"skills,omitempty"`
+	Stated        []store.Stated  `json:"stated,omitempty"`
+	Salary        json.RawMessage `json:"salary,omitempty"`
 }
 
 // verdictJob is what verdict.Judge reads of a routed (or filled) job, with
@@ -76,6 +79,8 @@ func (m Matches) verdictJob() verdict.Job {
 	put("remote", e.Remote)
 	put("field", e.Field)
 	put("role_type", e.RoleType)
+	put("level_source", e.LevelSource)
+	put("level_evidence", e.LevelEvidence)
 	if e.Sponsor != nil {
 		put("sponsor", strconv.FormatBool(*e.Sponsor))
 	}
@@ -114,6 +119,9 @@ func (j JobInfo) cardFields(e store.DeliveryEvent) store.DeliveryEvent {
 		}
 	}
 	e.Remote, e.Seniority, e.Sponsor = j.Remote, j.Seniority, j.Sponsor
+	if j.LevelSource == jobclass.LevelInferred {
+		e.InferredRole = j.RoleType
+	}
 	if j.ClosesAt != nil {
 		e.ClosesAt = *j.ClosesAt
 	}
@@ -420,8 +428,14 @@ func rulesAllow(r *store.Rules, e store.DeliveryEvent) bool {
 	if r.VisaNeeded && e.Sponsor != nil && !*e.Sponsor {
 		return false
 	}
-	if len(r.RoleTypes) > 0 && !slices.Contains(r.RoleTypes, jobclass.RoleType(e.Title, e.Seniority)) {
-		return false
+	if len(r.RoleTypes) > 0 {
+		rt := jobclass.RoleType(e.Title, e.Seniority)
+		if rt == jobclass.RoleUnstated && e.InferredRole != "" {
+			rt = e.InferredRole
+		}
+		if !slices.Contains(r.RoleTypes, rt) {
+			return false
+		}
 	}
 	return true
 }

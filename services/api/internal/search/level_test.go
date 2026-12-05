@@ -107,3 +107,16 @@ func TestEntryRuleParityWithJobclass(t *testing.T) {
 		}
 	}
 }
+
+func TestInferredLabel(t *testing.T) {
+	for _, c := range []struct{ src, ev, want string }{
+		{"inferred", "You have 0-2 years of experience.", LabelLikelyEntry},
+		{"inferred", "Recent Graduates", `Likely entry level (ad says "recent graduates")`},
+		{"title", "x", ""},
+		{"", "", ""},
+	} {
+		if got := InferredLabel(map[string]string{"level_source": c.src, "level_evidence": c.ev}); got != c.want {
+			t.Errorf("%v: %q, want %q", c, got, c.want)
+		}
+	}
+}
