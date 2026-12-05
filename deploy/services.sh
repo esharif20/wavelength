@@ -193,7 +193,9 @@ deploy_service() {
       # requests (429 "no available instance"), so it runs here, private,
       # one request at a time. Same identity as the api (bucket access).
       # AUTH_MODE: main checks it before the packer branch; the packer serves no user routes.
-      ENV_EXTRA="|ROLE=packer|AUTH_MODE=firebase"
+      # EMBEDDER_URL: the batch embedder, for job titles (search v4), so the
+      # backfill never slows search or cover notes on embedder-live.
+      ENV_EXTRA="|ROLE=packer|AUTH_MODE=firebase|EMBEDDER_URL=$(url embedder)"
       deploy jobs-packer --port 8000 --cpu 1 --memory 1Gi --max-instances 1 --concurrency 1 --timeout 300
       ;;
     briefing)
