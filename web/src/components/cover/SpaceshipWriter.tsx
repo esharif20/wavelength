@@ -51,6 +51,10 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean
 const SETTLE_CHECK_MS = 3000;
 /** Cover v6: the knob counts as resting this long after it last moved; then its spokes are asked for. */
 const SPOKES_REST_MS = 600;
+/** Cover v6 fan status lines (owner 03:50: a hold never does nothing). */
+const FINDING = "Finding spokes…";
+const NOTHING_NEW = "Nothing new to bring in here: add a gap answer";
+const NO_REST = "Move the knob into a paragraph to steer it";
 /** No verdict (a spent cap, a busy counter): neither a flag nor a green mark; counted as not checked yet. */
 const unchecked = isUnchecked;
 /** A flag's reason: the claim words the check could not find (cover v4: never "not checked" as a reason). */
@@ -443,7 +447,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [menuAt, setMenuAt] = useState<{ x: number; y: number; i: number } | null>(null);
   const demoRoot = useCallback(() => frame.current, []);
   /** Cover v6: the spokes for the knob's current rest (the letter they were written for, and the span they replace). */
-  const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean } | null>(null);
+  const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean;
+    state: "pending" | "ready" | "empty"; line?: string } | null>(null);
+  const askSpokesNow = useRef<() => void>(() => {});
   const fanTimer = useRef(0);
   const [fanReady, setFanReady] = useState(0);
   const axesBusy = useRef(false);
@@ -635,7 +641,17 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         });
       }),
       fan: spokes && {
-        dimensions: () => (fan.current?.list ?? []).map((s) => ({ name: s.label, kind: "scale" as const, low: "less", high: "more" })),
+        // Owner 03:50: a hold always opens the fan. With no spokes for this rest yet it asks at once and shows that it is
+        // finding them (filled in when they arrive); with none to offer it says why in one line.
+        dimensions: () => {
+          const f = fan.current;
+          if (!f || f.list.length === 0) {
+            if (!f || f.state !== "pending") askSpokesNow.current();
+            const g = fan.current;
+            return [{ name: g?.state === "empty" ? g.line ?? NOTHING_NEW : g ? FINDING : NO_REST, kind: "scale" as const, low: "", high: "" }];
+          }
+          return f.list.map((s) => ({ name: s.label, kind: "scale" as const, low: "less", high: "more" }));
+        },
         best: () => { const f = fan.current; const i = f?.list.findIndex((s) => s.id === f.best) ?? -1; return i >= 0 ? i : undefined; },
         preview: (d) => {
           const f = fan.current, ww = writer.current;
@@ -648,7 +664,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         choose: (d) => {
           const f = fan.current, ww = writer.current;
           const s = f?.list.find((x) => x.label === d.name);
-          if (!f || !ww || !s) return false;
+          if (!f || !ww || !s) return true; // a status line, not a spoke: the knob goes and nothing changes
           const next = ww.showText(withSpoke(f.base, f.rest, s.text));
           fan.current = null;
           setFanReady(0);
@@ -785,8 +801,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     writer.current = w;
     // Cover v6: one spokes call per knob rest, at the sentence boundary at or before the knob; kept until the letter
     // or the rest moves. Never while a pass is written, and never over a locked sentence.
-    const askSpokes = () => {
-      if (!spokes || writer.current !== w || w.generating()) return;
+    const askSpokes = (held = false) => {
+      // A hold asks even while a stopped pass left the writer mid-sentence (the rest timer only runs on text changes).
+      if (!spokes || writer.current !== w || (w.generating() && !held)) return;
       const full = w.text();
       const rest = restAt(full, w.knobOffset());
       // Nothing after the knob (it is at the letter's end): no text ahead to steer, so no call.
@@ -795,16 +812,25 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       if (fan.current?.key === key) return;
       fan.current?.ac.abort();
       const ac = new AbortController();
-      fan.current = { key, rest, base: full, list: [], ac, previewing: false };
+      fan.current = { key, rest, base: full, list: [], ac, previewing: false, state: "pending" };
       setFanReady(0);
       spokes(dialsOf(baseRef.current, []), full.slice(0, rest.start), full.slice(rest.start, rest.end), full.slice(rest.end), ac.signal).then((got) => {
         if (fan.current?.key !== key) return;
         fan.current.list = got.spokes;
         fan.current.best = got.best;
+        fan.current.state = got.spokes.length ? "ready" : "empty";
+        fan.current.line = got.spokes.length ? undefined : got.refused === "cap" ? PAUSED : NOTHING_NEW;
         setFanReady(got.spokes.length);
         if (got.refused === "cap") setFastSpent(true);
-      }, () => { /* no spokes this rest: the hold says so */ });
+        w.refreshFan();
+      }, () => {
+        if (fan.current?.key !== key || ac.signal.aborted) return;
+        fan.current.state = "empty";
+        fan.current.line = "No spokes this time: try again in a moment";
+        w.refreshFan();
+      });
     };
+    askSpokesNow.current = () => { window.clearTimeout(fanTimer.current); askSpokes(true); };
     settleRef.current = () => { window.clearTimeout(settle.current); if (check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS); };
     const settleCheck = async () => {
       const text = w.text();
