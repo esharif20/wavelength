@@ -40,3 +40,19 @@ describe("live 2026-12-04: a slow outline never leaves the stage blank", () => {
     expect(screen.queryByText("Reading this job's requirements…")).toBeNull();
   }, 15000);
 });
+
+describe("cover v6: the outline is part of Plan", () => {
+  it("on the Letter view the first open is the writer, with no outline asked for", async () => {
+    localStorage.removeItem("wl.cover.view");
+    const { CoverNote } = await import("../components/jobs/CoverNote");
+    api.tailoring = async () => ({ cover: null });
+    (api as Record<string, unknown>).coverWarm = async () => {};
+    (api as Record<string, unknown>).cover = async function* () { /* nothing written */ };
+    const outline = vi.fn(async () => ({ outline: [], facts: [] }));
+    (api as Record<string, unknown>).coverOutline = outline;
+    render(<CoverNote eventId="ev-letter" title="Engineer" />);
+    await screen.findByRole("button", { name: /^Drag to read the letter/ });
+    expect(screen.queryByText("Reading this job's requirements…")).toBeNull();
+    expect(outline).not.toHaveBeenCalled();
+  });
+});

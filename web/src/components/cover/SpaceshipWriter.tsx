@@ -1,7 +1,7 @@
 import { Help } from "../bits/Help";
 import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
+import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant, COVER_VIEW_KEY, readCoverView } from "../../lib/cover";
 import { CompanyBrief } from "./CompanyBrief";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
@@ -437,7 +437,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // The axes show while a letter is written, but a steer waits until it rests: a lean rewrites a whole paragraph.
   const [writing, setWriting] = useState(false);
   /** Cover v6: Letter (the default: letter, knob, fan, boxes, status line) or Plan (cards, checks, facts, tools). */
-  const [view, setView] = useState<"letter" | "plan">(() => { try { return localStorage.getItem(VIEW_KEY) === "plan" ? "plan" : "letter"; } catch { return "letter"; } });
+  const [view, setView] = useState<"letter" | "plan">(readCoverView);
   const plan = view === "plan";
   const [menuAt, setMenuAt] = useState<{ x: number; y: number; i: number } | null>(null);
   /** Cover v6: the spokes for the knob's current rest (the letter they were written for, and the span they replace). */
@@ -1372,7 +1372,7 @@ export function echoesPrompt(t: string, after: string): boolean {
 
 /** First visit: the one-line tip naming the sentence tools is shown until dismissed or a tool is used. */
 const HINT_KEY = "wl.cover.hint.tools";
-const VIEW_KEY = "wl.cover.view";
+const VIEW_KEY = COVER_VIEW_KEY;
 
 type Box = { left: number; top: number; width: number; height: number };
 
