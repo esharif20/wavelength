@@ -136,9 +136,15 @@ func TestReservedSlots(t *testing.T) {
 	if !slices.Equal(ids, []string{"ml", "fe"}) || !slices.Equal(slots, []int{3, 1}) {
 		t.Fatalf("%v %v", ids, slots)
 	}
-	ids, slots = core.Reserved(8, map[string]float64{"a": 0.1, "b": 0.1, "c": 0.1, "d": 0.1, "e": 0.1})
-	if len(ids) != 4 || slices.Max(slots) != 1 {
-		t.Fatalf("five dials in four reserved slots: %v %v", ids, slots)
+	// A dial's slots follow its own weight: raising another leaves them.
+	_, s1 := core.Reserved(8, map[string]float64{"ml": 0.5, "fe": 0.1})
+	_, s2 := core.Reserved(8, map[string]float64{"ml": 0.5, "fe": 0.4})
+	if s1[0] != 2 || s2[0] != 2 {
+		t.Fatalf("ml's slots moved with fe: %v %v", s1, s2)
+	}
+	ids, slots = core.Reserved(8, map[string]float64{"a": 0.1, "b": 0.1, "c": 0.1, "d": 0.1, "e": 0.1, "f": 0.1, "g": 0.1})
+	if len(ids) != 6 || slices.Max(slots) != 1 {
+		t.Fatalf("seven dials in six reserved slots: %v %v", ids, slots)
 	}
 }
 
