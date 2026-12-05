@@ -92,25 +92,32 @@ def structure(length: float) -> str:
         "open with the strongest match between the applicant's evidence and this job: a named result from the CV "
         "bullets that answers the ad's main requirement, and the role applied for. Never open with 'I am writing to' "
         "or any stock line",
-        "the company: one project or product from the company facts, with at most one of its figures, and what the "
-        "applicant would bring to it, from a named CV bullet",
-        "what the role involves, from the ad, and which of the applicant's own results it builds on",
+        # Owner 10:50: asked for 140 to 180 words on "the company", the model restated the ad for 400 words. The
+        # paragraph is the applicant's reason, told through their own work; the company gets one or two sentences.
+        "why the applicant wants to work at this company, told through their own work: the CV results that connect to "
+        "one project, product or fact from the company facts (or the ad), and what they would bring to it. Name or "
+        "describe the company in one or two of its sentences at most; every other sentence is about the applicant",
+        "which of the applicant's own results the role builds on, in the first person",
         "the ad's requirements matched to the applicant: every skill backed by a named tool, project or number from "
         "the CV bullets",
         "availability for a conversation and thanks",
     )
     # Models write short (live: paragraph 2 at 85 to 123 words against 140 to 180, paragraph 4 at 86 to 87 against
-    # 110 to 150), so each paragraph is given a sentence count and asked for the top of its range.
-    lines = [f"{i + 1}. {n} ({a} to {b} words, about {max(2, round(b / 20))} sentences; aim for {b}): {w}."
-             for i, ((n, a, b), w) in enumerate(zip(r, what))]
+    # 110 to 150), so each paragraph is given a sentence count and asked for the top of its range. The paragraphs go by
+    # ordinal, not by name: "2. Why this company (...)" came back as a heading line in the letter (owner, 10:50).
+    nth = ("The first", "The second", "The third", "The fourth", "The fifth")
+    lines = [f"{nth[i]} paragraph ({a} to {b} words, about {max(2, round(b / 20))} sentences; aim for {b}): {w}."
+             for i, ((_, a, b), w) in enumerate(zip(r, what))]
     return (
         f"Write only the body of the letter: exactly five paragraphs, separated by one blank line, {lo} to {hi} "
         "words in all, each inside its range:\n" + "\n".join(lines) + "\n"
-        "Paragraphs 2 and 4 are the longest; drafts usually fall short there, so give each its full sentence count, "
-        "every sentence carrying a fact, figure or named tool rather than filler.\n"
+        "The second and fourth paragraphs are the longest; drafts usually fall short there, so give each its full "
+        "sentence count, every sentence carrying a fact, figure or named tool from the CV bullets, never a restatement "
+        "of the ad.\n"
         # Owner 03:50: UK English with -ise ("Oxford spelling" asked for -ize, and the letter said "specialized").
         "British English with -ise spelling (organise, recognise, specialise, analyse). No em dashes, en "
-        "dashes or semicolons. No headings, labels, lists or markdown. No greeting, sign-off or name. Avoid stock "
+        "dashes or semicolons. No headings, labels, paragraph names or numbers, versions, lists or markdown. "
+        "No greeting, sign-off or name. Avoid stock "
         "phrases (delve, tapestry, passionate about leveraging, fast-paced world) and the 'not just X, it's Y' "
         "construction."
     )
@@ -221,3 +228,115 @@ def frame(cv_tex: str, job: dict, today: dt.date) -> dict:
     header += [x for x in (company_of(job), place_of(job)) if x]
     header += ["", f"Subject: Application for {_one_line(job.get('title')) or 'the role'}"]
     return {"header": header, "salutation": "Dear Hiring Manager,", "sign_off": ["Kind regards,", *([c["name"]] if c["name"] else [])]}
+
+
+# Owner 10:50 (brief cover-draft-quality): a draft showed a "Version 1" line, an outline heading ("Paragraph 2: Why this
+# company"), the model's own notes about its draft, and a paragraph that restated the job ad. Every model output that
+# enters the letter passes these checks, locally, before a word of it is shown.
+_SECTION = r"(?:opening|introduction|intro|closing|conclusion|sign[- ]?off|body|why (?:this|the) (?:company|role|firm|team|job)|why (?:i|me)(?: fit| am a fit)?|fit|motivation)"
+_NUMBERED = r"(?:version|option|spoke|draft|alternative|alt|variant|ending|paragraph|para|section|part|sentence)\s*#?\s*\d+"
+# A label at the start of a line: "Version 1", "Paragraph 2: Why this company", "**Opening:**", "1. Why I fit:". A bare
+# section name counts only with a colon or dash after it, or alone on its line, so "Opening a new office" is prose.
+_LABEL = re.compile(
+    r"^[\s>*_#]*(?:\d+[.)]\s*)?(?:(?:" + _NUMBERED + r")\s*(?:\((?:[^)]{0,40})\))?\s*[:.)\-–—]*\s*"
+    r"(?:" + _SECTION + r"\b\s*(?:paragraph)?\s*(?:\([^)]{0,40}\))?\s*[:.\-–—]*\s*)?"
+    r"|" + _SECTION + r"\s*(?:paragraph)?\s*(?:\([^)]{0,40}\))?\s*(?:[:\-–—]+\s*|$))[*_]*\s*", re.I)
+_RULE_LINE = re.compile(r"^\s*(?:[-*_=]{3,}|#+)\s*$")
+# Sentences about the draft or the task, never about the applicant.
+_META = re.compile(
+    r"\b(?:I(?:'ll| will| am going to| shall| need to| should)(?: now)? (?:rewrite|revise|redo|rework)\b"
+    r"|I(?:'ll| will| am going to| shall| need to| should)(?: now)? (?:write|draft|fix|remove|correct|adjust|shorten|expand) "
+    r"(?:the|this|a|an|my) (?:\w+ )?(?:letter|paragraph|sentence|draft|version|text|opening|closing)\b"
+    r"|let me (?:rewrite|revise|redo|fix|try)\b"
+    r"|(?:the|this|my|that) (?:current|previous|above|earlier|revised) (?:draft|version|rewrite|output|response|paragraph|letter)\b"
+    r"|(?:this|the) (?:cover letter )?draft\b|(?:prohibited|banned|forbidden|disallowed) (?:terms?|words?|phrases?|patterns?)"
+    r"|as an AI\b|language model\b|here(?: is|'s) (?:a|an|the|my|your) (?:revised |rewritten |new |updated |cover )?(?:draft|version|letter|paragraph|sentence|rewrite)"
+    r"|word count\b|the (?:prompt|instructions)\b|(?:rewrite|rewriting) the (?:entire|whole|paragraph|sentence|letter)"
+    r"|(?:uses?|using|repeats?|repeating) (?:the )?(?:word|term|phrase|company name)s?\b|\bversion \d"
+    r"|^\s*(?:note|notes|output|answer|response|draft|revision)\s*:)", re.I)
+# The role in the second person ("You evaluate business requirements"): the ad's voice, not the applicant's.
+_YOU = re.compile(r"^\W*(?:you|your)\b(?! (?:for|very much)\b)|\byou(?:'ll| will| would be| are expected| shall)\b", re.I)
+AD_OVERLAP = 0.5  # share of a sentence's 4-grams found in the ad at which the sentence is a copy of it
+AD_MIN_GRAMS = 3  # a short sentence naming the role ("the AI Solutions Engineer role") is not a copy
+
+
+def unlabel(text: str) -> str:
+    """`text` without label lines or label prefixes ("Version 1", "Paragraph 2: Why this company", "---"); a line that
+    was only a label is taken out with its line break, so no blank gap is left in its place."""
+    out = []
+    for ln in text.split("\n"):
+        if _RULE_LINE.match(ln):
+            continue
+        stripped = ln
+        for _ in range(2):  # "Version 1" then "Opening:" on the same line
+            m = _LABEL.match(stripped)
+            if not m or not m.group(0).strip():
+                break
+            stripped = stripped[m.end():]
+        if stripped is not ln and not stripped.strip():
+            continue
+        out.append(stripped)
+    return "\n".join(out)
+
+
+def is_meta(sentence: str) -> bool:
+    """A sentence about the draft or the task (the model's notes to itself), or one that is only a label."""
+    s = sentence.strip()
+    return bool(_META.search(s)) or (bool(s) and not unlabel(s).strip())
+
+
+def grams(text: str, n: int = 4) -> list[tuple[str, ...]]:
+    w = re.findall(r"[a-z0-9']+", text.lower())
+    return [tuple(w[i:i + n]) for i in range(len(w) - n + 1)]
+
+
+def ad_overlap(sentence: str, ad: set) -> float:
+    """The share of `sentence`'s 4-grams that are in the ad's (`ad` is grams(ad_text) as a set); 0 under AD_MIN_GRAMS."""
+    g = grams(sentence)
+    hit = sum(1 for x in g if x in ad)
+    return hit / len(g) if g and hit >= AD_MIN_GRAMS else 0.0
+
+
+def problem(sentence: str, ad: set, seen: set | None = None) -> str | None:
+    """Why `sentence` may not go in the letter, as a plain reason for a rewrite prompt, or None when it may.
+    `seen` is the normalised sentences already in the letter (no sentence twice)."""
+    s = sentence.strip()
+    if not s:
+        return "empty"
+    if is_meta(s):
+        return "meta"
+    if seen is not None and norm(s) in seen:
+        return "repeat"
+    if _YOU.search(s):
+        return "it describes the role in the second person; say what the applicant did, in the first person"
+    if ad and ad_overlap(s, ad) >= AD_OVERLAP:
+        return "it restates the job ad; say what the applicant did, in the first person, from a CV bullet"
+    return None
+
+
+def norm(sentence: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9']+", sentence.lower()))
+
+
+def ended(sentence: str) -> bool:
+    """A whole sentence: it ends in . ! or ? (closing quotes or brackets allowed)."""
+    return bool(re.search(r"[.!?][\"')\]”’]*\s*$", sentence))
+
+
+_VERSION_HEAD = re.compile(r"^[\s>*_#]*(?:\d+[.)]\s*)?(?:version|option|alternative|alt|variant|spoke)\s*#?\s*\d+\b", re.I)
+
+
+def versions(raw: str) -> list[str]:
+    """A reply of several versions as its parts: split at a line of only --- or at a "Version N" (Option, Spoke)
+    heading, each part without its labels. A model told to use --- sometimes numbers its versions instead, and the
+    heading then reached the letter (owner 10:50, "Version 1")."""
+    parts: list[list[str]] = [[]]
+    for ln in raw.split("\n"):
+        if _RULE_LINE.match(ln) or _VERSION_HEAD.match(ln):
+            if any(x.strip() for x in parts[-1]):
+                parts.append([])
+            if _RULE_LINE.match(ln):
+                continue
+        parts[-1].append(ln)
+    out = [unlabel(re.sub(r"^\s*\d+[.)]\s+", "", "\n".join(p).strip())).strip() for p in parts]
+    return [p for p in out if p]

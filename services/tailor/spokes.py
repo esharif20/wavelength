@@ -146,8 +146,11 @@ def stream(note, sse) -> Iterator[str]:
         log.warning("cover spokes fast: %s", e)
         yield refuse("error")
         return
-    parts = [re.sub(r"^\s*\d+[.)]\s*", "", x.strip()) for x in re.split(r"(?m)^\s*-{3,}\s*$", raw)]
-    parts = [letter.clean(x) for x in parts if x.strip()][: len(mats)]
+    # Strict parse (owner 10:50): a "Spoke 2" or "Version 2" heading is a split, never text, and a note about the task
+    # is left out of the version it sits in.
+    parts = [" ".join(c for x in letter.versions(raw)[i:i + 1] for c in (letter.clean(y) for y in _sents(x))
+                      if c and not letter.is_meta(c)) for i in range(len(mats))]
+    parts = [x for x in parts if x.strip()]
     themes = [t for t in ax.get("themes") or [] if t["id"] in (ax.get("chosen") or [t["id"] for t in ax.get("themes") or []])]
     vecs = note.d.embedder.embed([note.para or note.before[-300:]] + parts) if parts else []
     cur = vecs[0] if vecs else []

@@ -118,7 +118,11 @@ SYSTEM = (
     "(full stack, leadership, attention to detail) because the ad asks for it. Say only what the ad states about the company "
     "and role. Plain text, no salutation line, no sign-off, no name; separate paragraphs with "
     "one blank line. Use at most one company fact per paragraph, and only beside the applicant's own evidence: why "
-    "it matters to them and what they would bring. " + letter.STYLE
+    "it matters to them and what they would bring. Write in the first person about the applicant: every sentence says "
+    "what they did, know or would bring. Name or describe the company in at most two sentences of the letter; never "
+    "restate or paraphrase the job ad, and never describe the role in the second person ('You will...'). Output only "
+    "the letter's prose: no labels, headings, paragraph names, version numbers, notes or comments about the draft or "
+    "the task. " + letter.STYLE
 )
 
 CHECK_SYSTEM = (
@@ -285,6 +289,7 @@ class Note:
         self.lean: dict | None = None
         # Cover v4 F: sentences the local slop check flagged in this stream, and how many one retry made clean.
         self.slop = {"hits": 0, "fixed": 0}
+        self.guard: dict[str, int] = {}  # sentences left out or rewritten by _guard, by reason (logged as counts)
         # aim: the owner's chosen evidence (resolved by _aim to its kind and text).
         self.evidence = evidence[:160]
         # The bar #7: the CV lines the owner swapped into earlier letters, by id (unknown ids are dropped).
@@ -815,8 +820,9 @@ def _lean(note: Note) -> Iterator[str]:
         log.warning("cover lean fast: %s", e)
         yield refuse("error")
         return
-    text = unwrap(text, "paragraph")
+    text = letter.unlabel(unwrap(text, "paragraph"))
     para = next((p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()), "")
+    para = " ".join(g for p in sentences(para) for x in p if (g := _guard(note, letter.clean(x), None, fix=False)))
     if not para:
         yield refuse("empty")
         return
@@ -827,17 +833,13 @@ def _lean(note: Note) -> Iterator[str]:
 SLOP_RETRIES = 3  # per stream: a model that keeps writing slop is not asked again and again
 
 
-def _unslop(note: Note, s: str) -> str:
-    """Cover v4 F: a sentence with a banned pattern (letter.slop, checked locally) is rewritten once, alone, by a short
-    call; the version with fewer patterns is kept. Any failure keeps the sentence as written."""
-    hits = letter.slop(s) + [f'the words "{g}" (say the idea another way)' for g in copied(s, note.themes)]
-    if not hits:
-        return s
-    note.slop["hits"] += 1
-    if note.slop["hits"] > SLOP_RETRIES:
-        return s
+def _ask_one(note: Note, s: str, hits: list[str]) -> str:
+    """One sentence rewritten alone by a short call, to have none of `hits`. Its first line that is a letter sentence
+    comes back (a label is cut from it, and a note about the task is skipped: owner 10:50, "The current draft repeats
+    the company name... I will rewrite" came back in place of a sentence); "" on any failure."""
     prompt = ("Rewrite this one sentence of a cover letter so it has none of these: " + ", ".join(hits) + ". Keep every "
-              "fact, name and number exactly as it is and add nothing. Output only the sentence:\n" + json.dumps(s, ensure_ascii=False))
+              "fact, name and number exactly as it is and add nothing. Output only the sentence, with no note or "
+              "comment:\n" + json.dumps(s, ensure_ascii=False))
     try:
         gate = getattr(note.d, "fast", None)
         if gate is not None:
@@ -849,12 +851,67 @@ def _unslop(note: Note, s: str) -> str:
             raw = "".join(note.d.cover_llm.stream(prompt, SYSTEM, SENTENCE_TOKENS))
     except LLMError as e:
         log.warning("cover unslop: %s", e)
+        return ""
+    for ln in letter.unlabel(raw.strip()).splitlines():
+        got = letter.clean(ln).strip().strip('"').strip()
+        if got and not letter.is_meta(got):
+            return got
+    return ""
+
+
+def _unslop(note: Note, s: str) -> str:
+    """Cover v4 F: a sentence with a banned pattern (letter.slop, checked locally) is rewritten once, alone, by a short
+    call; the version with fewer patterns is kept. Any failure keeps the sentence as written."""
+    hits = letter.slop(s) + [f'the words "{g}" (say the idea another way)' for g in copied(s, note.themes)]
+    if not hits:
         return s
-    got = letter.clean(next((ln for ln in raw.strip().splitlines() if ln.strip()), "")).strip().strip('"')
+    note.slop["hits"] += 1
+    if note.slop["hits"] > SLOP_RETRIES:
+        return s
+    got = _ask_one(note, s, hits)
     if not got or len(got) > 2 * len(s) + 40 or len(letter.slop(got)) + len(copied(got, note.themes)) >= len(hits):
         return s
     note.slop["fixed"] += 1
     return got
+
+
+AD_FIXES = 4  # per stream: sentences that restate the ad are rewritten this many times; past it they are dropped
+
+
+def _ad_grams(note: Note) -> set:
+    if getattr(note, "_ad", None) is None:
+        note._ad = set(letter.grams(str(getattr(note, "job_text", "") or "")))
+    return note._ad
+
+
+def _guard(note: Note, s: str, seen: set | None, fix: bool = True) -> str | None:
+    """Owner 10:50: the sentence as it may enter the letter, or None to leave it out. A label is cut off; a note about
+    the draft or the task, an empty line or a sentence already in the letter is dropped; one that restates the ad or
+    talks about the role as "you" is rewritten once with the reason (`fix`), and dropped if the rewrite has a problem
+    too. Dropping keeps the text before it as it was."""
+    s = re.sub(r"\s*\n\s*", " ", letter.unlabel(s)).strip()
+    why = letter.problem(s, _ad_grams(note), seen)
+    if why is None:
+        return s
+    g = note.guard
+    if why in ("empty", "meta", "repeat"):
+        g[why] = g.get(why, 0) + 1
+        return None
+    if fix and g.get("rewritten", 0) < AD_FIXES:
+        g["rewritten"] = g.get("rewritten", 0) + 1
+        got = re.sub(r"\s*\n\s*", " ", _ask_one(note, s, [why])).strip()
+        if got and len(got) <= 2 * len(s) + 40 and letter.problem(got, _ad_grams(note), seen) is None:
+            return got
+    g["restated"] = g.get("restated", 0) + 1
+    return None
+
+
+def _tidy(text: str) -> str:
+    """One blank line between paragraphs, none of spaces before a line break (owner 10:50: a gap of about three lines
+    between paragraphs 1 and 2). A paragraph whose every sentence was left out sends no text, and the done text is
+    tidied the same way, so a served letter and a live one look alike."""
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    return re.sub(r"\n\s*\n\s*", "\n\n", text).strip()
 
 
 def themes_block(themes: list[dict]) -> str:
@@ -1002,9 +1059,9 @@ def _aim(note: Note) -> Iterator[str]:
         log.warning("cover aim %s__%s: %s", note.uid, note.event_id, e)
         yield refuse("error")
         return
-    raw = unwrap(raw, "span")
+    raw = letter.unlabel(unwrap(raw, "span"))
     span = letter.clean(next((ln for ln in raw.strip().splitlines() if ln.strip()), "")).strip().strip('"')
-    if not span or len(span) > max(400, 3 * len(note.para)):
+    if not span or len(span) > max(400, 3 * len(note.para)) or letter.is_meta(span):
         yield refuse("empty")
         return
     # Keep the span's own edges: a span that ended in a full stop keeps one, and one that did not gains none.
@@ -1034,10 +1091,11 @@ def _alts(note: Note) -> Iterator[str]:
         return
     current = re.sub(r"\s+", " ", note.para).strip()
     out: list[str] = []
-    for part in re.split(r"(?m)^\s*-{3,}\s*$", raw):
+    for part in letter.versions(raw):
         if _echoes(part, note):
             continue
-        t = " ".join(_unslop(note, letter.clean(s)) for p in sentences(part.strip()) for s in p).strip()
+        kept = (_guard(note, letter.clean(s), None, fix=False) for p in sentences(part) for s in p)
+        t = " ".join(_unslop(note, s) for s in kept if s).strip()
         if t and t != current and t not in out and len(t) <= 1.6 * len(note.para) + 80:
             out.append(t)
         if len(out) == ALTS:
@@ -1133,7 +1191,7 @@ def _one_sentence(note: Note) -> Iterator[str]:
     """Spaceship batch 2 (a): one sentence rewritten between its neighbours. One model call, cut at the first
     sentence; then the claim check on that sentence alone (one call, none if it is already known)."""
     pieces, first = _write(note, note.prompt(), SENTENCE_TOKENS)  # raises before any event if the model or cap says no
-    text, shown, s = "", 0, ""
+    text, s = "", ""
     try:
         def chunks():
             yield first
@@ -1144,11 +1202,8 @@ def _one_sentence(note: Note) -> Iterator[str]:
             if ready:
                 s = ready[0][0]
                 break
-            # Whole words only, so the client never shows half a word that the cut could drop.
-            cut = text.rfind(" ")
-            if cut > shown:
-                yield _sse("chunk", {"text": text[shown:cut], "para": 0})
-                shown = cut
+            # Nothing is sent before the sentence is whole and guarded: the web adds up chunks as the new sentence, so
+            # a label or a note about the task, once sent, could not be taken back (owner 10:50).
         else:
             s = text.strip()
     except LLMError as e:
@@ -1157,10 +1212,16 @@ def _one_sentence(note: Note) -> Iterator[str]:
         return
     finally:
         pieces.close()
-    if not s:
+    if s and not letter.ended(s):
+        s = ""  # cut off before its end: nothing new rather than half a sentence
+    # A label or a note about the task is left out; a restatement of the ad is rewritten once. Nothing usable keeps
+    # the letter as it was (owner 10:50).
+    kept = _guard(note, letter.clean(s), None) if s else None
+    if not kept:
         yield _sse("error", {"code": "error", "message": "the model wrote nothing; try again"})
         return
-    yield _sse("chunk", {"text": s[shown:], "para": 0})
+    s = kept
+    yield _sse("chunk", {"text": s, "para": 0})
     yield _sse("check", {"para": 0, "sentences": note.check([s])})
     try:
         got = note.draws_on([s])
@@ -1200,8 +1261,8 @@ def _variants(note: Note) -> Iterator[str]:
     current = re.sub(r"\s+", " ", note.after).strip().lower()
     out: list[str] = []
     for line in raw.splitlines():
-        t = letter.clean(re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", line)).strip().strip('"')
-        if not t or len(t) > 400 or t.lower() == current or t in out:
+        t = letter.clean(re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", letter.unlabel(line))).strip().strip('"')
+        if not t or len(t) > 400 or t.lower() == current or t in out or letter.problem(t, _ad_grams(note)):
             continue
         out.append(t)
         if len(out) == VARIANTS:
@@ -1308,6 +1369,7 @@ def stream(note: Note) -> Iterator[str]:
         yield _sse("facts", found)
     lead = " " if continuing and not note.prefix[-1:].isspace() else ""
     written: list[str] = []
+    seen = {letter.norm(x) for p in paras for x in p}  # no sentence twice in the letter
     # One worker: draws lookups queue behind each other and never hold up the text.
     pool = ThreadPoolExecutor(max_workers=1)
     pending: list[tuple[int, int, Future]] = []
@@ -1351,10 +1413,15 @@ def stream(note: Note) -> Iterator[str]:
             nonlocal para, current, lead
             batch: list[str] = []
             for n, (s, end) in enumerate(ready):
-                s = _unslop(note, letter.clean(s))
-                batch.append(s)
-                current.append(s)
+                s = _guard(note, letter.clean(s), seen)
+                if s is not None:
+                    s = _unslop(note, s)
+                    seen.add(letter.norm(s))
+                    batch.append(s)
+                    current.append(s)
                 last = n == len(ready) - 1
+                if not batch and not (end and current):
+                    continue  # nothing to send: a sentence left out, or a paragraph with none kept
                 if end or len(batch) == 2 or last:
                     text = lead + " ".join(batch) + ("\n\n" if end else " ")
                     lead = ""
@@ -1362,7 +1429,8 @@ def stream(note: Note) -> Iterator[str]:
                     if "first_out" not in note.hops:
                         note.mark("first_out")
                     yield _sse("chunk", {"text": text, "para": para})
-                    pending.append((para, len(current) - len(batch), pool.submit(note.draws_on, batch)))
+                    if batch:
+                        pending.append((para, len(current) - len(batch), pool.submit(note.draws_on, batch)))
                     yield from draws()
                     yield from checks()
                     batch = []
@@ -1377,6 +1445,11 @@ def stream(note: Note) -> Iterator[str]:
             ready, buf = split_ready(buf)
             yield from emit(ready)
         ready, rest = split_ready(buf.rstrip() + "\n\nX")
+        # A pass cut off inside its last sentence (the output cap, or a model that stopped) ends at the sentence
+        # before: the half sentence is never sent, so there is nothing for the writer to take out (owner 10:50).
+        if ready and not letter.ended(ready[-1][0]):
+            note.guard["half"] = note.guard.get("half", 0) + 1
+            ready = ready[:-1]
         yield from emit([(s, True) for s, _ in ready])
         yield from draws(wait=True)
         t_wait = time.monotonic()
@@ -1394,6 +1467,8 @@ def stream(note: Note) -> Iterator[str]:
     _finish_timing(note)
     if note.slop["hits"]:
         log.info("cover slop %s__%s: %s", note.uid, note.event_id, note.slop)
+    if note.guard:
+        log.info("cover guard mode=%s kind=%s %s", note.mode, _kind(note), json.dumps(note.guard, sort_keys=True))
     if note.fast_draft:
         log.info("cover fast draft micro_usd=%d", int(note.fast_cost.get("micro_usd", 0)))
-    yield _done(note, (note.prefix + "".join(written)).strip())
+    yield _done(note, _tidy(note.prefix + "".join(written)))
