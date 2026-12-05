@@ -838,6 +838,36 @@ export function createSampleStore(): JobsApi {
         yield { type: "done" as const, meters };
         return;
       }
+      if (edit.mode === "select") {
+        // Cover v7 in the sample: an ad phrase sharing no word with any CV bullet asks the gap question; otherwise the
+        // sentence(s) at the selection (or, for an ad phrase, the one sharing most words with it) are rewritten to
+        // lead with the highlight, streamed word by word at the fast model's pace.
+        const full = edit.from + (edit.para ?? "") + (edit.after ?? "");
+        const words = (t: string) => new Set(t.toLowerCase().match(/[a-z]{3,}/g) ?? []);
+        const ad = (edit.themes ?? []).find((t) => t.source === "ad");
+        const mark = (edit.themes ?? [])[0]?.span.trim() ?? "";
+        let ev: string | undefined;
+        if (ad) {
+          const want = words(ad.span);
+          ev = p.bullets.map((b) => ({ b, n: [...words(b.text)].filter((x) => want.has(x)).length })).sort((x, y) => y.n - x.n).find((x) => x.n > 0)?.b.text;
+          if (!ev) { yield { type: "done" as const, gap: { requirement: ad.span.slice(0, 200) } }; return; }
+        }
+        let a = edit.from.length, e = a + (edit.para ?? "").length;
+        if (!(edit.para ?? "").trim()) {
+          const want = words(ad!.span);
+          const spans = [...full.matchAll(/[^\s][^\n]*?(?:[.!?](?=\s|$)|(?=\n)|$)/g)].filter((m) => m[0].trim() && !(edit.locked ?? []).includes(m[0].trim()));
+          const best = spans.map((m) => ({ m, n: [...words(m[0])].filter((x) => want.has(x)).length })).sort((x, y) => y.n - x.n)[0];
+          if (!best) { yield { type: "done" as const, refused: "nothing to rewrite" }; return; }
+          a = best.m.index!; e = a + best.m[0].length;
+        }
+        yield { type: "scope" as const, start: a, end: e };
+        const old = full.slice(a, e).trim();
+        const lead = ev ? `${ev.replace(/\.$/, "")}, so` : `Above all, ${mark.replace(/[.!?]$/, "")}:`;
+        const next = `${lead} ${old.charAt(0).toLowerCase()}${old.slice(1)}`;
+        for (const w of next.split(/(?<=\s)/)) { await new Promise((r) => setTimeout(r, 25)); yield { type: "token" as const, text: w }; }
+        yield { type: "done" as const, text: next, scope: { start: a, end: e }, provider: "cerebras" as const, micro_usd: 0 };
+        return;
+      }
       if (edit.mode === "spokes") {
         // Cover v6 in the sample: one continuation per CV bullet the letter does not use yet (at most four), at the
         // fast model's pace. Labels are the bullet's first words; the first is the one to try.

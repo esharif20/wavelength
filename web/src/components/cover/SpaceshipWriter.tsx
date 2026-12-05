@@ -12,6 +12,7 @@ import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
 import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
 import { SentenceMenu } from "./SentenceMenu";
+import { GapQuestion } from "./GapQuestion";
 import { GhostDemo } from "./GhostDemo";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, BOX_MAX_WORDS, boxesIn, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
@@ -39,6 +40,31 @@ export function dialsOf(base: Dials, controls: Control[]): Dials {
 }
 
 /** Character spans of each sentence in `text`, by the writer's own split (the one the claim check numbers). */
+/** Cover v7 select to steer. */
+export interface SelectEdit { before: string; para: string; after: string; themes: { span: string; source: "letter" | "ad" | "research" }[]; locked: string[] }
+type SelState = { state: "streaming" | "done" | "refused" | "gap"; span?: string; reason?: string; requirement?: string; firstMs?: number; micro?: number };
+/** A selection steers once it has been still this long (brief cover-v7: settle ~250 ms). */
+export const SELECT_SETTLE_MS = 250;
+const clip = (s: string) => (s.length > 48 ? `${s.slice(0, 47)}…` : s);
+function refusedLine(r: string | undefined) {
+  if (r === "cap") return PAUSED;
+  if (r === "locked") return "That sentence is locked";
+  return "No rewrite this time: try another selection";
+}
+/** While a rewrite streams: what is left of the old sentence past as many words as the new text has so far. */
+export function reformTail(old: string, got: string) {
+  const n = (got.match(/\S+/g) ?? []).length;
+  const rest = (old.trim().match(/\S+/g) ?? []).slice(n).join(" ");
+  const tail = old.match(/\s*$/)![0];
+  return (rest ? (/\s$/.test(got) || !got ? "" : " ") + rest : "") + tail;
+}
+/** [start, end) of `range` in `el`'s single text node, or null when it lies outside it. */
+function offsetsIn(el: HTMLElement, range: Range): [number, number] | null {
+  const node = el.firstChild;
+  if (!node || range.startContainer !== node || range.endContainer !== node) return null;
+  return range.startOffset < range.endOffset ? [range.startOffset, range.endOffset] : null;
+}
+
 export function sentenceSpans(text: string): Span[] {
   let start = 0;
   return sentences(text).map((s) => { const span = { start, end: start + s.trimEnd().length }; start += s.length; return span; });
@@ -70,7 +96,7 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
@@ -90,6 +116,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   alts?: (dials: Dials, before: string, para: string, after: string, signal: AbortSignal) => Promise<{ alts: string[]; refused?: string }>;
   /** Cover v6: the fan's spokes for the rest of the paragraph after the knob (one call per rest). */
   spokes?: (dials: Dials, before: string, rest: string, after: string, signal: AbortSignal) => Promise<{ spokes: Spoke[]; best?: string; refused?: string }>;
+  /** Cover v7: select to steer. The sentences at a selection (or, for an ad phrase, the nearest ones) re-written, streamed. */
+  select?: (dials: Dials, edit: SelectEdit, signal: AbortSignal) => AsyncIterable<CoverEvent>;
   /** F emphasis: a highlighted span's gist and meter anchors (one short call), and the meters of a letter (embedder). */
   gist?: (span: string, letter: string) => Promise<{ gist: string; low?: number; high?: number } | { refused: string }>;
   meter?: (letter: string, themes: ThemeWire[]) => Promise<number[][]>;
@@ -375,6 +403,139 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const backed = useRef(new Set<number>((initialChecks ?? []).flatMap((c, i) => (c.supported ? [i] : []))));
   const [flagged, setFlagged] = useState<[number, string][]>(() => [...claims.current.entries()]);
   const [error, setError] = useState<string | null>(null);
+  // Cover v7 select to steer: what the last selection did (streaming, a refusal, a gap question), and its undo.
+  const [sel, setSel] = useState<SelState | null>(null);
+  const selCtl = useRef<AbortController | null>(null);
+  const selTimer = useRef(0);
+  const selCache = useRef(new Map<string, string>());
+  const selUndo = useRef<{ before: string; after: string; old: string; next: string } | null>(null);
+  /**
+   * Steers by a selection: letter words (source "letter", the range [a, b) of the letter) or an ad phrase ("ad", no
+   * range). The one or two sentences at it re-form in place as Cerebras streams; new words are marked; Esc or ⌘Z puts
+   * the letter back. Works on a finished letter: no knob involved. A newer selection cancels this one.
+   */
+  const steerBySelection = async (span: string, source: "letter" | "ad", a = -1, b = -1) => {
+    const w = writer.current;
+    if (!w || !select || w.generating()) return;
+    const full = w.text();
+    let before = full, para = "", after = "";
+    if (source === "letter") {
+      const hit = sentenceSpans(full).filter((s) => s.end > a && s.start < b).slice(0, 2);
+      if (!hit.length) return;
+      const s0 = hit[0].start, s1 = hit[hit.length - 1].end;
+      if (hit.some((s) => locks.current.has(full.slice(s.start, s.end).trim()))) { setSel({ state: "refused", reason: "That sentence is locked" }); return; }
+      before = full.slice(0, s0); para = full.slice(s0, s1); after = full.slice(s1);
+    }
+    selCtl.current?.abort();
+    const ac = new AbortController();
+    selCtl.current = ac;
+    // A finished letter keeps its knob at the end through every interim text (the owner's case: a knob mid-letter
+    // hides what follows it).
+    const atEnd = w.knobOffset() >= full.trimEnd().length;
+    const show = (t: string) => w.showText(t, atEnd);
+    const key = `${source}|${span}|${para || full}`;
+    const cached = selCache.current.get(key);
+    const put = (start: number, end: number, next: string, final: boolean) => {
+      const now = full.slice(0, start) + next + full.slice(end);
+      show(now);
+      markNew(full.slice(start, end), next, start);
+      if (final) {
+        selUndo.current = { before: full, after: now, old: full.slice(start, end).trim(), next: next.trim() };
+        saveLetter(now);
+        settleRef.current();
+        measureMargin();
+      }
+    };
+    if (cached !== undefined) {
+      const [s, e, text] = JSON.parse(cached) as [number, number, string];
+      put(s, e, text, true);
+      setSel({ state: "done", span });
+      return;
+    }
+    setSel({ state: "streaming", span });
+    const t0 = performance.now();
+    let start = before.length, end = start + para.length, got = "", first = -1;
+    try {
+      for await (const e of select(dialsOf(baseRef.current, []), { before, para, after, themes: [{ span: span.slice(0, 300), source }], locked: [...locks.current].slice(0, 20) }, ac.signal)) {
+        if (ac.signal.aborted || w.text() !== (got ? full.slice(0, start) + got + reformTail(full.slice(start, end), got) + full.slice(end) : full)) return;
+        if (e.type === "scope") { start = e.start; end = e.end; }
+        else if (e.type === "token") {
+          if (first < 0) first = performance.now() - t0;
+          got += e.text;
+          // The sentence re-forms: the new words so far, then what is left of the old one past them.
+          const shown = got + reformTail(full.slice(start, end), got);
+          show(full.slice(0, start) + shown + full.slice(end));
+          markNew(full.slice(start, end), got, start);
+        } else if (e.type === "done") {
+          if (e.gap) { restoreTo(full); setSel({ state: "gap", requirement: e.gap.requirement, span }); return; }
+          if (!e.text) { restoreTo(full); setSel({ state: "refused", reason: refusedLine(e.refused), span }); if (e.refused === "cap") setFastSpent(true); return; }
+          const old = full.slice(start, end);
+          const lead = old.match(/^\s*/)![0], tail = old.match(/\s*$/)![0];
+          const next = lead + e.text.trim() + tail;
+          if (selCache.current.size > 32) selCache.current.clear();
+          selCache.current.set(key, JSON.stringify([start, end, next]));
+          put(start, end, next, true);
+          setSel({ state: "done", span, firstMs: Math.round(first), micro: e.micro_usd });
+          cues.accept(xOfEl(root.current));
+          return;
+        }
+      }
+      if (!ac.signal.aborted) { restoreTo(full); setSel({ state: "refused", reason: refusedLine(undefined), span }); }
+    } catch {
+      if (!ac.signal.aborted) { restoreTo(full); setSel({ state: "refused", reason: refusedLine("error"), span }); }
+    } finally {
+      if (selCtl.current === ac) selCtl.current = null;
+    }
+  };
+  const restoreTo = (full: string) => { const w = writer.current; w?.showText(full, w.knobOffset() >= w.text().trimEnd().length); clearNew(); };
+  const undoSelection = () => {
+    const u = selUndo.current, w = writer.current;
+    if (!u || !w) return false;
+    // The letter as it was; or, if something else changed it since (an emphasis, a check), the old sentences put back
+    // where the new ones still stand.
+    const cur = w.text();
+    const back = cur === u.after ? u.before : u.next && cur.includes(u.next) ? cur.replace(u.next, u.old) : null;
+    if (back === null) { selUndo.current = null; return false; }
+    w.showText(back, w.knobOffset() >= cur.trimEnd().length);
+    saveLetter(back);
+    settleRef.current();
+    measureMargin();
+    clearNew();
+    selUndo.current = null;
+    setSel(null);
+    cues.reject(xOfEl(root.current));
+    return true;
+  };
+  useEffect(() => {
+    // Esc or ⌘Z / Ctrl+Z puts back the letter from before the last selection's rewrite (not inside a field).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable='true']")) return;
+      if (selCtl.current && e.key === "Escape") { e.preventDefault(); selCtl.current.abort(); selCtl.current = null; setSel(null); return; }
+      if ((e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey)) && undoSelection()) e.preventDefault();
+    };
+    // Capture, and the default prevented: the Jobs view's Esc (close the writer) runs first otherwise and unmounts it.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+  /** New words of `next` (not in `old`) marked in the letter's text node from `at`, with the CSS Highlight API. */
+  const markNew = (old: string, next: string, at: number) => {
+    const node = root.current?.querySelector(".sp-text")?.firstChild;
+    const hl = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+    const H = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (!node || node.nodeType !== Node.TEXT_NODE || !hl || !H) return;
+    const had = new Set(old.toLowerCase().match(/[\p{L}\p{N}'%$]+/gu) ?? []);
+    const ranges: Range[] = [];
+    for (const m of next.matchAll(/[\p{L}\p{N}'%$]+/gu)) {
+      if (had.has(m[0].toLowerCase())) continue;
+      const r = document.createRange();
+      const s = at + m.index!, e = s + m[0].length;
+      if (e > (node.textContent ?? "").length) break;
+      r.setStart(node, s); r.setEnd(node, e);
+      ranges.push(r);
+    }
+    hl.set("sp-new", new H(...ranges));
+  };
+  const clearNew = () => { (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights?.delete("sp-new"); };
   /** Cover v4 A4: the last pass stopped inside a sentence and its half sentence was taken out. */
   const [stopped, setStopped] = useState<"ended" | "failed" | "stalled" | null>(null);
   /** Cover v4 E3: today's fast-model share is spent (endings or a lean said so): said once, plainly. */
@@ -937,6 +1098,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <button type="button" className="icon-btn" aria-label="Dismiss the tip" title="Dismiss" onClick={() => { doneHint(); cues.reject(xOfEl(root.current)); }}>✕</button>
         </p>
       )}
+      {sel && !empty && (
+        <p className="sp-sel t-meta m-0" role="status" data-state={sel.state}>
+          {sel.state === "streaming" && <span>Rewriting around “{clip(sel.span ?? "")}”…</span>}
+          {sel.state === "done" && <span>Rewritten around “{clip(sel.span ?? "")}”. <kbd>Esc</kbd> puts it back.</span>}
+          {sel.state === "refused" && <span>{sel.reason}</span>}
+          {sel.state === "gap" && <><span>Your CV doesn't show “{clip(sel.requirement ?? "")}” yet. </span><GapQuestion requirement={sel.requirement ?? ""} /></>}
+        </p>
+      )}
       {(frameOf ?? draftFrame) && (
         <div className="sp-frame" data-testid="cover-header" data-draft={frameOf ? undefined : ""}>
           <pre>{(frameOf ?? draftFrame)!.header.join("\n")}</pre>
@@ -949,13 +1118,17 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <div className="sp-text" data-testid="cover-text"
           onContextMenu={(e) => { const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i < 0 || empty) return; e.preventDefault(); cues.boxHop(xOfEl(root.current)); setMenuAt({ x: e.clientX, y: e.clientY, i }); }}
           onClick={(e) => { if (getSelection()?.isCollapsed !== false && stepBox(e.currentTarget, e.clientX, e.clientY)) return; if (!plan) return; const i = sentenceAt(e.currentTarget, e.clientX, e.clientY); if (i >= 0) { if (i !== picked) cues.boxHop(xOfEl(root.current)); setPicked(i); setAimed(null); } }}
-          onMouseUp={() => {
+          onMouseUp={(e) => {
             const sel = getSelection();
             const s = sel && !sel.isCollapsed ? sel.toString() : "";
             setSelText(s);
             // Cover v6: a drag over a few words boxes them (a small emphasis); a longer selection is for Swap.
             const n = s.trim().split(/\s+/).filter(Boolean).length;
             if (gist && n >= 1 && n <= BOX_MAX_WORDS && !emphNow.current.some((x) => x.span === s.trim())) void emphasise(s, "letter", 1);
+            // Cover v7: the selection is the steer, once it settles (250 ms); a newer one cancels it.
+            window.clearTimeout(selTimer.current);
+            const off = select && n >= 1 && sel?.getRangeAt(0) ? offsetsIn(e.currentTarget, sel.getRangeAt(0)) : null;
+            if (off) selTimer.current = window.setTimeout(() => void steerBySelection(s.trim(), "letter", off[0], off[1]), SELECT_SETTLE_MS);
           }}
           onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
           onPointerLeave={(e) => { e.currentTarget.removeAttribute("title"); leaveSoon(); }} />
