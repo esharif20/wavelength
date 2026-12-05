@@ -11,7 +11,7 @@ import { SessionProvider } from "../lib/session";
 import { devAuth } from "../lib/auth";
 import type { LiveSource } from "../lib/feed";
 import { createSampleStore } from "../lib/jobstore";
-import { litRoles, TYPE_PAUSE_MS } from "../components/jobs/SearchView";
+import { litRoles, shownSel, TYPE_PAUSE_MS } from "../components/jobs/SearchView";
 import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
@@ -634,7 +634,7 @@ describe("Tailor editor", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     expect(await within(stage).findByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true");
-    await within(stage).findByRole("button", { name: "Export PDF" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const groups = () => within(sheet).getAllByRole("group", { name: /^Bullet \d+$/ });
     expect(groups()).toHaveLength(t.bullets.length);
@@ -670,7 +670,7 @@ describe("Tailor editor", () => {
     expect(ok).toBeGreaterThan(0);
     // A refusal, when shown, is one plain grey line (no red box).
     expect(sheet.querySelector(".tv3-ghost")).toBeNull();
-    await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
+    await u.click(within(stage).getByRole("button", { name: /^Download tailored CV \(PDF\)/ }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [bid]: ok } }));
     expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
     expect(within(stage).getByRole("link", { name: "Download .tex" })).toHaveAttribute("download", "cv-tailored.tex");
@@ -691,7 +691,7 @@ describe("Tailor editor", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await within(stage).findByRole("button", { name: "Export PDF" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const open = [...sheet.querySelectorAll<HTMLElement>('.tv3-row[data-state="open"]')];
     expect(open.length).toBeGreaterThan(0);
@@ -713,6 +713,43 @@ describe("Tailor editor", () => {
     expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(n);
   });
 
+  it("Tailor v4: a requirement chip re-forms the nearest bullets in place; Esc reverts; a blocked draft reverts itself; Keep prints it as -1", async () => {
+    localStorage.clear();
+    const asked: string[] = [];
+    let blocked = false;
+    await at(`#/tailor/${id}`, async (s) => {
+      s.steer = async (_e, bid, r, mode) => {
+        asked.push(`${bid}:${r}:${mode}`);
+        return { text: "x", draft: blocked ? "Ran Kubernetes everywhere." : "Steered wording, same facts.", mode, provider: "cerebras",
+          guard: { ok: !blocked, claim_ok: blocked ? null : true, new_tokens: blocked ? ["kubernetes"] : [], reasons: blocked ? ["new_tokens"] : [] } };
+      };
+    });
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
+    const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+    const chips = within(stage).getByRole("list", { name: "What the job asks for" }).querySelectorAll<HTMLButtonElement>("button");
+    await u.click(chips[0]!);
+    await waitFor(() => expect(sheet.querySelectorAll(".tv3-row ins").length).toBeGreaterThan(0));
+    expect(asked.length).toBeLessThanOrEqual(2);
+    expect(asked.every((x) => x.endsWith(`:0:steer`))).toBe(true);
+    // Esc puts every bullet back as it was.
+    await u.keyboard("{Escape}");
+    await waitFor(() => expect(sheet.textContent).not.toContain("Steered wording"),);
+    // A draft that fails the check reverts itself with a grey one-line reason.
+    blocked = true;
+    await u.click(chips[1]!);
+    expect(await within(sheet).findAllByText(/^Not used: adds kubernetes/)).not.toHaveLength(0);
+    expect(sheet.textContent).not.toContain("Ran Kubernetes");
+    // Keep on a passing draft keeps it as a live draft (-1).
+    blocked = false;
+    await u.click(chips[1]!); await u.click(chips[1]!);
+    await waitFor(() => expect(sheet.textContent).toContain("Steered wording"));
+    const row = [...sheet.querySelectorAll<HTMLElement>(".tv3-row")].find((r) => r.textContent!.includes("Steered wording"))!;
+    await u.click(within(row).getByRole("button", { name: /^Keep bullet/ }));
+    expect(Object.values(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice)).toContain(-1);
+  });
+
   it("Tailor v2 live row: Aim at / Shorter go to /steer; Accept waits for both checks; an accepted draft prints as -1", async () => {
     localStorage.clear();
     const b0 = t.bullets[0]!;
@@ -729,7 +766,7 @@ describe("Tailor editor", () => {
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await within(stage).findByRole("button", { name: "Export PDF" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const row = within(sheet).getByRole("group", { name: "Bullet 1" });
     await u.click(await within(row).findByRole("button", { name: "Shorten bullet 1" }));
@@ -742,7 +779,7 @@ describe("Tailor editor", () => {
     expect(within(row).getByText("Kept (fast draft)")).toBeInTheDocument();
     expect(row.querySelector(".tv3-b")).toHaveTextContent("Shorter, same facts.");
     expect(asked).toEqual([`${b0.bullet_id}:shorten`, `${b0.bullet_id}:shorten`]);
-    await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
+    await u.click(within(stage).getByRole("button", { name: /^Download tailored CV \(PDF\)/ }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: -1 } }));
     // A spent share says so plainly and points at the written versions.
     next = "spent";
@@ -784,7 +821,7 @@ describe("Tailor editor", () => {
     try {
       const u = userEvent.setup();
       const stage = await screen.findByRole("region", { name: "Job stage" });
-      await within(stage).findByRole("button", { name: "Export PDF" });
+      await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
       heard.length = 0;
       expect(heard).toEqual([]);
       // Each handler, alone: the 60 ms gate is reset so every one is heard.
@@ -803,7 +840,8 @@ describe("Tailor editor", () => {
       await hears("sector", () => u.click(within(stage).getByRole("button", { name: /^What the job asks for/ })));
       const meter = within(stage).getByRole("complementary", { name: "What the job asks for" }).querySelector<HTMLButtonElement>(".tv2-meter")!;
       await hears("evidence", () => u.click(meter));
-      await hears("limit", () => u.click(within(stage).getByRole("button", { name: "Export PDF" })));
+      await u.click(within(row).getByRole("button", { name: `Keep bullet ${n}` }));
+      await hears("limit", () => u.click(within(stage).getByRole("button", { name: /^Download tailored CV \(PDF\)/ })));
       // The header toggle off: the same handler is silent.
       setSoundOn(false);
       resetTailorSoundGate(); heard.length = 0;
@@ -839,8 +877,11 @@ describe("Tailor editor", () => {
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    const exp = await within(stage).findByRole("button", { name: "Export PDF" });
+    const exp = await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
+    expect(exp).toBeDisabled();
     expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(0);
+    await u.click(within(stage).getByRole("button", { name: /^Keep all \(\d+\)/ }));
+    expect(exp).toHaveTextContent(/· [1-9]\d* kept$/);
     await u.click(exp);
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
     expect(await within(stage).findByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "https://storage.example/signed.pdf");
@@ -1012,7 +1053,7 @@ describe("Search, sweep and market", () => {
     expect(within(table).getAllByTestId("matched")[1]).toHaveTextContent("Title means the role");
     expect(within(table).getAllByTestId("level-guess")[0]).toHaveTextContent("Likely entry level (asks 0-2 yrs)");
     // Synonyms, then the learned family's titles, each once and never the role itself.
-    expect(screen.getByTestId("role-also")).toHaveTextContent("(also ml engineer, machine learning engineer, applied ai engineer)");
+    expect(screen.getByTestId("role-also")).toHaveTextContent("Also covers ml engineer, machine learning engineer, applied ai engineer");
     expect(screen.getByTestId("emerging")).toHaveTextContent("New rolesquantum engineer 25");
     const shown = within(table).getAllByRole("row").length - 1;
     // Other roles are not among the matches: they sit in a closed fold, and "show" opens it.
@@ -2358,5 +2399,20 @@ describe("Queue and mail (JR-70)", () => {
     const left = within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getAllByRole("listitem");
     await u.click(within(left.find((li) => li.textContent?.includes("Brightwell"))!).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(sent("POST", "/mail/proposals/pr-3/dismiss")).toHaveLength(1));
+  });
+});
+
+// Live check 2026-12-05: a re-search kept an other-role job selected (Twilio, in a shut fold), so the Result panel
+// showed a row the list did not.
+describe("search selection", () => {
+  it("keeps a shown row, drops an other-role one for the first of the role's jobs", () => {
+    const h = (id: string, other = false) => ({ event_id: id, ...(other ? { other_role: true } : {}) }) as unknown as Parameters<typeof shownSel>[0]["results"][number];
+    const data = { results: [h("a"), h("b"), h("x", true)], older: [h("o")] };
+    expect(shownSel(data, "b")).toBe("b");
+    expect(shownSel(data, "o")).toBe("o");
+    expect(shownSel(data, "x")).toBe("a");
+    expect(shownSel(data, "gone")).toBe("a");
+    expect(shownSel({ results: [h("x", true)] }, null)).toBe("x");
+    expect(shownSel({ results: [] }, "a")).toBeNull();
   });
 });

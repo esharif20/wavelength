@@ -16,7 +16,7 @@ var (
 	rePer = regexp.MustCompile(`(?i)(per (annum|year|month|week|day|hour)|an? (year|month|week|day|hour)|/ ?(year|yr|annum|month|mo|week|wk|day|hour|hr)\b|\bp\.?\s?a\.?\b|\bp/?h\b|\bp/?d\b|day rate|daily rate|hourly rate|annual|hourly|daily|monthly|weekly)`)
 	// A line about money that is not pay. Bonus and equity are not here: "£30k
 	// + bonus" states base pay, and the bonus only makes it variable.
-	reNotPay = regexp.MustCompile(`(?i)(funding|raised|revenue|valuation|series [a-e]|million|billion|\bbn\b|\bm\b|users|customers|budget|allowance|stipend for|referral|learning budget|equipment|per mile|sq\.? ?ft|sqft|commission only|cashback|discount|voucher)`)
+	reNotPay = regexp.MustCompile(`(?i)(funding|raised|revenue|valuation|series [a-e]|million|billion|\bbn\b|\bm\b|users|customers|budget|allowance|stipend|lunch|meal|referral|learning budget|equipment|per mile|sq\.? ?ft|sqft|commission only|cashback|discount|voucher)`)
 	// Words just after an amount that make it not base pay.
 	reExtra = regexp.MustCompile(`(?i)^\s*(\w+\s)?(bonus|sign[- ]?on|signing|joining|relocation|commission|equity|in (stock|shares|rsus?))`)
 	// Words just before an amount that bound it from one side.
@@ -119,6 +119,11 @@ func payAt(t string, m []int) (*jobs.Salary, bool) {
 	// A yearly (or unlabelled) figure under 10,000 is not a salary:
 	// "£500 learning budget", "$20 lunch".
 	if lo <= 0 || (hi != 0 && hi < lo) || ((period == "" || period == "year") && lo < 10000) {
+		return nil, false
+	}
+	// Floors per period: below these a figure is a perk, not pay ("a weekly
+	// lunch stipend of $75", 2026-12-05).
+	if floor := map[string]float64{"month": 800, "week": 200, "day": 50, "hour": 5}[period]; lo < floor {
 		return nil, false
 	}
 	if hi == 0 {
