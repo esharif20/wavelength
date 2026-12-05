@@ -287,11 +287,19 @@ func judge(j Job, q []float64, bar float64, vj *verdict.Judge) Result {
 
 // judgeWith is judge with the job's verdict already made.
 func judgeWith(j Job, q []float64, bar float64, v verdict.Verdict) Result {
-	r := Result{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL,
-		PublishedAt: j.PublishedAt, Skills: j.Skills, Bar: bar}
+	score := 0.0
 	if len(j.Vector) == len(q) && len(q) > 0 {
-		r.Score = round(vec.Dot(j.Vector, q))
+		score = round(vec.Dot(j.Vector, q))
 	}
+	return judgeScored(&j, score, bar, v)
+}
+
+// judgeScored is judgeWith with the job's score already taken (scoreAll's,
+// against the same query): the second dot product over every result was
+// about 10 ms of each search (profile, 2026-12-05).
+func judgeScored(j *Job, score, bar float64, v verdict.Verdict) Result {
+	r := Result{EventID: j.EventID, Title: j.Title, Company: j.Company, URL: j.URL,
+		PublishedAt: j.PublishedAt, Skills: j.Skills, Bar: bar, Score: score}
 	r.Gap = round(r.Score - bar)
 	r.Pay = j.Pay
 	if r.Pay == nil && j.PayEstimate != nil {
@@ -647,6 +655,16 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 		return Response{}, err
 	}
 	clock.mark("embed")
+	// The role's title cosines need only its vector, so they are taken on
+	// the api's second CPU while every job is judged: they were 13-15 ms
+	// of collect (profile, 2026-12-05).
+	var roleCos []float64
+	cosDone := make(chan struct{})
+	if plan.Role != "" && roleVec != nil {
+		go func() { defer close(cosDone); roleCos = s.titles.cosines(lx, roleVec) }()
+	} else {
+		close(cosDone)
+	}
 	base, qv := qvec, qvec
 	if set != nil {
 		qv, _ = set.Steer(base, q.Weights)
@@ -761,14 +779,22 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 		out.Results, out.Older, out.HiddenBy = []Result{}, []Result{}, nil
 		var tcos []float64
 		if p.Role != "" && p.Role == plan.Role {
-			tcos = s.titles.cosines(lx, roleVec)
+			<-cosDone
+			tcos = roleCos
 		}
 		hybridIDs, _, related, near := lx.RetrieveNear(p, base, tcos)
 		place = make(map[string]int, len(hybridIDs))
 		for n, id := range hybridIDs {
 			place[id] = n
 		}
-		for _, sj := range ranked {
+		// Each list sends only its first otherShown other-role results
+		// (trimOther), and in Everything they are most of the archive
+		// ("ai engineer": 19k of 25k), so they are picked by the final
+		// order's key (byPlace) before any Result is made. Sort by pay
+		// orders across roles, so it keeps them all.
+		pick := q.Sort != SortPay
+		var others [2][]otherPick // results, older
+		for k, sj := range ranked {
 			j := &jobs[sj.i]
 			if !sj.v.Show && (sj.v.Reason == RuleAvoid || sj.v.Reason == RuleEligible) {
 				if out.HiddenBy == nil {
@@ -802,7 +828,20 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 				}
 				continue
 			}
-			r := judgeWith(*j, qv, res.Bar, *sj.v)
+			if other && pick {
+				out.Unrelated++
+				removed := j.Lifecycle != "closed" && !sj.v.Show // judgeScored's OutcomeRemoved
+				if sj.v.Eligibility.Band == verdict.Blocked && !removed {
+					out.Blocked++
+				}
+				older := 0
+				if Recency(j.PublishedAt, now, q.Days) == PostedOld {
+					older = 1
+				}
+				others[older] = append(others[older], otherPick{k: k, near: near[j.EventID], place: place[j.EventID], score: sj.score})
+				continue
+			}
+			r := judgeScored(j, sj.score, res.Bar, *sj.v)
 			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
 			r.Level = entry[j.EventID]
 			r.TitleNear = near[j.EventID]
@@ -819,6 +858,21 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 				out.Older = append(out.Older, r)
 			} else {
 				out.Results = append(out.Results, r)
+			}
+		}
+		for n, ps := range others {
+			for _, o := range firstOthers(ps, otherShown) {
+				sj := ranked[o.k]
+				j := &jobs[sj.i]
+				r := judgeScored(j, sj.score, res.Bar, *sj.v)
+				r.Gap, r.OtherRole = round(r.Score-res.Bar), true
+				r.Level, r.TitleNear = entry[j.EventID], o.near
+				r.Posted = Recency(r.PublishedAt, now, q.Days)
+				if n == 0 {
+					out.Results = append(out.Results, r)
+				} else {
+					out.Older = append(out.Older, r)
+				}
 			}
 		}
 		return out
@@ -891,6 +945,39 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 // older for "ai engineer", 28 MB and a 2.06 s p50 (live, 2026-12-05),
 // for a fold the page keeps shut.
 const otherShown = 200
+
+// otherPick is an other-role job by its place in byPlace's order: near
+// titles first, then the hybrid place, then the score; k (its index in
+// ranked) breaks ties as the stable sort would.
+type otherPick struct {
+	k     int
+	near  bool
+	place int
+	score float64
+}
+
+// firstOthers is the first max of ps in byPlace's order, back in ranked
+// order, so the stable sort that follows places them as it did before.
+func firstOthers(ps []otherPick, max int) []otherPick {
+	slices.SortFunc(ps, func(x, y otherPick) int {
+		if x.near != y.near {
+			if x.near {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(x.place, y.place); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(y.score, x.score); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.k, y.k)
+	})
+	ps = ps[:min(len(ps), max)]
+	slices.SortFunc(ps, func(x, y otherPick) int { return cmp.Compare(x.k, y.k) })
+	return ps
+}
 
 // trimOther keeps rs's first max other-role results, in order.
 func trimOther(rs []Result, max int) []Result {
