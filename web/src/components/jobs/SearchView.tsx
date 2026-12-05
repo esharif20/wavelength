@@ -43,7 +43,15 @@ type StageTab = "results" | "dials" | "more";
 type Chip = Omit<SearchChip, "kind"> & { kind: SearchChip["kind"] | "role" };
 /** What the api adds to a search for the query itself: the level it named (role_type), how many jobs were another role
  *  (unrelated), and each row's query words found in its title (matched). */
-type QueryRead = { read?: { role_type?: RoleType; role_also?: string[]; chips?: Chip[]; note?: string }; unrelated?: number; hidden_role?: number };
+/** A learned role family (search v4 Part 2): its name, commonest titles and open jobs. */
+type FamilyRead = { name: string; top?: string[]; jobs: number };
+type QueryRead = { read?: { role_type?: RoleType; role_also?: string[]; role_family?: FamilyRead; emerging?: FamilyRead[]; chips?: Chip[]; note?: string }; unrelated?: number; hidden_role?: number };
+/** What the role chip also covers: its synonyms, then its learned family's commonest titles, each once and never the
+ *  role itself. */
+function roleAlso(read: QueryRead["read"], role?: string): string[] {
+  const seen = new Set([role ?? ""]);
+  return [...(read?.role_also ?? []), ...(read?.role_family?.top ?? [])].filter((x) => !seen.has(x) && !!seen.add(x));
+}
 /** How long typing pauses before the box's reading is asked for: shorter than a search, it costs no embedding. */
 export const READ_PAUSE_MS = 80;
 /** How many of the role's synonym titles the role chip names before "+N". */
@@ -52,8 +60,8 @@ const CHIP_LABEL: Record<Chip["kind"], string> = { company: "at", city: "in", co
 
 /** The query's readings as chips. A guess (inferred) can be confirmed, making it a hard filter; any reading can be
  *  removed. A guess the api dropped because it left almost nothing shows struck through. Completions fill the box. */
-function Reading({ chips, also = [], suggestions, onDrop, onConfirm, onPick }: { chips: Chip[]; also?: string[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
-  if (!chips.length && !suggestions.length) return null;
+function Reading({ chips, also = [], emerging = [], suggestions, onDrop, onConfirm, onPick }: { chips: Chip[]; also?: string[]; emerging?: FamilyRead[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
+  if (!chips.length && !suggestions.length && !emerging.length) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="reading">
       {chips.length > 0 && <div role="group" aria-label="Read as" className="flex flex-wrap items-center gap-1">
@@ -67,6 +75,11 @@ function Reading({ chips, also = [], suggestions, onDrop, onConfirm, onPick }: {
             <button type="button" className="linkbtn ml-1" onClick={() => onDrop(c.kind)} aria-label={`Remove ${c.value}`}>×</button>
           </span>
         ))}
+      </div>}
+      {/* Role families new this week or growing fast, learned from the archive's titles: no list names them. */}
+      {emerging.length > 0 && <div role="group" aria-label="New roles" className="flex flex-wrap items-center gap-1" data-testid="emerging">
+        <span className="t-eyebrow mr-1">New roles</span>
+        {emerging.map((f) => <button key={f.name} type="button" className="chip t-tab" onClick={() => onPick(f.name)}>{f.name} <span className="text-soft">{num(f.jobs)}</span></button>)}
       </div>}
       {suggestions.length > 0 && <ul aria-label="Suggestions" className="m-0 flex list-none flex-wrap gap-1 p-0">
         {suggestions.map((x) => <li key={x}><button type="button" className="chip t-tab" onClick={() => onPick(x)}>{x}</button></li>)}
@@ -270,7 +283,8 @@ export function SearchView() {
             <label htmlFor="job-q" className="t-label">What are you looking for?</label>
             <QueryBox value={text} onType={onType} onSettle={onSettle} onEnter={onEnter} />
             {/* The search's own chips (with what it applied) once it lands; the box's reading before then. */}
-            <Reading chips={chipsNow} also={(res.data as QueryRead | undefined)?.read?.role_also ?? (reading?.read as QueryRead["read"] | undefined)?.role_also ?? []} suggestions={reading?.suggestions ?? []}
+            <Reading chips={chipsNow} also={roleAlso((res.data as QueryRead | undefined)?.read ?? (reading?.read as QueryRead["read"] | undefined), chipsNow.find((c) => c.kind === "role")?.value)}
+              emerging={(reading?.read as QueryRead["read"] | undefined)?.emerging ?? (res.data as QueryRead | undefined)?.read?.emerging ?? []} suggestions={reading?.suggestions ?? []}
               onDrop={(k) => editChips({ drop: [...chipEdits.drop.filter((x) => x !== k), k], confirm: chipEdits.confirm.filter((x) => x !== k) })}
               onConfirm={(k) => editChips({ drop: chipEdits.drop.filter((x) => x !== k), confirm: [...chipEdits.confirm.filter((x) => x !== k), k] })}
               onPick={(x) => { textRef.current = x; setText(x); setReading(null); void run(x); }} />
