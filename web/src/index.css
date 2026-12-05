@@ -1567,6 +1567,14 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-alt { align-self: flex-start; margin-left: 16px; }
 .tv3-livewrap:not(:hover):not(:focus-within) { display: none; }
 .tv3-row:hover .tv3-livewrap, .tv3-row:focus-within .tv3-livewrap, .tv3-row[data-cur] .tv3-livewrap { display: block; padding-left: 16px; }
+.tv3-ctl-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+.tv3-draft { display: flex; flex-direction: column; gap: var(--s1); }
+/* A steered draft lands word by word: inserted words ease in left to right, struck words dim. */
+@keyframes tv3-wordin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes tv3-wordout { from { opacity: 1; } to { opacity: .6; } }
+.tv3-wordin { display: inline-block; animation: tv3-wordin 220ms var(--ease-out) both; }
+.tv3-wordout { animation: tv3-wordout 220ms var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .tv3-wordin, .tv3-wordout { animation: none; } }
 .tv3-src { padding-left: 16px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv3-honest { color: var(--ink-soft); }
 .tv3-skim { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s5); }
