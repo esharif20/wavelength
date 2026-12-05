@@ -86,7 +86,7 @@ describe("cover v4 A2: a sentence that was not checked is neutral", () => {
 });
 
 describe("cover v4 A4: a stream that ends mid-letter never leaves half a sentence", () => {
-  it("rolls back to the last full sentence and says so", async () => {
+  it("rolls back to the last full sentence, quietly (owner 10:50)", async () => {
     const write = async function* (): AsyncGenerator<CoverEvent> {
       yield { type: "token", text: "Fernhill Labs builds tools for clinics. Its primary" };
       yield { type: "done" };
@@ -94,7 +94,7 @@ describe("cover v4 A4: a stream that ends mid-letter never leaves half a sentenc
     const { seen, axes } = axesSpy();
     render(<SpaceshipWriter write={write} base={BASE} axes={axes} />);
     await waitFor(() => expect(seen.at(-1)).toBe("Fernhill Labs builds tools for clinics."), { timeout: 4000 });
-    expect(await screen.findByText(/stopped mid-sentence/i)).toBeInTheDocument();
+    expect(screen.queryByText(/stopped mid-sentence/i)).toBeNull();
   });
 
   it("a stall (no words for a while) is ended the same way", async () => {
@@ -109,7 +109,7 @@ describe("cover v4 A4: a stream that ends mid-letter never leaves half a sentenc
       await vi.advanceTimersByTimeAsync(30000);
       await vi.advanceTimersByTimeAsync(4000); // the axes reading after the roll-back waits out its 3 s floor
       await waitFor(() => expect(seen.at(-1)).toBe("Fernhill Labs builds tools for clinics."));
-      expect(screen.getByText(/stopped mid-sentence/i)).toBeInTheDocument();
+      expect(screen.queryByText(/stopped mid-sentence/i)).toBeNull();
     } finally { vi.useRealTimers(); }
   });
 });

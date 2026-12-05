@@ -303,6 +303,31 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   };
   // The bar #5: versions of the picked sentence's paragraph, shown in the letter itself; ← and → flip, Use keeps one,
   // Keep original (or Esc) puts the paragraph back. Nothing is kept until Use.
+  // Owner 10:50 (lane draft): the tailor flags a paragraph that repeats the ad; a line under it offers one redraft.
+  const [paraFlags, setParaFlags] = useState<{ para: number; message: string; busy?: boolean; refused?: string }[]>([]);
+  const redraftFlag = async (para: number) => {
+    const w = writer.current;
+    if (!w || !alts) return;
+    const full = w.text(), sp = spansOf(full)[para];
+    if (!sp) return;
+    setParaFlags((l) => l.map((f) => (f.para === para ? { ...f, busy: true, refused: undefined } : f)));
+    try {
+      const got = await alts(dialsOf(baseRef.current, []), full.slice(0, sp.start), sp.text, full.slice(sp.end), new AbortController().signal);
+      const next = got.alts.find((t) => t.trim() && t.trim() !== sp.text);
+      if (w.text() !== full || !next) {
+        setParaFlags((l) => l.map((f) => (f.para === para ? { ...f, busy: false, refused: got.refused === "cap" ? PAUSED : "No redraft this time" } : f)));
+        cues.reject(xOfEl(root.current));
+        return;
+      }
+      saveLetter(w.replaceParagraph(sp.start, sp.end, next));
+      setParaFlags((l) => l.filter((f) => f.para !== para));
+      cues.rewriteLanded(xOfEl(root.current));
+      w.mark(); settleRef.current(); measureAxes(); measureMargin();
+    } catch {
+      setParaFlags((l) => l.map((f) => (f.para === para ? { ...f, busy: false, refused: "The redraft failed" } : f)));
+      cues.reject(xOfEl(root.current));
+    }
+  };
   const [alt, setAlt] = useState<{ start: number; original: string; list: string[]; k: number; busy?: boolean; refused?: string } | null>(null);
   const altNow = useRef(alt);
   altNow.current = alt;
@@ -562,8 +587,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     hl.set("sp-new", new H(...ranges));
   };
   const clearNew = () => { (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights?.delete("sp-new"); };
-  /** Cover v4 A4: the last pass stopped inside a sentence and its half sentence was taken out. */
-  const [stopped, setStopped] = useState<"ended" | "failed" | "stalled" | null>(null);
   /** Cover v4 E3: today's fast-model share is spent (endings or a lean said so): said once, plainly. */
   const [fastSpent, setFastSpent] = useState(false);
   // Cover v5: the next draft from nothing goes to the fast model (the limit card's "Write a fast draft"); fastOut is
@@ -896,7 +919,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       autoplay: !initial,
       // Two failed passes in a row (cover v3): the writer stops asking until the owner does.
       onFastSpent: () => { setFastSpent(true); cues.limitReached(xOfEl(root.current)); },
-      onStopped: (why) => { setStopped(why); measureAxes(); measureMargin(); },
+      onStopped: () => { measureAxes(); measureMargin(); },
       onGiveUp: (err) => setError(`${err instanceof Error && err.message ? err.message : "The writer stopped"}. It tried twice; steer or drag back to try again.`),
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full, shown) => {
@@ -929,7 +952,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           pre.current.done.clear();
           let first = true;
           setWriting(true);
-          setStopped(null);
+          if (!prefix) setParaFlags([]); // a new letter: its own flags, if any, come with it
           // Cover v4 A1: words that restart the letter, or the half sentence at the anchor, are dropped, not appended.
           const splice = createSplice(prefix);
           const lead = (t: string) => {
@@ -956,6 +979,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
               } else if (e.type === "draws") {
                 const best = e.reqs?.length ? e.reqs.indexOf(Math.max(...e.reqs)) : -1;
                 grounds.current.set(e.sentence, { bullet: e.bullet, ...(best >= 0 && reqNames.current[best] ? { req: reqNames.current[best] } : {}) });
+              } else if (e.type === "flag") {
+                const { para, message } = e;
+                setParaFlags((l) => [...l.filter((f) => f.para !== para), { para, message }]);
               } else if (e.type === "requirements") {
                 reqNames.current = e.list;
               } else if (e.type === "cancel") {
@@ -1185,6 +1211,17 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         </>}
         {/* Cover v6: the word boxes (emphasis). The claim boxes stay off (v4 E4: one quiet underline instead). */}
         <div className="sp-boxes" aria-hidden="true" />
+        {!empty && !writing && paraFlags.map((f) => {
+          const sp = spansOf(text())[f.para];
+          const at = sp && margin?.paras.find((p) => p.start <= sp.start && sp.start < p.end);
+          if (!at) return null;
+          return (
+            <p key={f.para} className="sp-paraflag t-meta m-0" role="note" style={{ top: Math.round(at.bottom + 2), left: Math.round(margin!.column.left) }}>
+              {f.refused ?? f.message}{" "}
+              {alts && !f.refused && <button type="button" className="linkbtn t-meta" disabled={f.busy} onClick={() => void redraftFlag(f.para)}>{f.busy ? "Redrafting…" : "Redraft"}</button>}
+            </p>
+          );
+        })}
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">
             <g className="sp-hud" />
@@ -1306,12 +1343,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       )}
       {fastSpent && <p className="t-meta m-0 px-4" role="status">{PAUSED}</p>}
       {unsaved && <p className="t-meta m-0 px-4 text-fault" role="alert">Not saved: {unsaved}. The letter here is unchanged; Export keeps a copy.</p>}
-      {stopped && !writing && (
-        <p className="t-meta m-0 px-4" role="status">
-          {stopped === "stalled" ? "The writer went quiet and stopped mid-sentence" : "The writer stopped mid-sentence"}; the half sentence was taken out.{" "}
-          <button type="button" className="linkbtn t-meta" onClick={() => { setStopped(null); setError(null); writer.current?.resume(); }}>Write on</button>
-        </p>
-      )}
+      {/* Owner 10:50: a pass that stopped mid-sentence is trimmed quietly (no message; the tailor no longer sends a half sentence). */}
       {plan && (checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
         onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
       {plan && facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
