@@ -1,0 +1,23 @@
+spokes 7
+pb wait fail
+pullbars 0
+tailor sliders 1
+{
+ "Steer spoke": {
+  "n": 313,
+  "p50": "16.7",
+  "p95": "16.8",
+  "max": "83.4",
+  "over33": 11,
+  "model": 0
+ },
+ "Cover PullBar": "no enabled PullBar",
+ "Tailor Me-Job": {
+  "n": 246,
+  "p50": "16.7",
+  "p95": "16.8",
+  "max": "33.3",
+  "over33": 1,
+  "model": 0
+ }
+}
