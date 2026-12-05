@@ -2,6 +2,7 @@
 // the editor's drag path only reads them.
 import type { TailoredBullet, Tailoring } from "./jobtypes";
 import { rungAt, shownRung, type Alts } from "./spider";
+import { fitScore } from "./fit";
 
 /** A choice per bullet: a ladder step, LIVE, or null for "keep my original". Undefined = not decided yet. */
 export type Choice = number | null | undefined;
@@ -15,7 +16,13 @@ export const LIVE = -1;
  * model's scores sit in that band, so raw cosines read as "72 vs 75" where the meaning is "barely vs clearly".
  */
 export const SCALE = { lo: 0.5, hi: 0.9 } as const;
-export const toScore = (cos: number) => Math.round(Math.max(0, Math.min(1, (cos - SCALE.lo) / (SCALE.hi - SCALE.lo))) * 100);
+/**
+ * The site's one match scale (lib/fit.ts): 60 is the bar. A requirement counts as covered from REQ_BAR, the middle of
+ * the old 0.5 to 0.9 range, so the range is the same (0.5 is 0, 0.9 is 100) and 60 means covered as it means "clears
+ * your bar" on Search and Why this job. The bar is a choice, not measured against labelled pairs.
+ */
+export const REQ_BAR = (SCALE.lo + SCALE.hi) / 2;
+export const toScore = (cos: number) => fitScore(cos, REQ_BAR);
 
 /** The text a bullet shows for a choice (an undecided bullet follows the Me ↔ Job position, `at`). */
 export function textOf(b: TailoredBullet, c: Choice, at: number, alts: Alts, live: Record<string, string> = {}): { rung: number; text: string } {

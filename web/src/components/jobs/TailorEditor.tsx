@@ -166,7 +166,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           {justReady && <span className="land">Ready. </span>}
           {canLean} bullet{canLean === 1 ? "" : "s"} can lean toward this job · {leaning} changed · {accepted} accepted · your CV vs this job {before === could ? before : <>{before} <span aria-hidden="true">→</span> {could}</>} of 100
         </p>
-        <Help label="the match score">Out of 100: how well your CV covers this job's requirements. For each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. The first number is your CV as written; after the arrow, the paper as it reads now.</Help>
+        <Help label="the match score">Out of 100: how well your CV covers this job's requirements. For each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. 60 means covered, the same bar as Search. The first number is your CV as written; after the arrow, the paper as it reads now.</Help>
         <span style={{ display: "contents" }} {...grab}><PullBar label="Me ↔ Job" origin="start" ends={["Me", "Job"]} stops={STOPS} requested={at / 4}
           title="Slide toward Job: every undecided bullet on the paper moves closer to the job's words. Nothing is sent."
           valueText={(v) => STEP_NAMES[Math.round(v * 4)]!}
