@@ -28,13 +28,15 @@ def no_network(monkeypatch):
     return asked
 
 
-TEXT = ("- Ferrous Labs runs a feature store that serves 4 billion lookups a day.\n"
-        "- Its main competitor is Tecton; Ferrous Labs is open source.\n"
+TEXT_B = ("## industry\n- Feature stores are a growing part of the ML tooling market.\n"
+          "## competitors\n- Tecton is hosted only; Ferrous Labs ships open source.\n")
+TEXT = ("## work\n- Ferrous Labs runs a feature store that serves 4 billion lookups a day.\n"
+        "## culture\n- Its main competitor is Tecton; Ferrous Labs is open source.\n"
         "- The office has a great vibe.\n")
 
 
-def spans(line_no):
-    b = TEXT.encode()
+def spans(line_no, text=TEXT):
+    b = text.encode()
     lines = b.split(b"\n")
     start = sum(len(x) + 1 for x in lines[:line_no])
     return start, start + len(lines[line_no])
@@ -61,8 +63,15 @@ class SearchLLM(StreamLLM):
             raise LLMError("gemini research failed: ServerError")
         if usage is not None:
             usage.update({"in": 100, "out": 200, "queries": 2})
-        s0, e0 = spans(0)
-        s1, e1 = spans(1)
+        if system == research.SYSTEMS[1]:
+            s0, e0 = spans(1, TEXT_B)
+            s1, e1 = spans(3, TEXT_B)
+            return {"text": TEXT_B, "queries": 1,
+                    "chunks": [{"title": "ferrouslabs.com", "uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"},
+                               {"title": "techcrunch.com", "uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/def"}],
+                    "supports": [{"start": s0, "end": e0, "chunks": [1]}, {"start": s1, "end": e1, "chunks": [0]}]}
+        s0, e0 = spans(1)
+        s1, e1 = spans(3)
         return {"text": TEXT,
                 "chunks": [{"title": "ferrouslabs.com", "uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"},
                            {"title": "techcrunch.com", "uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/def"},
@@ -74,7 +83,7 @@ class SearchLLM(StreamLLM):
 def test_research_sends_no_cv_text_and_keeps_only_sourced_facts(env):
     llm = SearchLLM(["I build payment systems in Go."])
     ev = run(env, llm)
-    assert len(llm.research_prompts) == 1
+    assert len(llm.research_prompts) == 2  # the two-call budget
     p = llm.research_prompts[0]
     assert "Acme" in p
     for bullet in env.bullets:
@@ -82,14 +91,16 @@ def test_research_sends_no_cv_text_and_keeps_only_sourced_facts(env):
     for private in ("Alex Example", "alex@example.org", "07700 900000"):
         assert private not in p
     facts = next(d for n, d in ev if n == "facts")
-    assert [f["text"] for f in facts["facts"]] == [
-        "Ferrous Labs runs a feature store that serves 4 billion lookups a day.",
-        "Its main competitor is Tecton. Ferrous Labs is open source."]
+    assert [(f["section"], f["text"]) for f in facts["facts"]] == [
+        ("work", "Ferrous Labs runs a feature store that serves 4 billion lookups a day."),
+        ("industry", "Feature stores are a growing part of the ML tooling market."),
+        ("competitors", "Tecton is hosted only. Ferrous Labs ships open source."),
+        ("culture", "Its main competitor is Tecton. Ferrous Labs is open source.")]
     # Each source is the page its grounding redirect pointed to (resolved once, here); one whose redirect is dead links
     # the publisher's home page from its domain title.
     assert facts["facts"][0]["sources"] == [{"title": "ferrouslabs.com", "url": "https://ferrouslabs.com/blog/feature-store"}]
     # A non-https source is dropped; an unsourced line is unverified, never given to the writer.
-    assert facts["facts"][1]["sources"] == [{"title": "techcrunch.com", "url": "https://techcrunch.com/"}]
+    assert facts["facts"][3]["sources"] == [{"title": "techcrunch.com", "url": "https://techcrunch.com/"}]
     assert facts["unverified"] == ["The office has a great vibe."]
     w = llm.prompts[0]
     assert "4 billion lookups" in w and "great vibe" not in w
@@ -105,11 +116,11 @@ def test_research_is_cached_per_company_for_seven_days(env):
     llm = SearchLLM(["I build payment systems in Go."])
     run(env, llm)
     run(env, llm)
-    assert len(llm.research_prompts) == 1
+    assert len(llm.research_prompts) == 2  # reused: no third call
     key = research.cache_key("Acme")
     env.store.docs["company_research/" + key]["created_at"] = (dt.datetime.now(dt.UTC) - dt.timedelta(days=8)).isoformat()
     run(env, llm)
-    assert len(llm.research_prompts) == 2
+    assert len(llm.research_prompts) == 4
 
 
 def test_a_failed_search_writes_the_letter_without_facts(env):
@@ -182,10 +193,49 @@ def test_research_has_its_own_daily_count_so_spent_rewrites_cannot_starve_it(env
     d = env
     d.cover_llm = deps.Budgeted(llm, env.store, 16, name="cover").for_uid(UID)
     got = research.find(d, "Acme", "Backend Engineer", "London")
-    assert got and got.get("facts") and len(llm.research_prompts) == 1
-    assert env.store.calls[f"cover_{UID}_{day}"] == 16 and env.store.calls[f"coverresearch_{UID}_{day}"] == 1
+    assert got and got.get("facts") and len(llm.research_prompts) == 2
+    assert env.store.calls[f"cover_{UID}_{day}"] == 16 and env.store.calls[f"coverresearch_{UID}_{day}"] == 2
     # Its own ceiling holds: COVER_DAILY_RESEARCH spent, no search runs (the letter goes without facts).
-    monkeypatch.setenv("COVER_DAILY_RESEARCH", "1")
+    monkeypatch.setenv("COVER_DAILY_RESEARCH", "2")
     env.store.docs.pop("company_research/" + research.cache_key("Beta"), None)
     got = research.find(d, "Beta", "Backend Engineer", "London")
-    assert len(llm.research_prompts) == 1 and not (got or {}).get("facts")
+    assert len(llm.research_prompts) == 2 and not (got or {}).get("facts")
+
+
+def test_unsourced_and_non_https_lines_never_become_facts_and_sections_are_capped():
+    text = "## work\n" + "".join(f"- Fact number {i} about the company's work.\n" for i in range(7)) + "## culture\n- Unsourced line about the culture here.\n"
+    b = text.encode()
+    sup, pos = [], 0
+    for i, ln in enumerate(b.split(b"\n")[:-1]):
+        if 1 <= i <= 7:
+            sup.append({"start": pos, "end": pos + len(ln), "chunks": [0 if i < 7 else 1]})
+        pos += len(ln) + 1
+    got = {"text": text, "chunks": [{"title": "a.com", "uri": "https://a.com/x"}, {"title": "bad", "uri": "http://b.com"}], "supports": sup}
+    out = research.facts_of(got)
+    assert len(out["facts"]) == research.PER_SECTION and {f["section"] for f in out["facts"]} == {"work"}
+    assert out["unverified"] == ["Fact number 6 about the company's work.", "Unsourced line about the culture here."]
+
+
+def test_a_failed_second_call_keeps_the_first_and_is_cached_as_partial(env):
+    llm = SearchLLM(["x"])
+    orig = llm.research
+
+    def flaky(prompt, system="", usage=None):
+        if system == research.SYSTEMS[1]:
+            raise LLMError("gemini research failed: ServerError")
+        return orig(prompt, system, usage)
+    llm.research = flaky
+    d = env
+    d.cover_llm = deps.Budgeted(llm, env.store, 16, name="cover").for_uid(UID)
+    out = research.find(d, "Acme", "Backend Engineer", "London")
+    assert out["partial"] and {f["section"] for f in out["facts"]} == {"work", "culture"}
+    assert research.cached(env.store, "Acme")["facts"] == out["facts"]
+
+
+def test_hooks_pair_differentiators_with_the_jobs_requirements():
+    facts = [{"section": "competitors", "text": "Tecton is hosted only; Ferrous Labs ships open source feature store code.", "sources": [{"title": "t", "url": "https://t.com/"}]},
+             {"section": "culture", "text": "Open source feature store values.", "sources": [{"title": "t", "url": "https://t.com/"}]},
+             {"section": "work", "text": "Unrelated payments platform.", "sources": [{"title": "t", "url": "https://t.com/"}]}]
+    got = research.hooks(facts, ["Experience building a feature store", "Strong communication"])
+    assert [h["fact"] for h in got] == [0] and got[0]["requirement"].startswith("Experience building")
+    assert got[0]["sources"] == facts[0]["sources"]

@@ -217,7 +217,7 @@ def test_opening_a_job_starts_its_company_research_once_and_the_draft_waits_for_
     env.cover_llm = deps.Budgeted(StreamLLM(["Body."]), env.store, 100, name="cover")
     monkeypatch.setattr(type(env.cover_llm), "research", lambda self, p, s="": search(p, s), raising=False)
     monkeypatch.setattr(type(env.cover_llm.llm), "research", lambda self, p, s="": None, raising=False)
-    monkeypatch.setattr(research, "facts_of", lambda got: {"facts": [{"text": "Acme runs payments for 2,000 shops.", "sources": []}], "unverified": []})
+    monkeypatch.setattr(research, "facts_of", lambda got, secs=None: {"facts": [{"text": "Acme runs payments for 2,000 shops.", "sources": []}], "unverified": []})
     monkeypatch.setattr(research, "resolve", lambda out, follow: out)
     orig = appmod.get_deps
     appmod.get_deps = lambda: env
@@ -229,7 +229,7 @@ def test_opening_a_job_starts_its_company_research_once_and_the_draft_waits_for_
         t = threading.Timer(0.3, gate.set)
         t.start()
         ev = run(env, StreamLLM(["Body."]))
-        assert len(calls) == 1 and any(n == "facts" and d["facts"] for n, d in ev)
+        assert len(calls) == len(research.CALLS) and any(n == "facts" and d["facts"] for n, d in ev)
         assert c.post("/cover/research", json={"uid": UID, "event_id": EID}).json()["state"] == "cached"
         assert c.post("/cover/research", json={"uid": UID, "event_id": "../x"}).status_code == 400
         assert c.post("/cover/research", json={"uid": "nobody", "event_id": EID}).status_code == 404
