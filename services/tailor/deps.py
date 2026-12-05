@@ -252,7 +252,9 @@ class Budgeted:
         month, call_id = self._reserve(worst)
         usage: dict = {}
         try:
-            return self.llm.research(prompt, system, **self._kw(usage))
+            got = self.llm.research(prompt, system, **self._kw(usage))
+            got["usage"] = usage  # settled below; research.py logs the cost
+            return got
         finally:
             self._settle(month, call_id, worst, usage)
 

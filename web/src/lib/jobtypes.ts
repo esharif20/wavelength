@@ -192,7 +192,7 @@ export interface Tailoring {
 }
 
 /** Cover v2 part 3: a fact about the company from a web search, with the pages that state it. */
-export interface CompanyFact { text: string; sources: { title: string; url: string }[] }
+export interface CompanyFact { section?: string; text: string; sources: { title: string; url: string }[] }
 
 /** Cover v2: the letter around the body, made without a model (the header is the owner's, from their CV source). */
 export interface CoverLetterFrame {
