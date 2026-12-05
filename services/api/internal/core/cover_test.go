@@ -464,3 +464,26 @@ func TestStreamCoverSpokesForwardsAndIsNeverStored(t *testing.T) {
 		t.Fatalf("empty prefix: %v", err)
 	}
 }
+
+// Cover v7: select forwards the whole letter for an ad phrase, the locked sentences, and is never stored.
+func TestStreamCoverSelectForwardsLockedAndIsNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: scope\ndata: {\"start\":0,\"end\":10}\n\nevent: done\ndata: {\"text\":\"I added a cache.\"}\n\n"
+	long := strings.Repeat("I build Go services. ", 250) // 5 KB: a whole letter, past a rewrite prefix's 4 KB
+	ad := []core.Theme{{Span: "Redis cache", Source: "ad"}}
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "select", Prefix: long, Themes: ad, Locked: []string{"I build Go services."}},
+		func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Cover.Calls[0]; c.Mode != "select" || len(c.Locked) != 1 || len(c.Themes) != 1 {
+		t.Fatalf("request %+v", c)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("a selection was stored: %+v", tl.Cover)
+	}
+	letterOnly := []core.Theme{{Span: "Go", Source: "letter"}}
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "select", Prefix: "I build Go.", Themes: letterOnly}, func(string, []byte) error { return nil }); code(err) != "invalid" {
+		t.Fatalf("letter words with no sentences: %v", err)
+	}
+}

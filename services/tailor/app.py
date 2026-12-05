@@ -246,14 +246,18 @@ class CoverIn(BaseModel):
     themes: list[dict] = []
     # Cover v5: a first draft on Cerebras when today's letters are spent (mode note, no prefix). Never a letter.
     fast: bool = False
+    # Cover v7 select: the owner's locked sentences (never rewritten), at most 20.
+    locked: list[str] = []
 
 
 @app.post("/cover/stream")
 def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     arrived = time.monotonic()
-    if len(body.prefix) > (cover.MAX_LETTER if body.mode in ("restore", "meter") else cover.MAX_PREFIX) or any(not 0 <= v <= 1 for v in body.dials.values()):
+    if len(body.prefix) > (cover.MAX_LETTER if body.mode in ("restore", "meter", "select") else cover.MAX_PREFIX) or any(not 0 <= v <= 1 for v in body.dials.values()):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
-    if (body.mode not in cover.MODES or len(body.after) > cover.MAX_PREFIX or len(body.para) > cover.MAX_PREFIX
+    if (body.mode not in cover.MODES or len(body.after) > (cover.MAX_LETTER if body.mode == "select" else cover.MAX_PREFIX)
+            or len(body.locked) > 20 or any(len(x) > 600 for x in body.locked)
+            or (body.mode == "select" and not (body.themes and (body.para.strip() or any(t.get("source") == "ad" for t in body.themes)))) or len(body.para) > cover.MAX_PREFIX
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
             or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))
             or (body.mode == "alts" and not body.para.strip())
@@ -267,7 +271,7 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
                           fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence,
-                          prefer=body.prefer, plan=body.plan, themes=body.themes, fast=body.fast)
+                          prefer=body.prefer, plan=body.plan, themes=body.themes, fast=body.fast, locked=body.locked)
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
