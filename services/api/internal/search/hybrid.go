@@ -539,8 +539,8 @@ const phraseKeep = 0.1
 
 // rolePhrase sets p's role: the longest run of its role words (seniority
 // words left out) that at least minPhraseDF titles hold together, the run
-// most titles hold when runs tie. With no such run it is the rarest word
-// titles use. Search v3 took the single word most titles use, so "ai
+// most titles hold when runs tie. Words that form no phrase are separate
+// concepts, and the role is the broadest of them. Search v3 took the single word most titles use, so "ai
 // engineer" gated on "engineer" and listed IT, iOS and QA engineers while
 // "ai" barely ranked (2026-12-05); the rare words are the ones that say
 // which role.
@@ -583,6 +583,14 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 	// only while it keeps phraseKeep of the shorter run's titles, so a
 	// modifier a few titles happen to carry ("ai engineer startup",
 	// "fintech software engineer") stays a modifier.
+	// The single words' title counts: a pair must keep phraseKeep of its
+	// rarer word's, so words that seldom share a title ("frontend react")
+	// are two concepts, not one role.
+	single := make([]int, len(cand))
+	singleVs := make([][][][]string, len(cand))
+	for k := range cand {
+		singleVs[k], single[k] = titles(k, k+1)
+	}
 	from, count := -1, 0
 	for n := 2; n <= len(cand); n++ {
 		best, bestN := -1, minPhraseDF-1
@@ -592,7 +600,10 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 				best, bestN, bestVs = f, c, vs
 			}
 		}
-		if best < 0 || (from >= 0 && float64(bestN) < phraseKeep*float64(count)) {
+		if n == 2 && best >= 0 {
+			count = min(single[best], single[best+1])
+		}
+		if best < 0 || float64(bestN) < phraseKeep*float64(count) {
 			break
 		}
 		from, count = best, bestN
@@ -601,16 +612,18 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 	if from >= 0 {
 		return
 	}
-	best, bestDF := -1, 0
-	var bestVs [][][]string
+	// Words that form no phrase are separate concepts ("backend go",
+	// "frontend react"): the role is the broadest, and titles holding the
+	// others too rank first among its jobs. Gating on the rarest let a
+	// stray "Go.Compare" title lead "backend go" (eval, 2026-12-05).
+	best := 0
 	for k := range cand {
-		vs, df := titles(k, k+1)
-		if best < 0 || (df >= minPhraseDF) && (bestDF < minPhraseDF || df < bestDF) || (bestDF < minPhraseDF && df > bestDF) {
-			best, bestDF, bestVs = k, df, vs
+		if single[k] > single[best] {
+			best = k
 		}
 	}
-	if bestDF > 0 {
-		set(best, best+1, bestVs)
+	if single[best] > 0 {
+		set(best, best+1, singleVs[best])
 	}
 }
 
