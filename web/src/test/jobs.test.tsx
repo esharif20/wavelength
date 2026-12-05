@@ -903,8 +903,8 @@ describe("Search, sweep and market", () => {
     // revalidates it reaches the log, so wait for the request rather than read it at once.
     await waitFor(() => expect(sent("POST", "/search")[0]?.body).toMatchObject({ text: "ML platform engineer", days: 30, all: false }));
     // Plain words: matches, and what the rules hid with a way to see it (search v3).
-    expect(await screen.findByText(/\d+ hidden by your rules/)).toBeInTheDocument();
-    expect(screen.getByText(/\d+ hidden by your rules/).closest("p")).toHaveTextContent(/^\d+ match(es)? · 30 days · \d+ hidden by your rules \(show\)/);
+    expect(await screen.findByText(/\d+ matching jobs? hidden by your rules/)).toBeInTheDocument();
+    expect(screen.getByText(/\d+ matching jobs? hidden by your rules/).closest("p")).toHaveTextContent(/^\d+ match(es)? · 30 days · \d+ matching jobs? hidden by your rules \(show them\)/);
     expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
     // "show" beside the hidden count is Everything.
     await userEvent.setup().click(screen.getByRole("button", { name: /^Show the \d+ jobs your rules hid$/ }));
@@ -978,24 +978,29 @@ describe("Search, sweep and market", () => {
         const r = await search(b);
         // As the api: the role read is a guess, so the last two rows are other roles, listed after the role's jobs.
         const n = r.results.length;
-        return { ...r, unrelated: 2, read: { text: b.text, chips: [{ kind: "role", value: "engineer", source: "inferred", applied: true }] },
-          results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["engineer"] } : i >= n - 2 ? { ...h, other_role: true } : h)) } as typeof r;
+        // Search v4: the role is a phrase with the synonym titles it covers, and an unstated job the chips let in
+        // carries its level guess.
+        return { ...r, unrelated: 2, read: { text: b.text, role_also: ["ml engineer", "machine learning engineer", "llm engineer", "genai engineer"],
+          chips: [{ kind: "role", value: "ai engineer", source: "inferred", applied: true }] },
+          results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["ai", "engineer"], level: "Likely entry level (asks 0-2 yrs)" } : i >= n - 2 ? { ...h, other_role: true } : h)) } as typeof r;
       };
     });
     const table = await screen.findByRole("table", { name: /Search results/ });
     await waitFor(() => expect(screen.getByText(/2 other roles/)).toBeInTheDocument());
-    expect(within(table).getAllByTestId("matched")[0]).toHaveTextContent("Title has engineer");
+    expect(within(table).getAllByTestId("matched")[0]).toHaveTextContent("Title has ai, engineer");
+    expect(within(table).getAllByTestId("level-guess")[0]).toHaveTextContent("Likely entry level (asks 0-2 yrs)");
+    expect(screen.getByTestId("role-also")).toHaveTextContent("(also ml engineer, machine learning engineer, llm engineer +1)");
     const shown = within(table).getAllByRole("row").length - 1;
     // Other roles are not among the matches: they sit in a closed fold, and "show" opens it.
     expect(screen.queryByRole("table", { name: /Other roles/ })).toBeNull();
-    expect(screen.getByRole("group", { name: "Read as" })).toHaveTextContent("role engineer");
+    expect(screen.getByRole("group", { name: "Read as" })).toHaveTextContent("role ai engineer");
     await userEvent.setup().click(screen.getByRole("button", { name: "Show the 2 other roles" }));
     const others = await screen.findByRole("table", { name: /Other roles/ });
     expect(within(others).getAllByRole("row")).toHaveLength(3);
     expect(within(others).getAllByTestId("matched")[0]).toHaveTextContent("Other role: close in meaning only");
     expect(within(table).getAllByRole("row").length - 1).toBe(shown);
     // Keeping the role as a filter is the chip's "guess, keep".
-    await userEvent.setup().click(screen.getByRole("button", { name: "Keep engineer as a filter" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Keep ai engineer as a filter" }));
     await waitFor(() => expect((sent("POST", "/search").at(-1)!.body as { confirm?: string[] }).confirm).toEqual(["role"]));
   });
 

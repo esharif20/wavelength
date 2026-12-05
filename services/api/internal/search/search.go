@@ -210,6 +210,9 @@ type Result struct {
 	// OtherRole marks a job whose title names none of the query's role
 	// (Plan.Role): listed after the role's jobs, never among them.
 	OtherRole bool `json:"other_role,omitempty"`
+	// Level labels an unstated job shown under the Graduate or Junior chip
+	// because its ad reads as entry level (level.go).
+	Level string `json:"level,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -299,6 +302,10 @@ type Service struct {
 	lex        *Lexicon
 	lexVersion uint64
 
+	// levels is what unstated ads' full text says about their level
+	// (level.go).
+	levels levelTexts
+
 	// Remember, when set, keeps the search as a recent-search subscription
 	// (core.RememberSearch). It runs after the answer, off the request.
 	Remember func(ctx context.Context, uid, text string, w map[string]float64, base []float64) (string, error)
@@ -343,6 +350,9 @@ type Response struct {
 	Results []Result `json:"results"`
 	Older   []Result `json:"older"`
 	Hidden  int      `json:"hidden"`
+	// HiddenRole is how many of Hidden are of the query's role: the
+	// matching jobs the rules hide, which "show" brings back.
+	HiddenRole int `json:"hidden_role"`
 	// SpokeIDs (curated then own) is the order of Dots.BD and every
 	// result's dots.ed; Dots are the query's, before steering.
 	SpokeIDs []string       `json:"spoke_ids"`
@@ -586,6 +596,33 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	// below stops letting jobs in.
 	vj := JudgeFor(v, mean, q.Weights, rules, s.Hide)
 	ranked := scoreAll(jobs, qv, vj, s.verdictMemo(v, q, rules, lx), now, lx)
+	// Graduate or Junior asked for: an unstated job that reads as entry
+	// level passes the level rule (every other rule still applies) and is
+	// labelled as the guess it is.
+	entry := map[string]string{}
+	if open := entryAllowed(rules); open != nil {
+		var vo *verdict.Judge
+		for k := range ranked {
+			sj := &ranked[k]
+			if sj.v.Show || sj.v.Reason != RuleRoleType {
+				continue
+			}
+			j := &jobs[sj.i]
+			label := s.entryLevel(j)
+			if label == "" {
+				continue
+			}
+			if vo == nil {
+				vo = JudgeFor(v, mean, q.Weights, open, s.Hide)
+			}
+			// A fresh verdict: sj.v is the memo's, shared across searches.
+			if vd := vo.Judge(j.VerdictJob()); vd.Show {
+				sj.v = &vd
+				entry[j.EventID] = label
+			}
+		}
+		s.levels.warm(s.Archive, jobs, s.Archive.Version())
+	}
 	clock.mark("judge")
 	// The bar is the query's own: its k-th best of the month, the bar
 	// "Watch this" would push at (core.calibrate). Raw cosines differ per
@@ -633,8 +670,12 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			}
 			r := judgeWith(*j, qv, res.Bar, *sj.v)
 			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
+			r.Level = entry[j.EventID]
 			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 				out.Hidden++
+				if !other {
+					out.HiddenRole++
+				}
 				continue
 			}
 			if other {
