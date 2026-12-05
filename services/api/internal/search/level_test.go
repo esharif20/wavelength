@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"github.com/esharif20/wavelength/libs/go/jobclass"
 	"testing"
 	"time"
 
@@ -87,6 +88,22 @@ func TestSearchShowsLikelyEntryLevel(t *testing.T) {
 	for _, r := range res.Results {
 		if r.Level != "" {
 			t.Errorf("%s labelled %q with unstated allowed", r.EventID, r.Level)
+		}
+	}
+}
+
+// ingest infers levels with jobclass.InferEntry; the search lane reads the
+// same ads with entryFromText. They must agree on whether an ad is entry level.
+func TestEntryRuleParityWithJobclass(t *testing.T) {
+	for _, text := range []string{
+		"You have 0-2 years of experience with Python.", "1+ years building ML systems",
+		"Ideal for recent graduates who love maths", "New grad welcome. Requires 5+ years of Go.",
+		"You have 3-5 years in production ML.", "We are an AI company in London building agents for law.",
+		"Join our graduate scheme", "This is an entry-level role", "No prior experience required.",
+	} {
+		role, _ := jobclass.InferEntry(text, -1, "")
+		if (role != "") != (entryFromText(text) != "") {
+			t.Errorf("%q: jobclass %q, search %q", text, role, entryFromText(text))
 		}
 	}
 }
