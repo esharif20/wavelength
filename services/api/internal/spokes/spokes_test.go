@@ -317,11 +317,12 @@ func TestUnknownWeightIsDroppedNotRejected(t *testing.T) {
 	}
 }
 
-// JR-58: with a positively weighted own spoke, search and the inbox show a
-// job only if it is near the phrase (centred cosine >= core.GateTau) or
-// has a strong tech title; the field rule no longer applies, so an AI
-// consultancy role near the phrase passes. A spoke weighted below zero
-// never lets a job in. The spoke adding most is matched_spoke.
+// JR-58, radar v2: a positively weighted own spoke lets a job near its
+// phrase (centred cosine >= core.GateTau) past the field rule, so an AI
+// consultancy role tagged non_tech passes. It no longer hides the jobs
+// near none of its phrases: they are judged as with no dial raised, so
+// raising a dial only adds. A spoke weighted below zero never lets a job
+// in. The spoke adding most is matched_spoke.
 func TestRelevanceGate(t *testing.T) {
 	f := newFixture(t)
 	// Real phrases and postings share a common direction (raw cosines of
@@ -370,17 +371,19 @@ func TestRelevanceGate(t *testing.T) {
 	if r := got["near"]; r.Outcome == search.OutcomeRemoved || r.MatchedSpoke != "own:ai-consulting" {
 		t.Errorf("near: %+v", r)
 	}
-	for _, id := range []string{"far", "neg"} {
-		if r := got[id]; r.Outcome != search.OutcomeRemoved || r.Rule != search.RuleInterest {
-			t.Errorf("%s: %s %s", id, r.Outcome, r.Rule)
+	if r := got["far"]; r.Outcome == search.OutcomeRemoved {
+		t.Errorf("far: a raised dial removed a job the rules keep (%s)", r.Rule)
+	}
+	if r := got["neg"]; r.Outcome != search.OutcomeRemoved || r.Rule != search.RuleField {
+		t.Errorf("neg: %s %s, want removed by the field rule", r.Outcome, r.Rule)
+	}
+	for id, r := range got {
+		if r.Rule == search.RuleInterest {
+			t.Errorf("%s gated by interest", id)
 		}
 	}
-	if r := got["tech"]; r.Rule == search.RuleInterest {
-		t.Errorf("tech title gated: %+v", r)
-	}
 
-	// Inbox: deliveries the live matcher made (it has no gate) are hidden
-	// there too.
+	// Inbox: the same verdicts on the live matcher's deliveries.
 	for _, j := range extra {
 		d := store.Delivery{ID: store.DeliveryID(v.Profile.SubID, j.EventID), SubID: v.Profile.SubID, OwnerUID: "alice", EventID: j.EventID,
 			Score: 0.9, Threshold: 0.5, Hops: store.Hops{Delivered: f.e.Clock.Now().UTC().Format(time.RFC3339Nano)}, Event: store.DeliveryEvent{Title: j.Title, PublishedAt: now}}
@@ -402,8 +405,8 @@ func TestRelevanceGate(t *testing.T) {
 	if it, ok := shown["near"]; !ok || it.MatchedSpoke != "own:ai-consulting" {
 		t.Errorf("inbox near: %v %+v", ok, it.MatchedSpoke)
 	}
-	if _, ok := shown["far"]; ok {
-		t.Error("inbox shows far")
+	if _, ok := shown["far"]; !ok {
+		t.Error("inbox hides far")
 	}
 	if _, ok := shown["neg"]; ok {
 		t.Error("inbox shows a job near only a negative spoke")
