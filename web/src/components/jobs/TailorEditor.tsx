@@ -110,9 +110,13 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const source = useMemo(() => (tex && fold.tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shownTex) : []), [tex, fold.tex, tb, shownTex]);
   const paper = useMemo(() => paperOf(bullets, t?.bullets ?? []), [bullets, t]);
 
-  // Review order: the suggestions that lift a requirement first, then by gain. J and K move, Y keeps, N drops.
-  const order = useMemo(() => rows.filter((r) => r.sg && r.c === undefined).sort((x, y) => byImpact(x.sg!, y.sg!)).map((r) => r.b.bullet_id), [rows]);
+  // Review order: the suggestions that lift a requirement first, then by gain. It depends on the suggestions only, never
+  // on what was kept, so rows do not jump under J and K. J and K move, Y keeps, N drops.
+  const order = useMemo(() => rows.filter((r) => r.sg).sort((x, y) => byImpact(x.sg!, y.sg!)).map((r) => r.b.bullet_id), [rows]);
   const [cur, setCur] = useState<string | null>(null);
+  // What the choices were before "Keep all", so one press puts them back.
+  const [undoAll, setUndoAll] = useState<Record<string, Choice> | null>(null);
+  const [skim, setSkim] = useState(false);
   const live_ = useRef({ order, cur });
   live_.current = { order, cur };
   useEffect(() => {
@@ -132,7 +136,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         const r = rows.find((x) => x.b.bullet_id === c)!;
         tailorSound(k === "y" ? sounds.accept : sounds.reject, root.current);
         setChoice((q) => ({ ...q, [c]: k === "y" ? r.rung : null }));
-        setCur(o[o.indexOf(c) + 1] ?? o[o.indexOf(c) - 1] ?? null);
+        setCur(o[o.indexOf(c) + 1] ?? c);
       }
     };
     window.addEventListener("keydown", on);
@@ -176,6 +180,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             ? <>Covers {nowCovered} of {nReq} things this job asks for{thenCovered > nowCovered && <> <span aria-hidden="true">→</span> {thenCovered} of {nReq} with {accepted > 0 && !open.length ? "your" : "these"} changes</>}</>
             : <>{open.length} suggested change{open.length === 1 ? "" : "s"} for this job</>}
         </p>
+        {nReq > 0 && <span className="t-meta tv3-honest">Counts only requirements a line of your CV supports{nReq - thenCovered > 0 ? `; ${nReq - thenCovered} stay open, with nothing true to add` : ""}.</span>}
         <span className="tv3-ring" role="img" aria-label={`Match ${before} to ${could} out of 100`}>
           <svg viewBox="0 0 36 36" width="40" height="40" aria-hidden="true">
             <circle cx="18" cy="18" r="15" className="tv3-ring-bg" />
@@ -201,12 +206,16 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         )}
         <div className="tv3-acts">
           <button type="button" className={`btn t-tab${open.length ? " primary" : ""}`} disabled={!open.length}
-            onClick={() => { snd(sounds.accept); setChoice({ ...choice, ...Object.fromEntries(open.map((r) => [r.b.bullet_id, r.rung])) }); }}>Keep all suggestions ({open.length})</button>
+            title="Keeps every suggestion that passed the truth check"
+            onClick={() => { snd(sounds.accept); setUndoAll(choice); setChoice({ ...choice, ...Object.fromEntries(open.map((r) => [r.b.bullet_id, r.rung])) }); }}>Keep all ({open.length})</button>
+          {undoAll && <button type="button" className="btn ghost t-tab" onClick={() => { snd(sounds.unlock); setChoice(undoAll); setUndoAll(null); }}>↺ Undo keep all</button>}
           <button type="button" className="btn ghost t-tab" disabled={!Object.keys(choice).length}
-            onClick={() => { snd(sounds.unlock); setChoice({}); }}>Reset</button>
+            onClick={() => { snd(sounds.unlock); setChoice({}); setUndoAll(null); }}>Reset</button>
           <button type="button" className="btn ghost t-tab" aria-expanded={fold.how} onClick={() => toggle("how")}>How it works</button>
           {reqs.length > 0 && <button type="button" className="btn ghost t-tab tv3-reqs-toggle" aria-expanded={fold.reqs} onClick={() => toggle("reqs")}>What the job asks for ({reqs.length})</button>}
         </div>
+        {nReq > 0 && <button type="button" className="btn ghost t-tab tv3-skimbtn" aria-expanded={skim} onClick={() => { snd((x) => sounds.sector(3, x)); setSkim(!skim); }}>Recruiter skim</button>}
+        {skim && <Skim paper={paper} rows={rows} reqs={reqs} />}
         <div className="expand tv3-how" data-open={fold.how}>
           <div>
             <p className="t-meta m-0">Your CV, pulled toward {title}. A bullet gets a suggestion only when its rewrite covers one of the job's requirements better; the rest stay as you wrote them. Struck words go, underlined words come in. The tag under a suggestion names the requirement it serves.</p>
@@ -238,6 +247,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                       <p className="tv3-b" title={c !== undefined && text !== b.original ? `Your wording: ${b.original}` : undefined}>
                         {c === undefined && sg ? <BulletDiff from={b.original} to={text} /> : text}
                       </p>
+                      {why && <p className="tv3-src t-meta m-0" title={`From your CV: ${b.original}`}>From your CV: “{b.original}”</p>}
                       {why && <p className="tv3-why t-meta m-0"><span aria-hidden="true">→ </span>{why}{sg!.lifts && c === undefined ? " (not covered by your CV yet)" : ""}</p>}
                       {refused && (
                         <p className="tv3-nope t-meta m-0" title={`Not used: ${refusedWhy(refused.guard)}.`}><span aria-hidden="true">ⓘ </span>Not used: {refusedWhy(refused.guard)}.</p>
@@ -409,4 +419,37 @@ export function renderWhy(msg: string): string {
   if (/not found|404/i.test(reason)) return `${head}: this tailoring is gone. Open Tailor CV again to rewrite it.`;
   if (/unavailable|503|502|timeout/i.test(reason)) return `${head}: the PDF service is busy. Try again in a minute; your choices are kept.`;
   return reason ? `${head} (${reason}). Try again; your choices are kept.` : `${head}. Try again; your choices are kept.`;
+}
+
+const STOP = new Set(["with", "and", "the", "for", "that", "from", "your", "you", "our", "are", "have", "will", "experience", "years", "ability", "strong", "knowledge", "understanding", "working", "work"]);
+/** The words worth finding in a CV: a requirement's longer words, lower case, without filler. */
+export const reqWords = (reqs: string[]) => new Set(reqs.flatMap((r) => r.toLowerCase().split(/[^\p{L}\p{N}+#.]+/u)).map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w.length >= 3 && !STOP.has(w)));
+
+function lit(text: string, words: Set<string>) {
+  return text.split(/(\s+)/).map((w, k) => (words.has(w.toLowerCase().replace(/[^\p{L}\p{N}+#.]/gu, "").replace(/^\.+|\.+$/g, "")) ? <mark key={k} className="tv3-hit">{w}</mark> : w));
+}
+
+/**
+ * An optional view, below the coverage header: the top third of the CV, before and with the suggested changes, with
+ * the job's words lit. It shows what a scanner (an ATS or a quick read) can find, not where a recruiter's eye lands
+ * first (that is names, titles and dates), so it is a toggle and not the headline.
+ */
+function Skim({ paper, rows, reqs }: { paper: ReturnType<typeof paperOf>; rows: { b: { bullet_id: string }; text: string }[]; reqs: string[] }) {
+  const words = useMemo(() => reqWords(reqs), [reqs]);
+  const after = new Map(rows.map((r) => [r.b.bullet_id, r.text]));
+  const items = paper.flatMap((s) => s.items);
+  const top = items.slice(0, Math.max(1, Math.ceil(items.length / 3)));
+  const hits = (texts: string[]) => texts.reduce((n, t) => n + [...words].filter((w) => t.toLowerCase().includes(w)).length, 0);
+  const a = top.map((i) => i.text), b = top.map((i) => after.get(i.id) ?? i.text);
+  return (
+    <div className="tv3-skim" role="region" aria-label="Recruiter skim">
+      <p className="t-meta m-0">The top third of your CV, as a quick scan finds it. The job's words are lit: {hits(a)} found before, {hits(b)} with your changes.</p>
+      {[["Before", a], ["With these changes", b]].map(([name, list]) => (
+        <div key={name as string} className="tv3-skim-col">
+          <h4 className="t-eyebrow m-0">{name as string}</h4>
+          <ul className="m-0 list-none p-0">{(list as string[]).map((t, k) => <li key={k} className="t-meta">{lit(t, words)}</li>)}</ul>
+        </div>
+      ))}
+    </div>
+  );
 }

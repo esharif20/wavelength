@@ -686,6 +686,33 @@ describe("Tailor editor", () => {
     expect(log.filter((c) => c.path.includes("/tailor") && c.m !== "GET" && !c.path.endsWith("/render"))).toHaveLength(0);
   });
 
+  it("Tailor v4: source bullet under the tag; Keep all (n) keeps guard-passed edits and undoes; skim is a toggle; J/K order does not change as rows are kept", async () => {
+    localStorage.clear();
+    await at(`#/tailor/${id}`);
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await within(stage).findByRole("button", { name: "Export PDF" });
+    const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+    const open = [...sheet.querySelectorAll<HTMLElement>('.tv3-row[data-state="open"]')];
+    expect(open.length).toBeGreaterThan(0);
+    expect(open[0]!.querySelector(".tv3-src")!.textContent).toMatch(/^From your CV: “/);
+    expect(within(stage).getByText(/^Counts only requirements a line of your CV supports/)).toBeInTheDocument();
+    // The skim is off until asked for.
+    expect(within(stage).queryByRole("region", { name: "Recruiter skim" })).toBeNull();
+    await u.click(within(stage).getByRole("button", { name: "Recruiter skim" }));
+    expect(within(stage).getByRole("region", { name: "Recruiter skim" })).toHaveTextContent(/found before, \d+ with your changes/);
+    // J/K walk a fixed order: after Y the next J lands on the row after it, not the same index again.
+    const bids = () => [...sheet.querySelectorAll<HTMLElement>(".tv3-row[data-cur]")].map((r) => r.dataset.bid);
+    await u.keyboard("j"); const first = bids()[0];
+    await u.keyboard("y"); await u.keyboard("k"); expect(bids()[0]).toBe(first);
+    // Keep all keeps what is left; Undo puts the choices back as they were.
+    const n = sheet.querySelectorAll('.tv3-row[data-state="open"]').length;
+    await u.click(within(stage).getByRole("button", { name: `Keep all (${n})` }));
+    expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(0);
+    await u.click(within(stage).getByRole("button", { name: "↺ Undo keep all" }));
+    expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(n);
+  });
+
   it("Tailor v2 live row: Aim at / Shorter go to /steer; Accept waits for both checks; an accepted draft prints as -1", async () => {
     localStorage.clear();
     const b0 = t.bullets[0]!;

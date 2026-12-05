@@ -1558,6 +1558,12 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-alt { align-self: flex-start; margin-left: 16px; }
 .tv3-livewrap:not(:hover):not(:focus-within) { display: none; }
 .tv3-row:hover .tv3-livewrap, .tv3-row:focus-within .tv3-livewrap, .tv3-row[data-cur] .tv3-livewrap { display: block; padding-left: 16px; }
+.tv3-src { padding-left: 16px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv3-honest { color: var(--ink-soft); }
+.tv3-skim { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s5); }
+.tv3-skim > p { grid-column: 1 / -1; }
+.tv3-skim-col ul { display: flex; flex-direction: column; gap: var(--s2); }
+.tv3-hit { background: var(--match-tint); color: var(--ink-strong); border-radius: 2px; }
 .tv3-ring { display: inline-flex; align-items: center; gap: var(--s2); }
 .tv3-ring-bg { fill: none; stroke: var(--line-soft); stroke-width: 4; }
 .tv3-ring-fg { fill: none; stroke: var(--active); stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray var(--d-slow) var(--ease-out); }
