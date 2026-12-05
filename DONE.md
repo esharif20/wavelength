@@ -184,3 +184,59 @@ Gemini 40 calls a day, mail model 20 calls a day, monthly ceiling USD 5 (reserve
 - **Search live:** p50 281 / p95 430 ms (was 551/654). Meilisearch tested and not adopted.
 - **Cerebras cap USD 3/month (~£2.40),** owner's call.
 - **Owner to decide:** Cerebras first drafts when letters run out; Cerebras for tailoring (TAILOR_FAST); gap questions that store answers.
+
+## 2026-12-05 overnight (owner asleep 05:00–09:00Z): every problem researched, diagnosed, fixed and checked live
+Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, radar-steer.md, tailor-best.md, coverage.md. Live reports are in .tsf/review/.
+
+- **Cover note: select to steer (v7), live.**
+  - Select words in the letter, or a phrase in the job ad, and the nearest 1–2 sentences re-form in place as Cerebras streams, with no button. Esc reverts.
+  - Live (e2e): letter words 0.8–1.0 s from mouse-up to first change, 0.10p a selection; ad phrase ~0.7 s warm, 0.12p.
+  - The first ad-phrase call on a fresh process is 1.4 s (empty vector cache).
+  - **Requirement map** in the empty right column: up to 6 job themes, each linked by a curved line to the sentence covering it. Hovering either side lights the other; uncovered themes are hollow, with "gap: ask me". It has a "Why here" pin from the company research, and selecting an ad phrase there steers.
+  - **Hold the circle:** a single press-and-hold now opens the fan (it needed a double press before). The fan shows the job's spokes plus up to 3 of your own highlights as "More: …". Fan in 0.5 s, text in 2–2.7 s.
+  - **Fixed:**
+    - hover lag (p95 33 → 16.8 ms at 6x CPU);
+    - the blank gap between paragraphs on reopened letters;
+    - stray crosshair lines (now shown only while steering);
+    - UK English everywhere: prompts + a word-list pass, saved letters included ("specialized" → "specialised").
+  - **Data-loss bugs fixed:** a CV tailoring that finished after a letter was saved could wipe the letter, its checks and its dials (two places).
+  - **Video:** .tsf/review/cover-v6/live/{v7,hold}/*.webm.
+- **Search v4, live.**
+  - "ai engineer" is read as the role "AI engineer", not "engineer". The same goes for data analyst, product designer, quant researcher, SRE and others.
+  - Synonyms (AI/ML/LLM/GenAI, SWE, PM, SRE, front-end, quant…).
+  - Semantic role families learned daily from 17,850 job titles, so new roles are picked up without lists, with "New roles" chips.
+  - Unstated-level jobs that ask 0–2 years show under Graduate/Junior as "Likely entry level".
+  - "N matching jobs hidden by your rules (show them)".
+  - **Eval:** 82 queries / 123 runs, P@10 0.71 → 0.73, nDCG 0.79 → 0.82, 13 better, 0 worse.
+  - **Speed (live, uncached):** Your rules p50 280 ms, Everything 380 ms (was 570 ms / 2,060 ms).
+  - **Why "ai engineer" still looks thin for you:** the archive has 216 open AI/ML-titled jobs, but very few state graduate/junior, and your rules hide most jobs (~19.7k).
+- **Radar dials (v2), live.**
+  - **Root cause:** dials were "X versus Y" directions folded into one vector, so raising Frontend actively subtracted ML. The bar was also re-ranked on every save, and the top-8 had no stickiness.
+  - **Now:**
+    - each dial only adds a boost;
+    - the bar comes from your CV match alone;
+    - each raised dial reserves its own slots;
+    - picks hold unless clearly beaten;
+    - jobs under the bar show in "Below your bar" rather than vanishing;
+    - a pill says which dial lifted each pick.
+  - **Live video:** ML max, then Frontend max. The same 4 picks throughout, with the ML Graduate kept (.tsf/review/radar-v2/live/).
+- **Tailor v4, live.**
+  - The coverage header with requirement chips (hollow when your CV has no evidence) on one score scale.
+  - Only meaningful suggestions, inline word diffs with the requirement and source bullet, Keep/Undo on the row, J/K/Y/N, "Keep all (n)".
+  - Click a requirement chip to steer the nearest bullets.
+  - An optional recruiter-skim view, grey one-line refusals, the PDF button with its count, UK English.
+  - **Chip-steer fix:** the model was bolting the requirement's claims onto bullets, so every chip was refused. Now it re-orders and re-words only, retries once, and says "stays as written" when the bullet has no evidence.
+- **Coverage.**
+  - 42 more UK-hiring boards (84 seeded).
+  - Entry level inferred at ingest for unstated jobs, and kept by the api, so the Jobs inbox's Graduate/Junior chips include them.
+  - Workday stays off (blocked from every network we tried).
+  - A pay bug fixed: "weekly lunch stipend of $75" no longer shows as pay.
+- **Speed and robustness.**
+  - The embedder runs on onnxruntime with identical vectors (min cosine 0.9999999): image 563 → 229 MB, cold start 9–12 s → ~3 s in tests.
+  - The model now loads at start-up (concurrent first requests had each loaded a copy: 33–44 s).
+  - CI builds images alongside the tests (~1 min faster).
+- **Not done or not enabled (your call):**
+  - LLM enrichment of every job at ingest would cost £17–34/month, over your £5 cap, so it's off.
+  - Keeping instances warm (10p/month ping; ~£4–6 for a warm embedder) is off.
+  - The style card from your example letter works in-session but stores nothing until you say yes.
+  - Sweeping the radar on YOUR profile needs your OK to read it.
