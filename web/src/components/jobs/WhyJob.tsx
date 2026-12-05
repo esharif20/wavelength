@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { FIT_BAR, fitScore } from "../../lib/fit";
 import { aimOf, stretchText } from "../../lib/aim";
 import { BAND_LABEL, EligibilityBlock, PayLabel, payText } from "./Eligibility";
 import { partName, SKIP_LABEL, STATE_LABEL, type InboxItem, type Pay, type Profile, type SkipReason } from "../../lib/jobtypes";
@@ -98,8 +99,8 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               <dt>Pay</dt><dd>{payText(pay) ? <PayLabel pay={pay} /> : <span className="text-soft">Not stated</span>}</dd>
               <dt>Posted</dt><dd>{postedKnown(ev.published_at) ? age(ev.published_at) : <span className="text-soft">No date</span>}</dd>
               {/* QA fixes 6: one 0 to 100 scale everywhere (Tailor reads the same way); the raw score is under The maths. */}
-              <dt>Match</dt><dd><CountUp to={pct(it.score)} decimals={0} suffix=" of 100" className="t-num text-ink-strong" /> <span className="text-soft">needs {pct(it.threshold)}</span>{" "}
-                <Help label="the match score">Out of 100: how close this job is to your CV, your target role and your dials. Jobs at or over the number it needs are kept. The maths, below, shows the parts.</Help></dd>
+              <dt>Match</dt><dd><CountUp to={fitScore(it.score, it.threshold)} decimals={0} suffix=" of 100" className="t-num text-ink-strong" /> <span className="text-soft">needs {FIT_BAR}</span>{" "}
+                <Help label="the match score">Out of 100: how close this job is to your CV, your target role and your dials, against your bar. Your bar is always 60, so 60 or more is kept. The maths, below, shows the parts.</Help></dd>
             </dl>
             <div className="why-actions">
               {kept ? <span className="pill t-label"><Check size={12} />{state === "shortlist" ? "Kept" : STATE_LABEL[state!]}</span>
@@ -135,12 +136,12 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
                   )}
                 </Expand>
               )}
-              <Expand label="The maths" summary={`${pct(it.score)} of 100, needs ${pct(it.threshold)}`}>
+              <Expand label="The maths" summary={`${fitScore(it.score, it.threshold)} of 100, needs ${FIT_BAR}`}>
                 <div className="flex flex-col gap-3">
                   <p className="t-data m-0 text-ink-strong" aria-label={`Score ${it.score.toFixed(3)} equals CV and target ${base.toFixed(3)} plus dials ${dials.toFixed(3)}`}>
                     <span className="text-[22px]">{it.score.toFixed(3)}</span> = <span title="Your CV and target role">{base.toFixed(3)}</span> {dials >= 0 ? "+" : "−"} <span title="Dials">{Math.abs(dials).toFixed(3)}</span>
                   </p>
-                  <p className="t-meta m-0">Needs {pct(it.threshold)} of 100 ({it.threshold.toFixed(2)}) · {it.score >= it.threshold ? `${pct(it.score) - pct(it.threshold)} over` : `${pct(it.threshold) - pct(it.score)} under`}</p>
+                  <p className="t-meta m-0">Needs {FIT_BAR} of 100 (bar {it.threshold.toFixed(2)}; each 0.01 of score is 2 points above it, 3 below) · {it.score >= it.threshold ? `${fitScore(it.score, it.threshold) - FIT_BAR} over` : `${FIT_BAR - fitScore(it.score, it.threshold)} under`}</p>
                   <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Score parts">
                     {parts.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => (
                       <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
@@ -219,4 +220,3 @@ export function Expand({ label, summary, children, start = false }: { label: str
 }
 
 /** A 0 to 1 score on the 0 to 100 scale the owner reads everywhere. */
-const pct = (v: number) => Math.round(v * 100);

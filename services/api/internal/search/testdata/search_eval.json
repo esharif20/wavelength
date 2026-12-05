@@ -36,6 +36,11 @@
     {"q": "product des", "kind": "prefix", "title": ["\\bproduct designer\\b"]},
     {"q": "data analy", "kind": "prefix", "title": ["\\bdata analyst\\b"]},
     {"q": "security eng", "kind": "prefix", "title": ["\\bsecurity\\b", "\\bengineer"]},
-    {"q": "softw", "kind": "prefix", "title": ["\\bsoftware\\b", "\\b(engineer|developer)\\b"]}
+    {"q": "softw", "kind": "prefix", "title": ["\\bsoftware\\b", "\\b(engineer|developer)\\b"]},
+    {"q": "ai engineering", "kind": "level", "role_types": ["graduate", "junior"], "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|engineering|developer)\\b"]},
+    {"q": "ml engineering", "kind": "level", "role_types": ["graduate", "junior"], "title": ["\\b(machine learning|ml)\\b", "\\b(engineer|engineering|developer)\\b"]},
+    {"q": "software engineering", "kind": "level", "role_types": ["graduate", "junior"], "title": ["\\bsoftware\\b", "\\b(engineer|engineering|developer)\\b"]},
+    {"q": "data engineering", "kind": "level", "role_types": ["graduate", "junior"], "title": ["\\bdata\\b", "\\bengineer"]},
+    {"q": "ai engineer intern", "kind": "level", "role_types": ["graduate", "junior"], "title": ["\\b(ai|ml|machine learning|llm|genai|gen ai|applied ai|agentic)\\b", "\\b(engineer|engineering|developer)\\b"]}
   ]
 }

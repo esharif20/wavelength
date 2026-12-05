@@ -207,6 +207,9 @@ type Result struct {
 	// the query (title words, then the vector), not Score, which is the
 	// query steered by the dials, so this is why a lower score can lead.
 	Matched []string `json:"matched,omitempty"`
+	// OtherRole marks a job whose title names none of the query's role
+	// (Plan.Role): listed after the role's jobs, never among them.
+	OtherRole bool `json:"other_role,omitempty"`
 }
 
 // Judge scores one job against q with the owner's bar and rules. Rules
@@ -360,7 +363,10 @@ type Response struct {
 	// switched-on eligibility kinds ("eligibility"), for the folds.
 	HiddenBy map[string]int `json:"hidden_by,omitempty"`
 	// Unrelated counts jobs in the window that passed the query's company
-	// and place but not its role (Lexicon.Related): left out even with All.
+	// and place but not its role (Lexicon.Related). While the role chip is
+	// a guess they are listed after the role's jobs (other_role) and this
+	// counts those listed; once the owner confirms the chip they are left
+	// out, even with All, and this counts them all.
 	Unrelated int `json:"unrelated,omitempty"`
 	// Stages is where the time went, for the Server-Timing header.
 	Stages []Stage `json:"-"`
@@ -608,20 +614,28 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			if _, ok := place[j.EventID]; !ok {
 				continue // outside the company or place the query named
 			}
+			// A role read from the query is a guess: a job of another role
+			// goes below the role's jobs, and is left out only once the
+			// owner confirms the role chip (search v3: "ai engineering"
+			// gated on the wrong word and hid 18,857 jobs).
 			var matched []string
+			other := false
 			if related != nil {
 				m, ok := related[j.EventID]
-				if !ok {
+				if !ok && p.hard[KindRole] {
 					out.Unrelated++
 					continue
 				}
-				matched = m
+				matched, other = m, !ok
 			}
 			r := judgeWith(*j, qv, res.Bar, *sj.v)
-			r.Gap, r.Matched = round(r.Score-res.Bar), matched
+			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
 			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 				out.Hidden++
 				continue
+			}
+			if other {
+				out.Unrelated++
 			}
 			if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
 				d := set.EventDots(e, base)
@@ -667,6 +681,12 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	// their top 20).
 	byPlace := func(rs []Result) {
 		sortResults(rs, func(x, y *Result) int {
+			if x.OtherRole != y.OtherRole {
+				if y.OtherRole {
+					return -1
+				}
+				return 1
+			}
 			if c := cmp.Compare(place[x.EventID], place[y.EventID]); c != 0 {
 				return c
 			}
@@ -684,11 +704,12 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	return res, nil
 }
 
-// shownCount is how many jobs a search shows that no rule removed.
+// shownCount is how many jobs of the query's role a search shows that no
+// rule removed.
 func shownCount(r Response) int {
 	n := 0
 	for _, x := range append(r.Results, r.Older...) {
-		if x.Outcome != OutcomeRemoved {
+		if x.Outcome != OutcomeRemoved && !x.OtherRole {
 			n++
 		}
 	}
