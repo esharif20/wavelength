@@ -480,6 +480,16 @@ class Note:
             p = ("A span the applicant highlighted (JSON string). Line 1: the idea it carries, in new words, with no names "
                  "or numbers, at most 12 words. Lines 2 to 4: three different sentences a cover letter could use to "
                  "allude to that idea without quoting it. Nothing else:\n" + json.dumps(self.para, ensure_ascii=False))
+        elif self.mode == "alts" and restates(self, [x for q in sentences(self.para) for x in q]):
+            # Owner 10:50: the one-click redraft of a paragraph flagged as repeating the ad. Its versions keep none of
+            # the ad's wording: they make the same point from the applicant's own evidence.
+            p += (f"\n\nThe PARAGRAPH below, which sits between BEFORE and AFTER in the note, restates the job ad. Write "
+                  f"{ALTS} different versions of it in the first person about the applicant: each makes the paragraph's "
+                  "point with the applicant's own results from the CV bullets, names the company in one sentence at "
+                  "most, and never repeats the ad's sentences or describes the role as 'you'. Keep about its length and "
+                  "do not repeat BEFORE or AFTER. Output only the versions as plain prose, separated by a line that "
+                  "holds only ---.\n\n"
+                  f"BEFORE:\n{self.before[-600:]}\n\nPARAGRAPH:\n{self.para}\n\nAFTER:\n{self.after[:300]}")
         elif self.mode == "alts":
             # Plain labelled text, not JSON: a JSON prompt was echoed back into a version (live 2026-12-04).
             p += (f"\n\nWrite {ALTS} different versions of the PARAGRAPH below, which sits between BEFORE and AFTER in the "
@@ -1164,6 +1174,18 @@ def _restore(note: Note) -> Iterator[str]:
     yield _done(note, note.before.strip())
 
 
+RESTATED_NOTE = "This paragraph repeats the ad, rewrite it?"
+RESTATED_SHARE = 0.5  # a paragraph with at least this share of its sentences copying the ad (or "You ...") restates it
+
+
+def restates(note: Note, para: list[str]) -> bool:
+    """Whether a paragraph mostly restates the job ad: its sentences copy the ad's 4-grams or describe the role as
+    "you" (letter.problem), for at least RESTATED_SHARE of them."""
+    ad = _ad_grams(note)
+    bad = sum(1 for x in para if (w := letter.problem(x, ad)) and w not in ("meta", "empty", "repeat"))
+    return bool(para) and bad / len(para) >= RESTATED_SHARE
+
+
 def _serve_saved(note: Note) -> Iterator[str]:
     """The stored letter, as the stream that wrote it would send it: its paragraphs, their stored checks, then done
     (marked served, so the api does not store it again). No model call, no letter counted."""
@@ -1174,9 +1196,20 @@ def _serve_saved(note: Note) -> Iterator[str]:
     by_key = {key(ukenglish.uk(str(c.get("text") or ""))): c for c in stored}
     note.provider = "cache"
     yield _sse("source", {"provider": "cache"})
-    paras = sentences(text)
+    # Owner 10:50: a letter saved before the guards can carry a label or the model's note about its draft. Those are
+    # left out when it is served; a paragraph that restates the ad is kept and flagged, since it may hold the owner's
+    # own edits, and the web offers to redraft it (mode alts on that paragraph).
+    paras = []
+    for p in sentences(text):
+        kept = [y for y in (re.sub(r"\s*\n\s*", " ", letter.unlabel(x)).strip() for x in p) if y and not letter.is_meta(y)]
+        if kept:
+            paras.append(kept)
+    flags = [{"para": i, "kind": "restates_ad", "message": RESTATED_NOTE} for i, p in enumerate(paras) if restates(note, p)]
+    text = "\n\n".join(" ".join(p) for p in paras)
     for i, p in enumerate(paras):
         yield _sse("chunk", {"text": " ".join(p) + ("\n\n" if i < len(paras) - 1 else ""), "para": i})
+        if any(f["para"] == i for f in flags):
+            yield _sse("flag", {"para": i, "kind": "restates_ad", "message": RESTATED_NOTE})
         got = [{"text": s, "supported": by_key.get(key(s), {}).get("supported") is True,
                 "unsupported": list(by_key.get(key(s), {}).get("unsupported") or [])} for s in p]
         yield _sse("check", {"para": i, "sentences": got})
@@ -1184,7 +1217,8 @@ def _serve_saved(note: Note) -> Iterator[str]:
         note.known.setdefault(key(str(c.get("text") or "")), {"text": c.get("text"), "supported": c.get("supported") is True,
                                                                "unsupported": list(c.get("unsupported") or [])})
     done = json.loads(_done(note, text).split("data: ", 1)[1])
-    yield _sse("done", {**done, "served": True, **({"letter": note.saved["letter"]} if note.saved.get("letter") else {})})
+    yield _sse("done", {**done, "served": True, **({"flags": flags} if flags else {}),
+                        **({"letter": note.saved["letter"]} if note.saved.get("letter") else {})})
 
 
 def _one_sentence(note: Note) -> Iterator[str]:

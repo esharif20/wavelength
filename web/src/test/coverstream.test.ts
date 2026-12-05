@@ -23,6 +23,18 @@ describe("cover stream (JR-24 SSE to the CoverWriter)", () => {
     expect(ev[ev.length - 1]).toEqual({ type: "done" });
   });
 
+  it("passes a served paragraph's restates-the-ad flag through, and drops a malformed one (owner 10:50)", async () => {
+    const sse = [
+      'event: chunk\ndata: {"text":"I built a Go service.\\n\\n","para":0}\n\n',
+      'event: chunk\ndata: {"text":"Acme designs lending tools.","para":1}\n\n',
+      'event: flag\ndata: {"para":1,"kind":"restates_ad","message":"This paragraph repeats the ad, rewrite it?"}\n\n',
+      'event: flag\ndata: {"para":"x","kind":"restates_ad","message":"bad"}\n\n',
+      "event: done\ndata: {}\n\n",
+    ].join("");
+    const ev = await all(coverEvents(sseFrames(body(sse))));
+    expect(ev.filter((e) => e.type === "flag")).toEqual([{ type: "flag", para: 1, kind: "restates_ad", message: "This paragraph repeats the ad, rewrite it?" }]);
+  });
+
   it("maps draws frames to note-wide sentence numbers (JR-68b)", async () => {
     const sse = [
       'event: chunk\ndata: {"text":"Dear team,\\n\\n","para":0}\n\n',

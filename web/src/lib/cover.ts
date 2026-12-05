@@ -51,6 +51,9 @@ export type CoverEvent =
       gist?: string; low?: number; high?: number; meters?: number[][];
       /** Cover v7 select: an ad phrase no CV line evidences (ask the gap question), the rewritten range, its cost. */
       gap?: { requirement: string }; scope?: { start: number; end: number }; micro_usd?: number; first_ms?: number }
+  /** Owner 10:50: a served letter's paragraph that repeats the job ad (kept, not deleted). `message` is the line to
+   * show; the redraft is a mode "alts" request on that paragraph. */
+  | { type: "flag"; para: number; kind: "restates_ad"; message: string }
   /** Cover v7 select: the letter range [start, end) the streamed tokens replace. */
   | { type: "scope"; start: number; end: number }
   /** Cover budget: where this stream's words come from, sent before the first of them. */
@@ -188,6 +191,7 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
     }
     case "done": return { ...state, done: true, ...(e.cap ? { cap: e.cap } : {}) };
     case "scope": return state; // cover v7 select: the writer places the rewrite, not the reducer
+    case "flag": return state; // owner 10:50: the Spaceship writer shows it beside its paragraph
     case "facts": case "variants": case "source": return state; // the old writer has no use for them
     case "replace": {
       const list = sentences(state.text);

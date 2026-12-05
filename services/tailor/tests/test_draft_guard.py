@@ -190,3 +190,43 @@ def test_serve_saved_and_live_draft_have_the_same_gaps(env):
     live = text_of(run(env, llm))
     assert live == "I rebuilt the ledger.\n\nI would welcome a chat."
     assert cover._tidy("A.  \n \n\n \nB.") == "A.\n\nB."
+
+
+def serve(env, text):
+    from tailoring import doc_id
+    env.store.docs.setdefault("tailorings/" + doc_id(UID, EID), {})["cover"] = {"text": text, "checks": []}
+    return run(env, StreamLLM([]))
+
+
+def test_a_saved_letter_is_served_without_labels_or_notes_and_a_restated_paragraph_is_flagged(env):
+    use_job(env, BANK_AD)
+    saved = ("Version 1\n\nI rebuilt the card ledger in Go and cut p99 latency by 38%.\n\n\n"
+             "Paragraph 2: Why this company\n" + " ".join(BANK_AD.split(". ")[:4]) + ". "
+             "The current draft repeats the company name and uses prohibited terms like robust.\n\n"
+             "I would welcome a conversation.")
+    ev = serve(env, saved)
+    text = text_of(ev)
+    assert "Version" not in text and "Paragraph 2" not in text and "current draft" not in text and "\n\n\n" not in text
+    assert text.startswith("I rebuilt the card ledger") and "Northgate Mutual" in text  # flagged, not deleted
+    flags = [d for n, d in ev if n == "flag"]
+    assert flags == [{"para": 1, "kind": "restates_ad", "message": cover.RESTATED_NOTE}]
+    assert next(d for n, d in ev if n == "done")["flags"] == flags
+    assert shown_of(ev).strip() == text
+
+
+def test_a_clean_saved_letter_has_no_flag(env):
+    use_job(env, BANK_AD)
+    ev = serve(env, "I rebuilt the card ledger in Go.\n\nI would welcome a conversation.")
+    assert not [n for n, _ in ev if n == "flag"] and "flags" not in ev[-1][1]
+
+
+def test_redrafting_a_restated_paragraph_asks_for_the_applicants_evidence(env):
+    use_job(env, BANK_AD)
+    para = " ".join(BANK_AD.split(". ")[:4]) + "."
+    llm = StreamLLM(["I turned lending rules into a loan service design at Fenwick Bank.\n---\n" + para])
+    env.cover_llm = deps.Budgeted(llm, env.store, 100, name="cover")
+    note = cover.Note(env, UID, EID, {}, "", mode="alts", after="")
+    note.para = para
+    ev = [json.loads(r.split("data: ", 1)[1]) for r in cover.stream(note)]
+    assert "restates the job ad" in llm.prompts[0] and "first person" in llm.prompts[0]
+    assert ev[-1]["alts"] == ["I turned lending rules into a loan service design at Fenwick Bank."]
