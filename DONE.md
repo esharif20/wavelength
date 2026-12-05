@@ -235,6 +235,7 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - The embedder runs on onnxruntime with identical vectors (min cosine 0.9999999): image 563 → 229 MB, cold start 9–12 s → ~3 s in tests.
   - The model now loads at start-up (concurrent first requests had each loaded a copy: 33–44 s).
   - CI builds images alongside the tests (~1 min faster).
+- **Cold start now (live 07:38Z, every service scaled to zero):** Cover dials drawn 2.2 s after opening (was 52 s); first draft stream 2.3 s; first search after idle ~5 s.
 - **Not done or not enabled (your call):**
   - LLM enrichment of every job at ingest would cost £17–34/month, over your £5 cap, so it's off.
   - Keeping instances warm (10p/month ping; ~£4–6 for a warm embedder) is off.
