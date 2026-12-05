@@ -27,6 +27,8 @@ import type { Variant } from "../cover"
 import type { Sound } from "../sound/engine"
 
 const DWELL_MS = 100
+/** Cover v6: the knob rests this long before the endings at it are asked for (once per sentence). */
+const ENDINGS_REST_MS = 1200
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 16000
@@ -185,6 +187,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let endingsOff = false
   /** Cover v6: endings asked for ahead, by the text before the sentence and the sentence (at most 16 kept). */
   const endings = new Map<string, Promise<{ variants: Variant[]; reason?: string }>>()
+  let endingsTimer = 0
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
@@ -459,7 +462,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
-      for (const t of [restTimer, dwellTimer, topUpTimer]) clearTimeout(t)
+      for (const t of [restTimer, dwellTimer, topUpTimer, endingsTimer]) clearTimeout(t)
     },
   }
 
@@ -595,8 +598,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     dwellTimer = window.setTimeout(() => {
       if (isFutureStale) regenerateFuture()
       else topUp()
-      prefetchEndings()
     }, DWELL_MS)
+    // Cover v6: endings wait for a real rest, not the 100 ms dwell (live gate 2026-12-05: a fan sweep's previews each
+    // changed the sentence at the knob, and 10 endings calls went out in one session).
+    clearTimeout(endingsTimer)
+    endingsTimer = window.setTimeout(prefetchEndings, ENDINGS_REST_MS)
     handle.removeAttribute("data-endings")
   }
 
@@ -977,7 +983,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
    * while a pass is written), so a press opens the scrubber from the cache. The knob wears a dot while they are ready.
    */
   function prefetchEndings() {
-    if (!opts.variants || endingsOff || disposed || stream.activity().isGenerating || !isComplete) return
+    if (!opts.variants || endingsOff || disposed || stream.activity().isGenerating || !isComplete || futureKnobs.count() > 0) return
     const at = endingAtKnob()
     if (!at) return
     const key = `${at.before + at.lead}|${at.ending}`

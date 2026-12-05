@@ -7,10 +7,15 @@ it (see EVIDENCE_SPEC); a theme with none is a "gap", shown and never steered, s
 claim. Labels are at most three words taken from the theme's own text, chosen by the embedder. No hand lists and no
 LLM call: one embedder call builds a job's axes, one more measures a letter (.tsf/research/cover-axes-signal.md).
 """
+import logging
 import math
 import re
+import threading
+import time
 
 from tailoring import _cos, doc_id
+
+log = logging.getLogger("tailor.axes")
 
 # A bullet evidences a theme when it is this much closer to it than to the job's average theme (cosine). Calibrated on
 # bge-small-en-v1.5 with a fictional job (cover-axes-signal.md): true evidence scored +0.104 to +0.240, themes the CV
@@ -78,10 +83,7 @@ def build(note) -> dict:
     vecs = _embed(note.d.embedder, [t for t, _ in themes] + flat)
     tv, wv = vecs[:len(themes)], vecs[len(themes):]
     centre = _mean(tv)
-    bullets = note.bullet_vectors()
-    # cos(theme, bullet), and each bullet's mean over the themes: specificity is how much this theme stands out.
-    cos = [[_cos(t, b) for _, _, b in bullets] for t in tv]
-    mean_b = [sum(cos[i][j] for i in range(len(tv))) / len(tv) for j in range(len(bullets))]
+    evidence = _evidence(note, tv)
     out, k = [], 0
     for i, ((text, source), ws) in enumerate(zip(themes, wins)):
         wvi = wv[k:k + len(ws)]
@@ -97,25 +99,69 @@ def build(note) -> dict:
         else:
             label = text[:30]
         d = _sub(tv[i], centre)
-        spec = sorted(((cos[i][j] - mean_b[j], j) for j in range(len(bullets))), reverse=True)
-        ev = [{"bullet_id": bullets[j][0], "text": bullets[j][1]} for s, j in spec[:2] if s >= EVIDENCE_SPEC]
+        # The theme's own vector is kept, so new evidence (a gap answer) is matched again without this build.
         out.append({"id": i, "label": label[:1].upper() + label[1:], "source": source, "text": text[:300],
-                    "dir": _unit(d), "emphasis": math.sqrt(_dot(d, d)), "evidence": ev})
+                    "dir": _unit(d), "emphasis": math.sqrt(_dot(d, d)), "evidence": evidence[i], "vec": tv[i]})
     return {"version": VERSION, "themes": out, "centre": centre, "chosen": None}
 
 
+def _evidence(note, tv: list[list[float]]) -> list[list[dict]]:
+    """Per theme, the CV lines (and answers) that stand out for it: cos(theme, bullet) against the bullet's mean over
+    all themes (specificity), the top two at or above EVIDENCE_SPEC."""
+    bullets = note.bullet_vectors()
+    cos = [[_cos(t, b) for _, _, b in bullets] for t in tv]
+    mean_b = [sum(cos[i][j] for i in range(len(tv))) / len(tv) for j in range(len(bullets))]
+    out = []
+    for i in range(len(tv)):
+        spec = sorted(((cos[i][j] - mean_b[j], j) for j in range(len(bullets))), reverse=True)
+        out.append([{"bullet_id": bullets[j][0], "text": bullets[j][1]} for s, j in spec[:2] if s >= EVIDENCE_SPEC])
+    return out
+
+
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
 def cached(note) -> dict:
-    """The job's axes, built once and kept on its tailoring (deleted with the profile)."""
-    t = note.d.store.get_tailoring(doc_id(note.uid, note.event_id)) or {}
+    """The job's axes, built once and kept on its tailoring (deleted with the profile). One build per job at a time in
+    this process: a request that arrives during a build (the draft's, below) waits for it and reads its result."""
+    key = doc_id(note.uid, note.event_id)
+    with _locks_guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        return _cached(note, key)
+
+
+def _cached(note, key: str) -> dict:
+    t = note.d.store.get_tailoring(key) or {}
     got = t.get("cover_axes")
-    # Cover v5: answers are evidence too, so a new or deleted answer builds the axes again (ids only; no text kept).
+    # Cover v5: answers are evidence too (ids only; no text kept). Live 2026-12-05: a new answer rebuilt every job's
+    # axes on its next open (9 to 10 s of label-window embedding). With the themes' vectors kept, only the evidence is
+    # matched again: the answers' one embedder call.
     answers = ",".join(sorted(a["id"] for a in getattr(note, "answers", [])))
-    if isinstance(got, dict) and got.get("version") == VERSION and got.get("themes") and got.get("answers", "") == answers:
-        return got
+    if isinstance(got, dict) and got.get("version") == VERSION and got.get("themes"):
+        if got.get("answers", "") == answers:
+            return got
+        if all(th.get("vec") for th in got["themes"]):
+            ev = _evidence(note, [th["vec"] for th in got["themes"]])
+            got = {**got, "themes": [{**th, "evidence": e} for th, e in zip(got["themes"], ev)], "answers": answers}
+            note.d.store.merge_tailoring(note.uid, key, {"cover_axes": {"themes": got["themes"], "answers": answers}})
+            return got
+    t0 = time.monotonic()
     got = {**build(note), "answers": answers}
+    log.info("cover axes built ms=%d themes=%d", int((time.monotonic() - t0) * 1000), len(got["themes"]))
     if got["themes"]:
-        note.d.store.merge_tailoring(note.uid, doc_id(note.uid, note.event_id), {"cover_axes": got})
+        note.d.store.merge_tailoring(note.uid, key, {"cover_axes": got})
     return got
+
+
+def prebuild(note) -> None:
+    """Cover v6: build the job's axes while its first draft is written (the draft's request holds the CPU), so the
+    dials are cached when the letter shows. Best effort: a failure here is the open's to retry."""
+    try:
+        cached(note)
+    except Exception as e:  # the embedder scales to zero and 429s under load
+        log.warning("cover axes prebuild: %s", type(e).__name__)
 
 
 def _paras(text: str) -> list[str]:
