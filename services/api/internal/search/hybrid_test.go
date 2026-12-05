@@ -366,8 +366,8 @@ func TestReadCompletesTheLastWord(t *testing.T) {
 
 // The role is the phrase titles hold together, never the commonest word
 // alone, in any field: "ai engineer" read as "engineer" listed IT, iOS and
-// QA engineers (2026-12-05). With no phrase, the rarest word says which
-// role; level words never do.
+// QA engineers (2026-12-05). Words that form no phrase are separate concepts
+// and the broadest is the role; level words never are.
 func TestReadRoleIsThePhrase(t *testing.T) {
 	var jobs []Job
 	add := func(title string, n int) {
