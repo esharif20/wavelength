@@ -389,6 +389,9 @@ type Read struct {
 	// RoleType is the level the query named: it is allowed for this
 	// search even when its chip is off, and the page lights the chip.
 	RoleType string `json:"role_type,omitempty"`
+	// RoleAlso are the synonym runs the role chip covers ("ml engineer"
+	// for "ai engineer"), shown beside it.
+	RoleAlso []string `json:"role_also,omitempty"`
 	// Chips are every reading, applied or not; Note says when a guessed
 	// filter was dropped because it left (almost) nothing.
 	Chips []Chip `json:"chips,omitempty"`
@@ -416,7 +419,7 @@ func (c *stageClock) mark(name string) {
 // readOf is the page's view of plan p.
 func readOf(p Plan) *Read {
 	return &Read{Shown: p.Shown, Text: p.Text, Company: p.Company, City: p.CityName, Country: p.Country, Remote: p.Mode == "remote", Mode: p.Mode,
-		RoleType: p.RoleType, Chips: p.Chips()}
+		RoleType: p.RoleType, RoleAlso: p.Also(), Chips: p.Chips()}
 }
 
 // Search embeds the text, steers it with the weights and scores every job
