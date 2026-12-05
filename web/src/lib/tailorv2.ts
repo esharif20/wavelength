@@ -111,6 +111,8 @@ export function steerWhy(code: string): string {
 
 /** Why a live draft cannot be accepted, or null when both checks cleared. */
 export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; unsupported?: string[]; reasons?: string[] }): string | null {
+  // The draft only repeats the bullet: nothing in it bears on this requirement, so there is nothing honest to change.
+  if (!g.ok && g.reasons?.includes("unchanged")) return "nothing in this bullet speaks to that requirement, so it stays as written";
   if (!g.ok && g.new_tokens?.length) return `adds ${g.new_tokens.slice(0, 3).join(", ")}, which your bullet does not say`;
   // Live 2026-12-04: the tailor marks a failed claim check as ok false with reason "claim_check"; say which check.
   if (!g.ok && (g.claim_ok === false || g.reasons?.includes("claim_check"))) {

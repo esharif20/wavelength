@@ -48,7 +48,7 @@ def check(source_bullet: str, rewrite: str, job_text: str = "",
     tools = [s for s in tx.extract(rewrite) if s not in have]
     for t in tools:
         add("new_tool", t)
-    for name in facts.added(source_bullet, rewrite):
+    for name in facts.added(source_bullet, rewrite, facts.common_words(job_text)):
         # A token that is a new tool ("PyTorch", "LLM") is reported once,
         # as the tool; one that only contains it ("FastAPI-based", which
         # the taxonomy does not read as FastAPI) is a name.

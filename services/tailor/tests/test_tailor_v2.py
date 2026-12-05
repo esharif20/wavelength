@@ -142,3 +142,50 @@ def test_a_steer_that_adds_a_tool_is_shown_but_not_kept(env, monkeypatch):
     got = r.json()
     assert r.status_code == 200 and not got["guard"]["ok"] and got["text"] == b["original"]
     assert "live" not in env.store.get_tailoring(DID)
+
+
+class SeqLLM(FastLLM):
+    """A Cerebras stand-in that answers each call with the next scripted text."""
+
+    def __init__(self, *texts):
+        super().__init__()
+        self.texts = list(texts)
+
+    def stream(self, prompt, system="", max_output=1024, usage=None):
+        self.pieces = [self.texts[min(len(self.prompts), len(self.texts) - 1)]]
+        return super().stream(prompt, system, max_output, usage)
+
+
+def test_a_refused_steer_is_asked_again_with_what_was_refused_and_the_honest_draft_is_kept(env, monkeypatch):
+    # Live 2026-12-05: the model appended the requirement's claims and every chip came back "Not used".
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    orig = b["original"].rstrip(".")
+    honest = orig.replace(orig.split()[0], orig.split()[0] + " and shipped", 1)
+    f = SeqLLM(orig + " on Kubernetes at Zorblax", honest)
+    r = _steer(env, f, bullet_id=b["bullet_id"], requirement=0)
+    got = r.json()
+    assert r.status_code == 200 and len(f.prompts) == 2, got
+    assert "refused" in f.prompts[1] and "Kubernetes" in f.prompts[1]
+    assert got["guard"]["ok"] and got["draft"] == honest
+    assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == honest
+
+
+def test_a_steer_that_still_invents_after_the_retry_stays_refused_and_unkept(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    f = SeqLLM(b["original"].rstrip(".") + " on Kubernetes at Zorblax", b["original"].rstrip(".") + " using Terraform at Zorblax")
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert len(f.prompts) == 2 and not got["guard"]["ok"] and got["text"] == b["original"]
+    assert "live" not in env.store.get_tailoring(DID)
+
+
+def test_a_steer_that_only_repeats_the_bullet_says_so_and_keeps_nothing(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    got = _steer(env, SeqLLM(b["original"]), bullet_id=b["bullet_id"], requirement=0).json()
+    assert not got["guard"]["ok"] and got["guard"]["reasons"] == ["unchanged"]
+    assert "live" not in env.store.get_tailoring(DID)
