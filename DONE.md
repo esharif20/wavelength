@@ -190,8 +190,7 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
 
 - **Cover note: select to steer (v7), live.**
   - Select words in the letter, or a phrase in the job ad, and the nearest 1–2 sentences re-form in place as Cerebras streams, with no button. Esc reverts.
-  - Live (e2e): letter words 0.8–1.0 s from mouse-up to first change, 0.10p a selection; ad phrase ~0.7 s warm, 0.12p.
-  - The first ad-phrase call on a fresh process is 1.4 s (empty vector cache).
+  - Live (e2e): letter words 0.8–1.0 s from mouse-up to first change, 0.10p a selection; ad phrase 0.48 s from mouse-up even as the first call on a fresh instance (CV vectors kept warm per process), 0.12p.
   - **Requirement map** in the empty right column: up to 6 job themes, each linked by a curved line to the sentence covering it. Hovering either side lights the other; uncovered themes are hollow, with "gap: ask me". It has a "Why here" pin from the company research, and selecting an ad phrase there steers.
   - **Hold the circle:** a single press-and-hold now opens the fan (it needed a double press before). The fan shows the job's spokes plus up to 3 of your own highlights as "More: …". Fan in 0.5 s, text in 2–2.7 s.
   - **Fixed:**
@@ -236,6 +235,10 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - The model now loads at start-up (concurrent first requests had each loaded a copy: 33–44 s).
   - CI builds images alongside the tests (~1 min faster).
 - **Cold start now (live 07:38Z, every service scaled to zero):** Cover dials drawn 2.2 s after opening (was 52 s); first draft stream 2.3 s; first search after idle ~5 s.
+- **Also fixed:**
+  - pasted or linked jobs open themselves (they used to open another job);
+  - pasted ads read the company from structured data or 'at <Company>', not the ad's 2nd line.
+- **Known gap:** on a pasted job you haven't kept, Write note does nothing until you press Keep. It needs a clear prompt.
 - **Not done or not enabled (your call):**
   - LLM enrichment of every job at ingest would cost £17–34/month, over your £5 cap, so it's off.
   - Keeping instances warm (10p/month ping; ~£4–6 for a warm embedder) is off.
