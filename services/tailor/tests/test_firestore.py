@@ -25,6 +25,18 @@ def test_no_tailoring_for_a_missing_or_deleting_profile(fs):
     assert s.get_tailoring(uid + "__e") == {"status": "pending"}
 
 
+def test_a_cv_tailoring_write_keeps_the_cover_fields(fs):
+    s, uid = fs
+    s.db.collection("profiles").document(uid).set({"status": "ready"})
+    did = uid + "__e"
+    assert s.merge_tailoring(uid, did, {"cover": {"text": "x"}, "cover_axes": {"version": 1, "themes": [{"vec": [0.1, 0.2]}]},
+                                        "cover_checks": {"k": {"supported": True}}})
+    assert s.put_tailoring(uid, did, {"status": "ready", "bullets": []})
+    got = s.get_tailoring(did)
+    assert got["status"] == "ready" and got["cover"] == {"text": "x"} and got["cover_axes"]["themes"][0]["vec"] == [0.1, 0.2]
+    assert got["cover_checks"] == {"k": {"supported": True}}
+
+
 def test_daily_cap_counts_and_stops(fs):
     s, day = fs
     month = "m_" + day

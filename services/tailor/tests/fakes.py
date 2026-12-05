@@ -28,7 +28,9 @@ class MemStore:
         p = self.get_profile(uid)
         if p is None or p.get("status") == "deleting":
             return False
-        self.docs["tailorings/" + doc_id] = data
+        from deps import COVER_FIELDS
+        old = self.docs.get("tailorings/" + doc_id) or {}
+        self.docs["tailorings/" + doc_id] = {**{k: v for k, v in old.items() if k.startswith(COVER_FIELDS)}, **data}
         return True
 
     def merge_tailoring(self, uid, doc_id, fields):

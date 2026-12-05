@@ -21,6 +21,10 @@ from llm import LLM, LLMError
 log = logging.getLogger("tailor")
 
 
+
+# Fields of a tailoring doc that belong to the cover note: a CV tailoring's full write keeps them.
+COVER_FIELDS = ("cover",)
+
 class Store(Protocol):
     def get_profile(self, uid: str) -> dict | None: ...
     def get_tailoring(self, doc_id: str) -> dict | None: ...
@@ -346,7 +350,12 @@ class FirestoreStore:
             s = prof.get(transaction=t)
             if not s.exists or (s.to_dict() or {}).get("status") == "deleting":
                 return False
-            t.set(ref, data)
+            # The cover's fields share this doc and are written by others (the api saves the letter, the cover stream
+            # its checks and axes). Live 2026-12-05: a CV tailoring that finished after a cover draft replaced the doc
+            # and dropped them (the axes were built again; the letter only survived by being saved later).
+            old = ref.get(transaction=t)
+            keep = {k: v for k, v in (old.to_dict() or {}).items() if k.startswith(COVER_FIELDS)} if old.exists else {}
+            t.set(ref, {**keep, **data})
             return True
 
         return txn(self.db.transaction())
