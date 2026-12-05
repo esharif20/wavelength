@@ -26,6 +26,10 @@ describe("cover v6 word boxes", () => {
     const gist = vi.fn(async () => ({ gist: "runs Go at scale" }));
     // eslint-disable-next-line require-yield
     const write = async function* () { throw new Error("no write in this test"); };
+    // Layout stubbed from the start: the box is drawn whenever the writer next paints, which under a loaded run could
+    // come before a stub set later (then it was drawn hidden and never again: a race, not slowness).
+    const had = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = (() => [new DOMRect(10, 10, 60, 18)]) as never;
     render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} gist={gist} filename={FILE} />);
     const el = screen.getByTestId("cover-text");
     await waitFor(() => expect(el.textContent).toMatch(/Go services/));
@@ -40,9 +44,8 @@ describe("cover v6 word boxes", () => {
     await waitFor(() => expect(gist).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(loadEmphases(FILE)).toMatchObject([{ span: "Go services", source: "letter", strength: 1 }]));
     // Live 2026-12-05: the writer had no box layer, so nothing was drawn. With layout stubbed, the box is there.
-    Range.prototype.getClientRects = (() => [new DOMRect(10, 10, 60, 18)]) as never;
     fireEvent.click(document.body);
-    await waitFor(() => expect(document.querySelector('.sp-boxes > i[data-kind="emph"][data-size="1"]:not([hidden])')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('.sp-boxes > i[data-kind="emph"][data-size="1"]:not([hidden])')).not.toBeNull(), { timeout: 5000 }); // waits on the box element
     getSelection()!.removeAllRanges();
     // A click inside the box (the point maps to the middle of "Go services").
     const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
@@ -54,6 +57,7 @@ describe("cover v6 word boxes", () => {
     fireEvent.click(el);
     await waitFor(() => expect(loadEmphases(FILE)).toEqual([]));
     Reflect.deleteProperty(doc, "caretRangeFromPoint");
+    Range.prototype.getClientRects = had;
     await act(async () => {});
-  });
+  }, 15000); // the waits are on elements; this is only the budget for a loaded parallel run
 });
