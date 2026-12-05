@@ -583,7 +583,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     const q = <T extends Element>(s: string) => f.querySelector<T>(s)!;
     const flag = () => setFlagged([...claims.current.entries()].sort((a, b) => a[0] - b[0]));
     const w = createWriter({
-      root: r, text: q(".sp-text"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
+      root: r, text: q(".sp-text"), boxes: q<HTMLElement>(".sp-boxes"), handle: q<HTMLButtonElement>(".sp-main"), futureLinks: q<SVGPathElement>(".sp-future-links"),
       tunedLink: q<SVGPathElement>(".sp-tuned-link"), hud: q<SVGGElement>(".sp-hud"), knobLayer: q(".sp-layer"),
       template: q<HTMLTemplateElement>("template"), cursor: q(".sp-cursor"), status: q(".sp-status"), scrub: q(".sp-scrub"), chips: q(".sp-chips"),
     }, {
@@ -938,6 +938,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             onEnter={() => window.clearTimeout(hoverOff.current)} onLeave={leaveSoon}
             onLock={() => toolLock(bar.i)} onSwap={aim ? () => toolSwap(bar.i) : undefined} onVersions={alts ? () => toolVersions(bar.i) : undefined} />}
         </>}
+        {/* Cover v6: the word boxes (emphasis). The claim boxes stay off (v4 E4: one quiet underline instead). */}
+        <div className="sp-boxes" aria-hidden="true" />
         <div className="sp-layer" aria-hidden="false">
           <svg className="sp-links" aria-hidden="true">
             <g className="sp-hud" />

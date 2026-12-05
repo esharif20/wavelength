@@ -1,0 +1,8 @@
+Cover v6 frame times, prod build (vite preview :5244, sample jobs, no model), Chrome, 1512x982, CPU throttled 6x.
+Script: .tsf/review/cover-v6/live/fps-v6.js (main checkout). Run 2026-12-05 on lane/cover with the box layer fix.
+
+Hold the knob and sweep the fan (61 moves, 50 ms apart, ring 60 px past the knob):
+  n 306 frames, p50 16.7 ms, p95 16.8 ms, max 33.3 ms, 2 frames over 33 ms; 14 spoke previews swapped the text.
+Drag over three words (a word box):
+  n 240 frames, p50 16.7 ms, p95 16.8 ms, max 16.8 ms, 0 over 33 ms; box drawn: 1.
+Gate p95 <= 17.5 ms: PASS for both.

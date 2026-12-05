@@ -914,7 +914,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const origin = layer.getBoundingClientRect()
     const rects: { kind: string; r: DOMRect; size?: number }[] = []
     const emph = opts.emphasised?.() ?? []
-    for (const [kind, spans] of [["backed", opts.backed?.() ?? []], ["unbacked", opts.unsupported?.() ?? []], ["emph", emph]] as const) {
+    // Cover v6: with word boxes (emphasised) the layer draws only them; the claim boxes were replaced by an underline.
+    const claims = opts.emphasised ? [] : [["backed", opts.backed?.() ?? []], ["unbacked", opts.unsupported?.() ?? []]] as const
+    for (const [kind, spans] of [...claims, ["emph", emph]] as const) {
       for (const sp of spans as (Span & { size?: number })[]) {
         const { start, end } = sp
         const a = map(start), b = map(end)
