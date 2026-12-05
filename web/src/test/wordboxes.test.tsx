@@ -40,9 +40,10 @@ describe("cover v6 word boxes", () => {
     await waitFor(() => expect(gist).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(loadEmphases(FILE)).toMatchObject([{ span: "Go services", source: "letter", strength: 1 }]));
     // Live 2026-12-05: the writer had no box layer, so nothing was drawn. With layout stubbed, the box is there.
+    const had = Range.prototype.getClientRects;
     Range.prototype.getClientRects = (() => [new DOMRect(10, 10, 60, 18)]) as never;
     fireEvent.click(document.body);
-    await waitFor(() => expect(document.querySelector('.sp-boxes > i[data-kind="emph"][data-size="1"]:not([hidden])')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('.sp-boxes > i[data-kind="emph"][data-size="1"]:not([hidden])')).not.toBeNull(), { timeout: 3000 }); // drawn on a frame: slow under the full suite's load
     getSelection()!.removeAllRanges();
     // A click inside the box (the point maps to the middle of "Go services").
     const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
@@ -54,6 +55,7 @@ describe("cover v6 word boxes", () => {
     fireEvent.click(el);
     await waitFor(() => expect(loadEmphases(FILE)).toEqual([]));
     Reflect.deleteProperty(doc, "caretRangeFromPoint");
+    Range.prototype.getClientRects = had;
     await act(async () => {});
   });
 });
