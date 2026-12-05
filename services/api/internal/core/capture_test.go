@@ -133,6 +133,11 @@ func TestReadAd(t *testing.T) {
 		{"Platform Engineer\nAcme\nMore text here", "", "", "Platform Engineer", "Acme"},
 		{"", "ML Engineer - LinkedIn", "https://careers.fictionalco.com/jobs/1", "ML Engineer", "Fictionalco"},
 		{"", "ML Engineer", "https://www.linkedin.com/jobs/view/1", "ML Engineer", ""},
+		// Live 08:28: "<Title>, <Company>", and a sentence on line 2 is not a company.
+		{"Data Engineer, Northgate Analytics (fictional)\n\nData engineer, remote within the UK.\n- SQL", "", "", "Data Engineer", "Northgate Analytics (fictional)"},
+		{"Backend Engineer\nWe are hiring.\nJoin the platform team at Fernhill Logistics.", "", "", "Backend Engineer", "Fernhill Logistics"},
+		{"Backend Engineer\nA remote role.", "", "", "Backend Engineer", ""},
+		{"Backend Engineer\n" + `{"@type":"JobPosting","hiringOrganization":{"@type":"Organization","name":"Harbourline Data"}}`, "", "", "Backend Engineer", "Harbourline Data"},
 	} {
 		if t2, co := core.ReadAd(c.text, c.title, c.link); t2 != c.t || co != c.co {
 			t.Errorf("%q/%q: got %q %q", c.text, c.title, t2, co)

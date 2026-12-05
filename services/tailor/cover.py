@@ -225,6 +225,11 @@ def answers_of(store, uid: str) -> list[dict]:
              "requirement": str(v.get("requirement") or "")[:200]} for _, k, v in rows[:MAX_ANSWERS]]
 
 
+# (uid, CV version) -> bullet_vectors(), per process (see Note.bullet_vectors).
+_BULLET_VECS: dict[tuple[str, str], list] = {}
+_BULLET_VECS_MAX = 64
+
+
 class Note:
     """Inputs for one stream, loaded before any output so a missing profile or job is an HTTP
     error rather than an event."""
@@ -315,6 +320,14 @@ class Note:
         (private/{uid}/bullets.f32, one float32 row per profile bullet, in order), or, if that
         file is missing or does not line up, one embedder call over the bullet texts."""
         if self._vecs is None:
+            # Live 08:28: a first ad phrase spent 3.3 s here (the stored file read or one embed of all bullets). The
+            # result is kept per process by uid and CV version (the bullet and answer texts), and the select warm-up
+            # fills it when the map loads.
+            key = self._vecs_key()
+            hit = _BULLET_VECS.get(key)
+            if hit is not None:
+                self._vecs = list(hit)
+                return self._vecs
             bs = self._profile_bullets
             rows: list[list[float]] = []
             raw = self.d.blob.get(f"private/{self.uid}/bullets.f32") if bs else None
@@ -330,7 +343,19 @@ class Note:
             if self.answers:
                 av = self.d.embedder.embed([a["text"] for a in self.answers])
                 self._vecs += [(a["id"], a["text"], v) for a, v in zip(self.answers, av)]
+            if len(_BULLET_VECS) >= _BULLET_VECS_MAX:
+                _BULLET_VECS.clear()
+            _BULLET_VECS[key] = list(self._vecs)
         return self._vecs
+
+    def _vecs_key(self) -> tuple[str, str]:
+        """uid and the CV version: a digest of the bullet and answer ids and texts, so an edited CV misses."""
+        h = hashlib.sha256()
+        for b in self._profile_bullets:
+            h.update(f"{b.get('id')}\x00{b.get('text')}\x01".encode())
+        for a in self.answers or []:
+            h.update(f"a{a.get('id')}\x00{a.get('text')}\x01".encode())
+        return self.uid, h.hexdigest()
 
     def draws_on(self, sents: list[str]) -> list[dict]:
         """The CV bullet each sentence is closest to, if close enough to say it draws on it; plus, for the

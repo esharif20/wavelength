@@ -366,10 +366,15 @@ def test_stored_bullet_vectors_are_used_and_a_mismatch_falls_back(env, bag_thres
     assert note.draws_on(["I cut ledger p99 by 38% with Redis."])[0]["bullet"].startswith("Cut p99")
     assert calls == [1 + 3]  # one call: the sentence and, the first time, the job's 3 requirements
     env.blob.objs[f"private/{UID}/bullets.f32"] = b"\0" * 12
+    cover._BULLET_VECS.clear()  # a fresh process: the vectors kept from the note above would be used
     calls.clear()
     note = cover.Note(env, UID, EID, {}, "")
     note.draws_on(["x"])
     assert calls == [len(bullets), 1 + 3]
+    # Kept per process by uid and CV version: the next note on this CV embeds no bullets.
+    calls.clear()
+    cover.Note(env, UID, EID, {}, "").bullet_vectors()
+    assert calls == []
 
 
 def test_an_embedder_outage_drops_highlights_not_the_note(env):
