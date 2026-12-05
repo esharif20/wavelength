@@ -11,7 +11,7 @@ import { SessionProvider } from "../lib/session";
 import { devAuth } from "../lib/auth";
 import type { LiveSource } from "../lib/feed";
 import { createSampleStore } from "../lib/jobstore";
-import { litRoles, TYPE_PAUSE_MS } from "../components/jobs/SearchView";
+import { litRoles, shownSel, TYPE_PAUSE_MS } from "../components/jobs/SearchView";
 import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
@@ -1012,7 +1012,7 @@ describe("Search, sweep and market", () => {
     expect(within(table).getAllByTestId("matched")[1]).toHaveTextContent("Title means the role");
     expect(within(table).getAllByTestId("level-guess")[0]).toHaveTextContent("Likely entry level (asks 0-2 yrs)");
     // Synonyms, then the learned family's titles, each once and never the role itself.
-    expect(screen.getByTestId("role-also")).toHaveTextContent("(also ml engineer, machine learning engineer, applied ai engineer)");
+    expect(screen.getByTestId("role-also")).toHaveTextContent("Also covers ml engineer, machine learning engineer, applied ai engineer");
     expect(screen.getByTestId("emerging")).toHaveTextContent("New rolesquantum engineer 25");
     const shown = within(table).getAllByRole("row").length - 1;
     // Other roles are not among the matches: they sit in a closed fold, and "show" opens it.
@@ -2358,5 +2358,20 @@ describe("Queue and mail (JR-70)", () => {
     const left = within(within(box).getByRole("list", { name: "Suggestions from your mail" })).getAllByRole("listitem");
     await u.click(within(left.find((li) => li.textContent?.includes("Brightwell"))!).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(sent("POST", "/mail/proposals/pr-3/dismiss")).toHaveLength(1));
+  });
+});
+
+// Live check 2026-12-05: a re-search kept an other-role job selected (Twilio, in a shut fold), so the Result panel
+// showed a row the list did not.
+describe("search selection", () => {
+  it("keeps a shown row, drops an other-role one for the first of the role's jobs", () => {
+    const h = (id: string, other = false) => ({ event_id: id, ...(other ? { other_role: true } : {}) }) as unknown as Parameters<typeof shownSel>[0]["results"][number];
+    const data = { results: [h("a"), h("b"), h("x", true)], older: [h("o")] };
+    expect(shownSel(data, "b")).toBe("b");
+    expect(shownSel(data, "o")).toBe("o");
+    expect(shownSel(data, "x")).toBe("a");
+    expect(shownSel(data, "gone")).toBe("a");
+    expect(shownSel({ results: [h("x", true)] }, null)).toBe("x");
+    expect(shownSel({ results: [] }, "a")).toBeNull();
   });
 });
