@@ -1755,3 +1755,7 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
   .sp-reqmap .rm-label, .sp-reqmap .rm-why, .sp-reqmap .rm-fill, .rm-links, .sp-reqmap .rm-same { display: none; }
 }
 .sp:popover-open :is(.sp-reqmap, .rm-links) { display: none; }
+/* Live gate 06:23: the aside is sticky with its own scroll, but the map's rows sit beside their sentences, so rows for
+   lower paragraphs fell into the aside's hidden scroll area (the ad words could not be reached). With the map the
+   aside scrolls with the letter. */
+.cover-note .sp:not(:popover-open) > .sp-aside:has(.sp-reqmap) { position: static; max-height: none; overflow: visible; }

@@ -59,6 +59,22 @@ def _same(a: str, b: str) -> bool:
     return w(a) == w(b)
 
 
+# Live gate 06:25: an ad phrase took 4.0 s to its first token, all of it in two embedder calls (the letter-words path
+# took 0.29 s). Vectors are kept per process by text, so a second selection on the same letter embeds only the phrase.
+_VECS: dict[str, list[float]] = {}
+_VECS_MAX = 4000
+
+
+def _embed(note, texts: list[str]) -> list[list[float]]:
+    """`texts` embedded, from the process cache where it has them, the rest in one embedder call."""
+    todo = [t for t in dict.fromkeys(texts) if t not in _VECS]
+    if todo:
+        if len(_VECS) + len(todo) > _VECS_MAX:
+            _VECS.clear()
+        _VECS.update(zip(todo, note.d.embedder.embed(todo)))
+    return [_VECS[t] for t in texts]
+
+
 def _cos(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
@@ -68,7 +84,7 @@ def pick_scope(note, text: str, phrase: str, locked: list[str]) -> tuple[int, in
     cands = [(a, b, p) for a, b, p in spans(text) if text[a:b].strip() not in locked]
     if not cands:
         return None
-    vs = note.d.embedder.embed([phrase] + [text[a:b] for a, b, _ in cands])
+    vs = _embed(note, [phrase] + [text[a:b] for a, b, _ in cands])
     sims = [_cos(vs[0], v) for v in vs[1:]]
     i = max(range(len(cands)), key=lambda k: sims[k])
     a, b, p = cands[i]
@@ -79,7 +95,7 @@ def pick_scope(note, text: str, phrase: str, locked: list[str]) -> tuple[int, in
     return a, b
 
 
-def evidence(note, ax: dict, phrase: str) -> list[dict]:
+def evidence(note, ax: dict | None, phrase: str) -> list[dict]:
     """CV lines and gap answers that evidence an ad phrase: cos(phrase, line) less the line's mean cosine over the job's
     themes, kept at or above axes.EVIDENCE_SPEC (the rule the dials use), the top two."""
     bullets = note.bullet_vectors()
@@ -87,7 +103,7 @@ def evidence(note, ax: dict, phrase: str) -> list[dict]:
         return []
     # The job's requirements are the baseline (as the axes' themes are), embedded with the phrase in one call.
     reqs = [str(r) for r in (note.reqs or []) if str(r).strip()][:10]
-    vs = note.d.embedder.embed([phrase] + reqs)
+    vs = _embed(note, [phrase] + reqs)
     pv, tvs = vs[0], vs[1:]
     out = []
     for bid, text, v in bullets:
@@ -153,8 +169,11 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
     ad = next((t for t in note.themes if t.get("source") in AD_SOURCES), None)
     ev: list[dict] = []
     if ad:
-        ax = axes.cached(note)
-        ev = evidence(note, ax, str(ad["span"]))
+        if not note.para.strip():
+            # One embedder call for everything this selection needs: the phrase, the requirements, the letter's sentences.
+            _embed(note, [str(ad["span"])] + [str(r) for r in (note.reqs or []) if str(r).strip()][:10]
+                   + [full[a:b] for a, b, _ in spans(full)])
+        ev = evidence(note, None, str(ad["span"]))
         if not ev:
             yield sse("done", {"gap": {"requirement": str(ad["span"])[:200]}})
             return

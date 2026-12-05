@@ -90,3 +90,19 @@ def test_an_unchanged_sentence_is_refused_not_shown_as_a_rewrite(env):
     ev, f = _run(env, [para], LETTER[:a], para, LETTER[b:], themes=[{"span": "Redis read-through cache", "source": "letter"}])
     assert ev[-1] == ("done", {"refused": "no change"})
     assert "never return them unchanged" in f.prompts[0] and "lead with them" in f.prompts[0]
+
+
+def test_an_ad_phrase_on_a_finished_letter_costs_one_embedder_call_then_none(env):
+    selectsteer._VECS.clear()
+    calls = []
+    real = env.embedder.embed
+    env.embedder.embed = lambda texts: calls.append(len(texts)) or real(texts)
+    themes = [{"span": "Redis read-through cache for API latency", "source": "ad"}]
+    _run(env, ["I added a Redis read-through cache that cut ledger API latency by 38%."], LETTER, themes=themes)
+    first = [c for c in calls]
+    calls.clear()
+    _run(env, ["I added a Redis read-through cache that cut ledger API latency by 38%."], LETTER, themes=themes)
+    # One call for the selection's texts (phrase, requirements, letter sentences) and one for the CV bullets (the
+    # fixture stores no bullet vectors); the second time only the bullets (a fresh note), never the letter again.
+    assert len(first) == 2 and 6 in first
+    assert calls == [6]
