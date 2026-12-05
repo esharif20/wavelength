@@ -64,3 +64,32 @@ def test_two_asks_at_once_build_once(env):
     env.embedder = count2
     axes.cached(cover.Note(env, UID, EID, {}, ""))
     assert big == count2.texts  # two concurrent asks embedded what one build does
+
+
+def test_a_cv_tailoring_that_lands_after_the_draft_keeps_the_axes_and_letter(env):
+    note = cover.Note(env, UID, EID, {}, "")
+    axes.cached(note)
+    env.store.merge_tailoring(UID, doc_id(UID, EID), {"cover": {"text": "Dear team."}})
+    # The CV tailoring's final write (tailoring.run: put_tailoring of the whole doc).
+    env.store.put_tailoring(UID, doc_id(UID, EID), {"status": "ready", "bullets": []})
+    got = env.store.get_tailoring(doc_id(UID, EID))
+    assert got["status"] == "ready" and got["cover"]["text"] == "Dear team." and got["cover_axes"]["themes"]
+
+
+def test_the_build_is_one_small_embed_call(env):
+    from tests.test_tailoring import EID as _E  # noqa: F401
+    count = Counting(env.embedder)
+    env.embedder = count
+    note = cover.Note(env, UID, EID, {}, "")
+    note.bullet_vectors()  # the CV's own vectors are not the build's
+    count.calls = count.texts = 0
+    got = axes.build(note)
+    n = len(got["themes"])
+    assert count.calls == 1 and count.texts <= n * (1 + 3 * axes.LABEL_PER_LEN)
+    assert all(t["label"] and t["label"].lower() in t["text"].lower() for t in got["themes"])
+
+
+def test_the_shortlist_keeps_specific_windows():
+    ws = axes._windows("Experience operating Kubernetes clusters at scale with Go")
+    short = axes._shortlist(ws)
+    assert len(short) <= 6 and "Kubernetes" in short and all(w in ws for w in short)

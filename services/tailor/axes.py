@@ -59,6 +59,23 @@ def _windows(text: str) -> list[str]:
     return kept or every
 
 
+LABEL_PER_LEN = 2  # label candidates kept per window length (1, 2 and 3 words): at most 6 per theme
+
+
+def _shortlist(ws: list[str]) -> list[str]:
+    """Cover v6: the few label candidates worth embedding, with no model. Live 2026-12-05 the build embedded every
+    window of every theme (several hundred texts, 7.5 s warm); now the two most specific windows of each length: most
+    content words (four letters or more, a capital, a digit or a symbol), then the longest, then the earliest. The
+    closeness rule below still picks among them, so the label stays a phrase from the theme."""
+    content = lambda t: len(t) >= 4 or not t.isalpha() or t[:1].isupper()  # noqa: E731
+    out: list[str] = []
+    for n in range(1, LABEL_WORDS + 1):
+        same = [(i, w) for i, w in enumerate(ws) if len(w.split()) == n]
+        same.sort(key=lambda iw: (-sum(content(t) for t in iw[1].split()), -len(iw[1]), iw[0]))
+        out += [w for _, w in same if w not in out][:LABEL_PER_LEN]
+    return out
+
+
 EMBED_BATCH = 256  # the embedder's MAX_TEXTS per request
 
 
@@ -78,7 +95,7 @@ def build(note) -> dict:
     themes = [(t.strip(), s) for t, s in themes if t and t.strip()][:MAX_THEMES]
     if len(themes) < 2:
         return {"version": VERSION, "themes": [], "centre": []}
-    wins = [_windows(t) for t, _ in themes]
+    wins = [_shortlist(_windows(t)) for t, _ in themes]
     flat = [w for ws in wins for w in ws]
     vecs = _embed(note.d.embedder, [t for t, _ in themes] + flat)
     tv, wv = vecs[:len(themes)], vecs[len(themes):]
