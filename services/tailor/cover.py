@@ -30,6 +30,7 @@ from typing import Iterator
 import cvparse
 import letter
 import axes
+import threading
 import research
 import fast as fastmod
 import spokes
@@ -1254,6 +1255,10 @@ def stream(note: Note) -> Iterator[str]:
         if found is not None:
             note.facts = found["facts"]
         note.mark("research")
+        # Cover v6: a first draft builds the job's axes beside it (this request holds the CPU while the letter streams),
+        # so the dials open from the cache, not after a 9 to 10 s build (live gate 2026-12-05).
+        if inline_checks:
+            threading.Thread(target=axes.prebuild, args=(note,), daemon=True, name="axes-prebuild").start()
         # Raises before any event if the model is unavailable (first piece taken in _write).
         pieces, first = _write(note, note.prompt(), MAX_OUTPUT_TOKENS)
     except BaseException:
