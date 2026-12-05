@@ -439,3 +439,4 @@ lane qa: .tsf/briefs/qa-fixes.md. Owns cover/** UI, TailorEditor.tsx layout (aft
 lane search (v3): .tsf/briefs/search-v3.md. Seat: lane-builder (Opus).
 lane research: .tsf/briefs/research-v2.md. Owns services/tailor/research.py, cover/CompanyBrief.tsx (new). Seat: lane-builder-standard.
 lane search: .tsf/briefs/search-v4.md (Opus). Owns services/api/internal/search/**, web/src/components/search/**.
+lane tailor: .tsf/briefs/tailor-v4.md. Owns TailorEditor.tsx, BulletDiff.tsx, LiveRow.tsx, lib/tailorv2.ts, tailoring.py, steer.py.
