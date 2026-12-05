@@ -11,8 +11,9 @@ import (
 )
 
 // titleBudget is how long one pack may spend embedding titles: the
-// service's request timeout is 300 s and packing takes about a minute.
-const titleBudget = 120 * time.Second
+// service's request timeout is 300 s, packing takes about a minute and the
+// daily role families about 40 s.
+const titleBudget = 90 * time.Second
 
 // PackerHandler is the whole of the jobs-packer service: the api image run
 // with ROLE=packer. Packing reads every archived job of 30 days, which on
@@ -28,7 +29,9 @@ const titleBudget = 120 * time.Second
 //
 // Last, with titles set, it embeds the job titles that have no vector
 // yet for at most titleBudget (search.WriteTitleVectors): the first
-// backfill of about 18k titles spans a few runs. A failure is logged.
+// backfill of about 18k titles spans a few runs. Once a day it then
+// clusters them into role families (search.WriteFamilies). A failure is
+// logged.
 func PackerHandler(a *search.Archive, sig *companysig.Service, titles search.Embedder) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
@@ -70,6 +73,12 @@ func PackerHandler(a *search.Archive, sig *companysig.Service, titles search.Emb
 				slog.Warn("title vectors", "err", err)
 			}
 			out["titles_embedded"], out["titles_total"] = added, total
+			// Role families from the titles, once a day (about 40 s).
+			if n, ran, err := a.WriteFamilies(r.Context(), time.Now()); err != nil {
+				slog.Warn("role families", "err", err)
+			} else if ran {
+				out["role_families"] = n
+			}
 		}
 		writeJSON(w, 200, out)
 	})

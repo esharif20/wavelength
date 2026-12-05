@@ -308,8 +308,9 @@ type Service struct {
 
 	// levels is what unstated ads' full text says about their level
 	// (level.go); titles are the embedded job titles (titlevec.go).
-	levels levelTexts
-	titles titleVectors
+	levels   levelTexts
+	titles   titleVectors
+	families roleFamilies
 
 	// Remember, when set, keeps the search as a recent-search subscription
 	// (core.RememberSearch). It runs after the answer, off the request.
@@ -407,6 +408,12 @@ type Read struct {
 	// RoleAlso are the synonym runs the role chip covers ("ml engineer"
 	// for "ai engineer"), shown beside it.
 	RoleAlso []string `json:"role_also,omitempty"`
+	// RoleFamily is the learned role family the role phrase falls in
+	// (families.go) and its commonest titles, when it is close to one.
+	RoleFamily *FamilyRead `json:"role_family,omitempty"`
+	// Emerging are role families new this week or growing fast, for the
+	// page to offer under the box.
+	Emerging []FamilyRead `json:"emerging,omitempty"`
 	// Chips are every reading, applied or not; Note says when a guessed
 	// filter was dropped because it left (almost) nothing.
 	Chips []Chip `json:"chips,omitempty"`
@@ -429,6 +436,37 @@ func (c *stageClock) mark(name string) {
 	now := time.Now()
 	c.out = append(c.out, Stage{Name: name, Ms: float64(now.Sub(c.last).Microseconds()) / 1000})
 	c.last = now
+}
+
+// FamilyRead is a role family as the page shows it: its name, commonest
+// titles and open jobs.
+type FamilyRead struct {
+	Name string   `json:"name"`
+	Top  []string `json:"top,omitempty"`
+	Jobs int      `json:"jobs"`
+}
+
+// familyMatch is how close, as a cosine, the role phrase must be to a
+// family's centroid to be read as that family. Live (2026-12-05): ai
+// engineer .967, product manager .966, quant researcher .929, data
+// analyst .919; llm engineer fell in an engineering-services family at
+// .839.
+const familyMatch = 0.9
+
+// emergingShown is how many emerging families a read lists.
+const emergingShown = 5
+
+// familyRead adds the role's family and the emerging families to r.
+func (s *Service) familyRead(r *Read, role []float64) {
+	if f, cos, ok := s.families.nearest(role); ok && cos >= familyMatch {
+		r.RoleFamily = &FamilyRead{Name: f.Name, Top: f.Top, Jobs: f.Size()}
+	}
+	for _, f := range s.families.emerging() {
+		if len(r.Emerging) == emergingShown {
+			break
+		}
+		r.Emerging = append(r.Emerging, FamilyRead{Name: f.Name, Top: f.Top, Jobs: f.Size()})
+	}
 }
 
 // readOf is the page's view of plan p.
@@ -544,14 +582,16 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	lx := s.lexicon(jobs, version)
 	plan := lx.Read(q.Text).Adjust(q.Drop, q.Confirm)
 	clock.mark("lexicon")
-	// The role phrase is embedded beside the query, for the title gate,
-	// once titles have vectors; in parallel, so it adds no wait.
+	// The role phrase is embedded beside the query, for the title gate and
+	// the role family, once either is loaded; in parallel, so it adds no
+	// wait.
 	s.titles.refresh(s.Archive, time.Now())
+	s.families.refresh(s.Archive, time.Now())
 	var roleVec []float64
 	roleDone := make(chan struct{})
 	go func() {
 		defer close(roleDone)
-		if plan.Role == "" || !s.titles.ready() {
+		if plan.Role == "" || !(s.titles.ready() || s.families.ready()) {
 			return
 		}
 		if v, err := s.embedQuery(ctx, plan.Role); err == nil {
@@ -595,6 +635,7 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	}
 	evVecs, bulletIDs := v.EvidenceBullets()
 	res := Response{Bar: v.Sub.Threshold, Days: q.Days, All: q.All, SpokeIDs: []string{}, Read: readOf(plan)}
+	s.familyRead(res.Read, roleVec)
 	vecs := map[string][]float64{}
 	if set != nil {
 		res.SpokeIDs = set.IDs()
@@ -734,6 +775,7 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			keep := place
 			if wide := collect(loose); shownCount(wide) > n {
 				wide.Read = readOf(loose)
+				s.familyRead(wide.Read, roleVec)
 				wide.Read.Chips = append(wide.Read.Chips, unapplied(plan, loose)...)
 				wide.Read.Note = looseNote(plan, n)
 				res = wide

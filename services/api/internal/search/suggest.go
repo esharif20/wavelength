@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Completions for the search box, read from the archive: the title
@@ -163,5 +164,8 @@ func (s *Service) ReadQuery(ctx context.Context, text string) (ReadAnswer, error
 		return ReadAnswer{}, err
 	}
 	lx := s.lexicon(jobs, version)
-	return ReadAnswer{Read: readOf(lx.Read(text)), Suggestions: lx.Suggest(text)}, nil
+	s.families.refresh(s.Archive, time.Now())
+	r := readOf(lx.Read(text))
+	s.familyRead(r, nil)
+	return ReadAnswer{Read: r, Suggestions: lx.Suggest(text)}, nil
 }
