@@ -48,7 +48,11 @@ export type CoverEvent =
       /** Cover v6: the fan's spokes for the text ahead of the knob, and the one to try first. */
       spokes?: Spoke[]; best?: string;
       /** F emphasis: a gist and its meter anchors (gist), or the meters per theme per paragraph (meter). */
-      gist?: string; low?: number; high?: number; meters?: number[][] }
+      gist?: string; low?: number; high?: number; meters?: number[][];
+      /** Cover v7 select: an ad phrase no CV line evidences (ask the gap question), the rewritten range, its cost. */
+      gap?: { requirement: string }; scope?: { start: number; end: number }; micro_usd?: number; first_ms?: number }
+  /** Cover v7 select: the letter range [start, end) the streamed tokens replace. */
+  | { type: "scope"; start: number; end: number }
   /** Cover budget: where this stream's words come from, sent before the first of them. */
   | { type: "source"; provider: CoverSource }
   /** Cover v2 part 3: the company facts the writer may use (sourced), and lines no source backed (not used). */
@@ -86,12 +90,14 @@ export function nextStop(d: Dials, key: keyof Dials, dir: number): Dials | null 
 export interface CoverAxis {
   id: number; label: string; source: string; value: number; headroom: number; para: number; para_value: number;
   evidence: { bullet_id: string; text: string }[];
+  /** Cover v7 Requirement map: the ad's own words for the theme, and the letter's sentences that carry it (text). */
+  text?: string; covers?: string[];
 }
 /** Signal check consequence 1: "away" is offered only where the paragraph has some of the theme to remove (beyond
  *  the dead band); elsewhere a lean away is refused, so the bar does not offer it. */
 export const canLeanAway = (a: CoverAxis, deadBand: number) => a.para_value > deadBand;
 
-export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string }[]; dead_band: number }
+export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string; text?: string }[]; dead_band: number }
 
 /** Cover v4 D1: the plan before prose. Each body paragraph answers a requirement with a CV bullet (the first of its
  *  options) and at most one company fact (an index into facts, or -1). From the job's axes: no model call. */
@@ -179,6 +185,7 @@ export function coverReducer(state: CoverState, e: CoverEvent): CoverState {
       return { ...state, unsupported, checked: { ...state.checked, [e.sentence]: true } };
     }
     case "done": return { ...state, done: true, ...(e.cap ? { cap: e.cap } : {}) };
+    case "scope": return state; // cover v7 select: the writer places the rewrite, not the reducer
     case "facts": case "variants": case "source": return state; // the old writer has no use for them
     case "replace": {
       const list = sentences(state.text);

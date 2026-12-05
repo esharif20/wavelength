@@ -1040,16 +1040,21 @@ describe("Search, sweep and market", () => {
         const n = r.results.length;
         // Search v4: the role is a phrase with the synonym titles it covers, and an unstated job the chips let in
         // carries its level guess.
-        return { ...r, unrelated: 2, read: { text: b.text, role_also: ["ml engineer", "machine learning engineer", "llm engineer", "genai engineer"],
+        return { ...r, unrelated: 2, read: { text: b.text, role_also: ["ml engineer", "machine learning engineer"],
+          role_family: { name: "applied ai engineer", top: ["applied ai engineer", "ai engineer", "ml engineer"], jobs: 365 },
+          emerging: [{ name: "quantum engineer", top: ["quantum engineer"], jobs: 25 }],
           chips: [{ kind: "role", value: "ai engineer", source: "inferred", applied: true }] },
-          results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["ai", "engineer"], level: "Likely entry level (asks 0-2 yrs)" } : i >= n - 2 ? { ...h, other_role: true } : h)) } as typeof r;
+          results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["ai", "engineer"], level: "Likely entry level (asks 0-2 yrs)" } : i === 1 ? { ...h, title_near: true } : i >= n - 2 ? { ...h, other_role: true } : h)) } as typeof r;
       };
     });
     const table = await screen.findByRole("table", { name: /Search results/ });
     await waitFor(() => expect(screen.getByText(/2 other roles/)).toBeInTheDocument());
     expect(within(table).getAllByTestId("matched")[0]).toHaveTextContent("Title has ai, engineer");
+    expect(within(table).getAllByTestId("matched")[1]).toHaveTextContent("Title means the role");
     expect(within(table).getAllByTestId("level-guess")[0]).toHaveTextContent("Likely entry level (asks 0-2 yrs)");
-    expect(screen.getByTestId("role-also")).toHaveTextContent("(also ml engineer, machine learning engineer, llm engineer +1)");
+    // Synonyms, then the learned family's titles, each once and never the role itself.
+    expect(screen.getByTestId("role-also")).toHaveTextContent("(also ml engineer, machine learning engineer, applied ai engineer)");
+    expect(screen.getByTestId("emerging")).toHaveTextContent("New rolesquantum engineer 25");
     const shown = within(table).getAllByRole("row").length - 1;
     // Other roles are not among the matches: they sit in a closed fold, and "show" opens it.
     expect(screen.queryByRole("table", { name: /Other roles/ })).toBeNull();

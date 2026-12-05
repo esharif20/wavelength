@@ -537,17 +537,27 @@ const minPhraseDF = 1
 // must keep to replace it.
 const phraseKeep = 0.1
 
+// A pair of words is a phrase when at least minPairTitles titles hold it
+// and they are pairKeep of its rarer word's titles. On the live archive
+// (2026-12-05) data analyst holds 7% of analyst titles and frontend
+// developer 9% of frontend's; frontend react (1 title) and backend go
+// (1) are two concepts.
+const (
+	minPairTitles = 2
+	pairKeep      = 0.02
+)
+
 // rolePhrase sets p's role: the longest run of its role words (seniority
 // words left out) that at least minPhraseDF titles hold together, the run
-// most titles hold when runs tie. With no such run it is the rarest word
-// titles use. Search v3 took the single word most titles use, so "ai
+// most titles hold when runs tie. Words that form no phrase are separate
+// concepts, and the role is the broadest of them. Search v3 took the single word most titles use, so "ai
 // engineer" gated on "engineer" and listed IT, iOS and QA engineers while
 // "ai" barely ranked (2026-12-05); the rare words are the ones that say
 // which role.
 func (lx *Lexicon) rolePhrase(p *Plan) {
 	var cand []int
 	for i, t := range p.Terms {
-		if jobclass.TitleSeniority(t) == "" && (lx.familyDF(p.termForms(i)) > 0 || isSynonym(t)) {
+		if !levelWord(t) && (lx.familyDF(p.termForms(i)) > 0 || isSynonym(t)) {
 			cand = append(cand, i)
 		}
 	}
@@ -583,6 +593,14 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 	// only while it keeps phraseKeep of the shorter run's titles, so a
 	// modifier a few titles happen to carry ("ai engineer startup",
 	// "fintech software engineer") stays a modifier.
+	// The single words' title counts: a pair must keep phraseKeep of its
+	// rarer word's, so words that seldom share a title ("frontend react")
+	// are two concepts, not one role.
+	single := make([]int, len(cand))
+	singleVs := make([][][][]string, len(cand))
+	for k := range cand {
+		singleVs[k], single[k] = titles(k, k+1)
+	}
 	from, count := -1, 0
 	for n := 2; n <= len(cand); n++ {
 		best, bestN := -1, minPhraseDF-1
@@ -592,7 +610,10 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 				best, bestN, bestVs = f, c, vs
 			}
 		}
-		if best < 0 || (from >= 0 && float64(bestN) < phraseKeep*float64(count)) {
+		if n == 2 && best >= 0 && (bestN < minPairTitles || float64(bestN) < pairKeep*float64(min(single[best], single[best+1]))) {
+			break
+		}
+		if best < 0 || (n > 2 && float64(bestN) < phraseKeep*float64(count)) {
 			break
 		}
 		from, count = best, bestN
@@ -601,17 +622,44 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 	if from >= 0 {
 		return
 	}
-	best, bestDF := -1, 0
-	var bestVs [][][]string
-	for k := range cand {
-		vs, df := titles(k, k+1)
-		if best < 0 || (df >= minPhraseDF) && (bestDF < minPhraseDF || df < bestDF) || (bestDF < minPhraseDF && df > bestDF) {
-			best, bestDF, bestVs = k, df, vs
+	// Words that form no phrase are separate concepts ("ios developer",
+	// "rust developer"): the role is the rarest, the one that says which
+	// job, and titles holding the others too rank first among its jobs.
+	// A tech word that is also plain English ("go" in Go.Compare led
+	// "backend go", eval 2026-12-05) is the role only when nothing else is.
+	best := -1
+	for k, i := range cand {
+		if single[k] == 0 || (plainEnglish[p.Terms[i]] && len(cand) > 1) {
+			continue
+		}
+		if best < 0 || single[k] < single[best] {
+			best = k
 		}
 	}
-	if bestDF > 0 {
-		set(best, best+1, bestVs)
+	if best < 0 {
+		for k := range cand {
+			if single[k] > 0 && (best < 0 || single[k] > single[best]) {
+				best = k
+			}
+		}
 	}
+	if best >= 0 {
+		set(best, best+1, singleVs[best])
+	}
+}
+
+// plainEnglish are tech words that titles also use as ordinary English.
+var plainEnglish = map[string]bool{"go": true, "it": true}
+
+// levelWord reports whether a query word names a level, not a role:
+// jobclass's level words, except the role nouns it counts as senior
+// ("product manager" is a role, not a level).
+func levelWord(w string) bool {
+	switch w {
+	case "manager", "director", "architect", "head":
+		return false
+	}
+	return jobclass.TitleSeniority(w) != ""
 }
 
 // phraseVariants is the role run Terms[idx...] and its synonym runs
@@ -737,19 +785,41 @@ func (lx *Lexicon) cosines(q []float64) []float64 {
 // Retrieve is Hybrid and Related for one query from a single pass of dot
 // products.
 func (lx *Lexicon) Retrieve(p Plan, q []float64) (ids []string, scores []float64, related map[string][]string) {
-	cos := lx.cosines(q)
-	ids, scores = lx.hybrid(p, cos)
-	return ids, scores, lx.related(p, cos)
+	ids, scores, related, _ = lx.RetrieveNear(p, q, nil)
+	return ids, scores, related
 }
 
+// RetrieveNear is Retrieve with each job's title cosine to the role
+// phrase (tcos, by position; nil when titles have no vectors yet): a
+// title within titleGate of the role is the role too, and near holds the
+// jobs that are the role by their title's meaning alone.
+func (lx *Lexicon) RetrieveNear(p Plan, q, tcos []float64) (ids []string, scores []float64, related map[string][]string, near map[string]bool) {
+	cos := lx.cosines(q)
+	ids, scores = lx.hybrid(p, cos)
+	related, near = lx.relatedNear(p, cos, tcos)
+	return ids, scores, related, near
+}
+
+// titleGate is the cosine of a title's embedding to the role phrase's at
+// which the title is the role though no word of it matches. Live eval
+// (2026-12-05, bge-small titles): 0.82 and 0.85 let Android titles into
+// "ios developer" (P@10 0.3 -> 0.1 under the level chips); 0.88 loses
+// nothing and lifts "data analyst london" 0.6 -> 0.8.
+const titleGate = 0.88
+
 func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
+	out, _ := lx.relatedNear(p, cos, nil)
+	return out
+}
+
+func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string, map[string]bool) {
 	if p.Role == "" {
-		return nil
+		return nil, nil
 	}
 	// Each role term's forms, for the words a title is shown to hold.
 	var terms [][]string
 	for i, t := range p.Terms {
-		if jobclass.TitleSeniority(t) == "" {
+		if !levelWord(t) {
 			terms = append(terms, p.termForms(i))
 		}
 	}
@@ -771,7 +841,7 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 	if len(cos) > relatedTop {
 		floor = kthLargest(cos, relatedTop)
 	}
-	out := map[string][]string{}
+	out, near := map[string][]string{}, map[string]bool{}
 	for i, j := range lx.jobs {
 		title := lx.docs[i].title
 		var hit []string
@@ -796,11 +866,15 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 			}
 			break
 		}
-		if hasRole || cos[i] >= floor {
+		byTitle := !hasRole && tcos != nil && tcos[i] >= titleGate
+		if hasRole || byTitle || cos[i] >= floor {
 			out[j.EventID] = hit
 		}
+		if byTitle {
+			near[j.EventID] = true
+		}
 	}
-	return out
+	return out, near
 }
 
 // holdsAll reports whether title holds a form of each word of v.

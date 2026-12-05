@@ -169,6 +169,7 @@ func TestLexiconRelatedNeedsThePhrase(t *testing.T) {
 	for i := range jobs {
 		jobs[i].Vector = testutil.RandUnit(uint64(10 + i))
 	}
+	jobs = append(jobs, Job{EventID: "eng2", Title: "Applied AI Engineer", Vector: testutil.RandUnit(20)})
 	// The vector's nearest relatedTop are other jobs, so only titles decide.
 	for i := 0; i < relatedTop; i++ {
 		jobs = append(jobs, Job{EventID: fmt.Sprintf("near%d", i), Title: "Engineer", Vector: testutil.Toward(q, 0.9, uint64(100+i))})
@@ -366,8 +367,8 @@ func TestReadCompletesTheLastWord(t *testing.T) {
 
 // The role is the phrase titles hold together, never the commonest word
 // alone, in any field: "ai engineer" read as "engineer" listed IT, iOS and
-// QA engineers (2026-12-05). With no phrase, the rarest word says which
-// role; level words never do.
+// QA engineers (2026-12-05). Words that form no phrase are separate concepts
+// and the broadest is the role; level words never are.
 func TestReadRoleIsThePhrase(t *testing.T) {
 	var jobs []Job
 	add := func(title string, n int) {
@@ -377,18 +378,22 @@ func TestReadRoleIsThePhrase(t *testing.T) {
 	}
 	add("Software Engineer", 40)
 	add("IT Engineer", 10)
-	add("AI Engineer", 3)
+	add("AI Engineer", 12)
 	add("Data Analyst", 4)
 	add("Business Analyst", 20)
 	add("Product Designer", 2)
 	add("Graphic Designer", 9)
 	add("Quantitative Researcher", 2)
-	add("Rust Developer", 1)
+	add("Rust Developer", 2)
 	add("Developer", 30)
 	add("React Engineer", 2)
 	add("Fintech Software Engineer", 1)
 	add("AI Engineer Startup", 1)
 	add("Frontend Engineer", 2)
+	add("Product Manager", 3)
+	add("Backend Engineer", 5)
+	add("Assistant - Go.Compare", 1)
+	add("Backend Go Engineer", 1)
 	q := testutil.RandUnit(1)
 	for i := range jobs {
 		jobs[i].Vector = testutil.RandUnit(uint64(10 + i))
@@ -407,6 +412,9 @@ func TestReadRoleIsThePhrase(t *testing.T) {
 		"rust developer":            "rust developer",
 		"fintech software engineer": "software engineer",
 		"frontend react":            "frontend",
+		"ai engineer startup":       "ai engineer",
+		"product manager":           "product manager",
+		"backend go":                "backend",
 		"graduate":                  "",
 	} {
 		if got := lx.Read(q).Role; got != want {
@@ -434,6 +442,7 @@ func TestRoleSynonyms(t *testing.T) {
 	add("swe", "Software Engineer")
 	add("sre", "Site Reliability Engineer")
 	add("fe", "Front End Developer")
+	add("fe2", "Frontend Developer")
 	for i := 0; i < 30; i++ {
 		add(fmt.Sprintf("it%d", i), "IT Engineer")
 	}
@@ -450,7 +459,7 @@ func TestRoleSynonyms(t *testing.T) {
 		{"machine learning engineer", "machine learning engineer", "ai ml mle"},
 		{"swe", "swe", "swe"},
 		{"sre", "sre", "sre"},
-		{"frontend developer", "frontend developer", "fe"},
+		{"frontend developer", "frontend developer", "fe fe2"},
 	} {
 		p := lx.Read(c.q)
 		if p.Role != c.role {
@@ -458,7 +467,7 @@ func TestRoleSynonyms(t *testing.T) {
 		}
 		rel := lx.Related(p, q)
 		var got []string
-		for _, j := range jobs[:36] {
+		for _, j := range jobs[:37] {
 			if _, ok := rel[j.EventID]; ok {
 				got = append(got, j.EventID)
 			}

@@ -61,8 +61,13 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
     if (kind === "chunk") {
       const p = Number(d.para ?? para);
       let t = String(d.text ?? "");
-      // A new paragraph starts on a blank line, so the note keeps its paragraphs.
-      if (p > para && text.trim()) t = "\n\n" + t.replace(/^\s+/, "");
+      // A new paragraph starts on a blank line, so the note keeps its paragraphs. Owner 03:50: only ever one blank
+      // line, counting the newlines the text already ends with (a paragraph's last chunk can end in "\n\n", and adding
+      // another two left three blank lines), and none from inside a chunk beyond that.
+      const tail = /\n*$/.exec(text)![0].length;
+      if (p > para && text.trim()) t = "\n".repeat(Math.max(0, 2 - tail)) + t.replace(/^\s+/, "");
+      else if (tail) t = t.replace(/^\n+/, (m) => "\n".repeat(Math.min(m.length, Math.max(0, 2 - tail))));
+      t = t.replace(/\n{3,}/g, "\n\n");
       para = Math.max(para, p);
       text += t;
       yield { type: "token", text: t };
@@ -93,6 +98,9 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
           ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
+    } else if (kind === "scope") {
+      const a = Number(d.start), b = Number(d.end);
+      if (Number.isInteger(a) && Number.isInteger(b) && 0 <= a && a <= b) yield { type: "scope", start: a, end: b };
     } else if (kind === "source") {
       if (d.provider === "cache" || d.provider === "cerebras" || d.provider === "gemini") yield { type: "source", provider: d.provider };
     } else if (kind === "variants") {
@@ -117,6 +125,11 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         ...(typeof d.low === "number" && typeof d.high === "number" ? { low: d.low, high: d.high } : {}),
         ...(Array.isArray(d.meters) ? { meters: (d.meters as unknown[]).slice(0, 6).map((r) => (Array.isArray(r) ? r.map(Number).filter(Number.isFinite) : [])) } : {}),
         ...(Array.isArray(d.spokes) ? { spokes: spokesOf(d.spokes), ...(typeof d.best === "string" ? { best: d.best } : {}) } : {}),
+        ...(d.gap && typeof (d.gap as { requirement?: unknown }).requirement === "string" ? { gap: { requirement: String((d.gap as { requirement: string }).requirement).slice(0, 200) } } : {}),
+        ...(d.scope && Number.isInteger((d.scope as { start?: unknown }).start) && Number.isInteger((d.scope as { end?: unknown }).end)
+          ? { scope: { start: (d.scope as { start: number }).start, end: (d.scope as { end: number }).end } } : {}),
+        ...(typeof d.micro_usd === "number" ? { micro_usd: d.micro_usd } : {}),
+        ...(typeof (d.timing as { first_ms?: unknown } | undefined)?.first_ms === "number" ? { first_ms: (d.timing as { first_ms: number }).first_ms } : {}),
         ...(Array.isArray(d.alts) ? { alts: (d.alts as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 2000).slice(0, 3) } : {}),
         ...(Array.isArray(d.checks) ? { checks: (d.checks as { supported?: unknown; unsupported?: unknown }[]).slice(0, 8).map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })) } : {}) };
       return;
@@ -151,7 +164,9 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
 /** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
  *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
 export interface CoverEdit {
-  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts" | "gist" | "meter" | "spokes"; from: string; after?: string;
+  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts" | "gist" | "meter" | "spokes" | "select"; from: string; after?: string;
+  /** select (cover v7): sentences the owner locked; never rewritten. */
+  locked?: string[];
   /** meter (F emphasis): the themes to measure the letter (`from`) against. */
   themes?: ThemeWire[];
   /** aim (cover v4, the bar #2): the span is `para`; the evidence to use instead ("bullet:<id>" or "fact:<n>"). */
@@ -172,7 +187,8 @@ export async function* coverEditSource(open: OpenStream, eventId: string, dials:
       ...(edit.mode === "lean" ? { para: edit.para ?? "", axis: edit.axis ?? -1, pull: edit.pull ?? 0 } : {}),
       ...(edit.mode === "aim" ? { para: edit.para ?? "", evidence: edit.evidence ?? "" } : {}),
       ...(edit.mode === "alts" || edit.mode === "gist" || edit.mode === "spokes" ? { para: edit.para ?? "" } : {}),
-      ...(edit.mode === "meter" ? { themes: edit.themes ?? [] }
+      ...(edit.mode === "select" ? { para: edit.para ?? "", locked: edit.locked ?? [] } : {}),
+      ...(edit.mode === "meter" || edit.mode === "select" ? { themes: edit.themes ?? [] }
         : edit.mode !== "gist" && edit.mode !== "restore" && themesFor(eventId, paraAt(edit.from)).length ? { themes: themesFor(eventId, paraAt(edit.from)) } : {}) });
   yield* coverEvents(sseFrames(body, signal), edit.mode === "prefetch" ? edit.from : "");
 }

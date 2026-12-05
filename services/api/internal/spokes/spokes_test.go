@@ -548,7 +548,8 @@ func TestMixDotsPreviewStretch(t *testing.T) {
 	}
 	for _, it := range in.Top {
 		sub, ev := steer.Rebase(*in.Dots, *in.Mix, *it.Dots, 0.8)
-		want, _ := live(it.EventID)
+		l, _ := live(it.EventID)
+		want := l.Score
 		// Own spokes sit outside Z, so the preview is exact.
 		if got := steer.Rescore(in.SpokeIDs, sub, ev, w); got-want > 1e-6 || want-got > 1e-6 {
 			t.Fatalf("%s: preview %v, server %v", it.EventID, got, want)

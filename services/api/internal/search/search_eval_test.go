@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"encoding/gob"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -22,6 +23,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
+	"github.com/esharif20/wavelength/services/api/internal/verdict"
 )
 
 // evalQuery is one query of testdata/search_eval.json: a relevance rule,
@@ -372,6 +374,10 @@ func TestSearchEvalLive(t *testing.T) {
 	// it read (misspellings fixed, places out) and fuses lexical and vector
 	// ranks.
 	lx := NewLexicon(jobs)
+	// SEARCH_EVAL_TITLES: a file of title vectors (made, then reused, by
+	// evalTitleRows), so the hybrid ranker gates on titles' meaning as
+	// Search does once the packer has embedded them.
+	rows := evalTitleRows(t, lx, ec, os.Getenv("SEARCH_EVAL_TITLES"))
 	rankers = append(rankers, struct {
 		name string
 		rank func(jobs []Job, text string, q []float64) []Job
@@ -382,19 +388,32 @@ func TestSearchEvalLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		qv, _ := vec.Normalize(vs[0])
-		ids, _ := lx.Hybrid(p, qv)
-		// Search lists what Related does not keep after the rest (the role
-		// chip is a guess until confirmed).
-		if rel := lx.Related(p, qv); rel != nil {
-			var role, other []string
+		var tcos []float64
+		if rows != nil && p.Role != "" {
+			rv, err := ec.Embed(ctx, []string{p.Role})
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, _ := vec.Normalize(rv[0])
+			tcos = titleCosines(rows, u)
+		}
+		ids, _, rel, near := lx.RetrieveNear(p, qv, tcos)
+		// Search lists the role's word matches, then titles near it in
+		// meaning, then what Related does not keep (the role chip is a
+		// guess until confirmed).
+		if rel != nil {
+			var role, close, other []string
 			for _, id := range ids {
-				if _, ok := rel[id]; ok {
+				switch _, ok := rel[id]; {
+				case near[id]:
+					close = append(close, id)
+				case ok:
 					role = append(role, id)
-				} else {
+				default:
 					other = append(other, id)
 				}
 			}
-			ids = append(role, other...)
+			ids = slices.Concat(role, close, other)
 		}
 		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Mode != "" {
 			t.Logf("hybrid read %q: terms %v company %q city %q country %q mode %q shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Mode, p.Shown)
@@ -415,10 +434,35 @@ func TestSearchEvalLive(t *testing.T) {
 		return out
 	}})
 	type agg struct{ p, n, m float64 }
+	// Kinds field and unseen run as typed and again with the Graduate and
+	// Junior chips on (kind+lvl), the owner's live setting.
+	type evalRun struct {
+		q    evalQuery
+		i    int // into vs
+		kind string
+	}
+	var runs []evalRun
+	for i, q := range qs {
+		runs = append(runs, evalRun{q, i, q.Kind})
+		if q.Kind == "field" || q.Kind == "unseen" {
+			c := q
+			c.RoleTypes = []string{"graduate", "junior"}
+			runs = append(runs, evalRun{c, i, q.Kind + "+lvl"})
+		}
+	}
+	var out *os.File
+	if path := os.Getenv("SEARCH_EVAL_OUT"); path != "" {
+		if out, err = os.Create(path); err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+	}
 	for _, r := range rankers {
 		byKind := map[string]*agg{}
 		var tot agg
-		for i, q := range qs {
+		for _, run := range runs {
+			q, i := run.q, run.i
+			q.Kind = run.kind
 			corpus := levelCorpus(jobs, q, lx)
 			in := 0
 			for _, j := range corpus {
@@ -430,6 +474,10 @@ func TestSearchEvalLive(t *testing.T) {
 			ranked := r.rank(corpus, q.Q, qv)
 			p, n, m := evalMetrics(q, ranked, in)
 			t.Logf("%-7s %-13s P@10 %.1f nDCG %.2f MRR %.2f rel %4d  %s", r.name, q.Kind, p, n, m, in, q.Q)
+			if out != nil {
+				b, _ := json.Marshal(map[string]any{"ranker": r.name, "kind": q.Kind, "q": q.Q, "p10": p, "ndcg": n, "mrr": m, "rel": in})
+				fmt.Fprintln(out, string(b))
+			}
 			if byKind[q.Kind] == nil {
 				byKind[q.Kind] = &agg{}
 			}
@@ -455,21 +503,77 @@ func TestSearchEvalLive(t *testing.T) {
 		sort.Strings(kinds)
 		for _, k := range kinds {
 			n := 0.0
-			for _, q := range qs {
-				if q.Kind == k {
+			for _, run := range runs {
+				if run.kind == k {
 					n++
 				}
 			}
 			a := byKind[k]
 			t.Logf("%-7s kind %-13s P@10 %.2f nDCG %.2f MRR %.2f (%d queries)", r.name, k, a.p/n, a.n/n, a.m/n, int(n))
 		}
-		n := float64(len(qs))
+		n := float64(len(runs))
 		t.Logf("%-7s ALL P@10 %.2f nDCG %.2f MRR %.2f", r.name, tot.p/n, tot.n/n, tot.m/n)
 	}
 }
 
+// evalTitleRows is each lexicon job's title vector by position, read from
+// path (a gob of title key to unit vector) and topped up by embedding the
+// titles it lacks; nil when path is empty. 18k titles take about 5
+// minutes to embed the first time.
+func evalTitleRows(t *testing.T, lx *Lexicon, ec *embed.Client, path string) [][]float32 {
+	t.Helper()
+	if path == "" {
+		return nil
+	}
+	m := map[string][]float64{}
+	if f, err := os.Open(path); err == nil {
+		if err := gob.NewDecoder(f).Decode(&m); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	var missing []string
+	for _, j := range lx.jobs {
+		if k := titleKey(j.Title); m[k] == nil && !slices.Contains(missing, k) {
+			missing = append(missing, k)
+		}
+	}
+	for i := 0; i < len(missing); i += 128 {
+		b := missing[i:min(i+128, len(missing))]
+		vs, err := ec.Embed(context.Background(), b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, v := range vs {
+			m[b[n]], _ = vec.Normalize(v)
+		}
+	}
+	if len(missing) > 0 {
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := gob.NewEncoder(f).Encode(m); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	rows := make([][]float32, len(lx.jobs))
+	for i, j := range lx.jobs {
+		v := m[titleKey(j.Title)]
+		rows[i] = make([]float32, len(v))
+		for x, y := range v {
+			rows[i][x] = float32(y)
+		}
+	}
+	t.Logf("title vectors: %d titles, %d embedded now", len(m), len(missing))
+	return rows
+}
+
 // levelCorpus is the jobs q's level chips allow (all of them without
-// chips), with the level the query names allowed too, as Search does.
+// chips), with the level the query names allowed too, as Search does. An
+// unstated job asking at most 2 essential years is entry level under the
+// Graduate or Junior chip (level.go; the full-text reading is left out).
 func levelCorpus(jobs []Job, q evalQuery, lx *Lexicon) []Job {
 	if len(q.RoleTypes) == 0 {
 		return jobs
@@ -479,8 +583,16 @@ func levelCorpus(jobs []Job, q evalQuery, lx *Lexicon) []Job {
 		r.RoleTypes = append(slices.Clone(r.RoleTypes), rt)
 	}
 	var out []Job
+	entry := slices.Contains(r.RoleTypes, "graduate") || slices.Contains(r.RoleTypes, "junior")
 	for _, j := range jobs {
-		if Removed(r, RetagJob(j)) == "" {
+		attrs := RetagJob(j)
+		why := Removed(r, attrs)
+		if why == RuleRoleType && entry && attrs["role_type"] == "unstated" {
+			if y := verdict.MinYears(j.Stated); y >= 0 && y <= 2 {
+				why = ""
+			}
+		}
+		if why == "" {
 			out = append(out, j)
 		}
 	}

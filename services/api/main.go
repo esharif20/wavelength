@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"github.com/esharif20/wavelength/libs/go/skills"
 	"github.com/esharif20/wavelength/services/api/internal/companysig"
 	"github.com/esharif20/wavelength/services/api/internal/fill"
@@ -58,6 +59,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/tailor"
+	"github.com/esharif20/wavelength/services/api/internal/vec"
 	"github.com/esharif20/wavelength/services/api/internal/verdict"
 	"github.com/esharif20/wavelength/services/api/internal/whatif"
 )
@@ -187,7 +189,14 @@ func main() {
 		addr := ":" + env("PORT", "8000")
 		slog.Info("jobs-packer listening", "addr", addr)
 		sig := &companysig.Service{Archive: a, Cache: companysig.Cache{Blob: st}, Wiki: companysig.Wikidata{}, Now: time.Now}
-		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a, sig)); err != nil {
+		// Titles are embedded on the batch embedder (EMBEDDER_URL is
+		// "embedder", never embedder-live), so the backfill never slows a
+		// search or a cover note.
+		var titles search.Embedder
+		if u := os.Getenv("EMBEDDER_URL"); u != "" {
+			titles = &embed.Client{URL: u, HTTP: client(ctx, u, 60*time.Second)}
+		}
+		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a, sig, titles)); err != nil {
 			fatal("listen", err)
 		}
 		return
@@ -356,6 +365,7 @@ func main() {
 		hide := verdict.ParseHideKinds(os.Getenv("VERDICT_HIDE_KINDS"))
 		svc.Hide = hide
 		svc.Mean = cachedMean(archive, 10*time.Minute)
+		svc.DialSample = cachedSample(archive, time.Hour)
 		// Re-keyed postings (core.Rekey) are matched against this archive,
 		// the one the job-vectors push writes.
 		svc.LiveTwin = archive.LiveTwin
@@ -528,6 +538,45 @@ func cachedMean(a *search.Archive, ttl time.Duration) func(context.Context) ([]f
 		}
 		mean, at = m, time.Now()
 		return mean, nil
+	}
+}
+
+// dialSampleN is how many archive jobs the dials' median and spread are
+// measured over (core.JobSet): every k-th recent job, so a stat costs
+// about 4000 dot products.
+const dialSampleN = 4000
+
+// cachedSample is core.Service.DialSample: an even sample of the recent
+// jobs' vectors, the same slice for ttl so the dial stats stay cached.
+func cachedSample(a *search.Archive, ttl time.Duration) func(context.Context) ([][]float64, error) {
+	var mu sync.Mutex
+	var sample [][]float64
+	var at time.Time
+	return func(ctx context.Context) ([][]float64, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if sample != nil && time.Since(at) < ttl {
+			return sample, nil
+		}
+		jobs, err := a.Recent(ctx, search.RecentDays)
+		if err != nil {
+			if sample != nil {
+				return sample, nil // an old sample beats none
+			}
+			return nil, err
+		}
+		step := max(1, len(jobs)/dialSampleN)
+		out := make([][]float64, 0, min(len(jobs), dialSampleN+1))
+		for i := 0; i < len(jobs); i += step {
+			if len(jobs[i].Vector) == vec.Dim {
+				out = append(out, jobs[i].Vector)
+			}
+		}
+		if len(out) == 0 {
+			return nil, errors.New("dial sample: no job vectors")
+		}
+		sample, at = out, time.Now()
+		return sample, nil
 	}
 }
 

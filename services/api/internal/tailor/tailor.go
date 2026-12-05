@@ -82,6 +82,8 @@ type CoverRequest struct {
 	Themes []Theme `json:"themes,omitempty"`
 	// Fast (cover v5): a first draft on Cerebras when the day's letters are spent; never a letter.
 	Fast bool `json:"fast,omitempty"`
+	// Locked (cover v7 select): sentences a selection never rewrites.
+	Locked []string `json:"locked,omitempty"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
