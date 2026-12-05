@@ -1,23 +1,42 @@
-# Cover v7: make Cerebras matter (after the 03:50 owner fixes)
-Read .tsf/research/cover-cerebras-next.md.
+# Cover v7: Cerebras follows what you select, no press (owner, 2026-12-05 ~04:40Z), which REPLACES the earlier v7 draft
+Owner:
+- "It shouldn't be a press sort of thing with Cerebras… Cerebras can understand through the context of what you want, the context of that sentence or couple of sentences. Or if you highlight certain things in that paragraph or even in the job description."
+- "Pressing is a bit weird, not intuitive or seamless. You want it really seamless and real time. The vector thing was really cool; change it so it's more applicable."
+- "We want to showcase the ability and the point of having Cerebras: it does really cool things and is useful and impactful."
 
-The owner asked for the hold-the-circle fan of vectors, so it STAYS the main gesture. The research's point stands: speed only pays when the result already exists and answers one clear question.
+## The design: the highlight IS the vector
+1. **One gesture: select.** Select words in the letter, or a phrase in the job ad, and that is the steer. No buttons, no fixed labels (no Tighter/More specific).
+2. **The job ad on screen.**
+   - The ad text sits in the empty column right of the letter's rule.
+   - The job's themes (C3 axes) are faintly marked in it as selectable.
+   - Selecting an ad phrase steers toward it; selecting letter words emphasises them (boxes).
+3. **Scope = one or two sentences.** Either those at the caret or selection, or (for an ad phrase) the letter sentence(s) nearest that phrase by embedding.
+   - This must work on a FINISHED letter: the owner's case.
+   - Never "only the text ahead of the knob".
+4. **The rewrite streams IN PLACE as a word diff**, with Cerebras streaming tokens. The first changed words must show within about 1 s of the selection settling. This is the Cerebras showcase: the sentence visibly re-forms around what you highlighted, live.
+   - Esc or ⌘Z reverts.
+   - A failed claim check reverts itself, with a grey one-line reason.
+   - Locked text holds.
+5. **No evidence, no invention.** An ad phrase with no CV evidence shows the existing gap question inline instead of invented text. The answer saves (profile_evidence) and the rewrite then uses it.
+6. **The vector display.**
+   - Each highlight gets a thin fill showing measured coverage in the letter (embedding), which moves after the rewrite. Show "same" inside the dead band (no-op moves up to 0.045).
+   - Holding the circle shows the owner's OWN highlights as spokes, for strength only: drag out = lean harder.
+   - The job-axes fan stays available in the hold.
+7. **Live mechanics.**
+   - One streamed candidate per settled selection (settle ~250 ms), not four.
+   - Cancel in-flight calls on a new selection.
+   - Cache by sentence text + highlight set.
+   - Put the fixed part of the prompt (CV, job, locked text) FIRST, so the Cerebras prompt cache hits. Spokes prompts are 5.6–7.1 KB today.
+   - Break down today's 3.8 s rest-to-ready into rest delay, call and embed, and remove the waste.
+8. **Style card from an example letter.** Build the extraction and the prompt use, but STORE NOTHING until the Lead confirms the owner said yes. Until then, keep it in the browser session only.
+9. **Cost.** Log pence per selection. Target ≤0.15p, and at most ~150 selections a day inside the day share.
 
-1. **Sentence triplet (top priority).**
-   - Click any sentence. Three in-line previews appear instantly: Tighter · More specific · Different evidence, each with a word diff. Pick one with 1/2/3 or a click; Esc keeps the original.
-   - Prefetch the triplet for the sentence under the caret or hover (≥300 ms) in ONE Cerebras call, cached per sentence text.
-   - "More specific" pulls a number or detail from the CV; "Different evidence" swaps in another CV line or a gap answer. All of it goes through the claim check on keep.
-2. **Style card from the owner's example letter.**
-   - In Profile or Plan: "Paste a letter you liked". One extraction call produces a short style card (sentence length, openers, formality, words they use and avoid), stored under the user's profile (owner-read-only rules as profile_evidence).
-   - All Cover prompts include the card.
-   - A local anti-slop linter (the stop-slop list + UK English pass) underlines offending phrases quietly, and clicking one offers the triplet.
-   - **SCHEMA:** a new field on an existing owner-only doc. No new collection without asking the Lead.
-3. **Recruiter-skim overlay.** A toggle in the status line. It highlights the requirement words a 6-second skim of the first third hits, and fades the rest. Embeddings and local rules only, no model call.
-4. **Bars honest.** Measured bars move only when the change exceeds the dead band (no-op paraphrases move up to 0.045); otherwise the bar holds and shows "same".
-5. **Emphasis boxes bias the spokes:** boxed words weight which CV line the next spokes pull in.
+## Gate
+On the live e2e account, on a FINISHED letter:
+- select an ad phrase and the first changed words appear ≤1 s after settle, with no press;
+- select letter words and the next rewrite leans on them;
+- Esc reverts.
 
-Gate:
-- Triplet press-to-text ≤100 ms from the cache, live.
-- Calls per letter logged, in pence (target ≤15 calls a letter, ≈1.5p).
-- A video of the triplet, the style card and the skim.
-- UK English throughout.
+Record a Playwright video. Report pence per selection. Hover p95 ≤16.7 ms. UK English throughout.
+
+The remaining 03:50 items (hover lag, UK English, the gap) finish first.
