@@ -358,7 +358,11 @@ def cover_axes(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
     try:
         if not body.text.strip():
             return axes_mod.outline(note, axes_mod.cached(note))
-        return axes_mod.measure(note, axes_mod.cached(note), body.text)
+        ax = axes_mod.cached(note)
+        # Cover v6: rough labels (first open) are refined on a later reading, never in the call that built them.
+        if ax.get("labels") == "rough" and time.time() - float(ax.get("built_at") or 0) > axes_mod.REFINE_AFTER_S:
+            ax = axes_mod.refined(note)
+        return axes_mod.measure(note, ax, body.text)
     except Exception as e:  # the embedder scales to zero and 429s under load: the bars wait, the letter does not
         log.warning("cover axes: %s", type(e).__name__)
         return error(503, "model_unavailable", "the embedder is unavailable")

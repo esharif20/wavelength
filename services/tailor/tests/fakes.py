@@ -50,7 +50,9 @@ class MemStore:
         prev = self.get_tailoring(doc_id)
         if live_lease(prev, data, now):
             return "leased"
-        self.docs["tailorings/" + doc_id] = {**data, "lease_until": now + lease,
+        from deps import COVER_FIELDS
+        keep = {k: v for k, v in (prev or {}).items() if k.startswith(COVER_FIELDS)}
+        self.docs["tailorings/" + doc_id] = {**keep, **data, "lease_until": now + lease,
                                              "attempts": next_attempt(prev, data)}
         return "ok"
 
