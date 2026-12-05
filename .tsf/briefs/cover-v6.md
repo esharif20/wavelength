@@ -21,3 +21,26 @@ Diagnosis: with click, wait, replace, 0.3 s feels the same as 0.5 s. Speed only 
   - drag p95 ≤17.5 ms on a prod build.
 - Report the micro-USD per focused paragraph. If that exceeds 3 calls a paragraph, stop and report.
 - Shots plus a short screen recording (Playwright video) of a drag scrubbing a paragraph, under .tsf/review/cover-v6/.
+
+## REVISION (owner, 00:45Z), which replaces the layout direction above; keep the speed work
+Owner: "The layout can be easier to understand. Look at Spaceship IDE, you want something like that. The vectors were really cool: you just hold the circular cursor thing, adjust the different vectors, then select the different words you want emphasis on, big or whatever. The swap, lock and whatever is very confusing and doesn't feel useful; it feels weird and hard to understand as a user."
+
+So the writer becomes the Spaceship surface, with our data underneath:
+1. **One gesture.** The circular knob at the writing head is the main control (lib/spaceship: futureknobs.ts, hold.ts, fanaxis.ts, futurehud.ts are already ported).
+   - Hold it and the fan of vectors opens.
+   - Drag toward a vector to steer the text ahead along it; distance = strength.
+   - Text before the knob is kept (Spaceship's semantics, which make an explicit lock unnecessary on the main surface).
+   - Text after the knob re-flows live from the cached ladder (the speed work above), with no model call on drag.
+2. **The vectors are the job's.**
+   - The fan shows this job's 3–5 axes (C3; ≤3-word labels from the requirements, research and CV evidence), never warmth/technical/length.
+   - Tone and length are the only fixed ones, as two small extra spokes at most.
+   - The HUD shows the measured position on each vector as you drag.
+3. **Emphasis by selecting words (Spaceship boxes; F's emphasis mechanism).** Drag over words to box them. Each box has a size: small, medium or big = touch, thread or motif. The text ahead alludes to boxed words more or less strongly. Boxes show as outlined words in the letter, with a size badge, and click to cycle size or remove.
+4. **Off the main surface.**
+   - The Lock / Swap evidence / Versions toolbar, the requirement-cards column and the outline are removed from the default view. They move behind one "Plan" tab (outline + cards) and a right-click menu on a sentence (Lock, Swap evidence, Versions) for power use. Keep their code and tests.
+   - The default view is the letter, the knob, the fan when held, boxes, a one-line status row (words · letters left · checks) and nothing else.
+   - Claim flags stay as quiet underlines.
+5. **Teach by doing.** On first open, a 4-second ghost hold-and-drag of the knob animates once, then a one-line hint: "Hold the circle to steer · drag over words to emphasise".
+6. **Sounds** on hold, fan open, the drag tick, release and box create/resize (the existing spaceship sounds.ts).
+
+Gate (additional): a first-time user can steer without reading anything. Record a Playwright video of the ghost demo, then a real hold-drag and a box, all in sample mode and live. 60 FPS on drag. Press-to-text ≤100 ms from the cache.
