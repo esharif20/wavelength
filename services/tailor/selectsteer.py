@@ -229,7 +229,9 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
         log.warning("cover select fast: %s", e)
         yield refuse("error")
         return
-    out = " ".join(letter.clean(s) for s in selectsteer_sents(text)).strip()
+    # A label or a note about the task never enters the letter (owner 10:50): the selection is refused instead.
+    sents = [letter.clean(s) for s in selectsteer_sents(letter.unlabel(text))]
+    out = "" if any(letter.is_meta(s) for s in sents) else " ".join(sents).strip()
     if not out:
         yield refuse("empty")
         return

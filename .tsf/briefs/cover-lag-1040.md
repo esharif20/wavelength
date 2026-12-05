@@ -16,3 +16,18 @@ Visual bugs in the same shots (describe only; the owner's text is not to be copi
 5. The chips row (Write on · Endings · Clear dials) under the knob overlaps the horizontal rule line. Give it room.
 
 Files: web/src/components/cover/**, web/src/lib/spaceship/**, index.css (cover rules). make test-web. Commit on lane/cover2 and run ready.sh. Ready lines with before/after trace numbers and shots (sample letter only) under .tsf/review/cover-lag/.
+
+## Added 10:50Z (after the lag + visuals)
+6. **A tour.** The owner says "as a user it doesn't really explain how to use it". Add a short guided tour on first open (and a "?" in the writer toolbar to replay it): 4–5 steps, each pointing at the real element with one sentence:
+   - select words or an ad phrase to rewrite;
+   - the Requirement map;
+   - hold the circle for directions;
+   - Endings;
+   - Esc to undo.
+
+   Skippable, keyboard-friendly, with sounds. No modal walls of text. The existing 4 s ghost demo can be step 1.
+7. **The map must follow the letter as it scrolls.**
+   - Today all rows stack at the top of the column, and the links fly down to sentences far below the fold.
+   - Make each row sit level with the sentence that covers it (hollow rows float near the end or the most relevant paragraph). The map scrolls with the letter, or stays sticky, with rows sliding to stay level with their sentences in view.
+   - Links stay short and horizontal-ish; a row whose sentence is off-screen collapses to a small marker at the edge pointing up or down.
+   - Smooth (60 FPS), measured.

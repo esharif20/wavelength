@@ -98,6 +98,10 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
           ...(Array.isArray(s.reqs) ? { reqs: (s.reqs as unknown[]).map(Number) } : {}),
           ...(Array.isArray(s.near) ? { near: (s.near as { bullet_id?: unknown; text?: unknown; score?: unknown }[]).map((n) => ({ bullet_id: String(n.bullet_id ?? ""), ...(typeof n.text === "string" ? { text: n.text } : {}), score: Number(n.score ?? 0) })) } : {}) };
       }
+    } else if (kind === "flag") {
+      const p = Number(d.para);
+      if (d.kind === "restates_ad" && Number.isInteger(p) && p >= 0 && typeof d.message === "string")
+        yield { type: "flag", para: p, kind: "restates_ad", message: d.message.slice(0, 120) };
     } else if (kind === "scope") {
       const a = Number(d.start), b = Number(d.end);
       if (Number.isInteger(a) && Number.isInteger(b) && 0 <= a && a <= b) yield { type: "scope", start: a, end: b };
