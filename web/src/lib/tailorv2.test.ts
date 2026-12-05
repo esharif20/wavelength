@@ -8,15 +8,15 @@ const T: Tailoring = { model: "m", status: "ready", created_at: "", requirements
   bullets: [{ bullet_id: "b1", original: "a", lines_budget: 1, ladder: [rung("a", [0.7, 0.55]), rung("b", [0.72, 0.8]), rung("c", [0.9, 0.9], false)] }] };
 
 describe("tailor v2 numbers", () => {
-  it("scales cosine 0.5..0.9 to 0..100", () => {
-    expect([toScore(0.4), toScore(0.5), toScore(0.7), toScore(0.9), toScore(0.95)]).toEqual([0, 0, 50, 100, 100]);
+  it("scales cosine on the site's fit scale: 0.5 is 0, the 0.7 bar is 60, 0.9 is 100", () => {
+    expect([toScore(0.4), toScore(0.5), toScore(0.6), toScore(0.7), toScore(0.8), toScore(0.9), toScore(0.95)]).toEqual([0, 0, 30, 60, 80, 100, 100]);
   });
   it("coverage now is the best line per requirement and never below the CV as written", () => {
     const { before, now } = coverage(T, { b1: 1 }, {});
     expect(before).toEqual([0.7, 0.6]);
     expect(now).toEqual([0.72, 0.8]);
-    expect(matchOf(before)).toBe(38);
-    expect(matchOf(now)).toBe(65);
+    expect(matchOf(before)).toBe(45);
+    expect(matchOf(now)).toBe(72);
     expect(coverage(T, {}, {}).now).toEqual([0.7, 0.6]);
   });
   it("keeps choices per job", () => {
