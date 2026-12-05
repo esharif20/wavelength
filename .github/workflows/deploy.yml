@@ -76,7 +76,7 @@ jobs:
       - run: make test-deploy
 
   build:
-    needs: [plan, test]
+    needs: plan  # builds alongside the tests; deploy still waits for both, so a red test never ships
     if: needs.plan.outputs.images != '[]'
     runs-on: ubuntu-latest
     strategy:
