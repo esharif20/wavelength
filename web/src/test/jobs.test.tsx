@@ -326,6 +326,10 @@ describe("Job workbench", () => {
 
   // final-5 R4: steering re-routes, it does not un-arrive jobs. Today (= ingest) never moves on a dial release.
   it("keeps the dock's Today count through dial releases that change the picks", async () => {
+    // The sample stamps arrivals minutes to hours ago; just after midnight most fall into yesterday. Fake only Date.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(new Date().setHours(14, 0, 0, 0)));
+    onTestFinished(() => { vi.useRealTimers(); });
     await at("#/jobs");
     const u = userEvent.setup();
     const fig = (name: string) => within(screen.getByRole("list", { name: "Today's jobs" }).closest(".live")!.querySelector("dl")!).getByText(name).nextElementSibling!.textContent;
