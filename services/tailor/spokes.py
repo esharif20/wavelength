@@ -39,23 +39,33 @@ def _value(v: list[float], ax: dict, th: dict) -> float:
     return axes._dot(axes._sub(v, ax["centre"]), th["dir"]) / (th["emphasis"] or 1.0)
 
 
-def materials(note, ax: dict, letter_text: str) -> list[dict]:
-    """Up to SPOKES materials the letter does not use yet, most useful first: the gap answer and CV lines that best serve
-    the axes with the most headroom (an answer first when there is one), and one company fact. Embedder only."""
+def _sents(text: str) -> list[str]:
+    return [s for p in re.split(r"\n\s*\n", text) for s in re.split(r"(?<=[.!?])\s+", p.strip()) if s.strip()]
+
+
+def materials(note, ax: dict, letter_text: str, here: str = "") -> list[dict]:
+    """Up to SPOKES materials, most useful first: the gap answer and CV lines that best serve the axes with the most
+    headroom (an answer first when there is one), and the company material. A line the paragraph being rewritten
+    (`here`) already says is skipped; one said elsewhere in the letter is kept at half its score (live 2026-12-05: a
+    full letter uses nearly every line, and skipping all of them left no spoke). Embedder only."""
     themes = [t for t in ax.get("themes") or [] if t.get("source") == "requirement"]
-    sents = [s for p in re.split(r"\n\s*\n", letter_text) for s in re.split(r"(?<=[.!?])\s+", p.strip()) if s.strip()]
+    sents = _sents(letter_text)
     if not themes or not sents:
         return []
-    sv = note.d.embedder.embed(sents)
+    here_s = _sents(here)
+    both = note.d.embedder.embed(sents + here_s)  # one embedder call for the letter and the paragraph
+    sv, hv = both[: len(sents)], both[len(sents):]
     letter_v = axes._unit(axes._mean(sv))
     headroom = {t["id"]: 1.0 - _value(letter_v, ax, t) for t in themes}
     # Every theme's direction, to say which one a material serves.
     out: list[dict] = []
     for bid, text, v in note.bullet_vectors():
-        if not text.strip() or max(_cos(v, s) for s in sv) >= USED_COS:
+        if not text.strip() or (hv and max(_cos(v, s) for s in hv) >= USED_COS):
             continue
         serve = max(themes, key=lambda t: _value(v, ax, t) * max(0.0, headroom[t["id"]]))
         score = _value(v, ax, serve) * max(0.0, headroom[serve["id"]])
+        if max(_cos(v, s) for s in sv) >= USED_COS:
+            score *= 0.5
         kind = "answer" if bid.startswith("answer:") else "cv"
         out.append({"id": bid, "kind": kind, "text": text, "axis": serve["id"], "label": serve["label"], "score": score})
     answers = sorted((m for m in out if m["kind"] == "answer"), key=lambda m: -m["score"])
@@ -113,7 +123,10 @@ def stream(note, sse) -> Iterator[str]:
         yield refuse("off")
         return
     ax = axes.cached(note)
-    mats = materials(note, ax, note.before + note.para + note.after)
+    if not note.para.strip():
+        yield refuse("nothing after the knob")
+        return
+    mats = materials(note, ax, note.before + note.para + note.after, here=note.para)
     if not mats:
         yield refuse("nothing new to bring in")
         return

@@ -789,7 +789,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       if (!spokes || writer.current !== w || w.generating()) return;
       const full = w.text();
       const rest = restAt(full, w.knobOffset());
-      if (!rest || lockedSpans(full).some((sp) => sp.end > rest.start && sp.start < rest.end)) return;
+      // Nothing after the knob (it is at the letter's end): no text ahead to steer, so no call.
+      if (!rest || !full.slice(rest.start, rest.end).trim() || lockedSpans(full).some((sp) => sp.end > rest.start && sp.start < rest.end)) return;
       const key = spokeKey(full, rest);
       if (fan.current?.key === key) return;
       fan.current?.ac.abort();

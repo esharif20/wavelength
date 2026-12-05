@@ -78,3 +78,23 @@ def test_company_material_is_the_best_hook_and_a_role_fact_not_yet_in_the_letter
     assert [(m["id"], m["label"]) for m in got] == [("fact:0", "Why here"), ("fact:1", "The role")]
     # Already said in the letter: not offered again.
     assert [m["id"] for m in spokes.company_materials(note, BEFORE + "The team owns the card ledger end to end.")] == ["fact:0"]
+
+
+def test_a_line_used_elsewhere_in_the_letter_is_still_a_spoke_but_not_one_this_paragraph_says(env):
+    import axes
+    note = cover.Note(env, UID, EID, {}, BEFORE, mode="spokes", para=REST)
+    ax = axes.cached(note)
+    lines = [t for _, t, _ in note.bullet_vectors() if t.strip()]
+    whole = BEFORE + " ".join(lines) + " " + REST  # a letter that uses every CV line
+    assert spokes.materials(note, ax, whole, here=REST)  # used elsewhere: still offered
+    here = " ".join(t.rstrip(".") + "." for t in lines)
+    got = spokes.materials(note, ax, whole, here=here)
+    assert all(m["kind"] != "cv" for m in got)  # every line is in the paragraph being rewritten
+
+
+def test_an_empty_rest_asks_nothing(env):
+    env.cover_llm = deps.Budgeted(StreamLLM([]), env.store, 100, name="cover")
+    f = FastLLM([])
+    with_fast(env, f)
+    ev = list(cover.stream(cover.Note(env, UID, EID, {}, BEFORE, mode="spokes", para="")))
+    assert '"refused": "nothing after the knob"' in ev[-1] and not f.prompts

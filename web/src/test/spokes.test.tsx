@@ -1,6 +1,6 @@
 // Cover v6: the fan's spokes. The knob's rest snaps to a sentence boundary; one call per rest asks for the rest of
 // that paragraph's continuations; the knob says when they are cached.
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
 import type { Dials } from "../lib/cover";
@@ -34,6 +34,10 @@ describe("cover v6 spokes", () => {
     // eslint-disable-next-line require-yield
     const write = async function* () { throw new Error("no write in this test"); };
     const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} spokes={spokes} />);
+    // The knob opens at the end, where there is no text ahead: back a few words, into the second paragraph.
+    const knob = await waitFor(() => container.querySelector<HTMLButtonElement>(".sp-main")!);
+    knob.focus();
+    for (let i = 0; i < 6; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
     await waitFor(() => expect(spokes).toHaveBeenCalledTimes(1), { timeout: 3000 });
     const [, before, rest, after] = spokes.mock.calls[0] as unknown as [Dials, string, string, string];
     expect(before + rest + after).toBe(LETTER);
@@ -54,5 +58,17 @@ describe("cover v6 spokes request", () => {
     };
     for await (const e of coverEditSource(open as never, "ev1", BASE, { mode: "spokes", from: "Kept. ", para: "Rest.", after: "\n\nNext." }, new AbortController().signal)) void e;
     expect(sent).toMatchObject({ mode: "spokes", from: "Kept. ", para: "Rest.", after: "\n\nNext." });
+  });
+});
+
+describe("cover v6 spokes at the end", () => {
+  it("asks nothing when the knob is at the letter's end", async () => {
+    const spokes = vi.fn(async () => ({ spokes: [] }));
+    // eslint-disable-next-line require-yield
+    const write = async function* () { throw new Error("no write in this test"); };
+    const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} spokes={spokes} />);
+    await waitFor(() => expect(container.querySelector(".sp-main")).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(spokes).not.toHaveBeenCalled();
   });
 });
