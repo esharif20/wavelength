@@ -1144,7 +1144,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     return within(stage).getByTestId("cover-text");
   };
   // Pre-writes (cover budget) are asked for behind the owner's back: not the streams these tests count.
-  const coverStreams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream") && (c.body as { mode?: string } | undefined)?.mode !== "prewrite");
+  const coverStreams = () => log.filter((c) => c.path.startsWith("/cover/") && c.path.endsWith("/stream") && (c.body as { mode?: string } | undefined)?.mode !== "prewrite" && (c.body as { mode?: string } | undefined)?.mode !== "spokes");
 
   it("live-final: a spent day cap says so in three words and is not asked again", async () => {
     let asked = 0;

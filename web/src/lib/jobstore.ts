@@ -838,6 +838,17 @@ export function createSampleStore(): JobsApi {
         yield { type: "done" as const, meters };
         return;
       }
+      if (edit.mode === "spokes") {
+        // Cover v6 in the sample: one continuation per CV bullet the letter does not use yet (at most four), at the
+        // fast model's pace. Labels are the bullet's first words; the first is the one to try.
+        await new Promise((r) => setTimeout(r, 250));
+        const letterNow = (edit.from + (edit.para ?? "") + (edit.after ?? "")).toLowerCase();
+        const unused = p.bullets.filter((b) => !letterNow.includes(b.text.toLowerCase().split(/\s+/).slice(0, 4).join(" "))).slice(0, 4);
+        const spokes = unused.map((b, k) => ({ id: b.id, kind: "cv" as const, label: b.text.split(/\s+/).slice(0, 3).join(" "),
+          text: `I also ${b.text.charAt(0).toLowerCase()}${b.text.slice(1).replace(/\.?$/, ".")}${(edit.para ?? "").trim() ? " " + (edit.para ?? "").trim() : ""}`, values: { 0: 0.1 * (k + 1) } }));
+        yield { type: "done" as const, spokes, ...(spokes[0] ? { best: spokes[0].id } : { refused: "nothing new to bring in" }), provider: "cerebras" as const };
+        return;
+      }
       if (edit.mode === "alts") {
         // The bar #5 in the sample: the paragraph's sentences in other orders (no model).
         await new Promise((r) => setTimeout(r, 250));

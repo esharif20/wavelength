@@ -1,4 +1,5 @@
 import type { CompanyFact, CoverLetterFrame, JobEvent } from "./jobtypes";
+import type { Spoke } from "./coverspokes";
 // Cover note writer state. The server (JR-24, lane profile) streams SSE frames; the api proxy is not
 // merged yet, so `mockCoverSource` stands in. Sentences are the unit of steering: a dial change cancels
 // text not yet shown and the writer continues from the last shown sentence.
@@ -44,6 +45,8 @@ export type CoverEvent =
       checks?: { supported: boolean; unsupported: string[] }[];
       /** Cover v4 alts (the bar #5): versions of one paragraph. */
       alts?: string[];
+      /** Cover v6: the fan's spokes for the text ahead of the knob, and the one to try first. */
+      spokes?: Spoke[]; best?: string;
       /** F emphasis: a gist and its meter anchors (gist), or the meters per theme per paragraph (meter). */
       gist?: string; low?: number; high?: number; meters?: number[][] }
   /** Cover budget: where this stream's words come from, sent before the first of them. */

@@ -14,6 +14,7 @@ export function paraAt(from: string): number {
 import { ApiRequestError, type OpenStream } from "./api";
 import { claimReason, isUnchecked, sentences, type CoverEvent, type Dials } from "./cover";
 import type { CompanyFact, CoverLetterFrame } from "./jobtypes";
+import type { Spoke } from "./coverspokes";
 
 export interface CoverFrame { event: string; data: unknown }
 
@@ -115,6 +116,7 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         ...(typeof d.gist === "string" ? { gist: d.gist.slice(0, 200) } : {}),
         ...(typeof d.low === "number" && typeof d.high === "number" ? { low: d.low, high: d.high } : {}),
         ...(Array.isArray(d.meters) ? { meters: (d.meters as unknown[]).slice(0, 6).map((r) => (Array.isArray(r) ? r.map(Number).filter(Number.isFinite) : [])) } : {}),
+        ...(Array.isArray(d.spokes) ? { spokes: spokesOf(d.spokes), ...(typeof d.best === "string" ? { best: d.best } : {}) } : {}),
         ...(Array.isArray(d.alts) ? { alts: (d.alts as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 2000).slice(0, 3) } : {}),
         ...(Array.isArray(d.checks) ? { checks: (d.checks as { supported?: unknown; unsupported?: unknown }[]).slice(0, 8).map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })) } : {}) };
       return;
@@ -149,7 +151,7 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
 /** What a cover edit asks for: a pre-write of the note from `from` that the api does not store (prefetch), one
  *  sentence between `from` and `after` (sentence), or `from` stored as the note with no model call (restore). */
 export interface CoverEdit {
-  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts" | "gist" | "meter"; from: string; after?: string;
+  mode: "prefetch" | "sentence" | "restore" | "variants" | "prewrite" | "lean" | "aim" | "alts" | "gist" | "meter" | "spokes"; from: string; after?: string;
   /** meter (F emphasis): the themes to measure the letter (`from`) against. */
   themes?: ThemeWire[];
   /** aim (cover v4, the bar #2): the span is `para`; the evidence to use instead ("bullet:<id>" or "fact:<n>"). */
@@ -198,5 +200,16 @@ export function factsOf(v: unknown): CompanyFact[] {
       return /^https:\/\/[^\s"<>]+$/.test(url) ? [{ title: String(y.title ?? "").slice(0, 200) || new URL(url).hostname, url }] : [];
     });
     return typeof x.text === "string" && x.text.trim() && sources.length ? [{ text: x.text.slice(0, 400), sources }] : [];
+  });
+}
+
+/** Model output, checked: at most four spokes with a short label and a continuation of sane length. */
+export function spokesOf(v: unknown[]): Spoke[] {
+  return v.slice(0, 4).flatMap((x) => {
+    const s = x as Partial<Spoke> | null;
+    if (!s || typeof s.id !== "string" || typeof s.text !== "string" || !s.text.trim() || s.text.length > 2000 || typeof s.label !== "string") return [];
+    const kind = s.kind === "answer" || s.kind === "fact" ? s.kind : "cv";
+    const values = Object.fromEntries(Object.entries(s.values ?? {}).filter((e): e is [string, number] => typeof e[1] === "number"));
+    return [{ id: s.id.slice(0, 64), kind, label: s.label.slice(0, 40), text: s.text, values }];
   });
 }
