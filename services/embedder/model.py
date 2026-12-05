@@ -4,7 +4,9 @@ Runs BAAI's own ONNX export on onnxruntime, not torch, and repeats what the sent
 tokenise to at most 512 tokens, take the CLS token, L2-normalise. Same vectors (tests/test_parity.py); a cold start
 skips the torch import.
 """
+import math
 import os
+from pathlib import Path
 
 import numpy as np
 
@@ -23,6 +25,22 @@ def model_files() -> list[str]:
     return [hf_hub_download(MODEL_NAME, f, revision=REVISION) for f in FILES]
 
 
+def cpus() -> int:
+    """CPUs this process may use: affinity capped by the cgroup CPU quota. onnxruntime counts the host's cores instead,
+    and with 8 threads on one CPU's worth of quota it embedded 2-2.5x slower."""
+    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()  # cgroup v2
+    except OSError:
+        try:  # cgroup v1
+            quota, period = (Path(f"/sys/fs/cgroup/cpu/cpu.cfs_{f}_us").read_text().strip() for f in ("quota", "period"))
+        except OSError:
+            return n
+    if quota in ("max", "-1"):
+        return n
+    return min(n, max(1, math.ceil(int(quota) / int(period))))
+
+
 class Model:
     def __init__(self) -> None:
         import onnxruntime as ort
@@ -30,8 +48,7 @@ class Model:
         onnx_path, tokenizer_path = model_files()
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        # onnxruntime counts the host's cores, not the container's: on one CPU its default 8 threads halved throughput.
-        so.intra_op_num_threads = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 0
+        so.intra_op_num_threads = cpus()
         self._session = ort.InferenceSession(onnx_path, so, providers=["CPUExecutionProvider"])
         self._inputs = [i.name for i in self._session.get_inputs()]
         self._tok = Tokenizer.from_file(tokenizer_path)
