@@ -66,3 +66,9 @@ Cover v6 live gate: PASS on cached axes, press-to-text, fan, boxes, endings and 
   build instead of repeating it; first open embeds the themes only (at most 10 texts) with rough labels, refined
   beside the draft or on a reading 10 s or more later. Not measured live.
 
+
+## Owner 03:50 item 2: hover lag (prod build, sample, CPU 6x, hover.js)
+- Before: p95 33.3 ms, 45 frames over 33 ms, 4 long tasks (longest 93 ms). Top self time: elementFromPoint 579 ms.
+  The cursor layer's tick wrote styles (clip-path, data-zone, --near on the knob and chips, the field and label
+  markup) on every pointer move, then hit-tested, forcing a full style and layout pass each frame.
+- After line 16: p95 16.7 ms in two runs (max 33.3 and 16.8 ms; 3 and 0 frames over 33 ms; no long tasks).

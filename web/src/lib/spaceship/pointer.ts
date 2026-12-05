@@ -161,12 +161,24 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     },
   }
 
+  let lastClip = ""
+  let lastField = ""
+  let lastLabel = ""
+  const wokenAt = new Map<HTMLElement, string>()
+
   function schedule() {
     frame ??= requestAnimationFrame(tick)
   }
 
   function tick(now: number) {
     frame = undefined
+    // Owner 03:50 (hover lag, p95 33.3 ms at 6x): the hit test ran after this tick's style writes, so each pointer
+    // move forced a full style and layout pass of the page. Now the read comes first and only changes are written.
+    const isOnPage0 = hand.x >= 0
+    if (isOnPage0 && (hand.x !== underAt.x || hand.y !== underAt.y) && !isDragging()) {
+      underAt = { x: hand.x, y: hand.y }
+      underEl = document.elementFromPoint(hand.x, hand.y)
+    }
     // The layer covers the viewport, as Spaceship's does, but only the writer's box of it shows. A transformed
     // ancestor makes a fixed layer relative to itself, so the layer is shifted back onto the viewport's origin.
     const at = box(layer)
@@ -179,16 +191,13 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
       clearBoxesOf()
     }
     const area = box(root)
-    layer.style.clipPath = `inset(${Math.max(0, area.top)}px ${Math.max(0, innerWidth - area.right)}px ${Math.max(0, innerHeight - area.bottom)}px ${Math.max(0, area.left)}px)`
+    const clip = `inset(${Math.max(0, area.top)}px ${Math.max(0, innerWidth - area.right)}px ${Math.max(0, innerHeight - area.bottom)}px ${Math.max(0, area.left)}px)`
+    if (clip !== lastClip) { lastClip = clip; layer.style.clipPath = clip }
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0
     last = now
     const isOnPage = hand.x >= 0
-    // Hit-testing is a layout read: only when the hand moved, and not while something is being dragged (the zone
-    // does not change under a held knob).
-    if (isOnPage && (hand.x !== underAt.x || hand.y !== underAt.y) && !isDragging()) {
-      underAt = { x: hand.x, y: hand.y }
-      underEl = document.elementFromPoint(hand.x, hand.y)
-    }
+    // Hit-testing (a layout read) ran at the top of the tick: only when the hand moved, and not while something is
+    // being dragged (the zone does not change under a held knob).
     const under = isOnPage ? underEl : null
     const zone = isSteering ? "ahead" : under ? zoneAt(under, hand.x, hand.y) : "other"
     const selecting = isPressed && !isSteering ? selection() : undefined
@@ -207,13 +216,15 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     } else carry = 0
 
     const isLive = isPulling || isDragging() || selecting !== undefined
-    layer.toggleAttribute("data-live", isLive)
-    layer.dataset.zone = isOnPage ? zone : "other"
+    if (layer.hasAttribute("data-live") !== isLive) layer.toggleAttribute("data-live", isLive)
+    const zoneNow = isOnPage ? zone : "other"
+    if (layer.dataset.zone !== zoneNow) layer.dataset.zone = zoneNow
     const near = isOnPage && !isLive ? measure() : []
     showField(near, zone === "box")
     showTether(zone === "ahead" && !isLive ? near : [])
-    ibeam.setAttribute("d", zone === "text" && !isLive ? iBeamAt(caretAt(hand.x, hand.y)) : "")
-    liveMarks.innerHTML = ""
+    const beam = zone === "text" && !isLive ? iBeamAt(caretAt(hand.x, hand.y)) : ""
+    if (ibeam.getAttribute("d") !== beam) ibeam.setAttribute("d", beam)
+    if (liveMarks.firstChild) liveMarks.replaceChildren()
     if (selecting) showSelection(selecting)
     showVector(pointed, rate)
 
@@ -239,11 +250,11 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
   /** Frames each target within reach by nearness (the nearest fully, the rest at 60%) and wakes it; labels the nearest at close range. */
   /** `isOnBox`: the hand is on an attention box, the nearest target, whose brackets then turn orange: a press there grabs it. */
   function showField(all: Near[], isOnBox: boolean) {
-    for (const element of woken) element.style.removeProperty("--near")
-    woken = []
+    // Owner 03:50 hover lag: every write here (the field, the label, --near on the knob and chips) invalidated style,
+    // and the next hit test paid for it. Only what changed is written.
     const near = all.filter(({ near }) => near > 0)
     const nearest = near.reduce<Near | undefined>((best, entry) => (!best || entry.near > best.near ? entry : best), undefined)
-    field.innerHTML = near
+    const html = near
       .map(({ target, near }) => {
         const { contour, corners } = outline(target.rects, target.pad)
         const isGrabbable = target === nearest?.target && (isOnBox || (target.isHotOnHover === true && nearest.distance === 0))
@@ -251,18 +262,20 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
         return `<g opacity="${opacity.toFixed(3)}"${isGrabbable ? ' class="grabbable"' : ""}><path class="contour" d="${contour}" /><path class="corners" d="${corners}" /></g>`
       })
       .join("")
-    for (const { target, near: value } of near) {
-      if (!target.wake) continue
-      target.wake.style.setProperty("--near", value.toFixed(3))
-      woken.push(target.wake)
-    }
+    if (html !== lastField) { lastField = html; field.innerHTML = html }
+    const next = new Map<HTMLElement, string>()
+    for (const { target, near: value } of near) if (target.wake) next.set(target.wake, value.toFixed(2))
+    for (const element of woken) if (!next.has(element)) { element.style.removeProperty("--near"); wokenAt.delete(element) }
+    for (const [element, v] of next) if (wokenAt.get(element) !== v) { element.style.setProperty("--near", v); wokenAt.set(element, v) }
+    woken = [...next.keys()]
     const label = nearest && nearest.near > LABEL_NEAR ? (nearest.target.label?.() ?? "") : ""
-    fieldLabel.innerHTML = label
+    if (label !== lastLabel) { lastLabel = label; fieldLabel.innerHTML = label }
     if (label) {
       const first = nearest!.target.rects.reduce((a, b) => (b.top < a.top ? b : a))
       const at = nearest!.target.labelAt?.()
       // Above the box otherwise, clear of its own line: the chip is 18 px tall plus a 4 px gap.
-      fieldLabel.style.translate = at ? `${at.x}px ${at.y}px` : `${first.left - 3}px ${first.top - 22}px`
+      const t = at ? `${at.x}px ${at.y}px` : `${first.left - 3}px ${first.top - 22}px`
+      if (fieldLabel.style.translate !== t) fieldLabel.style.translate = t
     }
   }
 
@@ -270,7 +283,7 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
   function showTether(all: Near[]) {
     const nearest = all.reduce<Near | undefined>((best, entry) => (!best || entry.distance < best.distance ? entry : best), undefined)
     const strength = nearest ? eased(1 - nearest.distance / TETHER_RANGE_PX) : 0
-    if (!nearest || strength === 0 || nearest.distance < LINE_INSET_PX) return void tether.setAttribute("opacity", "0")
+    if (!nearest || strength === 0 || nearest.distance < LINE_INSET_PX) return void (tether.getAttribute("opacity") !== "0" && tether.setAttribute("opacity", "0"))
     const { point, distance } = nearest
     const ux = (point.x - hand.x) / distance
     const uy = (point.y - hand.y) / distance
@@ -290,9 +303,9 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
   /** The steering vector from the knob to the hand, ticked per five words to go, and brackets on the last word shown as it moves forward. */
   function showVector(pointed: Aim | undefined, rate: number) {
     const state = !pointed || pointed.gap === 0 ? "off" : pointed.gap > 0 ? "pulling" : "behind"
-    layer.dataset.steer = state
+    if (layer.dataset.steer !== state) layer.dataset.steer = state
     if (state === "off") {
-      vectorLabel.textContent = ""
+      if (vectorLabel.textContent) vectorLabel.textContent = ""
       return
     }
     const { knob, gap, tip } = pointed!
