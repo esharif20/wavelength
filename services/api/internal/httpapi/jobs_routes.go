@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -250,8 +251,7 @@ func (j *JobsRoutes) Register(s *Server, m *http.ServeMux) {
 		w.Header().Set("Server-Timing", strings.Join(st, ", "))
 		w.Header().Set("Access-Control-Expose-Headers", "Server-Timing")
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(200)
-		_, _ = w.Write(append(body, '\n'))
+		writeGzip(w, r, append(body, '\n'))
 	})
 	// GET /search/read?q=: how the query would be read (chips) and up to 5
 	// completions from the archive, for the box as the owner types. No
@@ -628,4 +628,21 @@ func (j *JobsRoutes) pushFill(s *Server) http.HandlerFunc {
 			w.WriteHeader(204)
 		}
 	}
+}
+
+// writeGzip writes a 200 body, gzipped when the client takes gzip and it
+// is worth it. Cloud Run does not compress, and a search answer is
+// hundreds of kB of repetitive JSON.
+func writeGzip(w http.ResponseWriter, r *http.Request, body []byte) {
+	w.Header().Add("Vary", "Accept-Encoding")
+	if len(body) < 1024 || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.WriteHeader(200)
+		_, _ = w.Write(body)
+		return
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	w.WriteHeader(200)
+	zw, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	_, _ = zw.Write(body)
+	_ = zw.Close()
 }

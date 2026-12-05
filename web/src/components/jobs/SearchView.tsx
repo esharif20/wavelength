@@ -69,13 +69,15 @@ function Reading({ chips, also = [], emerging = [], suggestions, onDrop, onConfi
         {chips.map((c) => (
           <span key={c.kind} className={`chip t-tab ${c.applied ? "" : "line-through text-soft"}`}>
             {CHIP_LABEL[c.kind] && <span className="text-soft">{CHIP_LABEL[c.kind]} </span>}{c.value}
-            {/* The titles the role also covers (search v4: synonyms), so the reading is the one the search ran. */}
-            {c.kind === "role" && also.length > 0 && <span className="text-soft" data-testid="role-also"> (also {also.slice(0, ALSO_SHOWN).join(", ")}{also.length > ALSO_SHOWN ? ` +${also.length - ALSO_SHOWN}` : ""})</span>}
             {c.source === "inferred" && c.applied && <button type="button" className="linkbtn ml-1" onClick={() => onConfirm(c.kind)} aria-label={`Keep ${c.value} as a filter`}>guess, keep</button>}
             <button type="button" className="linkbtn ml-1" onClick={() => onDrop(c.kind)} aria-label={`Remove ${c.value}`}>×</button>
           </span>
         ))}
       </div>}
+      {/* The titles the role also covers (search v4: synonyms and its family), so the reading is the one the search ran.
+          Its own line: inside the 30 px chip it wrapped over the query box (live check, 2026-12-05). */}
+      {also.length > 0 && chips.some((c) => c.kind === "role") && <p className="t-meta m-0 text-soft" data-testid="role-also">
+        Also covers {also.slice(0, ALSO_SHOWN).join(", ")}{also.length > ALSO_SHOWN ? ` and ${also.length - ALSO_SHOWN} more` : ""}</p>}
       {/* Role families new this week or growing fast, learned from the archive's titles: no list names them. */}
       {emerging.length > 0 && <div role="group" aria-label="New roles" className="flex flex-wrap items-center gap-1" data-testid="emerging">
         <span className="t-eyebrow mr-1">New roles</span>
@@ -90,6 +92,16 @@ function Reading({ chips, also = [], emerging = [], suggestions, onDrop, onConfi
 type Matched = { matched?: string[]; other_role?: boolean; level?: string; title_near?: boolean };
 const isOther = (h: SearchHit) => !!(h as Matched).other_role;
 /** The chips with the level the query named lit: the api allowed it for this search. An empty list allows every type. */
+/** The row a new answer selects: the current one while the answer still lists it among the role's jobs, else the first
+ *  of them. An other-role job sits in a shut fold, so keeping it left the Result panel on a row the list did not show
+ *  (live check, 2026-12-05); only when the answer has nothing else is one picked. */
+export function shownSel(data: { results: SearchHit[]; older?: SearchHit[] }, s: string | null): string | null {
+  const rows = [...data.results, ...(data.older ?? [])];
+  const shown = rows.filter((h) => !isOther(h));
+  if (s && shown.some((h) => h.event_id === s)) return s;
+  return shown[0]?.event_id ?? rows[0]?.event_id ?? null;
+}
+
 export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
   const t = data?.read?.role_type;
   return t && v.length > 0 && !v.includes(t) ? [...v, t] : v;
@@ -196,7 +208,7 @@ export function SearchView() {
     // Stale-while-revalidate: the last answer to this question shows at once; only a cold search shows the loader.
     const hit = getCached(key);
     setFresh(null);
-    if (hit) { setLiveW(null); setRes({ state: "ready", data: hit.data, asked: q, refreshing: true, typed: quiet }); setSel((s) => (hit.data.results.some((h) => h.event_id === s) ? s : hit.data.results[0]?.event_id ?? null)); }
+    if (hit) { setLiveW(null); setRes({ state: "ready", data: hit.data, asked: q, refreshing: true, typed: quiet }); setSel((s) => shownSel(hit.data, s)); }
     else if (quiet) setRes((r) => (r.data ? { ...r, refreshing: true } : { ...r, state: "loading", refreshing: false }));
     else setRes((r) => ({ ...r, state: "loading", refreshing: false }));
     try {
@@ -209,7 +221,7 @@ export function SearchView() {
         else if (!hit && !quiet) sounds.ladderReady(innerWidth / 2);
         const land = () => {
           setLiveW(null); setRes({ state: "ready", data, asked: q, typed: quiet });
-          setSel((s) => (data.results.some((h) => h.event_id === s) ? s : data.results[0]?.event_id ?? null));
+          setSel((s) => shownSel(data, s));
         };
         // A typed answer renders as a transition: React renders it in slices between keystrokes and frames, where one
         // render plus its layout was a 33 ms frame at 6x CPU (lag trace, 2026-12-03).
@@ -264,6 +276,8 @@ export function SearchView() {
   // Jobs of the role the query names lead; other roles fold below them (search v3).
   const roleHits = hits.filter((h) => !isOther(h)), roleOlder = older.filter((h) => !isOther(h));
   const otherHits = [...hits, ...older].filter(isOther);
+  // The api sends the best 200 other-role jobs per list and counts them all (unrelated).
+  const otherTotal = Math.max(otherHits.length, (res.data as QueryRead | undefined)?.unrelated ?? 0);
   const chipsNow: Chip[] = (res.data as QueryRead | undefined)?.read?.chips ?? reading?.read.chips ?? [];
   const roleChip = chipsNow.find((c) => c.kind === "role");
   const editChips = (e: { drop: string[]; confirm: string[] }) => { setChipEdits(e); chipRef.current = e; void run(); };
@@ -356,7 +370,7 @@ export function SearchView() {
                 {otherHits.length > 0 && (
                   <>
                     <button id="search-other-btn" type="button" className="group-row-btn t-tab mt-3" aria-expanded={otherFold} aria-controls="search-other" onClick={() => setOtherFold(!otherFold)}>
-                      <span aria-hidden="true" className={`inline-block transition-transform ${otherFold ? "rotate-90" : ""}`}>›</span> Other roles ({num(otherHits.length)}){roleChip ? `: title has no "${roleChip.value}"` : ""}
+                      <span aria-hidden="true" className={`inline-block transition-transform ${otherFold ? "rotate-90" : ""}`}>›</span> Other roles ({otherHits.length < otherTotal ? `best ${num(otherHits.length)} of ${num(otherTotal)}` : num(otherHits.length)}){roleChip ? `: title has no "${roleChip.value}"` : ""}
                     </button>
                     {otherFold && <div id="search-other"><Results hits={otherHits} sel={sel} onSelect={setSel} by={sortBy} label="Other roles" /></div>}
                   </>
