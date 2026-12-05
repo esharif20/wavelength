@@ -365,7 +365,7 @@ describe("Job workbench", () => {
     const parts = Object.values(top.contributions).reduce((a, b) => a + b, 0);
     expect(Math.abs(parts - top.score)).toBeLessThan(0.0015);
     expect(sum).toHaveTextContent(top.score.toFixed(3));
-    expect(why()).toHaveTextContent("Needs 69 of 100 (0.69)");
+    expect(why()).toHaveTextContent("Needs 60 of 100 (bar 0.69");
   });
 
   // Identity layout (owner 2026-12-04): from a cold load, Steer is on the stage, the Live dock runs below, and the
@@ -897,14 +897,18 @@ describe("Search, sweep and market", () => {
     // The table can render from the search cache (an earlier test asked the same question) before the request that
     // revalidates it reaches the log, so wait for the request rather than read it at once.
     await waitFor(() => expect(sent("POST", "/search")[0]?.body).toMatchObject({ text: "ML platform engineer", days: 30, all: false }));
-    expect(await screen.findByText(/\d+ filtered/)).toBeInTheDocument();
-    // The bar is the query's own (response.bar), shown as a number.
-    expect(screen.getAllByText(/≥ 0\.\d\d/).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/above your bar/i)).toBeNull();
+    // Plain words: matches, and what the rules hid with a way to see it (search v3).
+    expect(await screen.findByText(/\d+ hidden by your rules/)).toBeInTheDocument();
+    expect(screen.getByText(/\d+ hidden by your rules/).closest("p")).toHaveTextContent(/^\d+ match(es)? · 30 days · \d+ hidden by your rules \(show\)/);
     expect(within(table).queryAllByText(/^Removed: too senior$/)).toHaveLength(0);
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Everything" }));
+    // "show" beside the hidden count is Everything.
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Show the \d+ jobs your rules hid$/ }));
+    expect(screen.getByRole("radio", { name: "Everything" })).toBeChecked();
     await waitFor(() => expect(within(screen.getByRole("table", { name: /Search results/ })).getAllByText(/^Removed: too senior$/).length).toBeGreaterThan(0));
-    expect(within(table).getAllByText(/^−0\.\d\d under bar$/).length).toBeGreaterThan(0);
+    // What happened says it in words; the number is the 0 to 100 match, 60 being the bar.
+    expect(within(table).queryAllByText(/under bar/)).toHaveLength(0);
+    expect(within(table).getAllByText(/^(Well above your bar|Clears your bar|Just below your bar|Below your bar)$/).length).toBeGreaterThan(0);
+    for (const c of within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent!)) expect(c).toMatch(/^\d{1,3}$/);
     const q = screen.getByLabelText("What are you looking for?");
     await u.clear(q);
     await u.type(q, "Kubernetes{Enter}");
@@ -960,19 +964,34 @@ describe("Search, sweep and market", () => {
     expect(screen.getByRole("radio", { name: "Best match" })).toBeChecked();
   });
 
-  it("lights the level the query named, says how many were other roles, and why a row leads", async () => {
+  it("lights the level the query named, folds other roles below, and says why a row leads", async () => {
     expect(litRoles(["graduate", "junior"], { read: { role_type: "internship" } })).toEqual(["graduate", "junior", "internship"]);
     expect(litRoles([], { read: { role_type: "internship" } })).toEqual([]); // empty allows every type
     await at("#/search", async (s) => {
       const search = s.search.bind(s);
       s.search = async (b) => {
         const r = await search(b);
-        return { ...r, unrelated: 18, results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["engineer"] } : h)) } as typeof r;
+        // As the api: the role read is a guess, so the last two rows are other roles, listed after the role's jobs.
+        const n = r.results.length;
+        return { ...r, unrelated: 2, read: { text: b.text, chips: [{ kind: "role", value: "engineer", source: "inferred", applied: true }] },
+          results: r.results.map((h, i) => (i === 0 ? { ...h, matched: ["engineer"] } : i >= n - 2 ? { ...h, other_role: true } : h)) } as typeof r;
       };
     });
-    await screen.findByRole("table", { name: /Search results/ });
-    await waitFor(() => expect(screen.getByText(/18 other roles/)).toBeInTheDocument());
-    expect(screen.getAllByTestId("matched")[0]).toHaveTextContent("Title has engineer");
+    const table = await screen.findByRole("table", { name: /Search results/ });
+    await waitFor(() => expect(screen.getByText(/2 other roles/)).toBeInTheDocument());
+    expect(within(table).getAllByTestId("matched")[0]).toHaveTextContent("Title has engineer");
+    const shown = within(table).getAllByRole("row").length - 1;
+    // Other roles are not among the matches: they sit in a closed fold, and "show" opens it.
+    expect(screen.queryByRole("table", { name: /Other roles/ })).toBeNull();
+    expect(screen.getByRole("group", { name: "Read as" })).toHaveTextContent("role engineer");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show the 2 other roles" }));
+    const others = await screen.findByRole("table", { name: /Other roles/ });
+    expect(within(others).getAllByRole("row")).toHaveLength(3);
+    expect(within(others).getAllByTestId("matched")[0]).toHaveTextContent("Other role: close in meaning only");
+    expect(within(table).getAllByRole("row").length - 1).toBe(shown);
+    // Keeping the role as a filter is the chip's "guess, keep".
+    await userEvent.setup().click(screen.getByRole("button", { name: "Keep engineer as a filter" }));
+    await waitFor(() => expect((sent("POST", "/search").at(-1)!.body as { confirm?: string[] }).confirm).toEqual(["role"]));
   });
 
   it("shows the query's reading and completions as it is typed, and removing a guessed place re-searches without it", async () => {

@@ -25,6 +25,7 @@ import { RoleChips } from "./RoleChips";
 import { clock, getCached, newSince, putCached, searchKey } from "../../lib/searchcache";
 import { CompanyMark, MatchBadge, RoleBadge, SourceMark } from "../bits/CompanyMark";
 import type { RoleType } from "../../lib/roletype";
+import { FIT_BAR, fitScore, fitWords } from "../../lib/fit";
 import type { SearchChip, SearchReadAnswer } from "../../lib/jobsapi";
 
 // Windows on each posting's own date (JR-44); the api reads 30 days of arrivals for any of them.
@@ -37,16 +38,19 @@ export function sortHits(hits: SearchHit[], by: SortBy): SearchHit[] {
   return [...hits].sort((a, b) => t(b) - t(a) || b.score - a.score);
 }
 type StageTab = "results" | "dials" | "more";
-/** What the api adds to a search for the query itself: the level it named (role_type), how many jobs in the place were
- *  another role (unrelated), and each row's query words found in its title (matched). */
-type QueryRead = { read?: { role_type?: RoleType; chips?: SearchChip[]; note?: string }; unrelated?: number };
+/** A reading of the query. `role` is the role word the api read (search v3): a guess that lists other roles last until
+ *  it is kept, when they are left out. */
+type Chip = Omit<SearchChip, "kind"> & { kind: SearchChip["kind"] | "role" };
+/** What the api adds to a search for the query itself: the level it named (role_type), how many jobs were another role
+ *  (unrelated), and each row's query words found in its title (matched). */
+type QueryRead = { read?: { role_type?: RoleType; chips?: Chip[]; note?: string }; unrelated?: number };
 /** How long typing pauses before the box's reading is asked for: shorter than a search, it costs no embedding. */
 export const READ_PAUSE_MS = 80;
-const CHIP_LABEL: Record<SearchChip["kind"], string> = { company: "at", city: "in", country: "in", work_mode: "", role_type: "level" };
+const CHIP_LABEL: Record<Chip["kind"], string> = { company: "at", city: "in", country: "in", work_mode: "", role_type: "level", role: "role" };
 
 /** The query's readings as chips. A guess (inferred) can be confirmed, making it a hard filter; any reading can be
  *  removed. A guess the api dropped because it left almost nothing shows struck through. Completions fill the box. */
-function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: SearchChip[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
+function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: Chip[]; suggestions: string[]; onDrop(k: string): void; onConfirm(k: string): void; onPick(s: string): void }) {
   if (!chips.length && !suggestions.length) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="reading">
@@ -66,7 +70,8 @@ function Reading({ chips, suggestions, onDrop, onConfirm, onPick }: { chips: Sea
     </div>
   );
 }
-type Matched = { matched?: string[] };
+type Matched = { matched?: string[]; other_role?: boolean };
+const isOther = (h: SearchHit) => !!(h as Matched).other_role;
 /** The chips with the level the query named lit: the api allowed it for this search. An empty list allows every type. */
 export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
   const t = data?.read?.role_type;
@@ -127,6 +132,7 @@ export function SearchView() {
   const estRef = useRef(false);
   const stageRef = useRef<HTMLElement>(null); // on a phone, Search brings the results into view (e2e-live #15)
   const [oldFold, setOldFold] = useState(false);
+  const [otherFold, setOtherFold] = useState(false);
   const hb = useHideBlocked();
   // Role types for this search only; null follows the profile's list (JR-51).
   const [roles, setRoles] = useState<RoleType[] | null>(null);
@@ -238,7 +244,18 @@ export function SearchView() {
     ticked.current = performance.now();
     sounds.step(Math.min(4, 1 + (orderKey.length % 4)), 4, innerWidth / 4);
   }, [orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const missed = hits.filter((h) => h.outcome !== "above_bar").length;
+  // Jobs of the role the query names lead; other roles fold below them (search v3).
+  const roleHits = hits.filter((h) => !isOther(h)), roleOlder = older.filter((h) => !isOther(h));
+  const otherHits = [...hits, ...older].filter(isOther);
+  const chipsNow: Chip[] = (res.data as QueryRead | undefined)?.read?.chips ?? reading?.read.chips ?? [];
+  const roleChip = chipsNow.find((c) => c.kind === "role");
+  const editChips = (e: { drop: string[]; confirm: string[] }) => { setChipEdits(e); chipRef.current = e; void run(); };
+  // "show" on the other roles: open their fold, or, when the owner kept the role as a filter, let them back in.
+  const showOthers = () => {
+    if (roleChip?.source === "confirmed") { editChips({ drop: chipEdits.drop, confirm: chipEdits.confirm.filter((k) => k !== "role") }); setOtherFold(true); return; }
+    setOtherFold(true);
+    requestAnimationFrame(() => document.getElementById("search-other-btn")?.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+  };
 
   return (
     <div className="bench search" {...cue}>
@@ -249,9 +266,9 @@ export function SearchView() {
             <label htmlFor="job-q" className="t-label">What are you looking for?</label>
             <QueryBox value={text} onType={onType} onSettle={onSettle} onEnter={onEnter} />
             {/* The search's own chips (with what it applied) once it lands; the box's reading before then. */}
-            <Reading chips={(res.data as QueryRead | undefined)?.read?.chips ?? reading?.read.chips ?? []} suggestions={reading?.suggestions ?? []}
-              onDrop={(k) => { const e = { drop: [...chipEdits.drop.filter((x) => x !== k), k], confirm: chipEdits.confirm.filter((x) => x !== k) }; setChipEdits(e); chipRef.current = e; void run(); }}
-              onConfirm={(k) => { const e = { drop: chipEdits.drop.filter((x) => x !== k), confirm: [...chipEdits.confirm.filter((x) => x !== k), k] }; setChipEdits(e); chipRef.current = e; void run(); }}
+            <Reading chips={chipsNow} suggestions={reading?.suggestions ?? []}
+              onDrop={(k) => editChips({ drop: [...chipEdits.drop.filter((x) => x !== k), k], confirm: chipEdits.confirm.filter((x) => x !== k) })}
+              onConfirm={(k) => editChips({ drop: chipEdits.drop.filter((x) => x !== k), confirm: [...chipEdits.confirm.filter((x) => x !== k), k] })}
               onPick={(x) => { textRef.current = x; setText(x); setReading(null); void run(x); }} />
             <Segment label="Posted within" value={days} onChange={(v) => { setDays(v as typeof days); void run(textRef.current, v as typeof days); }}
               items={DAYS.map((d) => ({ value: d, label: `${d} days` }))} />
@@ -280,8 +297,10 @@ export function SearchView() {
             <Tabs<StageTab> idPrefix="search" label="Search view" value={tab} onChange={pick}
               tabs={[{ id: "results", label: "Results" }, { id: "dials", label: "Dials" }, { id: "more", label: "More" }]} />
             {tab === "results" && <p className="t-meta m-0" aria-live="polite">
-              {/* Numbers, not sentences (owner, distill pass). */}
-              {res.state === "loading" ? "Searching." : res.data ? <><span className="t-num text-ink-strong">{hits.length}</span> {hits.length === 1 ? "job" : "jobs"} · {res.data.days} d{res.data.all ? " · no rules" : ""}{asking ? ` · ${asking.skill}` : ""} · <span className="t-num text-ink-strong">{hits.length - missed}</span> ≥ {res.data.bar.toFixed(2)}{res.data.hidden ? ` · ${num(res.data.hidden)} filtered` : ""}{(res.data as QueryRead).unrelated ? ` · ${num((res.data as QueryRead).unrelated ?? 0)} other roles` : ""}{res.data.cached ? <span className="t-meta text-soft"> · cached</span> : res.data.took_ms ? <span className="t-meta text-soft"> · {(res.data.took_ms / 1000).toFixed(1)} s</span> : null}</> : "Type, then Search."}
+              {/* Plain words, each count a way to see what it counts (search v3). */}
+              {res.state === "loading" ? "Searching." : res.data ? <Summary matches={roleHits.length + roleOlder.length} days={res.data.days} all={res.data.all} asking={asking?.skill}
+                hidden={res.data.hidden} other={(res.data as QueryRead).unrelated ?? 0} cached={res.data.cached} took={res.data.took_ms}
+                onHidden={() => { setShowAll(true); void run(textRef.current, days, wRef.current, true); }} onOther={showOthers} /> : "Type, then Search."}
             </p>}
             {tab === "results" && res.data?.read && <ReadLine read={res.data.read} />}
             {tab === "results" && res.asked && (
@@ -304,15 +323,24 @@ export function SearchView() {
                 {res.state === "loading" && !res.refreshing && <SearchProgress days={Number(days)} asked={text.trim()} />}
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
-                <Results hits={hits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} still={res.typed && !liveW} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here." : undefined} />}
+                <Results hits={roleHits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} still={res.typed && !liveW} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here."
+                  : otherHits.length && roleChip ? `No ${roleChip.value} roles fit in this window. Other roles are below.` : undefined} />}
                 <HiddenBy by={res.data?.hidden_by} />
                 <CantApply items={cant} onShow={hb.show} />
-                {older.length > 0 && (
+                {roleOlder.length > 0 && (
                   <>
                     <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
-                      <span aria-hidden="true" className={`inline-block transition-transform ${oldFold ? "rotate-90" : ""}`}>›</span> Older, still open ({older.length})
+                      <span aria-hidden="true" className={`inline-block transition-transform ${oldFold ? "rotate-90" : ""}`}>›</span> Older, still open ({roleOlder.length})
                     </button>
-                    {oldFold && <div id="search-older"><Results hits={older} sel={sel} onSelect={setSel} by={sortBy} older /></div>}
+                    {oldFold && <div id="search-older"><Results hits={roleOlder} sel={sel} onSelect={setSel} by={sortBy} older /></div>}
+                  </>
+                )}
+                {otherHits.length > 0 && (
+                  <>
+                    <button id="search-other-btn" type="button" className="group-row-btn t-tab mt-3" aria-expanded={otherFold} aria-controls="search-other" onClick={() => setOtherFold(!otherFold)}>
+                      <span aria-hidden="true" className={`inline-block transition-transform ${otherFold ? "rotate-90" : ""}`}>›</span> Other roles ({num(otherHits.length)}){roleChip ? `: title has no "${roleChip.value}"` : ""}
+                    </button>
+                    {otherFold && <div id="search-other"><Results hits={otherHits} sel={sel} onSelect={setSel} by={sortBy} label="Other roles" /></div>}
                   </>
                 )}
               </>}
@@ -343,27 +371,48 @@ export function SearchView() {
   );
 }
 
+/** What happened to a job, in plain words on the 0 to 100 scale's terms (lib/fit.ts). */
 export function outcomeText(h: Judged): string {
   if (h.outcome === "delivered") return "Reached you";
-  if (h.outcome === "above_bar") return "Good fit";
-  if (h.outcome === "below_bar") return `−${Math.abs(h.gap).toFixed(2)} under bar`;
   if (h.outcome === "closed") return "Closed";
-  return `Removed: ${h.rule ?? "rule"}`;
+  if (h.outcome === "removed") return `Removed: ${h.rule ?? "rule"}`;
+  return fitWords(h.score, h.bar);
+}
+
+/** The main reason a row sits where it does: the query's words in its title, or only its meaning. */
+function rankReason(h: SearchHit): string {
+  const m = (h as Matched).matched;
+  if (isOther(h)) return "Other role: close in meaning only";
+  if (m?.length) return `Title has ${m.join(", ")}`;
+  return "Close in meaning";
+}
+
+/** The answer in plain words: jobs of the role, then what the rules hid and what was another role, each count a
+ *  button that shows what it counts. */
+function Summary({ matches, days, all, asking, hidden, other, cached, took, onHidden, onOther }: { matches: number; days: number; all?: boolean; asking?: string; hidden?: number; other: number; cached?: boolean; took?: number; onHidden(): void; onOther(): void }) {
+  return (
+    <>
+      <span className="t-num text-ink-strong">{num(matches)}</span> {matches === 1 ? "match" : "matches"} · {days} days{all ? " · no rules" : ""}{asking ? ` · ${asking}` : ""}
+      {!!hidden && <> · {num(hidden)} hidden by your rules (<button type="button" className="linkbtn" onClick={onHidden} aria-label={`Show the ${num(hidden)} jobs your rules hid`}>show</button>)</>}
+      {other > 0 && <> · {num(other)} other {other === 1 ? "role" : "roles"} (<button type="button" className="linkbtn" onClick={onOther} aria-label={`Show the ${num(other)} other roles`}>show</button>)</>}
+      {cached ? <span className="t-meta text-soft"> · cached</span> : took ? <span className="t-meta text-soft"> · {(took / 1000).toFixed(1)} s</span> : null}
+    </>
+  );
 }
 const outcomePill = (h: Judged) => (h.outcome === "above_bar" || h.outcome === "delivered" ? "match" : h.outcome === "removed" ? "fault" : "below");
 
-function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Which postings to Everything to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; empty?: string; fresh?: Set<string>; still?: boolean }) {
+function Results({ hits, sel, onSelect, by, older, label, fresh, still, empty = "No postings fit that search in this window. Try a wider window under Posted within, or switch Which postings to Everything to see what your rules removed." }: { hits: SearchHit[]; sel: string | null; onSelect(id: string): void; by: SortBy; older?: boolean; label?: string; empty?: string; fresh?: Set<string>; still?: boolean }) {
   const ref = useRef<HTMLTableElement>(null);
   useFlip(ref, hits.map((h) => h.event_id).join(","), 260, still);
   if (hits.length === 0) return <p className="t-body m-0 max-w-[52ch]">{empty}</p>;
   return (
     <table ref={ref} className="dtable results-table bg-panel">
-      <caption className="sr-only">{older ? "Older postings, still open" : "Search results"}, {by === "score" ? "best match first" : by === "pay" ? "highest pay first" : "newest first"}</caption>
-      <thead><tr><th scope="col" className="r">Score</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
+      <caption className="sr-only">{label ?? (older ? "Older postings, still open" : "Search results")}, {by === "score" ? "best match first" : by === "pay" ? "highest pay first" : "newest first"}</caption>
+      <thead><tr><th scope="col" className="r">Match</th><th scope="col" className="w-[48%]">Job</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {hits.map((h) => (
           <tr key={h.event_id} data-flip={h.event_id} data-selected={h.event_id === sel} data-new={fresh?.has(h.event_id) || undefined}>
-            <td className="r t-data align-top pt-[10px]">{h.score.toFixed(2)}</td>
+            <td className="r t-data align-top pt-[10px]" title={`Score ${h.score.toFixed(2)}, bar ${h.bar.toFixed(2)}`}>{fitScore(h.score, h.bar)}</td>
             <td className="t-body max-w-[560px] whitespace-normal py-2">
               <span className="flex items-start gap-2">
                 <CompanyMark name={h.company.name} logo={h.company.logo} />
@@ -378,7 +427,6 @@ function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No pos
                   <span className="result-tags">
                     <MatchBadge score={h.score} bar={h.bar} />
                     {/* Why a lower score can sit higher: Best match follows the query's words in the title first. */}
-                    {(h as Matched).matched?.length ? <span className="t-meta" data-testid="matched">Title has {(h as Matched).matched?.join(", ")}</span> : null}
                     <RoleBadge title={h.title} />
                     <CompanyChip id={h.company.id} />
                     <SourceMark source={h.source} />
@@ -388,14 +436,11 @@ function Results({ hits, sel, onSelect, by, older, fresh, still, empty = "No pos
                 </span>
               </span>
             </td>
-            <td>
-              <span className="flex items-center gap-3">
+            {/* Plain words and the main reason it ranked here (search v3: "−0.00 under bar" and a bar said nothing). */}
+            <td className="align-top py-2">
+              <span className="flex flex-col items-start gap-1">
                 <span className={`pill t-label shrink-0 ${outcomePill(h)}`}>{outcomeText(h)}</span>
-                {/* The score against the bar: the fill is the score, the tick is this search's bar. */}
-                <span className="relative block h-[6px] min-w-[40px] flex-1 bg-tint hide-phone" aria-hidden="true">
-                  <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, h.score)) * 100}%`, background: h.score >= h.bar ? "var(--match)" : "var(--primary)" }} />
-                  <span className="absolute -top-[3px] h-[12px] w-px bg-ink-strong" style={{ left: `${Math.max(0, Math.min(1, h.bar)) * 100}%` }} />
-                </span>
+                <span className="t-meta" data-testid="matched">{rankReason(h)}</span>
               </span>
             </td>
           </tr>
@@ -427,13 +472,13 @@ function SearchDetails({ hit }: { hit: SearchHit | null }) {
         {!hit ? <p className="t-meta m-0">Pick a result to see its score.</p> : (
           <div key={hit.event_id} className="swap-in flex flex-col gap-3">
             <h3 className="t-body m-0 font-semibold text-ink-strong">{hit.title}<span className="t-meta font-normal"> · {co?.name}</span></h3>
-            <p className="t-data m-0 text-ink-strong" aria-label={`Score ${hit.score.toFixed(2)}, bar ${hit.bar.toFixed(2)}`}>
-              <Figure value={hit.score} decimals={2} className="text-[22px]" />
-              <span className="t-meta"> this search's bar {hit.bar.toFixed(2)} · {hit.gap >= 0 ? "+" : "−"}{Math.abs(hit.gap).toFixed(2)}</span>
+            <p className="t-data m-0 text-ink-strong" aria-label={`Match ${fitScore(hit.score, hit.bar)} of 100, needs ${FIT_BAR} (score ${hit.score.toFixed(2)}, bar ${hit.bar.toFixed(2)})`}>
+              <Figure value={fitScore(hit.score, hit.bar)} decimals={0} className="text-[22px]" />
+              <span className="t-meta"> of 100 · needs {FIT_BAR} · {rankReason(hit)}</span>
             </p>
             <span className="relative block h-[6px] bg-tint" aria-hidden="true">
-              <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, hit.score)) * 100}%`, background: hit.gap >= 0 ? "var(--match)" : "var(--ink-faint)" }} />
-              <span className="absolute -top-1 block h-[14px] w-[2px] bg-ink-strong" style={{ left: `${hit.bar * 100}%` }} />
+              <span className="block h-full" style={{ width: `${fitScore(hit.score, hit.bar)}%`, background: hit.gap >= 0 ? "var(--match)" : "var(--ink-faint)" }} />
+              <span className="absolute -top-1 block h-[14px] w-[2px] bg-ink-strong" style={{ left: `${FIT_BAR}%` }} />
             </span>
             {hit.skills && hit.skills.length > 0 && (
               <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Skills asked">
