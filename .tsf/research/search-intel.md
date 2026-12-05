@@ -116,3 +116,24 @@ so treat URLs as pointers to verify and claims as recollection, not quotes.
 8. Evaluate: build ~100 labelled queries (ai, quant, rust, "junior data analyst london", "ml engineer") with
    must-have-in-title judgements; track precision@10 per tier and p50/p95 latency. Regression gate on
    "engineer"-only and "junior"-only queries to prove the common word no longer dominates.
+
+## LLM enrichment at ingest: cost estimate (search v4 Part 2, item 5; NOT enabled)
+
+This would give each job a structured role, role family, skills and seniority, using Gemini 3.1 Flash-Lite on Vertex in the EU. This section is the estimate only. The owner decides.
+
+Inputs, with how each was got:
+- Price: $0.275 per 1M input tokens, $1.65 per 1M output, Vertex non-global (EU) endpoint. Source: .tsf/research/realtime-ai-2027.md, marked verified against https://cloud.google.com/vertex-ai/generative-ai/pricing.
+- Ad length: measured on 40 jobs/text objects sampled evenly from the live bucket (2026-12-05). Mean 5,912 characters, median 5,260, p90 10,011. At about 4 characters a token, the mean is about 1,480 tokens.
+- Prompt: about 250 tokens of instructions plus the ad, so about 1,730 input tokens a job. Output is a small JSON (role, family, about 12 skills, seniority, years) of about 150 tokens. Both are estimates, not measured.
+- Volume: backfill of 24,981 archived jobs. New jobs at 1,000 to 2,000 a day (the brief's figure, not measured here).
+- £ at $1 = £0.79.
+
+| | per job | backfill (24,981) | per month at 1,000/day | per month at 2,000/day |
+|---|---:|---:|---:|---:|
+| full ad | $0.00072 | $18 (£14) | $22 (£17) | $43 (£34) |
+| first 3,000 characters of the ad | $0.00052 | $13 (£10) | $16 (£12) | $31 (£25) |
+| full ad, batch mode at half price (assumed, not verified for this model) | $0.00036 | $9 (£7) | $11 (£9) | $22 (£17) |
+
+Per job: 1,730 × $0.275/M = $0.00048 in, 150 × $1.65/M = $0.00025 out. Output is a third of the cost, so a tighter JSON schema matters as much as a shorter ad.
+
+For comparison, the Cerebras budget shared with Cover is about £2.40 a month. Even the cheapest row is several times that. The title vectors and learned role families now in search (titlevec.go, families.go) cost nothing per job beyond the batch embedder, and they cover role normalisation. An LLM would add per-job skills and a seniority read for the "unstated" jobs, where the regex reading (level.go) finds entry level in only 3.5% of ads that state no years.
