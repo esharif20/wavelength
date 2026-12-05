@@ -91,14 +91,44 @@ def word_set(text: str) -> set[str]:
     return words
 
 
-def added(source: str, rewrite: str) -> list[str]:
+def common_words(text: str) -> set[str]:
+    """Lower-case words of text (a job requirement or ad): ordinary words, not names. A word written
+    with a capital there ("Lumen") is not one, so a name from the ad stays a name."""
+    out: set[str] = set()
+    for m in _WORD_RE.finditer(text):
+        w = _clean(m.group(0))
+        if len(w) > 3 and w.islower():
+            out.update(p for p in _PART_RE.split(w) if len(p) > 3)
+    return out
+
+
+_STEM = 4
+
+
+def _plain_opener(token: str, have: set[str], common: set[str]) -> bool:
+    """A sentence-opening word that is capitalised only because it opens the sentence, and is an ordinary
+    word the source or the requirement uses in another form ("Leadership" for "leading", "Team-led" for "team"
+    and "led"). Such a word is not a name; a plain capitalised word nothing else uses still is."""
+    parts = [p for p in _PART_RE.split(token) if p]
+    if not parts or not all(p.isalpha() and p[1:].islower() for p in parts):
+        return False
+    pool = have | common
+    stems = {w[:_STEM] for w in pool if len(w) >= _STEM}
+    return all(p.casefold() in pool or (len(p) >= _STEM and p.casefold()[:_STEM] in stems) for p in parts)
+
+
+def added(source: str, rewrite: str, common: set[str] | None = None) -> list[str]:
     """Fact tokens of rewrite that source does not contain, as written.
-    New tokens separated only by a space are one name ("Lumen Labs")."""
+    New tokens separated only by a space are one name ("Lumen Labs").
+    common is the ordinary words of the job text, which vouch for a word that only opens a sentence."""
     have = word_set(source)
+    common = common or set()
     spans: list[tuple[int, int]] = []
     for token, start, end in _spans(rewrite):
         key = token.casefold()
         if key in have or _abbreviates(token, source):
+            continue
+        if _starts_sentence(rewrite[:start]) and _plain_opener(token, have, common):
             continue
         parts = [p for p in _PART_RE.split(key) if p]
         # Only a compound with a capitalised or tool-like new part counts:
