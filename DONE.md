@@ -246,3 +246,18 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - Keeping instances warm (10p/month ping; ~£4–6 for a warm embedder) is off.
   - The style card from your example letter works in-session but stores nothing until you say yes.
   - Sweeping the radar on YOUR profile needs your OK to read it.
+
+## 2026-12-05 midday: owner's live reports fixed
+- **Fan stuck on "Finding spokes…".** The page re-asked for spokes while the fan was open and dropped the answers. Fixed, with a test.
+- **Drafts leaked labels and notes, and restated the ad** ("Version 1", "Paragraph 2: …", "I will rewrite the entire…"). Fixed:
+  - guards on every output path and on saved letters;
+  - a restated-ad paragraph shows a one-click Redraft.
+  - Live: 10 letters with 0 leaks (the guard rewrote 8 bad pieces on the way).
+- **Hover lag.** The real case was during a streamed rewrite: two renders per token plus a forced layout. Fixed: slow frames during a rewrite 6 → 1 at 4x CPU.
+- **Visuals:**
+  - one plain "Finding spokes…";
+  - highlight boxes snap to whole words with a soft fill;
+  - the crosshair only while held;
+  - Endings as a plain list;
+  - the chips no longer on the line.
+- **Tour** (5 steps, "?" to replay), and the **Requirement map follows the scroll**: rows level with their sentences, off-screen ones as edge markers.
