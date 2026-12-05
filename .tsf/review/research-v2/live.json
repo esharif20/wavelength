@@ -1,0 +1,634 @@
+{
+ "Monzo": {
+  "sections": {
+   "work": 4,
+   "industry": 4,
+   "competitors": 4,
+   "culture": 4,
+   "community": 4
+  },
+  "unverified": 0,
+  "facts": [
+   {
+    "section": "work",
+    "text": "Monzo is a digital bank that provides personal and business banking services, including current accounts, savings, credit products (such as overdrafts and the \"Flex\" buy-now-pay-later card), and multi-currency accounts.",
+    "sources": [
+     {
+      "title": "substack.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEXux-rs0KtllPjLbEzRfIxYRaM2PvE3OYSzyZWVcODL7vry-yEbzA4DPde1DInJoqoXFRHW_i6iIxJs4VN8FzLsM8tWJkgMJJsv8Sww4JEmaE7NlbJbNga6Q2JT_-NpRXye3yZZZbNvkRbqTBYR9ofHwuJhng0trYxuG0kECYjL_vw"
+     },
+     {
+      "title": "entrepreneurplus.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH7_fTiEq571ENZiUPPiiAhCp6m8sQ2TwvDdQgmJijjf25SHYVIIyuNAqJ5mrSSFFfnkgpDzVzjeUR8x5pWBPJsp556rkZdysvtZmoMfAQIarEuBwqENLFatIZtlvqfRp1BONDEOZVwuaB3JJ9NTpH3jDXTkTYkirnatAqSWcUMAWbjeGW8nOvf8L3XrN8="
+     },
+     {
+      "title": "thepaypers.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGc-9XVreM_VWx3S1Ts8rxwSOJc9lZFVGh0xptnZu4H8un8xxsIEm8T3cOwFsLmUZpM7VqQdBbrTlsMPYnvAixPNr-DqZOZxE-JeTjQSHVrLKCPAe2tB2JDCmjN5Afp44himPEt2XrULmYw3hsXJdeSM7aPQs-q3O2f6KKQipc4xggqFrKPDqj96qKtk7527N80-breJiWc7GM="
+     }
+    ]
+   },
+   {
+    "section": "work",
+    "text": "As of 2026, the company serves over 16 million customers in the UK and has expanded its business banking segment to over 905,000 customers.",
+    "sources": [
+     {
+      "title": "thepaypers.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHcYtbERyc4HA9UIDOdrclanZLjS5aODbJGJ7BXfp3Jndy1iXgeRJKw8wivSpaUV7a_5C0eupMOk2JeFDupemVkqkYNoReUn1C2rKZP3H1gYzgFGeFby_kbcGjIqqi7M_y8uK1n7fSUkpdjWphA4-sZvsRLZK67A3QHV1FTAR3XwkMA2SKD4RRBvJ39b1X9J9GLrDD3k19ukqNss3oqg6w0sYQ="
+     },
+     {
+      "title": "business-live.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHXZe2NXVQoitfkfkSqlgbR4yuzAGJ0lniVZHgkycs2aWnm2gaGl2FVEpH1pHSSm_-BPR2RAYNb1cb5qJ9Fv2j96aLzZSxtxlpmGfLjsXPuPlBF3DlY237NtNV50dl3-lGMp701BqUsTpqnRBfVc3dpAOnWUV6hRgIIR9P0_7wEMGELycIFGcpQ1KScinuNFtBO9cIWR835nDHHE8kd"
+     },
+     {
+      "title": "thepaypers.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGc-9XVreM_VWx3S1Ts8rxwSOJc9lZFVGh0xptnZu4H8un8xxsIEm8T3cOwFsLmUZpM7VqQdBbrTlsMPYnvAixPNr-DqZOZxE-JeTjQSHVrLKCPAe2tB2JDCmjN5Afp44himPEt2XrULmYw3hsXJdeSM7aPQs-q3O2f6KKQipc4xggqFrKPDqj96qKtk7527N80-breJiWc7GM="
+     }
+    ]
+   },
+   {
+    "section": "work",
+    "text": "The company reported annual revenue of approximately \u00a31.7 billion and an adjusted pre-tax profit of \u00a387.3 million for the year leading up to its May 2026 report.",
+    "sources": [
+     {
+      "title": "cityam.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE7sNt1Du4109OZogp4JIfB_CqJ9sYe9TDFfDYlRRSxBAmsX4rop4GCacPCgK8gGtyELqsHIJ0ICxJpcQRJivNMRG9u9omyojBy86-tC9TomYhcleDDnN-MhKobXt5KjkeW5Zvv3mAEAkVfYCXkftAUQdqmctGPk2P5Otnyehu3sA9KvM1lq-QBCjqHKEIt2tF8EtoV"
+     },
+     {
+      "title": "business-live.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHXZe2NXVQoitfkfkSqlgbR4yuzAGJ0lniVZHgkycs2aWnm2gaGl2FVEpH1pHSSm_-BPR2RAYNb1cb5qJ9Fv2j96aLzZSxtxlpmGfLjsXPuPlBF3DlY237NtNV50dl3-lGMp701BqUsTpqnRBfVc3dpAOnWUV6hRgIIR9P0_7wEMGELycIFGcpQ1KScinuNFtBO9cIWR835nDHHE8kd"
+     }
+    ]
+   },
+   {
+    "section": "work",
+    "text": "Monzo operates on a cloud-native technology stack built from scratch, which supports high product velocity and the ability to manage complex financial operations like multi-currency accounts across eight currencies.",
+    "sources": [
+     {
+      "title": "fintechwrapup.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFlXtkELSv02P_gdX8QgbLoX5He-3lU5ohSnHN9ugShRtTct5tC3Av6c1NDV4loIX3TOTFQe5sMc8TNLgL_Wm4cG_HYAgOlUpAyw4M7brQGFBofWfj4e7mfvgiBX8c1H5AO3bwqQzw471_1hpbMp2ezfAZOs8vXuADQEWNXTpc="
+     },
+     {
+      "title": "thepaypers.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGc-9XVreM_VWx3S1Ts8rxwSOJc9lZFVGh0xptnZu4H8un8xxsIEm8T3cOwFsLmUZpM7VqQdBbrTlsMPYnvAixPNr-DqZOZxE-JeTjQSHVrLKCPAe2tB2JDCmjN5Afp44himPEt2XrULmYw3hsXJdeSM7aPQs-q3O2f6KKQipc4xggqFrKPDqj96qKtk7527N80-breJiWc7GM="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "Monzo operates in the financial services sector as a digital-only \"challenger bank,\" providing mobile-based banking, budgeting tools, and financial products.",
+    "sources": [
+     {
+      "title": "wikipedia.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQF9xNWLEWwt0Uspsl4b5f1kHL2A03UPDjBd9o4wvJzpEQS29zvfcEMYK6cjacdHAaPgkf8euHCLlR_seNNq_nWxdBNllI8-lFQLY8fFxM3iJZbTiVacbeRq0Cq80N0="
+     },
+     {
+      "title": "contrary.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHeVHk1a_h9LiTjgDP-Pc04G0_jT1_uv0TywNYizpIncZ7ywpQaRWhblcZ4kVfG_zcfHIS7gbSLlaPEF6_zNNTRTVjdDxGJHFY1vaLyjtWQzQiBx0gETgaOXgJSJ9jcgT6H8ctBOQ=="
+     },
+     {
+      "title": "fintechwrapup.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGNQpWIXlx-VoncLqnhXY-i7f5ZyAXpTcu6kk8Xl3THRM31YTqzQWNQ2rWqo31lSX9iRs1BxEgJp4F2hjeWGXLE6nHNvv4Hj7Y-N1QI4tu2RQ9oCfXPztmapfwmaTLLrVsADGyb-kgCT2Fz6wduViGZ6W4dVyKCkwqYoSp70w=="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "The company is authorized by the Prudential Regulation Authority (PRA) and regulated by both the PRA and the Financial Conduct Authority (FCA) in the UK.",
+    "sources": [
+     {
+      "title": "note.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFT1aMmtzPQUtPfDL3zhOdOSpy2304mlgkga_YoMotYdJrWYqQnT1Xx0QUJXHIeAu-ASl4zK4i4oU5me-JZT6nJq_hv_TXAnrYK6RNZ8SITMaUigL0RaAy2ymlPEYAGJ7TIJIJ-AtoUceBqMK-CJg=="
+     },
+     {
+      "title": "generationmoney.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQET5vlNS3zRUYxajB5fh_QGpCT_XaSgv67AwCeGwSRq_0XxSdZSm8vNOxwl8rl79p6qKhAYvfYQy2P2ID1hvPRsHm_c8O8NadngMUAOPxckWPyn20vyAzbW67YMzV0oLmVH1U65UYo_yFoGDQ=="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "Key industry trends include a shift toward digital-first banking, the integration of financial \"super app\" features, and a focus on sustainable unit economics and profitability.",
+    "sources": [
+     {
+      "title": "contrary.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHeVHk1a_h9LiTjgDP-Pc04G0_jT1_uv0TywNYizpIncZ7ywpQaRWhblcZ4kVfG_zcfHIS7gbSLlaPEF6_zNNTRTVjdDxGJHFY1vaLyjtWQzQiBx0gETgaOXgJSJ9jcgT6H8ctBOQ=="
+     },
+     {
+      "title": "fintechwrapup.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGNQpWIXlx-VoncLqnhXY-i7f5ZyAXpTcu6kk8Xl3THRM31YTqzQWNQ2rWqo31lSX9iRs1BxEgJp4F2hjeWGXLE6nHNvv4Hj7Y-N1QI4tu2RQ9oCfXPztmapfwmaTLLrVsADGyb-kgCT2Fz6wduViGZ6W4dVyKCkwqYoSp70w=="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "The regulatory environment is stringent, with recent oversight focusing on financial crime controls and anti-money laundering (AML) requirements.",
+    "sources": [
+     {
+      "title": "note.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFT1aMmtzPQUtPfDL3zhOdOSpy2304mlgkga_YoMotYdJrWYqQnT1Xx0QUJXHIeAu-ASl4zK4i4oU5me-JZT6nJq_hv_TXAnrYK6RNZ8SITMaUigL0RaAy2ymlPEYAGJ7TIJIJ-AtoUceBqMK-CJg=="
+     },
+     {
+      "title": "agilie.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQESb3WYnsrFpKlcqfru8QcPc_MYg5GjdXvRNw_KB940RDyDNJPqI_drFOme2a0ZHtidbM4nWATZdDf63Q8bBdGDWXGCWcEjPn75jgs2TaU8kFi0L7q1of4owPtmp77_SNCI8X3kXMBdFMga6pUfDYlby3EljNP-DhFg_urBEldDdA=="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Starling Bank: Often considered the closest rival, it is also a fully licensed, profitable UK digital bank that offers a \"no-frills\" approach without subscription fees for core personal accounts.",
+    "sources": [
+     {
+      "title": "generationmoney.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQET5vlNS3zRUYxajB5fh_QGpCT_XaSgv67AwCeGwSRq_0XxSdZSm8vNOxwl8rl79p6qKhAYvfYQy2P2ID1hvPRsHm_c8O8NadngMUAOPxckWPyn20vyAzbW67YMzV0oLmVH1U65UYo_yFoGDQ=="
+     },
+     {
+      "title": "anna.money",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE20TINrDovD1WzSORWZ9VYfrueS9qgh5nzK7eZk2aYMPrkFExFstANnN94od_14aYPARDJW4EA1NWv0520VictSrl8f_rLyXRSwp4pAFmLGjvYaEvNKGacibi1yd-7elL4hO7mil4XB3mDJbk="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Revolut: A major competitor that differentiates itself through extensive international functionality, including multi-currency accounts, global transfers, and cryptocurrency trading.",
+    "sources": [
+     {
+      "title": "worldfirst.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGPdCQvT2zx93GMEOvmmUoJPppFLd0XFCabeziRGt5gImZ3ntYFQC51yiOCMWZeVqLFH7ZEqca5AXIMHmmxEUlnmDvW_RUAdqE6yp-NBwc-OvqeO3_KTmQDKVtObfKS-m1sDjqCBbbx2pKX1NftnEV3Waq1vT8Z7lhE3rC4HhY9pdrEUkY="
+     },
+     {
+      "title": "agilie.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQESb3WYnsrFpKlcqfru8QcPc_MYg5GjdXvRNw_KB940RDyDNJPqI_drFOme2a0ZHtidbM4nWATZdDf63Q8bBdGDWXGCWcEjPn75jgs2TaU8kFi0L7q1of4owPtmp77_SNCI8X3kXMBdFMga6pUfDYlby3EljNP-DhFg_urBEldDdA=="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Chase UK: A competitor that focuses on a \"rewards-first\" strategy, attracting customers with cashback on spending and competitive savings rates rather than the intensive budgeting tools prioritized by Monzo.",
+    "sources": [
+     {
+      "title": "ocean.io",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEttYVxoPZipbb2VMTqeKH-moUkMp6ay9oEekUDf8-ukqNc_zjd3AMMkBfHppaNdkDUFrKKCAqOrg0KksU1aweb2n-Yi20sHoT7w6H2M6zaOkYQx5DiDyUVmLcBqk_XGMM99g=="
+     },
+     {
+      "title": "anna.money",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE20TINrDovD1WzSORWZ9VYfrueS9qgh5nzK7eZk2aYMPrkFExFstANnN94od_14aYPARDJW4EA1NWv0520VictSrl8f_rLyXRSwp4pAFmLGjvYaEvNKGacibi1yd-7elL4hO7mil4XB3mDJbk="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Zopa: A digital bank that combines everyday banking with lending and savings products, positioning itself as a straightforward option with clear incentives like interest on balances and cashback.",
+    "sources": [
+     {
+      "title": "ocean.io",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEttYVxoPZipbb2VMTqeKH-moUkMp6ay9oEekUDf8-ukqNc_zjd3AMMkBfHppaNdkDUFrKKCAqOrg0KksU1aweb2n-Yi20sHoT7w6H2M6zaOkYQx5DiDyUVmLcBqk_XGMM99g=="
+     },
+     {
+      "title": "anna.money",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE20TINrDovD1WzSORWZ9VYfrueS9qgh5nzK7eZk2aYMPrkFExFstANnN94od_14aYPARDJW4EA1NWv0520VictSrl8f_rLyXRSwp4pAFmLGjvYaEvNKGacibi1yd-7elL4hO7mil4XB3mDJbk="
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "The company\u2019s mission is to \"make money work for everyone,\" with a culture that emphasizes transparency, customer-centricity, and the empowerment of employees to solve problems autonomously.",
+    "sources": [
+     {
+      "title": "tmla.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQErdK4ltvV9hNzTTfd67sMBW5s8ryYXKOlAyn8ExaMJv9xlHP-hmMxbbDO0hNHkfnSn6y8AfkByoOLADcTuexyxw8dThEG-pAT7j8UWinNsHn9ApXrPW_LTniI12tRz0qErbUzcIk97_4Dtx5TKpBqhOwJxWYyRxCg="
+     },
+     {
+      "title": "vault.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHcOp21vUZyb2HpoYSv7GvIrUaKejzbUe5R68h8aVXrqlUN-U_KGVMycueE72XtYA2P7pmlyVIcihNXquykduHCe3mQptT7WaMT5DCxISSmRwOP7BGekrLNy1LuUnsDqjHhldtwqQBQjyGHY8ORBf6AXmDZ6sw_9r0="
+     },
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG_4YHoOFrCqyNEmhqvL-pttQtPjbsYEms_y5crbCilijwoNDfoKQTM873VTSA_o3_C-FzglB2g7wXGOfKrKevoi_l_J3-LGMj99_RzZWMpREW_7_HmlcGtcB39x-BfHrMj1SU86g9d7vjqLNrZ"
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "Monzo provides employees with a \u00a31,000 annual learning budget and mandates 34 days of paid time off (PTO) per year.",
+    "sources": [
+     {
+      "title": "vault.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHcOp21vUZyb2HpoYSv7GvIrUaKejzbUe5R68h8aVXrqlUN-U_KGVMycueE72XtYA2P7pmlyVIcihNXquykduHCe3mQptT7WaMT5DCxISSmRwOP7BGekrLNy1LuUnsDqjHhldtwqQBQjyGHY8ORBf6AXmDZ6sw_9r0="
+     },
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG_4YHoOFrCqyNEmhqvL-pttQtPjbsYEms_y5crbCilijwoNDfoKQTM873VTSA_o3_C-FzglB2g7wXGOfKrKevoi_l_J3-LGMj99_RzZWMpREW_7_HmlcGtcB39x-BfHrMj1SU86g9d7vjqLNrZ"
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "The company is a signatory of the Women in Finance Charter and reported that as of September 2026, 40.7% of its workforce were women, with a specific focus on increasing female representation in senior technical roles.",
+    "sources": [
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG_4YHoOFrCqyNEmhqvL-pttQtPjbsYEms_y5crbCilijwoNDfoKQTM873VTSA_o3_C-FzglB2g7wXGOfKrKevoi_l_J3-LGMj99_RzZWMpREW_7_HmlcGtcB39x-BfHrMj1SU86g9d7vjqLNrZ"
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "Internal values prioritize hiring \"smart, empathetic individuals\" who act as self-starters and contribute to a collaborative, inclusive environment.",
+    "sources": [
+     {
+      "title": "iamjonfry.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQENLyZeF_U0rhCAAj-pYZxoBAOSVKf3U13H4RsNA8LNE5KnUPHplftLZRiagfCJ7ox7GqfSFt6COA1HuG8ojMvLO5bpQ5sXJ0wkbGm4OGyuNx02C4a9SZtmlRSIgcX9oJBerBrgLDg6hgLk_bE="
+     },
+     {
+      "title": "vault.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHcOp21vUZyb2HpoYSv7GvIrUaKejzbUe5R68h8aVXrqlUN-U_KGVMycueE72XtYA2P7pmlyVIcihNXquykduHCe3mQptT7WaMT5DCxISSmRwOP7BGekrLNy1LuUnsDqjHhldtwqQBQjyGHY8ORBf6AXmDZ6sw_9r0="
+     },
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG_4YHoOFrCqyNEmhqvL-pttQtPjbsYEms_y5crbCilijwoNDfoKQTM873VTSA_o3_C-FzglB2g7wXGOfKrKevoi_l_J3-LGMj99_RzZWMpREW_7_HmlcGtcB39x-BfHrMj1SU86g9d7vjqLNrZ"
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "Monzo developed a gambling block feature that allows customers to self-exclude from gambling transactions. This tool has been used by over 700,000 customers and influenced industry-wide standards.",
+    "sources": [
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFTxOa1JXngRHuE9ZdOdV45vPWkbPHXpXNRBsb6bTofGQIHQMc3tHag1bS3dI8KWPZxrLevlnIAmI2nmou6dHdXp0Go4jbVenPr6_0JtkE4aSq2PrJ8DvdxccuH2XfpQgdI"
+     },
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH4V6JpljRAHPlt-xwdfvaYIaZRbo_Hf4CzSzVwCiNxGdfzN8Tb-81vtzq05VaKcrKnPhxdxJQSV4QMLKDLlSGF3VqkPtXnPVsahTX-NxgYb13so9IyufSqf70="
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "The company partners with organizations like National Numeracy to improve financial capability and has collaborated with charities such as Stonewall Housing to enable in-app charitable donations.",
+    "sources": [
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH4V6JpljRAHPlt-xwdfvaYIaZRbo_Hf4CzSzVwCiNxGdfzN8Tb-81vtzq05VaKcrKnPhxdxJQSV4QMLKDLlSGF3VqkPtXnPVsahTX-NxgYb13so9IyufSqf70="
+     },
+     {
+      "title": "stonewallhousing.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFxoNmOwwPtSYPS-UN7gYKUi-hkQI0vG-fkKLxgaPCc-Zc8Vem1q8KUK7q2kgQL8Q8wdc6Y3KH8qUEz_U2n5IIujbUZ0nMVXtUY4CM8u6DjNVsTIYIxVzHxnxvox58R"
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "Monzo maintains an active community forum where users have historically engaged in discussions that influence product decisions and company transparency.",
+    "sources": [
+     {
+      "title": "medium.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH-aKMwTvdc4Kg-fQacSowppwsXF5CKS-k2IJEx2sUnlPziNADdDlPpy2wXgFrspyA0TmkVmZfkWaXR68_uPDR9nG664qTivTE7LSEy4HhFU4n2SlkSPlCT-WQXgDvKHPLPoJEqYsoiBs0SmgDxupUoa-ECLcQbSEhssZsYo-imJC6OspHcSftL"
+     },
+     {
+      "title": "fairplanet.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGXr-oPBRC6lyFsqxL1aAASuvUQpfuM4oy8lDxKV-jdon10vPGlfLBwh3gV1r1oqGJhSSgj_CGpnUFACNqkwD50nIPD8HggEhU5fpU8nrgqE346En7djCZ-b3KDJopVXL1Ji3HLR2x4LoVGJryxcIB4LfXwIPOiC24="
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "The bank works to improve accessibility for vulnerable customers, including partnerships with organizations like RAD and Signly to support the deaf community.",
+    "sources": [
+     {
+      "title": "monzo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH4V6JpljRAHPlt-xwdfvaYIaZRbo_Hf4CzSzVwCiNxGdfzN8Tb-81vtzq05VaKcrKnPhxdxJQSV4QMLKDLlSGF3VqkPtXnPVsahTX-NxgYb13so9IyufSqf70="
+     }
+    ]
+   }
+  ]
+ },
+ "Wise": {
+  "sections": {
+   "industry": 4,
+   "competitors": 4
+  },
+  "unverified": 15,
+  "facts": [
+   {
+    "section": "industry",
+    "text": "Wise operates in the financial technology (fintech) sector, specifically focusing on cross-border payments, foreign exchange, and multi-currency account services.",
+    "sources": [
+     {
+      "title": "bobsguide.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHYwoPY5p3ak7f5J7UrZHEfnZ3AYQ4NsqtbEb4ktzSEJBlC6dmRaI0DfT6FJ6BiusqtrR7eyV7GRW4_8GFaGUJZXhH3xjudatF_wrjWsMt00BT8zdHN0D6Tv2MTXte5xJyCCChUTk3zUNx0D0hQvwg_M8w1JkjsOsj8jgOaqOUAflSosPrQ9Ts-PYAR5MmNASs="
+     },
+     {
+      "title": "wikipedia.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFNdPL1QojG7EaFuDyS5ZYgBKeBBlga7ekvdZaEe66m5vH_x7Zj84kvDE2Q9Su2Hk4BygqPT7Kr0mRizcfdrXmkVkmV3BjLFyWe_Cw7dlN7PSbA5EM95oI6zNxKCCEphvpoGz82z9gv"
+     },
+     {
+      "title": "investing.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG0yzSPEHUrYVCoAH4YqEcKreZUBXt5HHcZUnMkZ5a4YlEN29Or_iSEk8-DSEmuE0sW-uFtXFqyl6ZT3Q3cEYZM8eebNXr18KCRYjKSF_yEug0baWf8gF_Om8yOj2-7_EsH63hbP7xhUEQ2pnFd3ESxebQ="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "The company faces significant regulatory scrutiny regarding anti-money laundering (AML) and counter-terrorist financing (CTF) compliance, which has impacted its market valuation and licensing efforts.",
+    "sources": [
+     {
+      "title": "bobsguide.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHYwoPY5p3ak7f5J7UrZHEfnZ3AYQ4NsqtbEb4ktzSEJBlC6dmRaI0DfT6FJ6BiusqtrR7eyV7GRW4_8GFaGUJZXhH3xjudatF_wrjWsMt00BT8zdHN0D6Tv2MTXte5xJyCCChUTk3zUNx0D0hQvwg_M8w1JkjsOsj8jgOaqOUAflSosPrQ9Ts-PYAR5MmNASs="
+     },
+     {
+      "title": "substack.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEQgdHL3yLZb4Tuo8llFO9biiaFnZaFibZbo-hhv0RsHNKuIHEK5xtu203dgcFm6y-Olouw1MnGg0qESdy4mkACmi0NGLIlG8naPlziUgEm5BbLNReJ7sJe5A6jmIWg_z3ba07DKuiOKvphdqL0DKJBOnnIst95EB8BlRYF7VXAv5AZu8q5zRTgC8Jz"
+     },
+     {
+      "title": "glinsight.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEfZxwv5pz_6NglHqRrL0L_2L45qOyV_31mUQeCptnd4Fv18Hgn7j46jcBS5FTcj6iXabiGCGkUNzNMZAyaVKSF339BLyjf6UvJOLUm2G6WDbyNu9BFy0W7xBA9g55ZmWcBYZoKQVJsf-UAuTJIO5VE5A=="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "The industry is characterized by a shift away from traditional, high-fee correspondent banking (SWIFT) toward proprietary, direct-to-domestic payment rail infrastructure that enables faster and cheaper transfers.",
+    "sources": [
+     {
+      "title": "bobsguide.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHYwoPY5p3ak7f5J7UrZHEfnZ3AYQ4NsqtbEb4ktzSEJBlC6dmRaI0DfT6FJ6BiusqtrR7eyV7GRW4_8GFaGUJZXhH3xjudatF_wrjWsMt00BT8zdHN0D6Tv2MTXte5xJyCCChUTk3zUNx0D0hQvwg_M8w1JkjsOsj8jgOaqOUAflSosPrQ9Ts-PYAR5MmNASs="
+     },
+     {
+      "title": "glinsight.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEfZxwv5pz_6NglHqRrL0L_2L45qOyV_31mUQeCptnd4Fv18Hgn7j46jcBS5FTcj6iXabiGCGkUNzNMZAyaVKSF339BLyjf6UvJOLUm2G6WDbyNu9BFy0W7xBA9g55ZmWcBYZoKQVJsf-UAuTJIO5VE5A=="
+     },
+     {
+      "title": "fortune.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEfzTzpb-fNIwoU3NqWgi7lGzF_kLBVJ1dF8y54qhT4nRFticDct489F0NOqowEtiJbAmR7npHvwJMj4UCjXHm5YPTZg69GdOd_devTLiVR7HRrB_YxE-tYc1oLDQ=="
+     }
+    ]
+   },
+   {
+    "section": "industry",
+    "text": "Growth is driven by the increasing demand for global money movement, with Wise leveraging scale to lower unit costs and pass savings to users, while also diversifying revenue through interest income on customer balances.",
+    "sources": [
+     {
+      "title": "bobsguide.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHYwoPY5p3ak7f5J7UrZHEfnZ3AYQ4NsqtbEb4ktzSEJBlC6dmRaI0DfT6FJ6BiusqtrR7eyV7GRW4_8GFaGUJZXhH3xjudatF_wrjWsMt00BT8zdHN0D6Tv2MTXte5xJyCCChUTk3zUNx0D0hQvwg_M8w1JkjsOsj8jgOaqOUAflSosPrQ9Ts-PYAR5MmNASs="
+     },
+     {
+      "title": "substack.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEQgdHL3yLZb4Tuo8llFO9biiaFnZaFibZbo-hhv0RsHNKuIHEK5xtu203dgcFm6y-Olouw1MnGg0qESdy4mkACmi0NGLIlG8naPlziUgEm5BbLNReJ7sJe5A6jmIWg_z3ba07DKuiOKvphdqL0DKJBOnnIst95EB8BlRYF7VXAv5AZu8q5zRTgC8Jz"
+     },
+     {
+      "title": "fintechwrapup.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG1F_2bKMi5FZqBTvSmgP4eLo2cFjpp4AVce_nBRre82xUS3xkAWWp_pmhE5mzy9wuPn8I_AJdnMp-yh2X_B_UXpUbiptU2j0zAf4D7XvCdjVWG3n67dIKwUnj-cCqRG21H_w_FbKsUhf0jLuSYytF0zGQ4BGuVU_WKe3cL0w=="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Key competitors include Revolut, OFX, Airwallex, Payoneer, and Remitly, each catering to different use cases such as personal spending, high-value transfers, or enterprise-grade financial infrastructure.",
+    "sources": [
+     {
+      "title": "ofx.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFg6cW16GNfMkaR64BrAt3zID9IlKHaEvhWeEklCogEMKtqz5CUhxBJFsgtFcaKaBfLOahp8yuKgmzgOPUxiazRjGp2tUyFT-KfkGf2ZOqcCYCFGUf_QdsaPLSv-JQcTZMtQwbYgFFOBzHYeob5r35K1E39Vz_00L4fZw8i"
+     },
+     {
+      "title": "skydo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG175KK2S2sMWDKyI5QJMBUFBHAg-B38i0lmNFhqvW86_czkANyFSY71n67kKImZ0_cUVdxDBympHV2xDX6EY5GBBqlvh__v-WeUSZYP61Ih_i0OvMfGE18Lg2-B1UFANPeG7MDdbTaS6Ikz1g1YtR3hS5uDA=="
+     },
+     {
+      "title": "connectpay.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEyXcvpyNEoUWTd30AAoHrvTG2oli_88qVvuryCB0H9g1RsiBb8SSziZyfvlKBXEbtXWeKzwzla9fnkPhOOP4q0xnW9JQ3iEJr-rLr4IHz4O0CELdtRgmKQ_4kUkdNc-dLLrBFHGAM8gco="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Wise differentiates itself through a self-serve, low-cost model focused on transparency and speed, whereas competitors like OFX offer dedicated human support for large transfers, and Airwallex provides more extensive API-driven infrastructure for scaling businesses.",
+    "sources": [
+     {
+      "title": "ofx.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFg6cW16GNfMkaR64BrAt3zID9IlKHaEvhWeEklCogEMKtqz5CUhxBJFsgtFcaKaBfLOahp8yuKgmzgOPUxiazRjGp2tUyFT-KfkGf2ZOqcCYCFGUf_QdsaPLSv-JQcTZMtQwbYgFFOBzHYeob5r35K1E39Vz_00L4fZw8i"
+     },
+     {
+      "title": "aspireapp.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG5SY7A3tNmLdZulFYDnFhKw8qcgl9SX-GASEVxA_FGrj2dCA_ckLZ56AsDcIDF4y6mDp0D7T0Lum7ykqrfPZ9OKLFbb1D1yTe5ryZUqcvqI-TTl4wMeSbpsQ8lZWn2gBgh3wbc-m9l3cbpAa5r"
+     },
+     {
+      "title": "connectpay.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEyXcvpyNEoUWTd30AAoHrvTG2oli_88qVvuryCB0H9g1RsiBb8SSziZyfvlKBXEbtXWeKzwzla9fnkPhOOP4q0xnW9JQ3iEJr-rLr4IHz4O0CELdtRgmKQ_4kUkdNc-dLLrBFHGAM8gco="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "Unlike some \"neobank\" competitors such as Revolut, which offer a broader suite of consumer banking features like crypto and savings pots, Wise maintains a more specialized focus on international money movement and multi-currency accounts.",
+    "sources": [
+     {
+      "title": "skydo.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG175KK2S2sMWDKyI5QJMBUFBHAg-B38i0lmNFhqvW86_czkANyFSY71n67kKImZ0_cUVdxDBympHV2xDX6EY5GBBqlvh__v-WeUSZYP61Ih_i0OvMfGE18Lg2-B1UFANPeG7MDdbTaS6Ikz1g1YtR3hS5uDA=="
+     },
+     {
+      "title": "connectpay.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEyXcvpyNEoUWTd30AAoHrvTG2oli_88qVvuryCB0H9g1RsiBb8SSziZyfvlKBXEbtXWeKzwzla9fnkPhOOP4q0xnW9JQ3iEJr-rLr4IHz4O0CELdtRgmKQ_4kUkdNc-dLLrBFHGAM8gco="
+     }
+    ]
+   },
+   {
+    "section": "competitors",
+    "text": "While Wise is optimized for simple, transparent, and low-cost transfers, enterprise-focused competitors often provide more advanced features like multi-level approval workflows, spend management, and deeper ERP integrations that Wise currently lacks.",
+    "sources": [
+     {
+      "title": "aspireapp.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG5SY7A3tNmLdZulFYDnFhKw8qcgl9SX-GASEVxA_FGrj2dCA_ckLZ56AsDcIDF4y6mDp0D7T0Lum7ykqrfPZ9OKLFbb1D1yTe5ryZUqcvqI-TTl4wMeSbpsQ8lZWn2gBgh3wbc-m9l3cbpAa5r"
+     },
+     {
+      "title": "airwallex.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH-oTC8-I9-cC-fDS79SiR-G878MrS_Qg8ltpQzQryVvqPRssAsydxPvt-kNNG6SHEr71XI105Sk0VmaCixXq3acvjFwfw_MYL209JdOiXjXJBx682qjI3wWyVV-HMAFgrEjEe2PyhSpvMfflCCCQGyyRXnMnd03NwZI0ZhpPeQKv0="
+     },
+     {
+      "title": "connectpay.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEyXcvpyNEoUWTd30AAoHrvTG2oli_88qVvuryCB0H9g1RsiBb8SSziZyfvlKBXEbtXWeKzwzla9fnkPhOOP4q0xnW9JQ3iEJr-rLr4IHz4O0CELdtRgmKQ_4kUkdNc-dLLrBFHGAM8gco="
+     }
+    ]
+   }
+  ]
+ },
+ "Faculty": {
+  "sections": {
+   "work": 4,
+   "culture": 4,
+   "community": 3,
+   "news": 3
+  },
+  "unverified": 8,
+  "facts": [
+   {
+    "section": "work",
+    "text": "Faculty develops enterprise AI software and provides consulting services for sectors including government, healthcare, finance, retail, energy, and defence.",
+    "sources": [
+     {
+      "title": "wikipedia.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHjEuguV-nRBCOT7iOxAevLiJXEA-MpB-7dL6iiUocyaSWmresxLOngLI3VVGpJf36aaGs3gsHTeOCdMk4nUq-z5YynXUourvaPO1R3ffCMhfzS95X0oOStsEPoV3m_EY-6yQ4PsG9OARlE"
+     },
+     {
+      "title": "studysmarter.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG1zoSF3Jz3m75kAvqtBw84aNHmPDtEqfYrar4KDZampg_J6bpLkN8mSktX27yC_okdoL76-lcqy73wEB15QcCrJ3sBrcMiPAOM1r0PkTQpeMFjrdRmxDc3B9rY7x5rKQC9JS9cYbMkEY0uZ-akjUe0IelyiHd-aTPo7ifVdoNyIiT4X7eXqg=="
+     }
+    ]
+   },
+   {
+    "section": "work",
+    "text": "The company offers the \"Frontier\" platform, an enterprise decision intelligence tool designed to help organizations deploy and manage AI solutions with a focus on explainability, bias detection, and governance.",
+    "sources": [
+     {
+      "title": "aitoolsandplugins.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFP4TgSihSuLdQph1SWvQ1T0SHOKjKG6EJ0CMH3Hicr1HH845gu8AgQl5Uzw6sBc2DI3D9SOU8JvVR22zY2g8vRp4xNaIlUcp46gAvuep8Q-7lDlyNLBuguawsn0m-vaZXeqdcklK4g___65ctkgOLkpxLp1RjQ_b7PgzC5nLw-"
+     }
+    ]
+   },
+   {
+    "section": "work",
+    "text": "Project examples include developing a routing algorithm for hydrogen-generating vessels to maximize green energy production and creating generative AI solutions to improve customer service for the finance platform Tide.",
+    "sources": [
+     {
+      "title": "faculty.ai",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEb8EUzSgeI7GIAu2U8v5CjIeX6pyQnBX-TzXDsk0z5qgUz2sGHJCLxWmL7w-OoteSxdJcV4Ye1hkD-lqPxmRTmXJx3uryjZwmsl5rqHrNM3AmnLl45h50tpPA="
+     }
+    ]
+   },
+   {
+    "section": "work",
+    "text": "The company has worked on healthcare initiatives, such as an AI project that helped halve hospital admissions by identifying patients at risk of falling ill at home.",
+    "sources": [
+     {
+      "title": "faculty.ai",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEb8EUzSgeI7GIAu2U8v5CjIeX6pyQnBX-TzXDsk0z5qgUz2sGHJCLxWmL7w-OoteSxdJcV4Ye1hkD-lqPxmRTmXJx3uryjZwmsl5rqHrNM3AmnLl45h50tpPA="
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "The company culture is described as intellectually driven and collaborative, valuing technical excellence, professional growth, and curiosity.",
+    "sources": [
+     {
+      "title": "prachub.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFlLWjqyqK7_XU3_xr-x_hGe2K5m5hfT3HsbikQX51_tZEEGPb62gKGhyLGvbMHXNxVi_WEGyH-1KRVUEdMvkKZ1gX2TfEiIQ3jhTwUVHAA4LV6FLKd7-jpocNx9mNgNIfPonRc_pbMMUxWKqq4-5uzf1tv8rNtWZ7Oc8XjUPgIQPptoBF63l4fyhqKe2tLv8T2F5cGQWgm"
+     },
+     {
+      "title": "studysmarter.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG1zoSF3Jz3m75kAvqtBw84aNHmPDtEqfYrar4KDZampg_J6bpLkN8mSktX27yC_okdoL76-lcqy73wEB15QcCrJ3sBrcMiPAOM1r0PkTQpeMFjrdRmxDc3B9rY7x5rKQC9JS9cYbMkEY0uZ-akjUe0IelyiHd-aTPo7ifVdoNyIiT4X7eXqg=="
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "Faculty emphasizes a \"responsibility-first\" approach, embedding principles like bias auditing, model explainability, and governance into its project delivery and AI development processes.",
+    "sources": [
+     {
+      "title": "aitoolsandplugins.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFP4TgSihSuLdQph1SWvQ1T0SHOKjKG6EJ0CMH3Hicr1HH845gu8AgQl5Uzw6sBc2DI3D9SOU8JvVR22zY2g8vRp4xNaIlUcp46gAvuep8Q-7lDlyNLBuguawsn0m-vaZXeqdcklK4g___65ctkgOLkpxLp1RjQ_b7PgzC5nLw-"
+     },
+     {
+      "title": "mercuri.vc",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHfzyYp4T5QztbtOzrvengnsT5qwKfAjboxkDV7nNS0-i117Eig4DeB1spaiJgSOJIxtojmHHtvOoG-X95LabBbbX7JOnQuYMXK5TK5XhrN85z5xk9rSLqZ6KTVTPnD4Lm8"
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "Employees are expected to be proactive in ambiguous situations and capable of translating complex business challenges into actionable, data-driven solutions.",
+    "sources": [
+     {
+      "title": "prachub.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFlLWjqyqK7_XU3_xr-x_hGe2K5m5hfT3HsbikQX51_tZEEGPb62gKGhyLGvbMHXNxVi_WEGyH-1KRVUEdMvkKZ1gX2TfEiIQ3jhTwUVHAA4LV6FLKd7-jpocNx9mNgNIfPonRc_pbMMUxWKqq4-5uzf1tv8rNtWZ7Oc8XjUPgIQPptoBF63l4fyhqKe2tLv8T2F5cGQWgm"
+     },
+     {
+      "title": "studysmarter.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG1zoSF3Jz3m75kAvqtBw84aNHmPDtEqfYrar4KDZampg_J6bpLkN8mSktX27yC_okdoL76-lcqy73wEB15QcCrJ3sBrcMiPAOM1r0PkTQpeMFjrdRmxDc3B9rY7x5rKQC9JS9cYbMkEY0uZ-akjUe0IelyiHd-aTPo7ifVdoNyIiT4X7eXqg=="
+     }
+    ]
+   },
+   {
+    "section": "culture",
+    "text": "The company supports professional development through mentorship and access to computational resources, maintaining a diverse team that includes a significant number of PhD-qualified staff.",
+    "sources": [
+     {
+      "title": "studysmarter.co.uk",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG1zoSF3Jz3m75kAvqtBw84aNHmPDtEqfYrar4KDZampg_J6bpLkN8mSktX27yC_okdoL76-lcqy73wEB15QcCrJ3sBrcMiPAOM1r0PkTQpeMFjrdRmxDc3B9rY7x5rKQC9JS9cYbMkEY0uZ-akjUe0IelyiHd-aTPo7ifVdoNyIiT4X7eXqg=="
+     },
+     {
+      "title": "mercuri.vc",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHfzyYp4T5QztbtOzrvengnsT5qwKfAjboxkDV7nNS0-i117Eig4DeB1spaiJgSOJIxtojmHHtvOoG-X95LabBbbX7JOnQuYMXK5TK5XhrN85z5xk9rSLqZ6KTVTPnD4Lm8"
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "Faculty established a fellowship program that has served as an academy to train and integrate top-tier AI talent into the broader UK AI ecosystem.",
+    "sources": [
+     {
+      "title": "mercuri.vc",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHfzyYp4T5QztbtOzrvengnsT5qwKfAjboxkDV7nNS0-i117Eig4DeB1spaiJgSOJIxtojmHHtvOoG-X95LabBbbX7JOnQuYMXK5TK5XhrN85z5xk9rSLqZ6KTVTPnD4Lm8"
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "The company has partnered with academic institutions, including UCL and Harvard University, to publish research on the safe and ethical deployment of AI.",
+    "sources": [
+     {
+      "title": "insiderlondon.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEntIVjc8U1bMW1cBpsVYECmvMLMcpBWrywSo9MFQzTh2-WvWPrDJnkbLcGSZ_fm2qUxaqlG31Eun-jYP10_Z_6uLN8SvsjEPTOgwMLqGQ_F-UMKlceEOicE0HPLFVnLEeyVSE21y14oJdTwR0yTodzqZ9OGsY0YoDUULW9DgfvtPU="
+     }
+    ]
+   },
+   {
+    "section": "community",
+    "text": "Faculty has engaged in public sector work, including projects with the NHS and the UK government, focusing on data-driven decision-making and policy formulation.",
+    "sources": [
+     {
+      "title": "wikipedia.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHjEuguV-nRBCOT7iOxAevLiJXEA-MpB-7dL6iiUocyaSWmresxLOngLI3VVGpJf36aaGs3gsHTeOCdMk4nUq-z5YynXUourvaPO1R3ffCMhfzS95X0oOStsEPoV3m_EY-6yQ4PsG9OARlE"
+     },
+     {
+      "title": "insiderlondon.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEntIVjc8U1bMW1cBpsVYECmvMLMcpBWrywSo9MFQzTh2-WvWPrDJnkbLcGSZ_fm2qUxaqlG31Eun-jYP10_Z_6uLN8SvsjEPTOgwMLqGQ_F-UMKlceEOicE0HPLFVnLEeyVSE21y14oJdTwR0yTodzqZ9OGsY0YoDUULW9DgfvtPU="
+     }
+    ]
+   },
+   {
+    "section": "news",
+    "text": "In January 2026, the professional services firm Accenture acquired Faculty in a deal valued at $1 billion.",
+    "sources": [
+     {
+      "title": "wikipedia.org",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHjEuguV-nRBCOT7iOxAevLiJXEA-MpB-7dL6iiUocyaSWmresxLOngLI3VVGpJf36aaGs3gsHTeOCdMk4nUq-z5YynXUourvaPO1R3ffCMhfzS95X0oOStsEPoV3m_EY-6yQ4PsG9OARlE"
+     },
+     {
+      "title": "mercuri.vc",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHfzyYp4T5QztbtOzrvengnsT5qwKfAjboxkDV7nNS0-i117Eig4DeB1spaiJgSOJIxtojmHHtvOoG-X95LabBbbX7JOnQuYMXK5TK5XhrN85z5xk9rSLqZ6KTVTPnD4Lm8"
+     }
+    ]
+   },
+   {
+    "section": "news",
+    "text": "Following the acquisition, the company was recognized as one of Europe's respected AI firms and noted as a \"unicorn\" of 2026.",
+    "sources": [
+     {
+      "title": "mercuri.vc",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHfzyYp4T5QztbtOzrvengnsT5qwKfAjboxkDV7nNS0-i117Eig4DeB1spaiJgSOJIxtojmHHtvOoG-X95LabBbbX7JOnQuYMXK5TK5XhrN85z5xk9rSLqZ6KTVTPnD4Lm8"
+     }
+    ]
+   },
+   {
+    "section": "news",
+    "text": "Recent reports have highlighted the company's ongoing work in the defence sector, including experience in developing and deploying AI models for unmanned aerial vehicles (UAVs).",
+    "sources": [
+     {
+      "title": "theguardian.com",
+      "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFXSTZEPnFHLaS0UtStUWbNpn1XOV8z3NMAUFNQ7x1Gtra8xuE-0IAVLofjX6OkHopeEfJzt-3Di1EVolJrRb0BrCwFcWR7K4r8iKaEZijs_PMhG5TrZ4ipRCpVaU70Wr8CfPMskSd4EUCM2Odh9-Cz7B2eoL0u3-QIr7rgH8PI4Bb4etnaQB6yLthHm-BZBT6HtYd77yILImV0TfoPrXMdHIrL7ShIhcyM7JhFyThNEMY="
+     }
+    ]
+   }
+  ]
+ }
+}
