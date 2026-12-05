@@ -2,13 +2,16 @@
 // line under that paragraph, with a one-click redraft (mode "alts" for that paragraph, the first alternative taken).
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
 import type { CoverEvent, Dials } from "../lib/cover";
 
 const BASE: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
 const P1 = "I am applying for the Platform role.";
 const P2 = "You need Go, Kubernetes and on-call experience.";
+
+// jsdom has no hit testing: the click's pointer moves reach the writer's pointer layer.
+beforeAll(() => { (document as unknown as Record<string, unknown>).elementFromPoint ??= () => null; });
 
 describe("owner 10:50: a paragraph that restates the ad", () => {
   it("says so under it and redrafts it in one click", async () => {
