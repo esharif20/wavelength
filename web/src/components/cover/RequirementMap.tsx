@@ -45,6 +45,43 @@ function rangeOf(node: Node, sentence: string): Range | null {
   return r;
 }
 
+/** A covered sentence, relative to the text element's top: where it starts and ends, and its last line's middle. */
+type Geo = { top: number; bottom: number; y: number };
+const MARK_GAP = 22; // px between edge markers
+
+/**
+ * Pure placement (owner 10:40). `textTop` is the text element's top in the map's coordinates; `vt`..`vb` the part of
+ * the map on screen. A row with a sentence in view sits level with its first one there (rows kept ROW_GAP apart, in
+ * the order of their sentences), linked only to its sentences in view. A row whose sentences are all above or below
+ * becomes a marker at that edge. Hollow rows (no sentence) float after the last placed row.
+ */
+export function layoutRows(geo: { id: number; spans: Geo[] }[], textTop: number, vt: number, vb: number, pin = 0) {
+  const rowsAt = new Map<number, { top: number; edge?: "up" | "down" }>();
+  const links = new Map<number, { y: number; rowTop: number }[]>();
+  const placed: { id: number; want: number; seen: Geo[] }[] = [];
+  const up: number[] = [], down: number[] = [], hollow: number[] = [];
+  for (const g of geo) {
+    if (!g.spans.length) { hollow.push(g.id); continue; }
+    const seen = g.spans.filter((s) => textTop + s.bottom > vt && textTop + s.top < vb);
+    if (seen.length) placed.push({ id: g.id, want: textTop + Math.min(...seen.map((s) => s.top)) - 2, seen });
+    else if (g.spans.every((s) => textTop + s.bottom <= vt)) up.push(g.id);
+    else down.push(g.id);
+  }
+  up.forEach((id, k) => rowsAt.set(id, { top: vt + pin + k * MARK_GAP, edge: "up" }));
+  const bottom = vb - ROW_GAP;
+  down.forEach((id, k) => rowsAt.set(id, { top: bottom - (down.length - 1 - k) * MARK_GAP, edge: "down" }));
+  let floor = vt + pin + up.length * MARK_GAP;
+  placed.sort((a, b) => a.want - b.want);
+  for (const p of placed) {
+    const top = Math.max(floor, p.want);
+    rowsAt.set(p.id, { top });
+    links.set(p.id, p.seen.map((s) => ({ y: s.y, rowTop: top })));
+    floor = top + ROW_GAP;
+  }
+  hollow.forEach((id) => { rowsAt.set(id, { top: floor }); floor += ROW_GAP; });
+  return { rowsAt, links };
+}
+
 export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }: {
   data: CoverAxes | null;
   /** The letter's text element (one text node). */
@@ -61,62 +98,93 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
   const rows = rowsOf(data);
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const [place, setPlace] = useState<{ tops: Record<number, number>; links: { id: number; d: string }[] }>({ tops: {}, links: [] });
+  const rowEls = useRef(new Map<number, HTMLDivElement>());
+  const pathEls = useRef(new Map<number, SVGPathElement>());
   const [tick, setTick] = useState(0);
   const [lit, setLit] = useState<number | null>(null);
   const [fromText, setFromText] = useState<number[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   const steerTimer = useRef(0);
+  // Each row's sentences, measured once per layout change, relative to the text element's box (owner 10:40: the
+  // map follows the letter as it scrolls; a scroll frame then reads four boxes and does arithmetic, nothing more).
+  const geo = useRef<{ id: number; spans: Geo[] }[]>([]);
+  const frame = useRef(0);
 
-  // Rows at their best sentence's height (top to bottom, hollow rows last), pushed down to keep ROW_GAP apart; links
-  // from each row to its sentences, in the layer's coordinates.
+  /** Rows level with their sentences in view; rows whose sentences are all off screen go to the edge as markers. */
+  const place = () => {
+    frame.current = 0;
+    const el = textEl(), b = box.current, L = layer();
+    if (!el || !b) return;
+    // Reads first, then writes (one layout per frame at most).
+    const er = el.getBoundingClientRect(), mb = b.getBoundingClientRect(), lay = svg.current?.getBoundingClientRect();
+    const sc = b.closest(".stage-body")?.getBoundingClientRect();
+    const vt = Math.max(0, (sc?.top ?? 0) - mb.top, -mb.top), vb = Math.min(mb.height, (sc?.bottom ?? innerHeight) - mb.top, innerHeight - mb.top);
+    const { rowsAt, links } = layoutRows(geo.current, er.top - mb.top, vt, vb, data?.why_here ? PIN_H : 0);
+    for (const [id, at] of rowsAt) {
+      const n = rowEls.current.get(id);
+      if (!n) continue;
+      const t = `translateY(${Math.round(at.top)}px)`;
+      if (n.style.transform !== t) n.style.transform = t;
+      if ((n.dataset.edge ?? "") !== (at.edge ?? "")) { if (at.edge) n.dataset.edge = at.edge; else delete n.dataset.edge; }
+    }
+    if (!L || !lay) return;
+    // Short links from the column's right edge beside each sentence in view to its row's dot.
+    const x1 = er.right - lay.left + 4, x2 = mb.left - lay.left + 2;
+    for (const r of geo.current) {
+      const p = pathEls.current.get(r.id);
+      if (!p) continue;
+      const d = (links.get(r.id) ?? []).map(({ y, rowTop }) => {
+        const y1 = er.top - lay.top + y, y2 = mb.top - lay.top + rowTop + 11, mx = (x1 + x2) / 2;
+        return `M${x1.toFixed(1)},${y1.toFixed(1)} C${mx.toFixed(1)},${y1.toFixed(1)} ${mx.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      }).join(" ");
+      if (p.getAttribute("d") !== d) p.setAttribute("d", d);
+    }
+  };
+  const schedule = () => { if (!frame.current) frame.current = requestAnimationFrame(place); };
+
+  // The sentences each row covers, measured when the letter or its layout changes (not on scroll).
   useLayoutEffect(() => {
-    const el = textEl(), b = box.current, node = el?.firstChild, L = layer();
-    if (!el || !b || !L || !node || node.nodeType !== Node.TEXT_NODE || typeof Range.prototype.getClientRects !== "function") {
-      setPlace({ tops: Object.fromEntries(rows.map((r, i) => [r.id, i * ROW_GAP])), links: [] });
+    const el = textEl(), node = el?.firstChild;
+    if (!el || !node || node.nodeType !== Node.TEXT_NODE || typeof Range.prototype.getClientRects !== "function") {
+      geo.current = rows.map((r) => ({ id: r.id, spans: [] }));
+      rows.forEach((r, i) => { const n = rowEls.current.get(r.id); if (n) n.style.transform = `translateY(${i * ROW_GAP}px)`; });
       return;
     }
-    // The links' origin is the svg's own box (the section is not a positioned ancestor); until it is drawn, once more.
-    const at = b.getBoundingClientRect(), lay = svg.current?.getBoundingClientRect();
-    if (!lay) { requestAnimationFrame(() => setTick((t) => t + 1)); }
-    const placed = rows.map((r) => {
-      const lines = r.covers.map((s) => rangeOf(node, s)).filter((x): x is Range => !!x).map((x) => [...x.getClientRects()].filter((q) => q.width > 0)).filter((q) => q.length);
-      // A row lines up with where its first sentence starts; its links leave from where each sentence ends.
-      return { r, rects: lines.map((q) => q.at(-1)!), want: lines.length ? Math.min(...lines.map((q) => q[0].top)) - at.top - 2 : Infinity };
-    }).sort((x, y) => x.want - y.want);
-    const tops: Record<number, number> = {};
-    const links: { id: number; d: string }[] = [];
-    let floor = data?.why_here ? PIN_H : 0; // the pin sits at the top
-    for (const { r, rects, want } of placed) {
-      const top = Math.max(floor, Number.isFinite(want) ? want : floor);
-      tops[r.id] = top;
-      floor = top + ROW_GAP;
-      for (const q of lay ? rects : []) {
-        // From the text column's right edge beside the sentence's last line (never across words), to the row's dot.
-        const x1 = Math.max(q.right, el.getBoundingClientRect().right) - lay!.left + 4, y1 = q.top - lay!.top + q.height / 2;
-        const x2 = at.left - lay!.left + 2, y2 = at.top - lay!.top + top + 11;
-        const mx = (x1 + x2) / 2;
-        links.push({ id: r.id, d: `M${x1.toFixed(1)},${y1.toFixed(1)} C${mx.toFixed(1)},${y1.toFixed(1)} ${mx.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}` });
-      }
-    }
-    setPlace({ tops, links });
+    const er = el.getBoundingClientRect();
+    geo.current = rows.map((r) => ({ id: r.id, spans: r.covers.flatMap((c) => {
+      const q = rangeOf(node, c), rects = q ? [...q.getClientRects()].filter((x) => x.width > 0) : [];
+      if (!rects.length) return [];
+      const last = rects[rects.length - 1];
+      return [{ top: rects[0].top - er.top, bottom: last.bottom - er.top, y: last.top - er.top + last.height / 2 }];
+    }) }));
+    place();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, version, tick]);
 
-  // The letter plays in and wraps: place again when its text changes size or the column scrolls (once per frame).
+  // The letter plays in and wraps: measured again when its text changes size; a scroll only places (once per frame).
   useEffect(() => {
-    const el = textEl(), b = box.current;
+    const el = textEl();
     if (!el || typeof ResizeObserver === "undefined") return;
     let f = 0;
     const again = () => { cancelAnimationFrame(f); f = requestAnimationFrame(() => setTick((t) => t + 1)); };
     const ro = new ResizeObserver(again);
     ro.observe(el);
-    const scroller = b?.closest(".sp-aside");
-    scroller?.addEventListener("scroll", again, { passive: true });
-    addEventListener("scroll", again, { passive: true, capture: true });
-    return () => { ro.disconnect(); cancelAnimationFrame(f); scroller?.removeEventListener("scroll", again); removeEventListener("scroll", again, { capture: true }); };
+    addEventListener("scroll", schedule, { passive: true, capture: true });
+    addEventListener("resize", again, { passive: true });
+    return () => { ro.disconnect(); cancelAnimationFrame(f); cancelAnimationFrame(frame.current); frame.current = 0;
+      removeEventListener("scroll", schedule, { capture: true }); removeEventListener("resize", again); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
+
+  /** A marker at the edge brings its sentence into view. */
+  const bringIn = (r: MapRow) => {
+    const node = textEl()?.firstChild, b = box.current;
+    const q = node && r.covers.map((c) => rangeOf(node, c)).find(Boolean);
+    const sc = b?.closest(".stage-body") ?? document.scrollingElement;
+    if (!q || !sc) return;
+    const top = q.getBoundingClientRect().top, view = sc === document.scrollingElement ? { top: 0, height: innerHeight } : sc.getBoundingClientRect();
+    sc.scrollBy?.({ top: top - view.top - view.height / 3, behavior: "smooth" });
+  };
 
   // Hover a row: its sentences light in the letter.
   useEffect(() => {
@@ -151,13 +219,12 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
 
   if (!rows.length) return null;
   const on = (id: number) => lit === id || fromText.includes(id);
-  const height = Math.max(0, ...Object.values(place.tops)) + ROW_GAP * 2;
   const L = layer();
   return (
-    <div ref={box} className="sp-reqmap" aria-label="What the job asks for, and where your letter answers it" style={{ minHeight: height }}>
+    <div ref={box} className="sp-reqmap" aria-label="What the job asks for, and where your letter answers it" style={{ minHeight: rows.length * ROW_GAP + ROW_GAP }}>
       {L && createPortal(
         <svg ref={svg} className="rm-links" aria-hidden="true">
-          {place.links.map((l, k) => <path key={k} d={l.d} data-lit={on(l.id) || undefined} />)}
+          {rows.map((r) => <path key={r.id} ref={(n) => { if (n) pathEls.current.set(r.id, n); else pathEls.current.delete(r.id); }} data-lit={on(r.id) || undefined} />)}
         </svg>, L)}
       {data?.why_here && (
         <div className="rm-pin" data-testid="why-here">
@@ -175,9 +242,10 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
         const hollow = r.covers.length === 0;
         return (
           <div key={r.id} className="rm-row" data-lit={on(r.id) || undefined} data-hollow={hollow || undefined} data-open={open === r.id || undefined}
-            style={{ top: place.tops[r.id] ?? i * ROW_GAP }}
+            ref={(n) => { if (n) rowEls.current.set(r.id, n); else rowEls.current.delete(r.id); }} style={{ transform: `translateY(${i * ROW_GAP}px)` }}
             onPointerEnter={() => setLit(r.id)} onPointerLeave={() => setLit((x) => (x === r.id ? null : x))}>
-            <button type="button" className="rm-head" aria-expanded={open === r.id} onClick={() => setOpen((x) => (x === r.id ? null : r.id))}
+            <button type="button" className="rm-head" aria-expanded={open === r.id}
+              onClick={(e) => { if (e.currentTarget.parentElement?.dataset.edge) return bringIn(r); setOpen((x) => (x === r.id ? null : r.id)); }}
               title={r.gap ? "gap: ask me" : r.evidence ? `from your CV: ${r.evidence}` : undefined}>
               <i className="rm-dot" aria-hidden="true" />
               <span className="rm-label">{r.label}</span>

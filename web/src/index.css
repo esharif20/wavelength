@@ -1740,7 +1740,13 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .rm-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
 .rm-links path { fill: none; stroke: var(--ink-5); stroke-width: var(--hair); transition: stroke var(--fast); }
 .rm-links path[data-lit] { stroke: var(--active, #1f4fd1); }
-.sp-reqmap .rm-row { position: absolute; left: 0; right: 0; display: grid; gap: 2px; padding: 2px 0; }
+.sp-reqmap .rm-row { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 2px; padding: 2px 0; will-change: transform; }
+/* Owner 10:40: a row whose sentences are all off screen is a small marker at that edge, pointing to them. */
+.sp-reqmap .rm-row[data-edge] :is(.rm-fill, .rm-why) { display: none; }
+.sp-reqmap .rm-row[data-edge] .rm-head { opacity: 0.7; }
+.sp-reqmap .rm-row[data-edge] .rm-label { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-reqmap .rm-row[data-edge="up"] .rm-head::before { content: "↑"; color: var(--ink-3); }
+.sp-reqmap .rm-row[data-edge="down"] .rm-head::before { content: "↓"; color: var(--ink-3); }
 .sp-reqmap .rm-head { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font: var(--hud-size)/1.3 var(--font-ui, inherit); color: var(--ink-2); }
 .sp-reqmap .rm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); flex: none; }
 .sp-reqmap .rm-row[data-hollow] .rm-dot { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-3); }
@@ -1762,7 +1768,11 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 /* Live gate 06:23: the aside is sticky with its own scroll, but the map's rows sit beside their sentences, so rows for
    lower paragraphs fell into the aside's hidden scroll area (the ad words could not be reached). With the map the
    aside scrolls with the letter. */
-.cover-note .sp:not(:popover-open) > .sp-aside:has(.sp-reqmap) { position: static; max-height: none; overflow: visible; }
+.cover-note .sp:not(:popover-open) > .sp-aside:has(.sp-reqmap) { position: static; max-height: none; overflow: visible; align-self: stretch; }
+/* Owner 10:40: the map stays in view beside the letter as it scrolls; its rows follow their sentences. */
+@media (min-width: 1200px) {
+  .cover-note .sp:not(:popover-open) > .sp-aside .sp-reqmap { position: sticky; top: 8px; height: calc(100dvh - 220px); min-height: 320px; }
+}
 /* Cover v7 map: the "Why here" pin, the strongest company research hook; select in it to steer (as an angle). */
 .sp-reqmap .rm-pin { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 2px; }
 .sp-reqmap .rm-pin-k { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
