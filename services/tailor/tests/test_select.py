@@ -103,9 +103,9 @@ def test_an_ad_phrase_on_a_finished_letter_costs_one_embedder_call_then_none(env
     calls.clear()
     _run(env, ["I added a Redis read-through cache that cut ledger API latency by 38%."], LETTER, themes=themes)
     # One call for the selection's texts (phrase, requirements, letter sentences) and one for the CV bullets (the
-    # fixture stores no bullet vectors); the second time only the bullets (a fresh note), never the letter again.
+    # fixture stores no bullet vectors); the second time none (the bullets are kept per process by CV version).
     assert len(first) == 2 and 6 in first
-    assert calls == [6]
+    assert calls == []
 
 
 def test_a_research_hook_picks_the_nearest_sentence_as_an_angle_not_a_claim(env):

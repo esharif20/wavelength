@@ -79,6 +79,7 @@ def warm(note, text: str) -> None:
     """Embed what a first selection on `text` will need (the requirements and the letter's sentences), so the owner's
     first ad phrase embeds only the phrase (live 07:20: 1.36 s to the first token cold, 0.33 s warm). Never raises."""
     try:
+        note.bullet_vectors()  # kept per process by uid and CV version
         _embed(note, [str(r) for r in (note.reqs or []) if str(r).strip()][:10] + [text[a:b] for a, b, _ in spans(text)])
     except Exception as e:  # a warm-up: the selection embeds what it needs anyway
         log.info("cover select warm: %s", type(e).__name__)

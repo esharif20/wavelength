@@ -60,6 +60,7 @@ def test_two_asks_at_once_build_once(env):
     big = count.texts
     env.store.docs.pop("tailorings/" + doc_id(UID, EID), None)
     axes._locks.clear()
+    cover._BULLET_VECS.clear()  # one build from a cold process, as the two above were
     count2 = Counting(env.embedder.inner)
     env.embedder = count2
     axes.cached(cover.Note(env, UID, EID, {}, ""))

@@ -176,6 +176,12 @@ var (
 	titleLine   = regexp.MustCompile(`(?i)^(job title|title|role|position)\s*[:\-]\s*(.{1,200})$`)
 	hiringRe    = regexp.MustCompile(`^(.{1,80}?) hiring (.{1,150}?)(?: in .{1,80})?$`)
 	atRe        = regexp.MustCompile(`^(.{1,150}?) at (.{1,80})$`)
+	// A page's structured data (schema.org JobPosting) names the employer exactly.
+	ldOrg = regexp.MustCompile(`"hiringOrganization"\s*:\s*\{[^{}]*?"name"\s*:\s*"([^"]{1,120})"`)
+	// "... at <Company>" inside a line ("Join the data team at Fernhill Logistics."): capitalised words after "at".
+	atInLine = regexp.MustCompile(`\bat ((?:[A-Z][\w&'.-]*)(?: (?:[A-Z][\w&'.-]*|&|of|and)){0,4})`)
+	// "<Title>, <Company>" on the first line, when the part before the comma ends in a role word.
+	roleComma = regexp.MustCompile(`(?i)^(.{2,120}?\b(?:engineer|developer|scientist|analyst|manager|designer|lead|intern|graduate|architect|consultant|researcher|specialist|administrator|technician|officer))\s*,\s*(.{2,80})$`)
 	siteSuffix  = regexp.MustCompile(`(?i)\s+[|\-–—]\s+(linkedin|indeed|glassdoor|greenhouse|lever|ashby|workable|wellfound|the trackr|trackr)\s*$`)
 )
 
@@ -209,15 +215,31 @@ func ReadAd(text, title, link string) (string, string) {
 		head = lines[0]
 	}
 	head = strings.TrimSpace(siteSuffix.ReplaceAllString(head, ""))
+	if m := ldOrg.FindStringSubmatch(text); m != nil && c == "" {
+		c = strings.TrimSpace(m[1])
+	}
 	if m := hiringRe.FindStringSubmatch(head); m != nil {
 		c, head = or(c, m[1]), m[2]
 	} else if m := atRe.FindStringSubmatch(head); m != nil {
 		c, head = or(c, m[2]), m[1]
+	} else if m := roleComma.FindStringSubmatch(head); m != nil && title == "" {
+		c, head = or(c, m[2]), m[1]
+	}
+	// Live 08:28: a pasted ad's second line ("Data engineer, remote within the UK.") became the company. An
+	// "at <Company>" in the ad's opening lines comes before that guess.
+	for i, l := range lines {
+		if c != "" || i > 5 {
+			break
+		}
+		if m := atInLine.FindStringSubmatch(l); m != nil && i > 0 {
+			c = strings.TrimRight(m[1], ".")
+		}
 	}
 	if t == "" && len(head) <= 200 && !companyLine.MatchString(head) {
 		t = head
 	}
-	if c == "" && title == "" && len(lines) > 1 && len(lines[1]) <= 60 && !titleLine.MatchString(lines[1]) {
+	// A short second line is the company only when it reads as a name, not a sentence (no closing full stop).
+	if c == "" && title == "" && len(lines) > 1 && len(lines[1]) <= 60 && !titleLine.MatchString(lines[1]) && !strings.HasSuffix(lines[1], ".") {
 		c = lines[1]
 	}
 	if c == "" && link != "" {
