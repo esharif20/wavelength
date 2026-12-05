@@ -50,3 +50,22 @@ describe("cover stream (JR-24 SSE to the CoverWriter)", () => {
     expect(sent).toEqual({ warmth: 0.5, technical: 0.5, length: 0.5, from: "One. Two. " });
   });
 });
+
+// Owner 03:50: a big gap between paragraphs. A paragraph's last chunk ending in blank lines plus the join's own two
+// newlines gave three blank lines; the joined text keeps exactly one, also when resuming from shown text.
+describe("one blank line between paragraphs", () => {
+  const frames = async function* (chunks: [number, string][]) {
+    for (const [para, text] of chunks) yield { event: "message", data: { type: "chunk", para, text } };
+  };
+  const joined = async (chunks: [number, string][], shown = "") =>
+    shown + (await all(coverEvents(frames(chunks), shown))).map((e) => (e as { text?: string }).text ?? "").join("");
+  it("a trailing blank line on the paragraph is not doubled", async () => {
+    expect(await joined([[0, "First one."], [0, " Ends here.\n\n"], [1, "\n\nSecond."]])).toBe("First one. Ends here.\n\nSecond.");
+  });
+  it("no run of three newlines inside chunks either", async () => {
+    expect(await joined([[0, "A.\n\n\n\nB."], [1, "C."]])).toBe("A.\n\nB.\n\nC.");
+  });
+  it("resuming after shown text that ends in a blank line", async () => {
+    expect(await joined([[1, "\nNext."]], "First.\n\n")).toBe("First.\n\nNext.");
+  });
+});
