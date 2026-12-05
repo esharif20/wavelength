@@ -537,6 +537,16 @@ const minPhraseDF = 1
 // must keep to replace it.
 const phraseKeep = 0.1
 
+// A pair of words is a phrase when at least minPairTitles titles hold it
+// and they are pairKeep of its rarer word's titles. On the live archive
+// (2026-12-05) data analyst holds 7% of analyst titles and frontend
+// developer 9% of frontend's; frontend react (1 title) and backend go
+// (1) are two concepts.
+const (
+	minPairTitles = 2
+	pairKeep      = 0.02
+)
+
 // rolePhrase sets p's role: the longest run of its role words (seniority
 // words left out) that at least minPhraseDF titles hold together, the run
 // most titles hold when runs tie. Words that form no phrase are separate
@@ -547,7 +557,7 @@ const phraseKeep = 0.1
 func (lx *Lexicon) rolePhrase(p *Plan) {
 	var cand []int
 	for i, t := range p.Terms {
-		if jobclass.TitleSeniority(t) == "" && (lx.familyDF(p.termForms(i)) > 0 || isSynonym(t)) {
+		if !levelWord(t) && (lx.familyDF(p.termForms(i)) > 0 || isSynonym(t)) {
 			cand = append(cand, i)
 		}
 	}
@@ -600,10 +610,10 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 				best, bestN, bestVs = f, c, vs
 			}
 		}
-		if n == 2 && best >= 0 {
-			count = min(single[best], single[best+1])
+		if n == 2 && best >= 0 && (bestN < minPairTitles || float64(bestN) < pairKeep*float64(min(single[best], single[best+1]))) {
+			break
 		}
-		if best < 0 || float64(bestN) < phraseKeep*float64(count) {
+		if best < 0 || (n > 2 && float64(bestN) < phraseKeep*float64(count)) {
 			break
 		}
 		from, count = best, bestN
@@ -612,19 +622,44 @@ func (lx *Lexicon) rolePhrase(p *Plan) {
 	if from >= 0 {
 		return
 	}
-	// Words that form no phrase are separate concepts ("backend go",
-	// "frontend react"): the role is the broadest, and titles holding the
-	// others too rank first among its jobs. Gating on the rarest let a
-	// stray "Go.Compare" title lead "backend go" (eval, 2026-12-05).
-	best := 0
-	for k := range cand {
-		if single[k] > single[best] {
+	// Words that form no phrase are separate concepts ("ios developer",
+	// "rust developer"): the role is the rarest, the one that says which
+	// job, and titles holding the others too rank first among its jobs.
+	// A tech word that is also plain English ("go" in Go.Compare led
+	// "backend go", eval 2026-12-05) is the role only when nothing else is.
+	best := -1
+	for k, i := range cand {
+		if single[k] == 0 || (plainEnglish[p.Terms[i]] && len(cand) > 1) {
+			continue
+		}
+		if best < 0 || single[k] < single[best] {
 			best = k
 		}
 	}
-	if single[best] > 0 {
+	if best < 0 {
+		for k := range cand {
+			if single[k] > 0 && (best < 0 || single[k] > single[best]) {
+				best = k
+			}
+		}
+	}
+	if best >= 0 {
 		set(best, best+1, singleVs[best])
 	}
+}
+
+// plainEnglish are tech words that titles also use as ordinary English.
+var plainEnglish = map[string]bool{"go": true, "it": true}
+
+// levelWord reports whether a query word names a level, not a role:
+// jobclass's level words, except the role nouns it counts as senior
+// ("product manager" is a role, not a level).
+func levelWord(w string) bool {
+	switch w {
+	case "manager", "director", "architect", "head":
+		return false
+	}
+	return jobclass.TitleSeniority(w) != ""
 }
 
 // phraseVariants is the role run Terms[idx...] and its synonym runs
@@ -762,7 +797,7 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 	// Each role term's forms, for the words a title is shown to hold.
 	var terms [][]string
 	for i, t := range p.Terms {
-		if jobclass.TitleSeniority(t) == "" {
+		if !levelWord(t) {
 			terms = append(terms, p.termForms(i))
 		}
 	}

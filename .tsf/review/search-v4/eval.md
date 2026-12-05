@@ -2,12 +2,32 @@
 
 Measured 2026-12-05 with `TestSearchEvalLive` (services/api/internal/search/search_eval_test.go) on the live archive (24,241 open jobs with vectors), queries embedded by the live embedder. Before is ed92406 (search v3) and after is lane/search. Both runs use the same harness and the same eval set (testdata/search_eval.json, 82 queries). Kinds field and unseen also run with the Graduate and Junior chips on (+lvl), which gives 123 runs. Under the chips, the corpus also includes unstated jobs that ask at most 2 essential years. The full-text level reading is not in the eval. Relevance is the query's title rule. The ranking is Search's order: the role's jobs (Related) first, then the rest, each by fused lexical and vector rank. The owner's other rules (country, field, eligibility) are not applied.
 
-- Mean P@10: 0.71 before, 0.72 after. Mean nDCG@10: 0.79 before, 0.81 after.
-- 10 runs better, 0 worse. Better: ml engineering (level) 0.4->0.6, ai engineer intern (level) 0.6->0.9, ml engineer (field+lvl) 0.4->0.6, quant developer (field+lvl) 0.9->1.0, ux (field+lvl) 0.0->0.3, sre (field+lvl) 0.4->0.5, qa engineer (field+lvl) 0.4->0.7, llm engineer (unseen) 0.8->0.9, llm engineer (unseen+lvl) 0.2->0.7, prompt engineer (unseen+lvl) 0.1->0.2.
-- Target P@10 >= 0.8 wherever >= 10 relevant jobs exist: 75 of 93 runs meet it. Below it: graduate software engineer london (role+place, 0.1, rel 31), anthropic research engineer (role+company, 0.6, rel 37), devops (field+lvl, 0.6, rel 27), cyber security graduate (field+lvl, 0.5, rel 20), embedded c++ (field, 0.6, rel 52), nlp (field, 0.1, rel 18), game developer (field, 0.7, rel 43), qa engineer (field+lvl, 0.7, rel 21), climate tech (field, 0.0, rel 59), solutions engineer (field+lvl, 0.5, rel 11), consultant technology (field, 0.6, rel 36), technology graduate scheme (field, 0.2, rel 64), technology graduate scheme (field+lvl, 0.2, rel 21), data analyst london (field, 0.6, rel 21), llm engineer (unseen+lvl, 0.7, rel 18), prompt engineer (unseen, 0.4, rel 488), prompt engineer (unseen+lvl, 0.2, rel 11), mlops (unseen, 0.6, rel 19). Several of these are vocabulary the title alone cannot settle (nlp, climate tech, prompt engineer, technology graduate scheme). Part 2 (title vectors, learned role families) is for those.
+- Mean P@10: 0.71 before, 0.73 after. Mean nDCG@10: 0.79 before, 0.82 after.
+- 13 runs better, 0 worse. Better: ml engineering (level) 0.4->0.6, ai engineer intern (level) 0.6->0.9, ml engineer (field+lvl) 0.4->0.6, quant developer (field+lvl) 0.9->1.0, ux (field+lvl) 0.0->0.3, sre (field+lvl) 0.4->0.5, game developer (field+lvl) 0.1->0.3, qa engineer (field+lvl) 0.4->0.7, climate tech (field) 0.0->0.2, llm engineer (unseen) 0.8->0.9, llm engineer (unseen+lvl) 0.2->0.7, applied scientist (unseen+lvl) 0.0->0.1, prompt engineer (unseen+lvl) 0.1->0.2.
+- Target P@10 >= 0.8 wherever >= 10 relevant jobs exist: 75 of 93 runs meet it. Below it: graduate software engineer london (role+place, 0.1, rel 31), anthropic research engineer (role+company, 0.6, rel 37), devops (field+lvl, 0.6, rel 27), cyber security graduate (field+lvl, 0.5, rel 20), embedded c++ (field, 0.6, rel 52), nlp (field, 0.1, rel 18), game developer (field, 0.7, rel 43), qa engineer (field+lvl, 0.7, rel 21), climate tech (field, 0.2, rel 59), solutions engineer (field+lvl, 0.5, rel 11), consultant technology (field, 0.6, rel 36), technology graduate scheme (field, 0.2, rel 64), technology graduate scheme (field+lvl, 0.2, rel 21), data analyst london (field, 0.6, rel 21), llm engineer (unseen+lvl, 0.7, rel 18), prompt engineer (unseen, 0.4, rel 488), prompt engineer (unseen+lvl, 0.2, rel 11), mlops (unseen, 0.6, rel 19). Several of these are vocabulary the title alone cannot settle (nlp, climate tech, prompt engineer, technology graduate scheme). Part 2 (title vectors, learned role families) is for those.
 - Where fewer than 10 relevant jobs exist (most +lvl runs), P@10 cannot reach 0.8. nDCG is the measure there: its ideal counts only the jobs that exist.
-- The owner's screenshot case is "ai engineer" with Graduate+Junior. Before, the role was read as "engineer", so with only 2 AI/ML titles at graduate or junior level, the rest of the list was any engineer labelled "Title has engineer". The eval's ranking put the AI jobs first even before, so the P@10 of the +lvl AI runs moves little. The fix shows in the role reading and grouping, and in the unstated jobs the chips now let in.
-- Live p50: not measured yet. It needs this lane deployed. Read itself takes 1 to 33 ms on 24k titles, measured locally on an M1.
+- The owner's screenshot case is "ai engineer" with Graduate+Junior. Before, the role was read as "engineer", so with only 2 AI/ML titles at graduate or junior level, the rest of the list was any engineer labelled "Title has engineer". The eval's ranking put the AI jobs first even before, so the P@10 of the +lvl AI runs moves little. The fix shows in the role reading and grouping (below), and in the unstated jobs the chips now let in.
+- Live p50: not measured yet. It needs this lane deployed. Read itself takes 2 to 29 ms on 24k titles, measured locally on an M1.
+
+## Role read as (live archive, after)
+
+Before, the role was the query word most titles use: "ai engineer" read as "engineer", "data analyst" as "analyst", "product designer" as "designer". After:
+
+| query | role | query | role |
+|---|---|---|---|
+| ai engineer | ai engineer (also ml engineer, machine learning engineer, ...) | data analyst | data analyst |
+| product manager | product manager | product designer | product designer |
+| quant researcher | quant researcher (also quantitative researcher) | applied scientist | applied scientist |
+| frontend developer | frontend developer | ios developer | ios developer |
+| security engineer | security engineer | site reliability engineer | site reliability engineer |
+| swe | swe (also software engineer, software developer) | sre | sre (also site reliability engineer) |
+| ai engineer startup | ai engineer | fintech software engineer | software engineer |
+| rust developer | rust | backend go | backend |
+| game developer | game | climate tech | climate |
+| embedded c++ | embedded | engineering manager | engineering manager |
+
+A phrase is a run of query words that at least 2 titles hold side by side, and that keeps 2% of its rarer word's titles. Words that form no phrase are separate concepts: the rarer one is the role, except a word that is also plain English ("go", "it").
+
 
 | kind | query | relevant | P@10 before | P@10 after | nDCG before | nDCG after |
 |---|---|---:|---:|---:|---:|---:|
@@ -93,7 +113,7 @@ Measured 2026-12-05 with `TestSearchEvalLive` (services/api/internal/search/sear
 | field | research scientist | 78 | 1.0 | 1.0 | 1.00 | 1.00 |
 | field+lvl | research scientist | 1 | 0.1 | 0.1 | 0.39 | 0.39 |
 | field | game developer | 43 | 0.7 | 0.7 | 0.55 | 0.55 |
-| field+lvl | game developer | 4 | 0.1 | 0.1 | 0.39 | 0.39 |
+| field+lvl | game developer | 4 | 0.1 | 0.3 | 0.39 | 0.67 |
 | field | ios developer | 105 | 1.0 | 1.0 | 1.00 | 1.00 |
 | field+lvl | ios developer | 7 | 0.3 | 0.3 | 0.59 | 0.59 |
 | field | android | 115 | 1.0 | 1.0 | 1.00 | 1.00 |
@@ -102,7 +122,7 @@ Measured 2026-12-05 with `TestSearchEvalLive` (services/api/internal/search/sear
 | field+lvl | qa engineer | 21 | 0.4 | 0.7 | 0.56 | 0.78 |
 | field | fintech software engineer | 2322 | 1.0 | 1.0 | 1.00 | 1.00 |
 | field+lvl | fintech software engineer | 163 | 0.8 | 0.8 | 0.69 | 0.69 |
-| field | climate tech | 59 | 0.0 | 0.0 | 0.00 | 0.00 |
+| field | climate tech | 59 | 0.0 | 0.2 | 0.00 | 0.20 |
 | field+lvl | climate tech | 2 | 0.0 | 0.0 | 0.00 | 0.00 |
 | field | robotics | 77 | 1.0 | 1.0 | 1.00 | 1.00 |
 | field+lvl | robotics | 1 | 0.1 | 0.1 | 0.43 | 0.43 |
@@ -121,7 +141,7 @@ Measured 2026-12-05 with `TestSearchEvalLive` (services/api/internal/search/sear
 | unseen | llm engineer | 683 | 0.8 | 0.9 | 0.79 | 0.92 |
 | unseen+lvl | llm engineer | 18 | 0.2 | 0.7 | 0.31 | 0.78 |
 | unseen | applied scientist | 108 | 1.0 | 1.0 | 1.00 | 1.00 |
-| unseen+lvl | applied scientist | 1 | 0.0 | 0.0 | 0.00 | 0.00 |
+| unseen+lvl | applied scientist | 1 | 0.0 | 0.1 | 0.00 | 0.32 |
 | unseen | forward deployed engineer | 358 | 1.0 | 1.0 | 1.00 | 1.00 |
 | unseen+lvl | forward deployed engineer | 24 | 1.0 | 1.0 | 1.00 | 1.00 |
 | unseen | prompt engineer | 488 | 0.4 | 0.4 | 0.54 | 0.54 |
