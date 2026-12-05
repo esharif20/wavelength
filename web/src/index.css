@@ -1533,7 +1533,7 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Tailor v3 (TailorEditor): the CV is the stage. One grid holds the paper (column 1) and each bullet's controls
    (column 2) on the same row, so a control always sits beside its bullet without measuring; the cells carry the
    paper's background and edges, so the column reads as one sheet. Hovering either half of a line lights both. */
-.tailor.tv3 { display: flex; flex-direction: column; gap: var(--s4); height: auto; min-height: 0; padding: var(--s4); }
+.tailor.tv3 { display: flex; flex-direction: column; gap: var(--panel-gap); height: auto; min-height: 0; padding: var(--s4); }
 .tv3-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); padding-bottom: var(--s4); border-bottom: var(--rule); }
 .tv3-now { flex: 1 1 100%; font: 500 15px/1.5 var(--font-body, inherit); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
 .tv3-head .pullbar { flex: 1 1 420px; max-width: 640px; border-bottom: 0; grid-template-columns: max-content minmax(0, 1fr) 0; }
@@ -1544,9 +1544,9 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-progress { flex: 1 1 100%; height: 4px; background: var(--line-soft); overflow: hidden; contain: layout; }
 .tv3-progress > span { display: block; height: 100%; background: var(--active); transform-origin: left center; transition: transform var(--d-slow) var(--ease-out); }
 
-.tv3-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.tv3-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--panel-gap); align-items: start; }
 .tv3-sheet { display: flex; flex-direction: column; max-width: 960px; background: var(--panel); border: 1px solid var(--line); }
-.tv3-sec { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s4); }
+.tv3-sec { display: flex; flex-direction: column; gap: var(--s2); /* 8px between bullets */ padding-bottom: var(--s4); }
 .tv3-h { margin: 0; padding: var(--s4) var(--s5) 0; color: var(--ink-strong); }
 .tv3-h[data-first] { padding-top: var(--s5); }
 /* A row is the bullet and its two buttons on one line: the buttons sit at the row's right edge, never in a column apart. */
