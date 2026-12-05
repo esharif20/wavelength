@@ -271,12 +271,14 @@ type Plan struct {
 	// RoleType is the level the query names, read by jobclass as a title
 	// would be ("ai engineer intern": internship), or empty.
 	RoleType string
-	// Role is the query's head role word, the one most titles use ("ai
-	// engineering": engineering). Jobs whose title holds no form of it are
-	// other roles: listed after the rest, or left out once the owner
-	// confirms the chip. Empty when no title uses any of the query's role
-	// words.
+	// Role is the query's role phrase, its words in query order ("ai
+	// engineer"): the most words of the query that titles hold together
+	// (rolePhrase). Jobs whose title lacks any of them are other roles:
+	// listed after the rest, or left out once the owner confirms the chip.
+	// Empty when no title uses any of the query's role words.
 	Role string
+	// roleTerms are the indexes into Terms of Role's words.
+	roleTerms []int
 	// forms are each term's word family (morph.go), parallel to Terms.
 	forms [][]string
 	// hard holds the filter kinds that filter hard: typed as a pattern ("in
@@ -373,7 +375,7 @@ func (p Plan) without(drop func(kind string) bool) Plan {
 		p.RoleType = ""
 	}
 	if drop(KindRole) {
-		p.Role = ""
+		p.Role, p.roleTerms = "", nil
 	}
 	return p
 }
@@ -507,15 +509,140 @@ func (lx *Lexicon) Read(q string) Plan {
 		p.RoleType = rt
 	}
 	p.forms = make([][]string, len(p.Terms))
-	headDF := 0
 	for i, t := range p.Terms {
-		f := lx.family(t)
-		p.forms[i] = f.forms
-		if jobclass.TitleSeniority(t) == "" && f.df > 0 && f.df >= headDF {
-			p.Role, headDF = t, f.df
+		p.forms[i] = lx.family(t).forms
+	}
+	lx.rolePhrase(&p)
+	return p
+}
+
+// minPhraseDF is how many titles must hold a set of query words together
+// for the set to be read as the role. One is enough: the role is a guess
+// that only orders (other roles are listed after) until confirmed, and a
+// rare phrase is still a better guess than one of its words alone.
+const minPhraseDF = 1
+
+// phraseKeep is the share of a role phrase's titles that a longer phrase
+// must keep to replace it.
+const phraseKeep = 0.1
+
+// rolePhrase sets p's role: the longest run of its role words (seniority
+// words left out) that at least minPhraseDF titles hold together, the run
+// most titles hold when runs tie. With no such run it is the rarest word
+// titles use. Search v3 took the single word most titles use, so "ai
+// engineer" gated on "engineer" and listed IT, iOS and QA engineers while
+// "ai" barely ranked (2026-12-05); the rare words are the ones that say
+// which role.
+func (lx *Lexicon) rolePhrase(p *Plan) {
+	var cand []int
+	for i, t := range p.Terms {
+		if jobclass.TitleSeniority(t) == "" && lx.familyDF(p.termForms(i)) > 0 {
+			cand = append(cand, i)
 		}
 	}
-	return p
+	if len(cand) == 0 {
+		return
+	}
+	// has[k][d]: title d holds a form of cand[k]. One pass over the
+	// titles; the runs are then counted from it.
+	has := make([][]bool, len(cand))
+	for k, i := range cand {
+		has[k] = make([]bool, len(lx.docs))
+		forms := p.termForms(i)
+		for d, doc := range lx.docs {
+			_, has[k][d] = hasAny(doc.title, forms)
+		}
+	}
+	forms := make([][]string, len(cand))
+	for k, i := range cand {
+		forms[k] = p.termForms(i)
+	}
+	// together counts the titles holding cand[from:to] side by side, in
+	// any order: a title n-gram ("AI Engineer", "Engineer, AI"), so
+	// "startup" in "ai engineer startup" is a modifier, not the role.
+	together := func(from, to int) int {
+		n := 0
+	docs:
+		for d, doc := range lx.docs {
+			for k := from; k < to; k++ {
+				if !has[k][d] {
+					continue docs
+				}
+			}
+			if adjacent(doc.title, forms[from:to]) {
+				n++
+			}
+		}
+		return n
+	}
+	set := func(from, to int) {
+		p.roleTerms = append([]int(nil), cand[from:to]...)
+		ws := make([]string, 0, to-from)
+		for _, i := range p.roleTerms {
+			ws = append(ws, p.Terms[i])
+		}
+		p.Role = strings.Join(ws, " ")
+	}
+	// The best run of each length from two up; a longer run is the role
+	// only while it keeps phraseKeep of the shorter run's titles, so a
+	// modifier a few titles happen to carry ("ai engineer startup",
+	// "fintech software engineer") stays a modifier.
+	from, count := -1, 0
+	for n := 2; n <= len(cand); n++ {
+		best, bestN := -1, minPhraseDF-1
+		for f := 0; f+n <= len(cand); f++ {
+			if c := together(f, f+n); c > bestN {
+				best, bestN = f, c
+			}
+		}
+		if best < 0 || (from >= 0 && float64(bestN) < phraseKeep*float64(count)) {
+			break
+		}
+		from, count = best, bestN
+		set(from, from+n)
+	}
+	if from >= 0 {
+		return
+	}
+	best, bestDF := -1, 0
+	for k, i := range cand {
+		df := lx.familyDF(p.termForms(i))
+		if best < 0 || (df >= minPhraseDF) && (bestDF < minPhraseDF || df < bestDF) || (bestDF < minPhraseDF && df > bestDF) {
+			best, bestDF = k, df
+		}
+	}
+	set(best, best+1)
+}
+
+// adjacent reports whether title holds a run of len(terms) words, each a
+// form of a different term.
+func adjacent(title []string, terms [][]string) bool {
+	n := len(terms)
+	if n == 1 {
+		return true
+	}
+	used := make([]bool, n)
+windows:
+	for s := 0; s+n <= len(title); s++ {
+		clear(used)
+		for _, w := range title[s : s+n] {
+			k := slices.IndexFunc(terms, func(f []string) bool { return slices.Contains(f, w) })
+			for k >= 0 && used[k] {
+				next := slices.IndexFunc(terms[k+1:], func(f []string) bool { return slices.Contains(f, w) })
+				if next < 0 {
+					k = -1
+				} else {
+					k += 1 + next
+				}
+			}
+			if k < 0 {
+				continue windows
+			}
+			used[k] = true
+		}
+		return true
+	}
+	return false
 }
 
 // termForms is term i's family, or the term alone for a plan not made by
@@ -573,17 +700,26 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 	if p.Role == "" {
 		return nil
 	}
-	// Each role term's forms; the head's are what a title must hold.
+	// Each role term's forms; a title must hold a form of every word of
+	// the role phrase.
 	type role struct{ forms []string }
-	var terms []role
-	var head []string
+	var terms, phrase []role
 	for i, t := range p.Terms {
 		if jobclass.TitleSeniority(t) != "" {
 			continue
 		}
 		terms = append(terms, role{p.termForms(i)})
-		if t == p.Role {
-			head = p.termForms(i)
+		if slices.Contains(p.roleTerms, i) {
+			phrase = append(phrase, role{p.termForms(i)})
+		}
+	}
+	if len(phrase) == 0 {
+		// A plan not made by Read: its role is one word of Terms.
+		phrase = append(phrase, role{[]string{p.Role}})
+		for i, t := range p.Terms {
+			if t == p.Role {
+				phrase[0] = role{p.termForms(i)}
+			}
 		}
 	}
 	floor := noVector
@@ -598,8 +734,14 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 				hit = append(hit, w)
 			}
 		}
-		_, hasHead := hasAny(lx.docs[i].title, head)
-		if hasHead || cos[i] >= floor {
+		hasRole := true
+		for _, t := range phrase {
+			if _, ok := hasAny(lx.docs[i].title, t.forms); !ok {
+				hasRole = false
+				break
+			}
+		}
+		if hasRole || cos[i] >= floor {
 			out[j.EventID] = hit
 		}
 	}

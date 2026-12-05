@@ -94,6 +94,12 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   return {
     spawn, addTuned, clear, count: () => knobs.length, controls, layout, dispose: () => knobs.forEach(dispose),
+    /** Cover v6: the menu changed (spokes arrived for an open fan): a knob still choosing offers the new one. */
+    refresh() {
+      const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
+      for (const k of knobs) if (!k.dimension) { k.menu = all; k.candidate = undefined; updateCandidate(k) }
+      layout()
+    },
     /** Each knob's viewport box, from where it was put (no layout read). */
     rects: () => knobs.map(({ point, size }) => new DOMRect(point.x - pageScroll().x - size / 2, point.y - pageScroll().y - size / 2, size, size)),
   }
