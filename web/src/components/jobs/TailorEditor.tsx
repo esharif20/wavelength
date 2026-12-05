@@ -10,7 +10,8 @@ import { BulletDiff } from "./BulletDiff";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { altsFor, cycleAlt, refusedWhy, rungAt, shownRung, type Alts } from "../../lib/spider";
-import { byImpact, coverage, coveredCount, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { ApiRequestError } from "../../lib/api";
+import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerWhy, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
 import { LiveRow } from "./LiveRow";
 
 /**
@@ -117,12 +118,20 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   // What the choices were before "Keep all", so one press puts them back.
   const [undoAll, setUndoAll] = useState<Record<string, Choice> | null>(null);
   const [skim, setSkim] = useState(false);
-  const live_ = useRef({ order, cur });
-  live_.current = { order, cur };
+  // Select-to-steer: picking a requirement chip re-forms the one or two bullets nearest it, in place, on the fast model.
+  // A draft shows only while it is the latest ask and passed both checks; Esc or another chip clears it.
+  type Steered = { req: number; busy: boolean; draft?: string; why?: string };
+  const [steered, setSteered] = useState<Record<string, Steered>>({});
+  const steerSeq = useRef(0);
+  const steerCache = useRef(new Map<string, { draft: string; why: string | null }>());
+  const live_ = useRef({ order, cur, steered: false });
+  live_.current = { order, cur, steered: Object.keys(steered).length > 0 };
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable]")) return;
+      // Esc reverts a steered draft first; with none showing it passes on (it closes the panel).
+      if (e.key === "Escape") { if (live_.current.steered) { e.stopPropagation(); steerSeq.current++; setSteered({}); } return; }
       const k = e.key.toLowerCase();
       const { order: o, cur: c } = live_.current;
       if (k === "j" || k === "k") {
@@ -139,8 +148,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         setCur(o[o.indexOf(c) + 1] ?? c);
       }
     };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
   }, [rows]);
 
   if (err) return <p role="alert" className="t-body m-0 p-4 text-fault">{err}</p>;
@@ -170,6 +179,28 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const nReq = reqs.length;
   const nowCovered = coveredCount(cov!.before), thenCovered = coveredCount(preview!.now);
   const snd = (play: (x: number) => void) => tailorSound(play, root.current);
+  // The bullets nearest requirement k: by the cosine of their own wording, best first, undecided ones only.
+  const steerToward = (k: number) => {
+    const seq = ++steerSeq.current;
+    const near = rows.filter((r) => r.c === undefined).map((r) => ({ id: r.b.bullet_id, c: r.b.ladder[0]?.cover?.[k] ?? -1 }))
+      .sort((a, b) => b.c - a.c).slice(0, 2).map((x) => x.id);
+    snd(sounds.spawn);
+    setSteered(Object.fromEntries(near.map((id) => [id, { req: k, busy: !steerCache.current.has(`${id}:${k}`) }])));
+    for (const id of near) {
+      const hit = steerCache.current.get(`${id}:${k}`);
+      const settle = (v: { draft: string; why: string | null }) => {
+        if (seq !== steerSeq.current) return;
+        setSteered((q) => ({ ...q, [id]: { req: k, busy: false, ...(v.why ? { why: v.why } : { draft: v.draft }) } }));
+        snd(v.why ? sounds.rejected : sounds.landed);
+      };
+      if (hit) { settle(hit); continue; }
+      api.steer(eventId, id, k, "steer").then((res) => {
+        const v = { draft: res.draft, why: draftBlocked(res.guard) };
+        if (!v.why) steerCache.current.set(`${id}:${k}`, v);
+        settle(v);
+      }, (e) => settle({ draft: "", why: steerWhy(e instanceof ApiRequestError ? e.code : "") }));
+    }
+  };
   const toggle = (k: keyof typeof fold) => { snd((x) => sounds.sector(["how", "reqs", "tex"].indexOf(k), x)); setFold((f) => ({ ...f, [k]: !f[k] })); };
   return (
     <div className="tailor tv3" ref={root}>
@@ -196,7 +227,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               return (
                 <li key={k}>
                   <button type="button" className="pill t-meta tv3-chip" data-state={state} aria-pressed={lit === k} title={r}
-                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); }}>
+                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); if (lit === k) { steerSeq.current++; setSteered({}); } else steerToward(k); }}>
                     <span className="sr-only">{state === "covered" ? "Covered: " : state === "soon" ? "Covered with your changes: " : "Not covered: "}</span>{r}
                   </button>
                 </li>
@@ -233,22 +264,31 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               {sec.items.map((p) => {
                 const hit = byId.get(p.id);
                 if (!hit) return <div key={p.id} className="tv3-row"><p className="tv3-b">{p.text}</p></div>;
-                const { r: { b, c, sg, rung, text, refused }, i } = hit;
+                const { r: { b, c, sg, rung, text: own, refused }, i } = hit;
+                const st = steered[b.bullet_id];
+                const drafted = c === undefined ? st?.draft : undefined;
+                const text = drafted ?? own;
                 const s = rungAt(b, rung, alts);
                 const nAlts = b.ladder[rung]?.alternatives?.length ?? 0;
                 const on = lit !== null && (s.addresses ?? []).includes(lit);
-                const ctl = !!sg || c !== undefined;
-                const state = c === undefined ? (sg ? "open" : "plain") : c === null ? "dropped" : "kept";
-                const why = sg && c !== null && c !== LIVE ? reqs[sg.req] : undefined;
-                const keep = () => { snd(sounds.accept); setChoice({ ...choice, [b.bullet_id]: rung }); };
+                const ctl = !!sg || c !== undefined || !!drafted;
+                const state = c === undefined ? (sg || drafted ? "open" : "plain") : c === null ? "dropped" : "kept";
+                const why = st && c === undefined ? reqs[st.req] : sg && c !== null && c !== LIVE ? reqs[sg.req] : undefined;
+                const keep = () => {
+                  snd(sounds.accept);
+                  if (drafted) { setLive((q) => ({ ...q, [b.bullet_id]: drafted }));  setSteered((q) => { const n = { ...q }; delete n[b.bullet_id]; return n; }); setChoice({ ...choice, [b.bullet_id]: LIVE }); }
+                  else setChoice({ ...choice, [b.bullet_id]: rung });
+                };
                 return (
                   <div key={p.id} role="group" aria-label={`Bullet ${i + 1}`} className="tv3-row" data-bid={b.bullet_id} data-state={state} data-cur={cur === b.bullet_id ? "" : undefined} data-lit={on ? "" : undefined}>
                     <div className="tv3-main">
                       <p className="tv3-b" title={c !== undefined && text !== b.original ? `Your wording: ${b.original}` : undefined}>
-                        {c === undefined && sg ? <BulletDiff from={b.original} to={text} /> : text}
+                        {c === undefined && (sg || drafted) ? <BulletDiff from={b.original} to={text} /> : text}
                       </p>
                       {why && <p className="tv3-src t-meta m-0" title={`From your CV: ${b.original}`}>From your CV: “{b.original}”</p>}
-                      {why && <p className="tv3-why t-meta m-0"><span aria-hidden="true">→ </span>{why}{sg!.lifts && c === undefined ? " (not covered by your CV yet)" : ""}</p>}
+                      {why && <p className="tv3-why t-meta m-0"><span aria-hidden="true">→ </span>{why}{sg?.lifts && c === undefined ? " (not covered by your CV yet)" : ""}</p>}
+                      {st?.busy && <p className="tv3-nope t-meta m-0" role="status">Rewriting toward “{reqs[st.req]}”…</p>}
+                      {st?.why && <p className="tv3-nope t-meta m-0" title={`Not used: ${st.why}.`}><span aria-hidden="true">ⓘ </span>Not used: {st.why}. Your wording stays.</p>}
                       {refused && (
                         <p className="tv3-nope t-meta m-0" title={`Not used: ${refusedWhy(refused.guard)}.`}><span aria-hidden="true">ⓘ </span>Not used: {refusedWhy(refused.guard)}.</p>
                       )}

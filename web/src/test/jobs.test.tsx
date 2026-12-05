@@ -713,6 +713,43 @@ describe("Tailor editor", () => {
     expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(n);
   });
 
+  it("Tailor v4: a requirement chip re-forms the nearest bullets in place; Esc reverts; a blocked draft reverts itself; Keep prints it as -1", async () => {
+    localStorage.clear();
+    const asked: string[] = [];
+    let blocked = false;
+    await at(`#/tailor/${id}`, async (s) => {
+      s.steer = async (_e, bid, r, mode) => {
+        asked.push(`${bid}:${r}:${mode}`);
+        return { text: "x", draft: blocked ? "Ran Kubernetes everywhere." : "Steered wording, same facts.", mode, provider: "cerebras",
+          guard: { ok: !blocked, claim_ok: blocked ? null : true, new_tokens: blocked ? ["kubernetes"] : [], reasons: blocked ? ["new_tokens"] : [] } };
+      };
+    });
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
+    const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+    const chips = within(stage).getByRole("list", { name: "What the job asks for" }).querySelectorAll<HTMLButtonElement>("button");
+    await u.click(chips[0]!);
+    await waitFor(() => expect(sheet.querySelectorAll(".tv3-row ins").length).toBeGreaterThan(0));
+    expect(asked.length).toBeLessThanOrEqual(2);
+    expect(asked.every((x) => x.endsWith(`:0:steer`))).toBe(true);
+    // Esc puts every bullet back as it was.
+    await u.keyboard("{Escape}");
+    await waitFor(() => expect(sheet.textContent).not.toContain("Steered wording"),);
+    // A draft that fails the check reverts itself with a grey one-line reason.
+    blocked = true;
+    await u.click(chips[1]!);
+    expect(await within(sheet).findAllByText(/^Not used: adds kubernetes/)).not.toHaveLength(0);
+    expect(sheet.textContent).not.toContain("Ran Kubernetes");
+    // Keep on a passing draft keeps it as a live draft (-1).
+    blocked = false;
+    await u.click(chips[1]!); await u.click(chips[1]!);
+    await waitFor(() => expect(sheet.textContent).toContain("Steered wording"));
+    const row = [...sheet.querySelectorAll<HTMLElement>(".tv3-row")].find((r) => r.textContent!.includes("Steered wording"))!;
+    await u.click(within(row).getByRole("button", { name: /^Keep bullet/ }));
+    expect(Object.values(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice)).toContain(-1);
+  });
+
   it("Tailor v2 live row: Aim at / Shorter go to /steer; Accept waits for both checks; an accepted draft prints as -1", async () => {
     localStorage.clear();
     const b0 = t.bullets[0]!;
