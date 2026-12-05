@@ -7,7 +7,8 @@ import type { Weights } from "./types";
 export const PICK_MARGIN = 0.02;
 /** How far under the bar the CV match alone may be for the dials to lift a job over it (core.DialDelta). */
 export const DIAL_DELTA = 0.05;
-const RESERVE_SHARE = 0.5;
+const RESERVE_SHARE = 0.75;
+const SLOT_STEP = 0.3;
 
 /** One job a pick can go to: full score, CV match alone, dial terms by id, and tier (dated 1 before undated 0). */
 export interface PickCand { id: string; score: number; cv: number; parts?: Record<string, number>; tier: number }
@@ -17,17 +18,17 @@ export const above = (score: number, cv: number, bar: number) => score >= bar &&
 
 const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** core.Reserved: the raised dials heaviest first and the slots each reserves in n picks. */
+/** core.Reserved: the raised dials heaviest first and the slots each reserves in n picks: 1, plus 1 per SLOT_STEP of the
+ *  dial's own weight, so raising one dial never takes another's slots until the reserved share runs out. */
 export function reserved(n: number, w: Weights): [string[], number[]] {
   const ids = Object.keys(w).filter((id) => (w[id] ?? 0) > 0);
-  const sum = ids.reduce((s, id) => s + w[id], 0);
   ids.sort((a, b) => w[b] - w[a] || byId(a, b));
   let room = Math.floor(n * RESERVE_SHARE);
   if (n > 0 && room === 0) room = 1;
   const out: string[] = [], slots: number[] = [];
   for (const id of ids) {
     if (room === 0) break;
-    const k = Math.min(Math.max(1, Math.floor((n * RESERVE_SHARE * w[id]) / sum + 1e-9)), room);
+    const k = Math.min(1 + Math.floor(w[id] / SLOT_STEP + 1e-9), room);
     room -= k;
     out.push(id);
     slots.push(k);

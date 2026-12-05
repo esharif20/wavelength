@@ -30,20 +30,24 @@ type PickCand struct {
 	Tier int
 }
 
-// reserveShare is the share of the picks raised dials may reserve.
-const reserveShare = 0.5
+// reserveShare is the share of the picks raised dials may reserve, and
+// slotStep the weight each further slot takes.
+const (
+	reserveShare = 0.75
+	slotStep     = 0.3
+)
 
 // Reserved is how many slots each raised dial (w > 0) reserves in n
-// picks, heaviest dial first: at least 1, more in proportion to its
-// weight, at most n·reserveShare in all (lightest dials go without when
-// more are raised than that allows).
+// picks, heaviest dial first: 1, plus 1 per slotStep of its own weight
+// (2 from 0.3, 3 at 0.6), at most n·reserveShare in all (the lightest go
+// without when more are raised than that allows). A dial's count depends
+// on its own weight only: with shares of the total, raising one dial took
+// slots from the others (eval, 2026-12-05).
 func Reserved(n int, w map[string]float64) ([]string, []int) {
 	var ids []string
-	sum := 0.0
 	for id, x := range w {
 		if x > 0 {
 			ids = append(ids, id)
-			sum += x
 		}
 	}
 	slices.SortFunc(ids, func(a, b string) int {
@@ -62,7 +66,7 @@ func Reserved(n int, w map[string]float64) ([]string, []int) {
 		if room == 0 {
 			break
 		}
-		k := max(1, int(math.Floor(float64(n)*reserveShare*w[id]/sum+1e-9))) // 0.6/0.8 is 0.7499…
+		k := 1 + int(math.Floor(w[id]/slotStep+1e-9)) // 0.6/0.3 is 1.9999…
 		k = min(k, room)
 		room -= k
 		out, slots = append(out, id), append(slots, k)
