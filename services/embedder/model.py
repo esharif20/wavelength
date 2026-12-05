@@ -4,6 +4,8 @@ Runs BAAI's own ONNX export on onnxruntime, not torch, and repeats what the sent
 tokenise to at most 512 tokens, take the CLS token, L2-normalise. Same vectors (tests/test_parity.py); a cold start
 skips the torch import.
 """
+import os
+
 import numpy as np
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
@@ -28,6 +30,8 @@ class Model:
         onnx_path, tokenizer_path = model_files()
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # onnxruntime counts the host's cores, not the container's: on one CPU its default 8 threads halved throughput.
+        so.intra_op_num_threads = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 0
         self._session = ort.InferenceSession(onnx_path, so, providers=["CPUExecutionProvider"])
         self._inputs = [i.name for i in self._session.get_inputs()]
         self._tok = Tokenizer.from_file(tokenizer_path)
