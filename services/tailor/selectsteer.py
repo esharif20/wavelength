@@ -53,6 +53,12 @@ def selectsteer_sents(text: str) -> list[str]:
     return [text[a:b].strip() for a, b, _ in spans(text)]
 
 
+def _same(a: str, b: str) -> bool:
+    """The same words in the same order (spacing and case aside)."""
+    w = lambda t: re.findall(r"[a-z0-9']+", t.lower())  # noqa: E731
+    return w(a) == w(b)
+
+
 def _cos(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
@@ -100,8 +106,11 @@ def task(note, ev: list[dict]) -> str:
     n = max(1, len(selectsteer_sents(note.para)) if note.para.strip() else 1)
     lines = []
     if marked:
-        lines.append("The applicant marked these words as what matters most here; make them carry the sentences, "
-                     "kept as they are: " + "; ".join(f'"{str(t["span"])[:200]}"' for t in marked) + ".")
+        # Live 2026-12-05: "make them carry the sentences, kept as they are" came back as the same sentence.
+        lines.append("The applicant marked these words as what matters most here: "
+                     + "; ".join(f'"{str(t["span"])[:200]}"' for t in marked)
+                     + ". Rebuild the sentences around them: lead with them, say what the applicant did with or about "
+                     "them using a fact from the bullets, and keep the marked words themselves.")
     if asked:
         lines.append("Answer what the job asks for in "
                      + "; ".join(f'"{str(t["span"])[:200]}"' for t in asked)
@@ -111,7 +120,8 @@ def task(note, ev: list[dict]) -> str:
         lines.append("Bring in this about the company, as understanding, never as something the applicant did: "
                      + "; ".join(f'"{str(t["span"])[:200]}"' for t in angle) + ".")
     return ("\n\nRewrite the SENTENCES below, which sit between BEFORE and AFTER in the note. " + " ".join(lines)
-            + f" Write {n} sentence{'s' if n > 1 else ''}, about as long as now, reading on from BEFORE into AFTER. Keep "
+            + f" Write {n} sentence{'s' if n > 1 else ''}, about as long as now, reading on from BEFORE into AFTER, "
+            "worded clearly differently from the current SENTENCES (never return them unchanged). Keep "
             "every fact the sentences state that the change does not replace, and say nothing the evidence, the bullets "
             "or the ad do not state. Output only the new sentences, as plain prose.\n\n"
             f"BEFORE:\n{note.before[-600:]}\n\nSENTENCES:\n{note.para}\n\nAFTER:\n{note.after[:300]}")
@@ -189,6 +199,9 @@ def stream(note, sse, locked: list[str]) -> Iterator[str]:
     out = " ".join(letter.clean(s) for s in selectsteer_sents(text)).strip()
     if not out:
         yield refuse("empty")
+        return
+    if _same(out, note.para):
+        yield refuse("no change")
         return
     # Keep the span's own outer spacing, so the letter around it is unchanged byte for byte.
     lead = note.para[: len(note.para) - len(note.para.lstrip())]

@@ -51,7 +51,7 @@ def test_letter_words_rewrite_the_sentence_at_the_selection_streamed_in_uk_spell
     p = f.prompts[0]
     # The fixed part (job and CV) leads, so the prompt cache can hit across selections; the task comes last.
     assert p.startswith("Job ad and CV bullets") and p.index("SENTENCES:") > p.index("Job ad and CV bullets")
-    assert '"Redis read-through cache"' in p and "kept as they are" in p and "THEMES" not in p
+    assert '"Redis read-through cache"' in p and "keep the marked words themselves" in p and "THEMES" not in p
     assert "jake" not in p.lower()  # redacted
 
 
@@ -81,3 +81,12 @@ def test_locked_sentences_are_never_picked(env):
     ev, _ = _run(env, ["x"], LETTER[:a], locked[0], LETTER[a + len(locked[0]):],
                  themes=[{"span": "Redis", "source": "letter"}], locked=locked)
     assert ev == [("done", {"refused": "locked"})]
+
+
+def test_an_unchanged_sentence_is_refused_not_shown_as_a_rewrite(env):
+    a = LETTER.index("I also cut")
+    b = LETTER.index("\n\nI would welcome")
+    para = LETTER[a:b]
+    ev, f = _run(env, [para], LETTER[:a], para, LETTER[b:], themes=[{"span": "Redis read-through cache", "source": "letter"}])
+    assert ev[-1] == ("done", {"refused": "no change"})
+    assert "never return them unchanged" in f.prompts[0] and "lead with them" in f.prompts[0]

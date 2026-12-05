@@ -50,6 +50,7 @@ const clip = (s: string) => (s.length > 48 ? `${s.slice(0, 47)}…` : s);
 function refusedLine(r: string | undefined) {
   if (r === "cap") return PAUSED;
   if (r === "locked") return "That sentence is locked";
+  if (r === "no change") return "No change this time: try selecting other words";
   return "No rewrite this time: try another selection";
 }
 /** While a rewrite streams: what is left of the old sentence past as many words as the new text has so far. */
