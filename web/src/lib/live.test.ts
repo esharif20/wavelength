@@ -172,3 +172,13 @@ describe("rerankPool with additive dials (radar v2)", () => {
     expect([...lifted.top, ...lifted.below].map((x) => x.event_id).sort()).toEqual(["a", "b", "fe"]);
   });
 });
+
+describe("dialLift: the explain pill (radar v2)", () => {
+  it("names the dial that added most, skips the CV parts and tiny terms", async () => {
+    const { dialLift } = await import("./live");
+    expect(dialLift({ cv: 0.7, ml_ai: 0.03, frontend: 0.01 })).toEqual({ id: "ml_ai", name: "ML", value: 0.03 });
+    expect(dialLift({ cv: 0.7, "own:robotics-software": 0.02 })?.name).toBe("robotics software");
+    expect(dialLift({ cv: 0.9, base: 0.1, ml_ai: 0.004 })).toBeNull();
+    expect(dialLift({ cv: 0.7, frontend: -0.03 })).toBeNull();
+  });
+});
