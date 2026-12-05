@@ -210,6 +210,10 @@ type Result struct {
 	// OtherRole marks a job whose title names none of the query's role
 	// (Plan.Role): listed after the role's jobs, never among them.
 	OtherRole bool `json:"other_role,omitempty"`
+	// TitleNear marks a job that is the role by its title's meaning, with
+	// no word of the role in it (titlevec.go): listed after the role's
+	// word matches.
+	TitleNear bool `json:"title_near,omitempty"`
 	// Level labels an unstated job shown under the Graduate or Junior chip
 	// because its ad reads as entry level (level.go).
 	Level string `json:"level,omitempty"`
@@ -303,8 +307,9 @@ type Service struct {
 	lexVersion uint64
 
 	// levels is what unstated ads' full text says about their level
-	// (level.go).
+	// (level.go); titles are the embedded job titles (titlevec.go).
 	levels levelTexts
+	titles titleVectors
 
 	// Remember, when set, keeps the search as a recent-search subscription
 	// (core.RememberSearch). It runs after the answer, off the request.
@@ -539,7 +544,22 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	lx := s.lexicon(jobs, version)
 	plan := lx.Read(q.Text).Adjust(q.Drop, q.Confirm)
 	clock.mark("lexicon")
+	// The role phrase is embedded beside the query, for the title gate,
+	// once titles have vectors; in parallel, so it adds no wait.
+	s.titles.refresh(s.Archive, time.Now())
+	var roleVec []float64
+	roleDone := make(chan struct{})
+	go func() {
+		defer close(roleDone)
+		if plan.Role == "" || !s.titles.ready() {
+			return
+		}
+		if v, err := s.embedQuery(ctx, plan.Role); err == nil {
+			roleVec, _ = vec.Normalize(v)
+		}
+	}()
 	qvec, err := s.embedQuery(ctx, plan.Text)
+	<-roleDone
 	if err != nil {
 		return Response{}, err
 	}
@@ -638,7 +658,11 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	collect := func(p Plan) Response {
 		out := res
 		out.Results, out.Older, out.HiddenBy = []Result{}, []Result{}, nil
-		hybridIDs, _, related := lx.Retrieve(p, base)
+		var tcos []float64
+		if p.Role != "" && p.Role == plan.Role {
+			tcos = s.titles.cosines(lx, roleVec)
+		}
+		hybridIDs, _, related, near := lx.RetrieveNear(p, base, tcos)
 		place = make(map[string]int, len(hybridIDs))
 		for n, id := range hybridIDs {
 			place[id] = n
@@ -671,6 +695,7 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			r := judgeWith(*j, qv, res.Bar, *sj.v)
 			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
 			r.Level = entry[j.EventID]
+			r.TitleNear = near[j.EventID]
 			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 				out.Hidden++
 				if !other {
@@ -727,6 +752,12 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 		sortResults(rs, func(x, y *Result) int {
 			if x.OtherRole != y.OtherRole {
 				if y.OtherRole {
+					return -1
+				}
+				return 1
+			}
+			if x.TitleNear != y.TitleNear {
+				if y.TitleNear {
 					return -1
 				}
 				return 1

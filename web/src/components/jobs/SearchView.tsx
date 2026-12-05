@@ -74,7 +74,7 @@ function Reading({ chips, also = [], suggestions, onDrop, onConfirm, onPick }: {
     </div>
   );
 }
-type Matched = { matched?: string[]; other_role?: boolean; level?: string };
+type Matched = { matched?: string[]; other_role?: boolean; level?: string; title_near?: boolean };
 const isOther = (h: SearchHit) => !!(h as Matched).other_role;
 /** The chips with the level the query named lit: the api allowed it for this search. An empty list allows every type. */
 export function litRoles(v: RoleType[], data?: QueryRead | null): RoleType[] {
@@ -387,6 +387,8 @@ export function outcomeText(h: Judged): string {
 function rankReason(h: SearchHit): string {
   const m = (h as Matched).matched;
   if (isOther(h)) return "Other role: close in meaning only";
+  // The role by its title's meaning, with no word of it (search v4: title vectors).
+  if ((h as Matched).title_near) return "Title means the role";
   if (m?.length) return `Title has ${m.join(", ")}`;
   return "Close in meaning";
 }

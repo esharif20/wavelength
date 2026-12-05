@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"encoding/gob"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -373,6 +374,10 @@ func TestSearchEvalLive(t *testing.T) {
 	// it read (misspellings fixed, places out) and fuses lexical and vector
 	// ranks.
 	lx := NewLexicon(jobs)
+	// SEARCH_EVAL_TITLES: a file of title vectors (made, then reused, by
+	// evalTitleRows), so the hybrid ranker gates on titles' meaning as
+	// Search does once the packer has embedded them.
+	rows := evalTitleRows(t, lx, ec, os.Getenv("SEARCH_EVAL_TITLES"))
 	rankers = append(rankers, struct {
 		name string
 		rank func(jobs []Job, text string, q []float64) []Job
@@ -383,19 +388,32 @@ func TestSearchEvalLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		qv, _ := vec.Normalize(vs[0])
-		ids, _ := lx.Hybrid(p, qv)
-		// Search lists what Related does not keep after the rest (the role
-		// chip is a guess until confirmed).
-		if rel := lx.Related(p, qv); rel != nil {
-			var role, other []string
+		var tcos []float64
+		if rows != nil && p.Role != "" {
+			rv, err := ec.Embed(ctx, []string{p.Role})
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, _ := vec.Normalize(rv[0])
+			tcos = titleCosines(rows, u)
+		}
+		ids, _, rel, near := lx.RetrieveNear(p, qv, tcos)
+		// Search lists the role's word matches, then titles near it in
+		// meaning, then what Related does not keep (the role chip is a
+		// guess until confirmed).
+		if rel != nil {
+			var role, close, other []string
 			for _, id := range ids {
-				if _, ok := rel[id]; ok {
+				switch _, ok := rel[id]; {
+				case near[id]:
+					close = append(close, id)
+				case ok:
 					role = append(role, id)
-				} else {
+				default:
 					other = append(other, id)
 				}
 			}
-			ids = append(role, other...)
+			ids = slices.Concat(role, close, other)
 		}
 		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Mode != "" {
 			t.Logf("hybrid read %q: terms %v company %q city %q country %q mode %q shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Mode, p.Shown)
@@ -496,6 +514,60 @@ func TestSearchEvalLive(t *testing.T) {
 		n := float64(len(runs))
 		t.Logf("%-7s ALL P@10 %.2f nDCG %.2f MRR %.2f", r.name, tot.p/n, tot.n/n, tot.m/n)
 	}
+}
+
+// evalTitleRows is each lexicon job's title vector by position, read from
+// path (a gob of title key to unit vector) and topped up by embedding the
+// titles it lacks; nil when path is empty. 18k titles take about 5
+// minutes to embed the first time.
+func evalTitleRows(t *testing.T, lx *Lexicon, ec *embed.Client, path string) [][]float32 {
+	t.Helper()
+	if path == "" {
+		return nil
+	}
+	m := map[string][]float64{}
+	if f, err := os.Open(path); err == nil {
+		if err := gob.NewDecoder(f).Decode(&m); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	var missing []string
+	for _, j := range lx.jobs {
+		if k := titleKey(j.Title); m[k] == nil && !slices.Contains(missing, k) {
+			missing = append(missing, k)
+		}
+	}
+	for i := 0; i < len(missing); i += 128 {
+		b := missing[i:min(i+128, len(missing))]
+		vs, err := ec.Embed(context.Background(), b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, v := range vs {
+			m[b[n]], _ = vec.Normalize(v)
+		}
+	}
+	if len(missing) > 0 {
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := gob.NewEncoder(f).Encode(m); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	rows := make([][]float32, len(lx.jobs))
+	for i, j := range lx.jobs {
+		v := m[titleKey(j.Title)]
+		rows[i] = make([]float32, len(v))
+		for x, y := range v {
+			rows[i][x] = float32(y)
+		}
+	}
+	t.Logf("title vectors: %d titles, %d embedded now", len(m), len(missing))
+	return rows
 }
 
 // levelCorpus is the jobs q's level chips allow (all of them without

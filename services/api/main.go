@@ -187,7 +187,14 @@ func main() {
 		addr := ":" + env("PORT", "8000")
 		slog.Info("jobs-packer listening", "addr", addr)
 		sig := &companysig.Service{Archive: a, Cache: companysig.Cache{Blob: st}, Wiki: companysig.Wikidata{}, Now: time.Now}
-		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a, sig)); err != nil {
+		// Titles are embedded on the batch embedder (EMBEDDER_URL is
+		// "embedder", never embedder-live), so the backfill never slows a
+		// search or a cover note.
+		var titles search.Embedder
+		if u := os.Getenv("EMBEDDER_URL"); u != "" {
+			titles = &embed.Client{URL: u, HTTP: client(ctx, u, 60*time.Second)}
+		}
+		if err := http.ListenAndServe(addr, httpapi.PackerHandler(a, sig, titles)); err != nil {
 			fatal("listen", err)
 		}
 		return
