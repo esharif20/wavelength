@@ -112,19 +112,24 @@ func scoreAll(jobs []Job, q []float64, vj *verdict.Judge, memo *verdictMemo, now
 	for n := range order {
 		order[n] = n
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(out[b].score, out[a].score) })
-	// Dedupe: claim in dated-then-score order (a stable sort of the score
-	// order), keep the score order.
-	claim := slices.Clone(order)
-	slices.SortStableFunc(claim, func(a, b int) int {
-		if dated[a] != dated[b] {
-			if dated[a] {
-				return -1
-			}
-			return 1
+	// A sort with the index as the tie-break is the stable sort's order,
+	// at about half its cost over 25k jobs (profile, 2026-12-05).
+	slices.SortFunc(order, func(a, b int) int {
+		if c := cmp.Compare(out[b].score, out[a].score); c != 0 {
+			return c
 		}
-		return 0
+		return cmp.Compare(a, b)
 	})
+	// Dedupe: claim in dated-then-score order (the dated jobs of the score
+	// order, then the rest), keep the score order.
+	claim := make([]int, 0, len(order))
+	for _, d := range []bool{true, false} {
+		for _, n := range order {
+			if dated[n] == d {
+				claim = append(claim, n)
+			}
+		}
+	}
 	claimed := make([]bool, len(lx.keyID)+len(spare))
 	keep := make([]bool, len(out))
 	for _, n := range claim {
