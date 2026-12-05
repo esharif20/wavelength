@@ -22,7 +22,6 @@ import { domPointAt, textOffsetOf } from "./textoffsets"
 import { createTextStream, type GenerationOutcome, type Steering, type TextSource } from "./textstream"
 import { countWords, firstWords } from "./words"
 import { sounds } from "./sounds"
-import { wordDiff } from "./worddiff"
 import type { Variant } from "../cover"
 import type { Sound } from "../sound/engine"
 
@@ -37,6 +36,8 @@ const MAX_RETRY_MS = 16000
 const MAX_FAILURES = 2
 /** Double click and hold: the second press, if it starts within `DOUBLE_PRESS_MS` of the first and is held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
+/** Room below the letter's last line for the playhead's chips (28 px tall, 6 px under the knob), past the spare line. */
+const CHIP_ROOM_PX = 16
 const DOUBLE_PRESS_MS = 400
 /** Horizontal travel per scrubber slot. */
 const SLOT_PX = 56
@@ -200,7 +201,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** Where the main knob was when the future knobs were last laid out. */
   let laidAt: Point = { x: NaN, y: NaN }
   /** The scrubber, while open: the letter around the sentence at the knob, the endings, the chosen slot (0 = as is). */
-  let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean } | null = null
+  let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean; original: string; caret: typeof caret } | null = null
 
   /** Whether each claim highlight was last set with any ranges. */
   const hadMarks = { unsupported: true, focus: true }
@@ -237,7 +238,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   on(handle, "pointercancel", () => scrub && closeScrub(false))
   on(handle, "keydown", (event) => {
     if (scrub) {
-      if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); setSlot(scrub.index + (event.key === "ArrowRight" ? 1 : -1)) }
+      // Owner 10:40: the endings are a list, top to bottom; the arrows move through it, each one shown in place.
+      if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); setSlot(scrub.index + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1)) }
       else if (event.key === "Enter") { event.preventDefault(); closeScrub(true) }
       else if (event.key === "Escape") { event.preventDefault(); closeScrub(false) }
       return
@@ -297,6 +299,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   chipWrite?.addEventListener("click", () => writeOn(), { signal: listeners.signal })
   chipEndings?.addEventListener("click", () => { if (scrub) return closeScrub(false); openScrub(mainAt.x, true); handle.focus({ preventScroll: true }) }, { signal: listeners.signal })
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.scrub?.addEventListener(t, (e) => { if (scrub?.keyboard) e.stopPropagation() }, { signal: listeners.signal })
+  el.scrub?.addEventListener("keydown", (e) => { if (scrub && e.key === "Escape") { e.preventDefault(); closeScrub(false); handle.focus({ preventScroll: true }) } }, { signal: listeners.signal })
   chipClear?.addEventListener("click", () => { detachAll(); placeChips() }, { signal: listeners.signal })
   let hinting = false
   try { hinting = !localStorage.getItem(STEERED_KEY) } catch { /* storage off: no hint */ }
@@ -439,24 +442,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
      * Cover v6: the whole letter swapped at once (a fan spoke previewed or taken). The text before the knob is the
      * caller's to keep the same; the knob stays on its word, or at the end if it was there, so the new text shows.
      */
-    showText(full: string, toEnd?: boolean) {
-      // Cover v7: a caller that streams a rewrite through several texts says once whether the knob was at the end
-      // (a longer interim text would otherwise leave it mid-letter, hiding the rest).
-      const atEnd = toEnd ?? (shownCount ?? 0) >= countWords(stream.text)
-      // Owner 10:40 hover lag: a rewrite streams through here once per token. The restore used to render (writing
-      // the text), then the knob's move read the layer's box and rendered again, so every token forced a layout
-      // and drew the text, the chips and the marks twice. Now the text is drawn once, by the move, after its reads.
-      const shown = element.textContent
-      quiet = true
-      try { stream.restore(full) } finally { quiet = false }
-      isComplete = true
-      isFutureStale = false
-      const end = atEnd ? caretAfterWords(countWords(stream.text)) : undefined
-      moveTo(pointAt(end ?? caret, metricsOf()))
-      // render() painted the marks if the text changed; new marks over the same text still need painting.
-      if (element.textContent === shown) paintMarks()
-      return stream.text
-    },
+    showText: (full: string, toEnd?: boolean) => showFull(full, toEnd),
     /** Cover v6: a pass is being written (spokes wait until it is done). */
     generating: () => stream.activity().isGenerating,
     /** Cover v3 C2: the text column's left and right edges inside `root` (px), for the margin handles. */
@@ -539,6 +525,27 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     hinting = false
     handle.removeAttribute("data-hint")
     try { localStorage.setItem(STEERED_KEY, "1") } catch { /* fine */ }
+  }
+
+  /** Puts `full` on the page as the letter (a rewrite, a preview), the knob on its word or at the end. */
+  function showFull(full: string, toEnd?: boolean, upTo?: number) {
+    // Cover v7: a caller that streams a rewrite through several texts says once whether the knob was at the end
+    // (a longer interim text would otherwise leave it mid-letter, hiding the rest).
+    const atEnd = toEnd ?? (shownCount ?? 0) >= countWords(stream.text)
+    // Owner 10:40 hover lag: a rewrite streams through here once per token. The restore used to render (writing
+    // the text), then the knob's move read the layer's box and rendered again, so every token forced a layout
+    // and drew the text, the chips and the marks twice. Now the text is drawn once, by the move, after its reads.
+    const shown = element.textContent
+    quiet = true
+    try { stream.restore(full) } finally { quiet = false }
+    isComplete = true
+    isFutureStale = false
+    // `upTo`: the knob goes after that many words (an ending previewed past it must be seen).
+    const end = upTo !== undefined ? caretAfterWords(upTo) : atEnd ? caretAfterWords(countWords(stream.text)) : undefined
+    moveTo(pointAt(end ?? caret, metricsOf()))
+    // render() painted the marks if the text changed; new marks over the same text still need painting.
+    if (element.textContent === shown) paintMarks()
+    return stream.text
   }
 
   /** The chips ride under the playhead: shown or hidden by state, moved by transform only (no layout read). */
@@ -756,7 +763,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     // The letter's own lines and one to pull the knob into, so the sign-off follows the body. The text already holds
     // every word generated past the knob, so no more room is needed; the page grows a line as the stream does.
     // (final-5 R3: a 300 px floor and three spare lines left ~160 px of blank before "Kind regards" at every size.)
-    root.style.height = `${cssOf().padT * 2 + (lines + 1) * lineHeightOf()}px`
+    // Owner 10:40: the chips (28 px, 6 px under the knob) hung past that spare line onto the rule below the letter.
+    root.style.height = `${cssOf().padT * 2 + (lines + 1) * lineHeightOf() + CHIP_ROOM_PX}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */
@@ -1037,7 +1045,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!at) return
     const { before, lead, ending, after } = at
     const ctrl = new AbortController()
-    scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard }
+    scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard, original: stream.text, caret }
     handle.toggleAttribute("data-scrubbing", true)
     drawScrub("asking for endings…")
     const cached = endings.get(`${scrub.before}|${ending}`)
@@ -1068,6 +1076,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     scrub.index = index
     sounds.candidate(index, mainAt.x)
     sounds.variantFlip(index, mainAt.x) // cover v4 Sound: the flip itself, beside the slot's pitch
+    // Shown in place in the letter, read to its end (0: the letter as it was, the knob where it was).
+    if (index > 0) { const t = withEnding(scrub, scrub.list[index - 1]); showFull(t, false, countWords(t.slice(0, t.length - scrub.rest.length))) }
+    else { showFull(scrub.original); moveTo(pointAt(scrub.caret, metricsOf())) }
     drawScrub()
   }
 
@@ -1080,23 +1091,37 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (el.scrub) el.scrub.hidden = true
     placeChips()
     const chosen = take && s.list && s.index > 0 ? s.list[s.index - 1] : undefined
-    if (!chosen) return
+    if (!chosen) {
+      // A previewed ending goes back to the letter as it was, the knob where it was.
+      if (s.index > 0) { showFull(s.original); moveTo(pointAt(s.caret, metricsOf())) }
+      return
+    }
     sounds.accept(mainAt.x)
     // Taken in place: the words before the knob and the sentences after this one stay as they are.
-    const glue = /^\s/.test(chosen.text) || !s.before || /\s$/.test(s.before) ? "" : " "
-    stream.restore(s.before + glue + chosen.text + s.rest)
+    stream.restore(withEnding(s, chosen))
+    if (s.index > 0) moveTo(pointAt(s.caret, metricsOf()))
     steered()
     sounds.take(mainAt.x)
     opts.onVariant?.(s.before.length, chosen)
     paintMarks()
   }
 
-  /** The panel: a slot strip and the chosen ending, diffed; built from text nodes only (model text is never HTML). */
+  /** The letter with `v` in place of the sentence's ending. */
+  function withEnding(s: { before: string; rest: string }, v: Variant) {
+    const glue = /^\s/.test(v.text) || !s.before || /\s$/.test(s.before) ? "" : " "
+    return s.before + glue + v.text + s.rest
+  }
+
+  /**
+   * The panel (owner 10:40): the endings as a list of their own words, top to bottom. Pointing at one shows it in the
+   * letter; a click (or Enter) takes it; Esc or a click away keeps the letter. Built from text nodes only (model text
+   * is never HTML).
+   */
   function drawScrub(message?: string) {
     const panel = el.scrub
     if (!panel || !scrub) return
     panel.hidden = false
-    // Opened from the chip: it takes clicks (and keeps them from the page's drag); a hold-scrub stays see-through.
+    // Opened from the chip or V: it takes clicks (and keeps them from the page's drag).
     panel.toggleAttribute("data-clickable", scrub.keyboard)
     if (el.chips) el.chips.hidden = true
     panel.replaceChildren()
@@ -1107,37 +1132,27 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       panel.append(add("p", "sp-scrub-msg", message ?? ""))
       return
     }
-    const slots = add("ol", "sp-scrub-slots")
-    ;["as is", ...scrub.list.map((_, i) => String(i + 1))].forEach((label, i) => {
-      const li = add("li", "", label)
-      if (i === scrub!.index) li.setAttribute("aria-current", "true")
-      if (i > 0 && !scrub!.list![i - 1].supported) li.dataset.unbacked = ""
-      // Opened from the chip (or V): a click picks a slot, as the arrows do.
-      if (scrub!.keyboard) li.addEventListener("click", () => setSlot(i))
-      slots.append(li)
+    const list = add("ol", "sp-scrub-list")
+    list.setAttribute("aria-label", "Other endings for this sentence")
+    scrub.list.forEach((v, k) => {
+      const i = k + 1
+      const li = add("li", "")
+      const pick = add("button", "sp-scrub-item", v.text.trim())
+      pick.setAttribute("type", "button")
+      if (i === scrub!.index) pick.setAttribute("aria-current", "true")
+      if (!v.supported) {
+        pick.dataset.unbacked = ""
+        pick.append(add("span", "sp-scrub-note", `not in your CV or the ad: ${v.unsupported.join(", ") || "a claim"}`))
+      }
+      pick.addEventListener("pointerenter", () => setSlot(i))
+      pick.addEventListener("focus", () => setSlot(i))
+      pick.addEventListener("click", () => { setSlot(i); closeScrub(true) })
+      li.append(pick)
+      list.append(li)
     })
-    panel.append(slots)
-    const v = scrub.index > 0 ? scrub.list[scrub.index - 1] : null
-    const diff = add("p", "sp-scrub-diff")
-    for (const part of v ? wordDiff(scrub.ending, v.text) : [{ kind: "same" as const, text: scrub.ending }]) {
-      diff.append(add(part.kind === "same" ? "span" : part.kind, "", part.text), " ")
-    }
-    panel.append(diff)
-    panel.append(add("p", "sp-scrub-check", !v ? (scrub.keyboard ? "← → to pick, Enter to take, Esc to keep" : "move sideways to pick, release to take")
-      : v.supported ? "backed by your CV or the ad" : `not in your CV or the ad: ${v.unsupported.join(", ") || "a claim"}`))
-    if (v && !v.supported) panel.lastElementChild!.classList.add("is-unbacked")
-    if (scrub.keyboard) {
-      const row = add("p", "sp-scrub-acts")
-      const take = add("button", "btn t-tab", "Take")
-      take.setAttribute("type", "button")
-      take.toggleAttribute("disabled", !v)
-      take.addEventListener("click", () => closeScrub(true))
-      const keep = add("button", "btn ghost t-tab", "Keep")
-      keep.setAttribute("type", "button")
-      keep.addEventListener("click", () => closeScrub(false))
-      row.append(take, keep)
-      panel.append(row)
-    }
+    // Pointing away from the list shows the letter as it was again.
+    list.addEventListener("pointerleave", () => setSlot(0))
+    panel.append(list)
   }
 
   function soundWordsCrossed(before: number | undefined, point: Point) {

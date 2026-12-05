@@ -88,7 +88,20 @@ export function spanIn(text: string, span: string): { start: number; end: number
   if (!words.length) return null;
   const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
   const m = re.exec(text);
-  return m ? { start: m.index, end: m.index + m[0].length } : null;
+  return m ? snapToWords(text, m.index, m.index + m[0].length) : null;
+}
+
+/**
+ * Owner 10:40: a box began inside a word ("dete|ction") because the drag that made it did. A span is widened to the
+ * whole words it touches, and its outer spaces and punctuation-free edges are kept off it.
+ */
+export function snapToWords(text: string, start: number, end: number): { start: number; end: number } {
+  const word = /[\p{L}\p{N}'’-]/u;
+  while (start < end && /\s/.test(text[start])) start++;
+  while (end > start && /\s/.test(text[end - 1])) end--;
+  while (start > 0 && word.test(text[start - 1]) && word.test(text[start])) start--;
+  while (end < text.length && word.test(text[end]) && word.test(text[end - 1])) end++;
+  return { start, end };
 }
 
 /** Cover v6: the boxes to draw, one per emphasis the owner boxed in the letter (source "letter") that is still in it. */

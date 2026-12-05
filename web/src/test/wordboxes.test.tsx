@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
 import type { Dials } from "../lib/cover";
-import { boxesIn, loadEmphases, nextSize, spanIn, type Emphasis } from "../lib/coveremphasis";
+import { boxesIn, loadEmphases, nextSize, snapToWords, spanIn, type Emphasis } from "../lib/coveremphasis";
 
 const LETTER = "I am applying for the Platform role.\n\nIn my last role I ran Go services at scale.\n\nBest wishes.";
 const BASE: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
@@ -17,6 +17,11 @@ describe("cover v6 word boxes", () => {
   it("finds a boxed span across any spacing, only for letter spans, and steps sizes", () => {
     expect(spanIn("ran Go\n  services now", "Go services")).toEqual({ start: 4, end: 17 });
     expect(spanIn("abc", "a.c")).toBeNull();
+    // Owner 10:40: a span begun or ended inside a word is drawn over the whole word.
+    const t = "run detection for fraud";
+    expect(spanIn(t, "tection for fr")).toEqual({ start: 4, end: t.length });
+    expect(snapToWords(t, 7, 9)).toEqual({ start: 4, end: 13 });
+    expect(snapToWords(t, 3, 13)).toEqual({ start: 4, end: 13 }); // a leading space is not part of the box
     expect(boxesIn(LETTER, [em({}), em({ id: "e2", source: "ad", span: "Platform" }), em({ id: "e3", span: "not there" })]))
       .toEqual([{ id: "e1", start: LETTER.indexOf("Go services"), end: LETTER.indexOf("Go services") + 11, size: 1 }]);
     expect([nextSize(1), nextSize(2), nextSize(3)]).toEqual([2, 3, null]);

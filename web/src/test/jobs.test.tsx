@@ -1384,7 +1384,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect((coverStreams()[1].body as { from: string }).from.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 3).join(" "));
   }, 20000);
 
-  it("cover v3 C: Endings is a visible chip; a click picks an ending and Take puts it in", async () => {
+  it("cover v3 C: Endings is a visible chip; a click on an ending in its list puts it in", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
@@ -1393,9 +1393,11 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await waitFor(() => expect(endings).toBeVisible());
     await u.click(endings);
     const panel = stage.querySelector<HTMLElement>(".sp-scrub")!;
-    await waitFor(() => expect(within(panel).getByText("1")).toBeInTheDocument(), { timeout: 3000 });
-    await u.click(within(panel).getByText("1"));
-    await u.click(within(panel).getByRole("button", { name: "Take" }));
+    // Owner 10:40: the endings' own words, top to bottom; no "as is" tab, numbers, Take or Keep.
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4), { timeout: 3000 });
+    expect(within(panel).queryByRole("button", { name: "Take" })).toBeNull();
+    expect(panel).not.toHaveTextContent("as is");
+    await u.click(panel.querySelectorAll<HTMLButtonElement>(".sp-scrub-item")[0]);
     knobOf(stage).focus();
     await u.keyboard("{End}");
     await waitFor(() => expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ")).toMatch(/served features to models over gRPC at low latency\./));
@@ -1534,22 +1536,21 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     knobOf(stage).focus();
     await u.keyboard("v");
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
-    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4));
     const req = log.find((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants")!;
     expect(req.body).toMatchObject({ mode: "variants", from: "", after: expect.stringMatching(/^The .+ matches what I have built so far\.$/) });
     await u.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
-    // The fourth names a company the CV never mentions: its slot and line say so, and the diff marks the swap.
-    expect(panel.querySelector("[aria-current]")).toHaveTextContent("4");
+    // The fourth names a company the CV never mentions: its line says so, and it is shown in the letter in place.
+    expect(panel.querySelector("[aria-current]")).toBe(panel.querySelectorAll(".sp-scrub-item")[3]);
     expect(panel).toHaveTextContent("not in your CV or the ad: Google");
-    expect([...panel.querySelectorAll("ins")].map((n) => n.textContent).join(" ")).toMatch(/Google/);
-    expect(panel.querySelectorAll("del").length).toBeGreaterThan(0);
+    expect(all()).toMatch(/Google/);
     await u.keyboard("{ArrowLeft}{Enter}");
     expect(panel).not.toBeVisible();
     await u.keyboard("{End}");
     expect(all()).toMatch(/^ran in production for two years with no data loss\. In my last role/);
     // Escape keeps the text as it is.
     await u.keyboard("{Home}v");
-    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4));
     await u.keyboard("{ArrowRight}{Escape}{End}");
     expect(all()).toMatch(/^ran in production for two years/);
   }, 20000);
@@ -1567,7 +1568,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     knobOf(stage).focus();
     await u.keyboard("{End}v");
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
-    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-slots li")).toHaveLength(5));
+    await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4));
     const req = log.filter((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants").at(-1)!;
     expect((req.body as { after: string }).after).toMatch(/[.!?]$/);
     expect((req.body as { from: string }).from.length).toBeGreaterThan(0);
