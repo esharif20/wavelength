@@ -53,3 +53,16 @@ and counts, never letter or CV text.
   windows). Not done.
 
 Cover v6 live gate: PASS on cached axes, press-to-text, fan, boxes, endings and frames; FAIL on first-open axes time with a cold embedder (52 s).
+
+## First-open dials after line 13 (34ba259 live, 03:26Z; v6.js plan: fresh job opened in the Plan view)
+- Cold (embedder idle 22 min): job c2e89d, axes answered in 42.6 s; tailor logs two builds at once on two instances
+  (37,014 ms and 33,430 ms, why=none); /warm's one embed also took about 37 s, so the time is the embedder starting.
+  The writer stopped waiting for the outline at 6 s and drafted (one letter spent).
+- Warm 1: job 0a8eff, axes answered in 3.8 s (no build logged for it). Its axes were then dropped again by the CV
+  tailoring's claim (claim_tailoring also replaced the doc); the next reading built them in 3,603 ms (why=none),
+  which is the line 13 build (themes plus label shortlist) on a warm embedder.
+- Warm 2: not run. The e2e inbox has 5 jobs and every one has now been opened.
+- Line 14: claim_tailoring keeps the cover fields too; a build marker on the doc makes another instance wait for the
+  build instead of repeating it; first open embeds the themes only (at most 10 texts) with rough labels, refined
+  beside the draft or on a reading 10 s or more later. Not measured live.
+

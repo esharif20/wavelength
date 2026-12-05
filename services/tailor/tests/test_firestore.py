@@ -35,6 +35,12 @@ def test_a_cv_tailoring_write_keeps_the_cover_fields(fs):
     got = s.get_tailoring(did)
     assert got["status"] == "ready" and got["cover"] == {"text": "x"} and got["cover_axes"]["themes"][0]["vec"] == [0.1, 0.2]
     assert got["cover_checks"] == {"k": {"supported": True}}
+    # The claim at a CV tailoring's start keeps them too.
+    import datetime as dt
+    now = dt.datetime.now(dt.timezone.utc)
+    assert s.claim_tailoring(uid, did, {"status": "pending", "uid": uid}, now, dt.timedelta(minutes=5)) == "ok"
+    got = s.get_tailoring(did)
+    assert got["status"] == "pending" and got["cover"] == {"text": "x"} and got["cover_axes"]["themes"][0]["vec"] == [0.1, 0.2]
 
 
 def test_daily_cap_counts_and_stops(fs):

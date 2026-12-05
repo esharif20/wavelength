@@ -88,38 +88,62 @@ def _embed(embedder, texts: list[str]) -> list[list[float]]:
     return out
 
 
-def build(note) -> dict:
-    """The job's themes, their directions from the fixed centre, their emphasis, evidence and labels. One embedder
-    call (themes and their label windows together); the bullet vectors are the stored ones where they line up."""
+def build(note, labels: bool = False) -> dict:
+    """The job's themes, their directions from the fixed centre, their emphasis, evidence and labels. The bullet
+    vectors are the stored ones where they line up.
+
+    Cover v6: first open embeds the themes only (at most MAX_THEMES texts, one call), with a rough label per theme
+    (the shortlist's most specific two-word window, no model), so the dials show at once. `labels=True` (or
+    refine_labels later) embeds the label shortlist too and picks each label by closeness to its theme."""
     themes = [(t, "requirement") for t in note.reqs] + [(f["text"], "research") for f in (note.facts or [])]
     themes = [(t.strip(), s) for t, s in themes if t and t.strip()][:MAX_THEMES]
     if len(themes) < 2:
         return {"version": VERSION, "themes": [], "centre": []}
-    wins = [_shortlist(_windows(t)) for t, _ in themes]
-    flat = [w for ws in wins for w in ws]
-    vecs = _embed(note.d.embedder, [t for t, _ in themes] + flat)
-    tv, wv = vecs[:len(themes)], vecs[len(themes):]
+    tv = _embed(note.d.embedder, [t for t, _ in themes])
     centre = _mean(tv)
     evidence = _evidence(note, tv)
-    out, k = [], 0
-    for i, ((text, source), ws) in enumerate(zip(themes, wins)):
-        wvi = wv[k:k + len(ws)]
-        k += len(ws)
-        # The shortest window within LABEL_SLACK of the best one's closeness to its theme: a word that adds no meaning
-        # is dropped (bge-small on a fictional job: "Distributed systems", "Kubernetes operations", "carbon-aware").
-        if ws:
-            own = [_cos(w, tv[i]) for w in wvi]
-            best = max(own)
-            label = min((k for k in range(len(ws)) if own[k] >= best - LABEL_SLACK),
-                        key=lambda k: (len(ws[k].split()), -own[k]))
-            label = ws[label]
-        else:
-            label = text[:30]
+    out = []
+    for i, (text, source) in enumerate(themes):
         d = _sub(tv[i], centre)
         # The theme's own vector is kept, so new evidence (a gap answer) is matched again without this build.
-        out.append({"id": i, "label": label[:1].upper() + label[1:], "source": source, "text": text[:300],
+        out.append({"id": i, "label": _cap(_rough(text)), "source": source, "text": text[:300],
                     "dir": _unit(d), "emphasis": math.sqrt(_dot(d, d)), "evidence": evidence[i], "vec": tv[i]})
-    return {"version": VERSION, "themes": out, "centre": centre, "chosen": None}
+    ax = {"version": VERSION, "themes": out, "centre": centre, "chosen": None, "labels": "rough"}
+    return refine_labels(note, ax) if labels else ax
+
+
+def _cap(label: str) -> str:
+    return label[:1].upper() + label[1:]
+
+
+def _rough(text: str) -> str:
+    """A label with no model: the most specific two-word window of the theme, else one word, else its start."""
+    short = _shortlist(_windows(text))
+    two = [w for w in short if len(w.split()) == 2]
+    return (two or short or [text[:30]])[0]
+
+
+def refine_labels(note, ax: dict) -> dict:
+    """Each theme's label by closeness: the shortest shortlisted window within LABEL_SLACK of the closest one to the
+    theme (bge-small on a fictional job: "Distributed systems", "Kubernetes operations", "carbon-aware"). One embed call
+    of at most 6 windows per theme. Done beside a draft, or on a later reading, never on first open."""
+    themes = ax.get("themes") or []
+    if not themes or not all(th.get("vec") for th in themes):
+        return ax
+    wins = [_shortlist(_windows(th["text"])) for th in themes]
+    flat = [w for ws in wins for w in ws]
+    wv = _embed(note.d.embedder, flat) if flat else []
+    k, out = 0, []
+    for th, ws in zip(themes, wins):
+        wvi = wv[k:k + len(ws)]
+        k += len(ws)
+        label = th["label"]
+        if ws:
+            own = [_cos(w, th["vec"]) for w in wvi]
+            best = max(own)
+            label = _cap(ws[min((j for j in range(len(ws)) if own[j] >= best - LABEL_SLACK), key=lambda j: (len(ws[j].split()), -own[j]))])
+        out.append({**th, "label": label})
+    return {**ax, "themes": out, "labels": "fine"}
 
 
 def _evidence(note, tv: list[list[float]]) -> list[list[dict]]:
@@ -135,6 +159,9 @@ def _evidence(note, tv: list[list[float]]) -> list[list[dict]]:
     return out
 
 
+REFINE_AFTER_S = 10.0  # rough labels are refined by a reading at least this long after the build
+BUILD_WAIT_S = 45.0  # a build on a cold embedder took 33 to 45 s live
+BUILD_POLL_S = 0.5
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -164,14 +191,24 @@ def _cached(note, key: str) -> dict:
             got = {**got, "themes": [{**th, "evidence": e} for th, e in zip(got["themes"], ev)], "answers": answers}
             note.d.store.merge_tailoring(note.uid, key, {"cover_axes": {"themes": got["themes"], "answers": answers}})
             return got
+    # Another instance may be building this job's axes (live 2026-12-05 cold: two instances built at once, 37.0 and
+    # 33.4 s on one cold embedder). Its marker is on the doc: wait for its result rather than build again.
+    mark = t.get("cover_axes_building")
+    if isinstance(mark, (int, float)) and mark > time.time():
+        deadline = min(mark, time.time() + BUILD_WAIT_S)
+        while time.time() < deadline:
+            time.sleep(BUILD_POLL_S)
+            again = (note.d.store.get_tailoring(key) or {}).get("cover_axes")
+            if isinstance(again, dict) and again.get("version") == VERSION and again.get("themes"):
+                return again
+    note.d.store.merge_tailoring(note.uid, key, {"cover_axes_building": time.time() + BUILD_WAIT_S})
     # Why it builds (live 2026-12-05: a job built at 02:57:21 built again at 02:59:51; the reason was not logged).
     why = ("none" if not isinstance(got, dict) else "version" if got.get("version") != VERSION
            else "no themes" if not got.get("themes") else "answers, no vectors")
     t0 = time.monotonic()
-    got = {**build(note), "answers": answers}
+    got = {**build(note), "answers": answers, "built_at": time.time()}
     log.info("cover axes built ms=%d themes=%d why=%s", int((time.monotonic() - t0) * 1000), len(got["themes"]), why)
-    if got["themes"]:
-        note.d.store.merge_tailoring(note.uid, key, {"cover_axes": got})
+    note.d.store.merge_tailoring(note.uid, key, {"cover_axes": got, "cover_axes_building": 0} if got["themes"] else {"cover_axes_building": 0})
     return got
 
 
@@ -179,9 +216,27 @@ def prebuild(note) -> None:
     """Cover v6: build the job's axes while its first draft is written (the draft's request holds the CPU), so the
     dials are cached when the letter shows. Best effort: a failure here is the open's to retry."""
     try:
-        cached(note)
+        ax = cached(note)
+        if ax.get("labels") == "rough":
+            refined(note)
     except Exception as e:  # the embedder scales to zero and 429s under load
         log.warning("cover axes prebuild: %s", type(e).__name__)
+
+
+def refined(note) -> dict:
+    """The axes with labels by closeness (refine_labels), stored; rough ones are refined once, under the job's lock."""
+    key = doc_id(note.uid, note.event_id)
+    with _locks_guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        ax = _cached(note, key)
+        if ax.get("labels") != "rough":
+            return ax
+        t0 = time.monotonic()
+        ax = refine_labels(note, ax)
+        log.info("cover axes labels ms=%d", int((time.monotonic() - t0) * 1000))
+        note.d.store.merge_tailoring(note.uid, key, {"cover_axes": {"themes": ax["themes"], "labels": ax["labels"]}})
+        return ax
 
 
 def _paras(text: str) -> list[str]:

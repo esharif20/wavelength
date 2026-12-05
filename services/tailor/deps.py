@@ -398,7 +398,10 @@ class FirestoreStore:
             prev = cur.to_dict() if cur.exists else None
             if live_lease(prev, data, now):
                 return "leased"
-            t.set(ref, {**data, "lease_until": now + lease, "attempts": next_attempt(prev, data)})
+            # The cover's fields stay (as in put_tailoring): live 2026-12-05 the claim at a CV tailoring's start also
+            # replaced the doc and dropped the axes built moments before.
+            keep = {k: v for k, v in (prev or {}).items() if k.startswith(COVER_FIELDS)}
+            t.set(ref, {**keep, **data, "lease_until": now + lease, "attempts": next_attempt(prev, data)})
             return "ok"
 
         return txn(self.db.transaction())
