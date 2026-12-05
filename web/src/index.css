@@ -1697,3 +1697,30 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .brief-src { display: flex; flex-wrap: wrap; gap: 6px; }
 .brief-src .sp-source { padding: 0 6px; border: var(--rule); border-radius: 2px; }
 .brief-head .pill { text-decoration: none; }
+
+/* Cover v6 ghost demo (GhostDemo.tsx): 4 s, once. Hold the knob and swing out along a spoke, then box two words. */
+.sp-demo { position: fixed; inset: 0; z-index: 35; pointer-events: none; }
+.sp-demo > i { position: fixed; left: 0; top: 0; display: block; }
+.sp-demo-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: color-mix(in srgb, var(--ink-1, #222) 35%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg, #fff) 80%, transparent); animation: sp-demo-dot 4s ease-in-out both; }
+.sp-demo-spoke { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--accent, #6b7cff) 70%, transparent); transform: translate(var(--ox), var(--oy)); animation: sp-demo-spoke 4s ease-in-out both; }
+.sp-demo-box { width: var(--bw); height: var(--bh); border: 2px solid color-mix(in srgb, var(--accent, #6b7cff) 60%, transparent); border-radius: 2px; transform-origin: left center; animation: sp-demo-box 4s ease-out both; }
+@keyframes sp-demo-dot {
+  0% { opacity: 0; transform: translate(var(--kx), var(--ky)) scale(1); }
+  10% { opacity: 1; transform: translate(var(--kx), var(--ky)) scale(1); }
+  20% { transform: translate(var(--kx), var(--ky)) scale(0.75); }
+  30% { transform: translate(var(--kx), var(--ky)) scale(0.75); }
+  48% { opacity: 1; transform: translate(var(--ox), var(--oy)) scale(0.75); }
+  55% { opacity: 0; transform: translate(var(--ox), var(--oy)) scale(1); }
+  58% { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(1); }
+  62% { opacity: 1; transform: translate(var(--fx), var(--fy)) scale(0.75); }
+  84% { opacity: 1; transform: translate(var(--tx), var(--ty)) scale(0.75); }
+  100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(1); }
+}
+@keyframes sp-demo-spoke { 0%, 28% { opacity: 0; } 36%, 50% { opacity: 1; } 58%, 100% { opacity: 0; } }
+@keyframes sp-demo-box {
+  0%, 62% { opacity: 0; transform: translate(var(--bx), var(--by)) scaleX(0); }
+  64% { opacity: 1; }
+  84% { opacity: 1; transform: translate(var(--bx), var(--by)) scaleX(1); }
+  100% { opacity: 0; transform: translate(var(--bx), var(--by)) scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) { .sp-demo { display: none; } }
