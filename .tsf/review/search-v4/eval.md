@@ -154,3 +154,15 @@ A phrase is a run of query words that at least 2 titles hold side by side, and t
 | unseen+lvl | developer advocate | 2 | 0.2 | 0.2 | 1.00 | 1.00 |
 | unseen | solutions architect graduate | 427 | 1.0 | 1.0 | 1.00 | 1.00 |
 | unseen+lvl | solutions architect graduate | 0 | 0.0 | 0.0 | 0.00 | 0.00 |
+
+## Title vectors (Part 2, step 1)
+
+Every distinct title is embedded on its own (bge-small, the batch embedder). There are 17,852 titles on the live archive, and embedding them took 4 min 47 s in batches of 128. A title whose cosine to the role phrase's embedding reaches titleGate counts as the role even with no word of the role in it. It is listed after the role's word matches and labelled "Title means the role". The same eval with title vectors, against the after column above:
+
+| gate | mean P@10 | changed runs |
+|---|---:|---|
+| 0.82 | 0.73 | quant researcher (+lvl) 0.9->1.0, data analyst london 0.6->0.8; ios developer 1.0->0.9, ios developer (+lvl) 0.3->0.1 |
+| 0.85 | 0.73 | data analyst london 0.6->0.8; ios developer (+lvl) 0.3->0.1 |
+| 0.88 (chosen) | 0.73 | data analyst london 0.6->0.8 |
+
+Below 0.88 the gate takes Android titles for "ios developer". At 0.88, title meaning adds little on its own, because the curated synonyms already cover most phrasings. Part 2's learned role families are for roles no list names.

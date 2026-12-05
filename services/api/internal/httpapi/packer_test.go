@@ -18,7 +18,7 @@ func TestPackerHandler(t *testing.T) {
 	if err := a.Put(context.Background(), search.Job{EventID: "j1", Vector: testutil.RandUnit(1)}); err != nil {
 		t.Fatal(err)
 	}
-	h := httpapi.PackerHandler(a, nil)
+	h := httpapi.PackerHandler(a, nil, nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/admin/pack-jobs", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"packed"`) || !strings.Contains(w.Body.String(), `"snapshot":1`) {

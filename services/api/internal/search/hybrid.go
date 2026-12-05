@@ -785,14 +785,36 @@ func (lx *Lexicon) cosines(q []float64) []float64 {
 // Retrieve is Hybrid and Related for one query from a single pass of dot
 // products.
 func (lx *Lexicon) Retrieve(p Plan, q []float64) (ids []string, scores []float64, related map[string][]string) {
-	cos := lx.cosines(q)
-	ids, scores = lx.hybrid(p, cos)
-	return ids, scores, lx.related(p, cos)
+	ids, scores, related, _ = lx.RetrieveNear(p, q, nil)
+	return ids, scores, related
 }
 
+// RetrieveNear is Retrieve with each job's title cosine to the role
+// phrase (tcos, by position; nil when titles have no vectors yet): a
+// title within titleGate of the role is the role too, and near holds the
+// jobs that are the role by their title's meaning alone.
+func (lx *Lexicon) RetrieveNear(p Plan, q, tcos []float64) (ids []string, scores []float64, related map[string][]string, near map[string]bool) {
+	cos := lx.cosines(q)
+	ids, scores = lx.hybrid(p, cos)
+	related, near = lx.relatedNear(p, cos, tcos)
+	return ids, scores, related, near
+}
+
+// titleGate is the cosine of a title's embedding to the role phrase's at
+// which the title is the role though no word of it matches. Live eval
+// (2026-12-05, bge-small titles): 0.82 and 0.85 let Android titles into
+// "ios developer" (P@10 0.3 -> 0.1 under the level chips); 0.88 loses
+// nothing and lifts "data analyst london" 0.6 -> 0.8.
+const titleGate = 0.88
+
 func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
+	out, _ := lx.relatedNear(p, cos, nil)
+	return out
+}
+
+func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string, map[string]bool) {
 	if p.Role == "" {
-		return nil
+		return nil, nil
 	}
 	// Each role term's forms, for the words a title is shown to hold.
 	var terms [][]string
@@ -819,7 +841,7 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 	if len(cos) > relatedTop {
 		floor = kthLargest(cos, relatedTop)
 	}
-	out := map[string][]string{}
+	out, near := map[string][]string{}, map[string]bool{}
 	for i, j := range lx.jobs {
 		title := lx.docs[i].title
 		var hit []string
@@ -844,11 +866,15 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 			}
 			break
 		}
-		if hasRole || cos[i] >= floor {
+		byTitle := !hasRole && tcos != nil && tcos[i] >= titleGate
+		if hasRole || byTitle || cos[i] >= floor {
 			out[j.EventID] = hit
 		}
+		if byTitle {
+			near[j.EventID] = true
+		}
 	}
-	return out
+	return out, near
 }
 
 // holdsAll reports whether title holds a form of each word of v.
