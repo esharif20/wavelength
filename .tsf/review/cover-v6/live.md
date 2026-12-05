@@ -71,4 +71,7 @@ Cover v6 live gate: PASS on cached axes, press-to-text, fan, boxes, endings and 
 - Before: p95 33.3 ms, 45 frames over 33 ms, 4 long tasks (longest 93 ms). Top self time: elementFromPoint 579 ms.
   The cursor layer's tick wrote styles (clip-path, data-zone, --near on the knob and chips, the field and label
   markup) on every pointer move, then hit-tested, forcing a full style and layout pass each frame.
-- After line 16: p95 16.7 ms in two runs (max 33.3 and 16.8 ms; 3 and 0 frames over 33 ms; no long tasks).
+- First "after" (16.7 ms, no long tasks) was void: the build had new state declared after the function's return, so
+  the tick threw every frame and the cursor layer did nothing. Caught by pointer.test.ts in ready.sh.
+- After the fix, the tick running (zone changes on hover, no page errors), three runs: p95 16.8 / 16.7 / 16.7 ms;
+  frames over 33 ms 15 / 1 / 1; long tasks 2 (longest 68 ms) / 0 / 0. The first run after a build is the worst.

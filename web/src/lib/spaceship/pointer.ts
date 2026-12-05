@@ -152,6 +152,12 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
   }, { signal })
   addEventListener("scroll", schedule, { passive: true, signal })
 
+  // Cover v6: the last values written, so a tick writes only changes (owner 03:50 hover lag).
+  let lastClip = ""
+  let lastField = ""
+  let lastLabel = ""
+  const wokenAt = new Map<HTMLElement, string>()
+
   return {
     /** Stops listening and hands the pointer back. */
     dispose() {
@@ -160,11 +166,6 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
       use(false)
     },
   }
-
-  let lastClip = ""
-  let lastField = ""
-  let lastLabel = ""
-  const wokenAt = new Map<HTMLElement, string>()
 
   function schedule() {
     frame ??= requestAnimationFrame(tick)
