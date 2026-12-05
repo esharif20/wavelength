@@ -39,4 +39,20 @@ describe("owner 12:05: the fan keeps its spokes while it is open", () => {
     for (const c of spokes.mock.calls) expect(c[2]).not.toMatch(/Go scheduler/);
     expect(spokes).toHaveBeenCalledTimes(1);
   });
+
+  it("10:40 visual 1: while finding, the fan says so once, in plain text", async () => {
+    const spokes = vi.fn(async () => (await new Promise((r) => setTimeout(r, 3000)), { spokes: [] }));
+    const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} spokes={spokes} />);
+    const knob = await waitFor(() => container.querySelector<HTMLButtonElement>(".sp-main")!);
+    knob.focus();
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
+    await wait(50);
+    fireEvent.pointerDown(knob, { pointerId: 1, clientX: 10, clientY: 10, pageX: 10, pageY: 10 });
+    await wait(1500);
+    const fut = () => container.querySelector<HTMLElement>(".knob.future")!;
+    for (let i = 1; i <= 6; i++) { fireEvent.pointerMove(fut(), { pointerId: 1, clientX: 10, clientY: 10 + i * 9, pageX: 10, pageY: 10 + i * 9 }); await wait(20); }
+    const texts = [...container.querySelectorAll(".sp-hud text")].map((t) => t.textContent ?? "");
+    expect(texts.filter((t) => t.includes("Finding spokes")).length).toBe(1);
+    expect(container.querySelector(".sp-hud rect[data-plate]")).toBeNull();
+  });
 });

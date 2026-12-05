@@ -146,10 +146,12 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
     isSteering = false
     schedule()
   }, { signal })
-  addEventListener("pointerup", () => {
+  // Captured: the chips and the Endings panel stop their pointerup from bubbling, which left the press stuck on and
+  // the page "live" (its crosshair shown) on every hover after (owner 10:40).
+  for (const type of ["pointerup", "pointercancel"] as const) addEventListener(type, () => {
     isPressed = false
     schedule()
-  }, { signal })
+  }, { capture: true, signal })
   addEventListener("scroll", schedule, { passive: true, signal })
 
   // Cover v6: the last values written, so a tick writes only changes (owner 03:50 hover lag).
@@ -218,6 +220,9 @@ export function createPointer({ root, layer, targets, isDragging, zoneAt, caretA
 
     const isLive = isPulling || isDragging() || selecting !== undefined
     if (layer.hasAttribute("data-live") !== isLive) layer.toggleAttribute("data-live", isLive)
+    // The crosshair is for a held or dragged knob only (owner 10:40): not for a hover, nor a selection being made.
+    const isHeld = isPulling || isDragging()
+    if (layer.hasAttribute("data-held") !== isHeld) layer.toggleAttribute("data-held", isHeld)
     const zoneNow = isOnPage ? zone : "other"
     if (layer.dataset.zone !== zoneNow) layer.dataset.zone = zoneNow
     const near = isOnPage && !isLive ? measure() : []
