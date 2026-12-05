@@ -627,7 +627,6 @@ describe("Profile: gap answers (cover v5)", () => {
 
 describe("Tailor editor", () => {
   const [id, t] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready" && x.bullets.some((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok)))!;
-  const bi = t.bullets.findIndex((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok));
 
   it("Tailor v4: the header says the impact; only meaningful rewrites get controls, as a diff in place; Keep and Undo; Export PDF is the only render", async () => {
     localStorage.clear();
