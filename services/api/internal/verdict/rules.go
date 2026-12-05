@@ -58,7 +58,7 @@ func RetagStated(title string, attrs map[string]string, stated []Stated) map[str
 	// no longer holds, and its source and evidence go with it.
 	if attrs["level_source"] == jobclass.LevelInferred {
 		if inf := attrs["role_type"]; rt == jobclass.RoleUnstated && (inf == jobclass.RoleGraduate || inf == jobclass.RoleJunior) &&
-			MinYears(stated) <= jobclass.EntryMaxYears {
+			MinYears(stated) <= jobclass.EntryMaxYears && !AsksMore(stated) {
 			rt = inf
 		} else {
 			delete(out, "level_source")
@@ -67,6 +67,17 @@ func RetagStated(title string, attrs map[string]string, stated []Stated) map[str
 	}
 	out["role_type"] = rt
 	return out
+}
+
+// AsksMore reports whether an essential years ask of the ad reaches past
+// entry level by its top ("2-4+ years"), though MinYears reads its low end.
+func AsksMore(stated []Stated) bool {
+	for _, s := range stated {
+		if s.Kind == "years" && s.Essential && jobclass.AsksExperienced(s.Quote) {
+			return true
+		}
+	}
+	return false
 }
 
 // MinYears is the smallest essential years-of-experience the ad states, or
