@@ -124,6 +124,12 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             }
             return { alts: [], refused: "no answer" };
           }}
+          spokes={async (d, before, rest, after, signal) => {
+            for await (const e of api.coverEdit(eventId, d, { mode: "spokes", from: before, after, para: rest }, signal)) {
+              if (e.type === "done") return { spokes: e.spokes ?? [], ...(e.best ? { best: e.best } : {}), ...(e.refused ? { refused: e.refused } : {}) };
+            }
+            return { spokes: [], refused: "no answer" };
+          }}
           aim={async (d, before, span, after, evidence, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "aim", from: before, after, para: span, evidence }, signal)) {
               if (e.type === "done") return { ...(e.text ? { text: e.text } : {}), ...(e.refused ? { refused: e.refused } : {}), ...(e.checks ? { checks: e.checks } : {}) };

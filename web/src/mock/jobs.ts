@@ -57,7 +57,7 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       const from = sentences(kept).length;
       const enc = new TextEncoder();
       const frame = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" || b.mode === "lean" ? b.mode : null;
+      const mode = b.mode === "sentence" || b.mode === "restore" || b.mode === "prefetch" || b.mode === "variants" || b.mode === "prewrite" || b.mode === "lean" || b.mode === "spokes" ? b.mode : null;
       const events = (mode ? store().coverEdit(String(params.id), dials, { mode, from: kept, after: b.after, para: b.para, axis: b.axis, pull: b.pull }, request.signal)
         : store().cover(String(params.id), dials, kept, from, request.signal, b.fresh, b.fast))[Symbol.asyncIterator]();
       // The first event is pulled before answering, so a refusal (the letters 429) is a status, as the api sends it.

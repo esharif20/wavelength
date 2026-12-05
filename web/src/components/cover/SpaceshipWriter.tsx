@@ -9,6 +9,7 @@ import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHand
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
+import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
@@ -45,6 +46,8 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
+/** Cover v6: the knob counts as resting this long after it last moved; then its spokes are asked for. */
+const SPOKES_REST_MS = 600;
 /** No verdict (a spent cap, a busy counter): neither a flag nor a green mark; counted as not checked yet. */
 const unchecked = isUnchecked;
 /** A flag's reason: the claim words the check could not find (cover v4: never "not checked" as a reason). */
@@ -60,7 +63,7 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
@@ -78,6 +81,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   aim?: (dials: Dials, before: string, span: string, after: string, evidence: string, signal: AbortSignal) => Promise<{ text?: string; refused?: string; checks?: { supported: boolean; unsupported: string[] }[] }>;
   /** The bar #5: up to three versions of one paragraph (one call, only when the owner asks). */
   alts?: (dials: Dials, before: string, para: string, after: string, signal: AbortSignal) => Promise<{ alts: string[]; refused?: string }>;
+  /** Cover v6: the fan's spokes for the rest of the paragraph after the knob (one call per rest). */
+  spokes?: (dials: Dials, before: string, rest: string, after: string, signal: AbortSignal) => Promise<{ spokes: Spoke[]; best?: string; refused?: string }>;
   /** F emphasis: a highlighted span's gist and meter anchors (one short call), and the meters of a letter (embedder). */
   gist?: (span: string, letter: string) => Promise<{ gist: string; low?: number; high?: number } | { refused: string }>;
   meter?: (letter: string, themes: ThemeWire[]) => Promise<number[][]>;
@@ -409,6 +414,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [axesFailed, setAxesFailed] = useState(false);
   // The axes show while a letter is written, but a steer waits until it rests: a lean rewrites a whole paragraph.
   const [writing, setWriting] = useState(false);
+  /** Cover v6: the spokes for the knob's current rest (the letter they were written for, and the span they replace). */
+  const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean } | null>(null);
+  const fanTimer = useRef(0);
+  const [fanReady, setFanReady] = useState(0);
   const axesBusy = useRef(false);
   const lastLive = useRef(0);
   const askAxes = (after?: (got: CoverAxesData) => void) => {
@@ -596,6 +605,33 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           }, (err) => { if (err instanceof ApiRequestError && err.status === 429) pw.off = true; }).finally(() => { if (pw.flying.get(key) === ac) pw.flying.delete(key); });
         });
       }),
+      fan: spokes && {
+        dimensions: () => (fan.current?.list ?? []).map((s) => ({ name: s.label, kind: "scale" as const, low: "less", high: "more" })),
+        best: () => { const f = fan.current; const i = f?.list.findIndex((s) => s.id === f.best) ?? -1; return i >= 0 ? i : undefined; },
+        preview: (d) => {
+          const f = fan.current, ww = writer.current;
+          if (!f || !ww) return;
+          const s = d && f.list.find((x) => x.label === d.name);
+          f.previewing = !!s;
+          ww.showText(s ? withSpoke(f.base, f.rest, s.text) : f.base);
+          if (s) cues.variantFlip(f.list.indexOf(s), xOfEl(root.current));
+        },
+        choose: (d) => {
+          const f = fan.current, ww = writer.current;
+          const s = f?.list.find((x) => x.label === d.name);
+          if (!f || !ww || !s) return false;
+          const next = ww.showText(withSpoke(f.base, f.rest, s.text));
+          fan.current = null;
+          setFanReady(0);
+          saveLetter(next);
+          cues.rewriteLanded(xOfEl(root.current));
+          settleRef.current(); // the claim check runs on the kept letter once it settles
+          w.mark();
+          measureMargin();
+          measureAxes();
+          return true;
+        },
+      },
       variants: variants && ((before, ending, signal) => variants(dialsOf(baseRef.current, []), before, ending, signal)),
       onVariant: (at, v) => {
         // The taken ending's own claim check marks its sentence (no new call).
@@ -621,6 +657,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full, shown) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
+        // Cover v6: the knob rested: its spokes are asked for once (a preview's own text change asks nothing).
+        if (spokes && !fan.current?.previewing) { window.clearTimeout(fanTimer.current); fanTimer.current = window.setTimeout(() => askSpokes(), SPOKES_REST_MS); }
         // Paragraphs shown in full: their ends, by word, against the words shown. Cheap; measured only on a change.
         let n = 0, words = 0, upTo = 0;
         for (const m of full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)) {
@@ -716,6 +754,27 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       },
     });
     writer.current = w;
+    // Cover v6: one spokes call per knob rest, at the sentence boundary at or before the knob; kept until the letter
+    // or the rest moves. Never while a pass is written, and never over a locked sentence.
+    const askSpokes = () => {
+      if (!spokes || writer.current !== w || w.generating()) return;
+      const full = w.text();
+      const rest = restAt(full, w.knobOffset());
+      if (!rest || lockedSpans(full).some((sp) => sp.end > rest.start && sp.start < rest.end)) return;
+      const key = spokeKey(full, rest);
+      if (fan.current?.key === key) return;
+      fan.current?.ac.abort();
+      const ac = new AbortController();
+      fan.current = { key, rest, base: full, list: [], ac, previewing: false };
+      setFanReady(0);
+      spokes(dialsOf(baseRef.current, []), full.slice(0, rest.start), full.slice(rest.start, rest.end), full.slice(rest.end), ac.signal).then((got) => {
+        if (fan.current?.key !== key) return;
+        fan.current.list = got.spokes;
+        fan.current.best = got.best;
+        setFanReady(got.spokes.length);
+        if (got.refused === "cap") setFastSpent(true);
+      }, () => { /* no spokes this rest: the hold says so */ });
+    };
     settleRef.current = () => { window.clearTimeout(settle.current); if (check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS); };
     const settleCheck = async () => {
       const text = w.text();
@@ -854,7 +913,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
               onLean={(i, pull, preview) => { const top = axesData?.axes[0]; if (top) void leanPara(i, top.id, pull, preview); }}
               onUndo={() => void undoLean()} onClose={() => setGhost(null)} />
           )}
-          <button type="button" className="knob sp-main"
+          <button type="button" className="knob sp-main" data-fan={fanReady || undefined}
             onKeyDown={(e) => { if (e.key === "l" || e.key === "L") { const i = sentenceAtKnob(); if (i >= 0) { e.preventDefault(); setPicked(i); toggleLock(i); } } }}
             aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
         </div>

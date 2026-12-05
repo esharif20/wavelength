@@ -983,6 +983,10 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-hud text { fill: var(--ink-2); stroke: var(--bg); stroke-width: 4px; paint-order: stroke; font-size: var(--hud-size); font-family: var(--font-data); }
 .sp-hud text[data-numeral] { fill: var(--ink-3); font-size: var(--numeral-size); }
 .sp-hud text[data-selected] { fill: var(--bg); stroke: none; }
+/* Cover v6: the spoke that fixes the letter's weakest point, marked before anything is chosen. */
+.sp-hud text[data-best]:not([data-selected]) { fill: var(--accent, currentColor); font-weight: 600; }
+/* Cover v6: the knob's spokes are cached for this rest: a small dot says holding it is instant. */
+.sp-main[data-fan]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--match, #2a7); pointer-events: none; }
 .sp-hud text[data-readout] { fill: var(--ink-1); }
 .sp-hud [data-tone="dim"] { fill: var(--ink-3); }
 .sp-hud [data-tone="live"] { fill: var(--hot); }

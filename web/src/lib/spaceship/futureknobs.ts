@@ -37,8 +37,14 @@ type FutureKnobsOptions = {
   tunedLinkPath: SVGPathElement
   /** Holds the rim and labels of the one knob being dragged or hovered. */
   hud: SVGGElement
-  /** The dimensions a new knob may take, in fan order. */
-  dimensions: Dimension[]
+  /** The dimensions a new knob may take, in fan order (cover v6: read at each spawn, as the spokes follow the knob). */
+  dimensions: Dimension[] | (() => Dimension[])
+  /** Cover v6: the fan's spoke to mark as the one to try first (an index into the menu), if any. */
+  best?: () => number | undefined
+  /** Cover v6: the candidate under the pointer while choosing changed (undefined: none), for a live preview. */
+  onCandidate?: (dimension: Dimension | undefined) => void
+  /** Cover v6: a dimension was carried through the gate. Return true when it was applied at once: the knob goes. */
+  onChoose?: (dimension: Dimension) => boolean
   /** Called when what the knobs steer changes: a knob's setting (its value in words and strength level). */
   onChange: () => void
   /** Page point to page-layer point (the layer may not sit at the page's origin). */
@@ -81,7 +87,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
   let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
@@ -95,7 +101,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   /** Adds a knob at `point` and hands it the pressed pointer, so it follows the pointer until release drops it. */
   function spawn(point: Point, pointerId?: number): HTMLElement | undefined {
     const taken = new Set(takenOf().map(({ name }) => name))
-    const menu = dimensions.filter(({ name }) => !taken.has(name))
+    const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
+    const menu = all.filter(({ name }) => !taken.has(name))
     if (!menu.length) { sounds.menuFailed(point.x); return }
 
     // React renders a template's children into the element itself, not its content fragment.
@@ -316,6 +323,12 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     knob.sound.bed?.stop()
     knob.sound.bed = undefined
     if (!knobs.includes(knob)) return
+    // Cover v6: a release on a previewed spoke takes it (the preview was already its text); a release on none restores.
+    if (!knob.dimension && onChoose) {
+      if (knob.candidate !== undefined) return choose(knob, knob.menu[knob.candidate])
+      onCandidate?.(undefined)
+      return remove(knob)
+    }
     if (!knob.dimension || knob.place.distance < minDistanceOf(knob, mainCircle().radius)) return remove(knob)
     if (knob.sound.hasMoved) sounds.handOff(knob.point.x)
     layout()
@@ -325,12 +338,19 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function updateCandidate(knob: FutureKnob) {
     if (knob.dimension) return
     const beyondTouching = knob.place.distance - minDistanceOf(knob, mainCircle().radius)
+    const was = knob.candidate
     knob.candidate = beyondTouching >= MENU_DEAD_ZONE_PX ? optionIndexAt(knob.menu.length, positionOf(knob)) : undefined
     knob.progress = clamp01(beyondTouching / MENU_GATE_PX)
+    if (knob.candidate !== was) onCandidate?.(knob.candidate === undefined ? undefined : knob.menu[knob.candidate])
     if (knob.candidate !== undefined && beyondTouching >= MENU_GATE_PX) choose(knob, knob.menu[knob.candidate])
   }
 
   function choose(knob: FutureKnob, dimension: Dimension) {
+    if (onChoose?.(dimension)) {
+      sounds.take(knob.point.x)
+      remove(knob, { silent: true })
+      return
+    }
     knob.dimension = dimension
     knob.candidate = undefined
     knob.sound.marks = undefined
@@ -378,7 +398,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   function viewOf(knob: FutureKnob) {
     if (knob.dimension) return { phase: "tuning" as const, dimension: knob.dimension, swing: clampedSwingOf(knob) }
-    return { phase: "choosing" as const, names: knob.menu.map(({ name }) => name), candidate: knob.candidate }
+    const top = best?.()
+    return { phase: "choosing" as const, names: knob.menu.map(({ name }) => name), candidate: knob.candidate, ...(top !== undefined ? { best: top } : {}) }
   }
 
   function positionOf(knob: FutureKnob) {

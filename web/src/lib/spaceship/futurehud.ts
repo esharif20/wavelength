@@ -34,7 +34,7 @@ let context: CanvasRenderingContext2D | undefined
 
 type HudView =
   /** Tier 1: the menu's dimension names, none while it loads. */
-  | { phase: "choosing"; names: string[]; candidate?: number }
+  | { phase: "choosing"; names: string[]; candidate?: number; best?: number }
   /** Tier 2: `swing` is the knob's angle from the axis, clamped to the fan. */
   | { phase: "tuning"; dimension: Dimension; swing: number }
 
@@ -112,7 +112,12 @@ export function hudNodesOf({ center, rimRadius, axis, view, readout, knob }: Hud
   if (view.phase === "choosing") {
     rim.dataset.dashed = ""
     const { names, candidate } = view
-    const labels = names.flatMap((name, i) => labelAt(sectorStart(names.length, i + 0.5), name, i === candidate))
+    const labels = names.flatMap((name, i) => {
+      const nodes = labelAt(sectorStart(names.length, i + 0.5), name, i === candidate)
+      // Cover v6: the spoke that fixes the letter's weakest point is marked before anything is chosen.
+      if (i === view.best) for (const n of nodes) n.dataset.best = ""
+      return nodes
+    })
     return [backdrop, rim, readoutAt(names), ...(names.length ? [boundariesOf(names.length)] : []), ...labels]
   }
 

@@ -119,6 +119,12 @@ export type WriterOptions = {
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
+  /**
+   * Cover v6: the fan held open at the knob offers these spokes (the job's material for the text ahead, cached when the
+   * knob rested). Moving toward one previews its text at once; carrying it through the gate, or releasing on it, takes
+   * it (choose returns true and no dial knob stays). With none ready the hold says so with the menu-failed sound.
+   */
+  fan?: { dimensions(): Dimension[]; best(): number | undefined; preview(d: Dimension | undefined): void; choose(d: Dimension): boolean }
 }
 
 export function createWriter(el: WriterElements, opts: WriterOptions) {
@@ -197,7 +203,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     linkPath: el.futureLinks,
     tunedLinkPath: el.tunedLink,
     hud: el.hud,
-    dimensions: opts.dimensions,
+    dimensions: opts.fan ? () => opts.fan!.dimensions() : opts.dimensions,
+    ...(opts.fan ? { best: () => opts.fan!.best(), onCandidate: (d: Dimension | undefined) => opts.fan!.preview(d), onChoose: (d: Dimension) => opts.fan!.choose(d) } : {}),
     onChange: invalidateFuture,
     toLayer,
     mainCircle,
@@ -228,7 +235,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
-  if (opts.dimensions.length) onPressAndHold(
+  if (opts.dimensions.length || opts.fan) onPressAndHold(
     handle,
     HOLD_MS,
     ({ pageX, pageY, pointerId }) => {
@@ -411,6 +418,23 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       paintMarks()
       return stream.text
     },
+    /**
+     * Cover v6: the whole letter swapped at once (a fan spoke previewed or taken). The text before the knob is the
+     * caller's to keep the same; the knob stays on its word, or at the end if it was there, so the new text shows.
+     */
+    showText(full: string) {
+      const atEnd = (shownCount ?? 0) >= countWords(stream.text)
+      stream.restore(full)
+      isComplete = true
+      isFutureStale = false
+      const end = atEnd ? caretAfterWords(countWords(stream.text)) : undefined
+      moveTo(pointAt(end ?? caret, metricsOf()))
+      placeChips()
+      paintMarks()
+      return stream.text
+    },
+    /** Cover v6: a pass is being written (spokes wait until it is done). */
+    generating: () => stream.activity().isGenerating,
     /** Cover v3 C2: the text column's left and right edges inside `root` (px), for the margin handles. */
     column() {
       const left = metricsOf().left + toLayer({ x: 0, y: 0 }).x
