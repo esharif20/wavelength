@@ -77,7 +77,12 @@ def create_app(model=None, publisher=None, cache: VectorCache | None = None, sna
 
 def main() -> None:
     import uvicorn
-    uvicorn.run(create_app(), host="0.0.0.0", port=int(os.environ.get("PORT", "8001")))
+    from model import Model
+    # Load the model before the port opens: Cloud Run's startup CPU boost then covers the slow torch import, and no request
+    # waits on it. Loaded lazily, concurrent first requests each built their own copy on one CPU (33-44 s, 2026-12-05).
+    model = Model()
+    model.encode(["warm"])
+    uvicorn.run(create_app(model=model), host="0.0.0.0", port=int(os.environ.get("PORT", "8001")))
 
 
 if __name__ == "__main__":
