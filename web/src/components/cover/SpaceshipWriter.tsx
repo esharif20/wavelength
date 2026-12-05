@@ -1,6 +1,6 @@
 import { Help } from "../bits/Help";
 import { ApiRequestError } from "../../lib/api";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant, COVER_VIEW_KEY, readCoverView } from "../../lib/cover";
 import { CompanyBrief } from "./CompanyBrief";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
@@ -12,6 +12,7 @@ import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
 import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
 import { SentenceMenu } from "./SentenceMenu";
+import { GhostDemo } from "./GhostDemo";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, BOX_MAX_WORDS, boxesIn, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
@@ -440,6 +441,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [view, setView] = useState<"letter" | "plan">(readCoverView);
   const plan = view === "plan";
   const [menuAt, setMenuAt] = useState<{ x: number; y: number; i: number } | null>(null);
+  const demoRoot = useCallback(() => frame.current, []);
   /** Cover v6: the spokes for the knob's current rest (the letter they were written for, and the span they replace). */
   const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean } | null>(null);
   const fanTimer = useRef(0);
@@ -1064,6 +1066,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           onRemove={(id) => { const k = emph.findIndex((e) => e.id === id); setEmph((l) => l.filter((e) => e.id !== id)); setEmphMeters((m) => m && k >= 0 ? m.filter((_, j) => j !== k) : m); cues.reject(xOfEl(root.current)); }} />
       )}
       </div>
+      <GhostDemo root={demoRoot} ready={!empty && !writing && !plan} />
       {menuAt && (
         <SentenceMenu x={menuAt.x} y={menuAt.y} locked={lockedAt(menuAt.i)} onClose={() => setMenuAt(null)}
           onLock={() => toolLock(menuAt.i)} onSwap={aim ? () => toolSwap(menuAt.i) : undefined} onVersions={alts ? () => toolVersions(menuAt.i) : undefined}
