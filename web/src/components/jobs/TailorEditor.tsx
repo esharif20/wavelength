@@ -1,21 +1,18 @@
-import { memo, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { isNetworkError } from "../editor/client";
 import { Help } from "../bits/Help";
-import { PullBar } from "../bits/PullBar";
-import type { Bullet, RenderResult, TailoredBullet, Tailoring } from "../../lib/jobtypes";
+import type { Bullet, RenderResult, Tailoring } from "../../lib/jobtypes";
 import { bulletsAsTex, substitute } from "../../lib/tex";
 import { Working } from "../bits";
 import { Download } from "../shell/Icons";
 import { SampleNote } from "../shell/Panel";
-import { wordDiff } from "./BulletDiff";
+import { BulletDiff } from "./BulletDiff";
 import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { altsFor, cycleAlt, refusedWhy, rungAt, shownRung, type Alts } from "../../lib/spider";
-import { coverage, LIVE, loadChoices, matchOf, paperOf, pullOf, saveChoices, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { byImpact, coverage, coveredCount, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
 import { LiveRow } from "./LiveRow";
 
-const STOPS = [0, 0.25, 0.5, 0.75, 1];
-const STEP_NAMES = ["your wording", "mostly you", "halfway", "mostly the job", "closest to the job"];
 /**
  * Tailor's sounds, at most one per 60 ms (a burst keeps the first). Each goes through cue(), so the header's sound
  * toggle gates them all; none plays on load, only from a handler.
@@ -29,7 +26,6 @@ export function tailorSound(play: (x: number) => void, el?: Element | null) {
 }
 /** For tests: the next sound plays at once. */
 export const resetTailorSoundGate = () => { lastSound = -Infinity; };
-const points = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.round(Math.abs(v) * 100)}`;
 
 /** A failed tailoring's reason (tailor service `fail(...)`) in plain words. */
 export function failedWhy(reason?: string): string {
@@ -42,10 +38,10 @@ export function failedWhy(reason?: string): string {
 }
 
 /**
- * Tailor v3: the CV is the stage. The paper is an HTML render of the CV; a tailored bullet swaps on it the moment
- * Me ↔ Job or its own bar moves, with the job's words lit, so cause and effect sit in one place. Each bullet's
- * controls sit on the same grid row as the bullet (no measuring), and hovering either lights both. One line says
- * what is happening. Nothing here calls a model: the ladder was written and checked before the editor opened.
+ * Tailor v4: the CV is the stage and the header says the impact: how many of the job's requirements it covers,
+ * before and after. Only a bullet whose rewrite covers a requirement better gets a suggestion; it shows as a word
+ * diff in place, a tag names the requirement, and Keep / Undo sit at the row's right edge. Other bullets show plain.
+ * Nothing here calls a model: the ladder was written and checked before the editor opened.
  * The PDF is export only. Choices are kept per job.
  */
 export function TailorEditor({ eventId, title, bullets, requirements = [], onApplied }: { eventId: string; title: string; bullets: Bullet[]; requirements?: string[]; onApplied?(): void }) {
@@ -57,13 +53,10 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const [partial, setPartial] = useState(false);
   const saved = useMemo(() => loadChoices(eventId), [eventId]);
   const [choice, setChoice] = useState<Record<string, Choice>>(saved?.choice ?? {});
-  // Me ↔ Job for every undecided row (a ladder step, 0 to 4), and a row's own step where it was moved by itself.
-  const [at, setAt] = useState(saved?.at ?? 0);
-  const [pos, setPos] = useState<Record<string, number>>(saved?.pos ?? {});
   const [alts, setAlts] = useState<Alts>(saved?.alts ?? {});
   // Accepted live drafts' text per bullet (choice LIVE); the tailor kept the same checked text for the PDF.
   const [live, setLive] = useState<Record<string, string>>(saved?.live ?? {});
-  useEffect(() => saveChoices(eventId, { choice, at, pos, alts, live }), [eventId, choice, at, pos, alts, live]);
+  useEffect(() => saveChoices(eventId, { choice, at: 0, pos: {}, alts, live }), [eventId, choice, alts, live]);
   // The requirement whose meter was pressed: its bullets are lit.
   const [lit, setLit] = useState<number | null>(null);
   const [fold, setFold] = useState<{ how: boolean; reqs: boolean; tex: boolean }>({ how: false, reqs: false, tex: false });
@@ -99,14 +92,16 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
 
   const ready = t?.status === "ready" && (t.bullets?.length ?? 0) > 0;
   const tb = useMemo(() => (ready ? t!.bullets : []), [ready, t]);
-  // What each row shows: an accepted step, the original, or (undecided) its own step or the Me ↔ Job step.
+  // A bullet gets a suggestion only when its rewrite covers a requirement better (lib/tailorv2 suggestionOf); the rest
+  // show plain. An undecided suggestion shows its rewrite as a diff; kept shows the rewrite; dropped shows yours.
   const rows = useMemo(() => tb.map((b) => {
     const c = choice[b.bullet_id];
-    const want = c === null || c === LIVE ? 0 : typeof c === "number" ? c : pos[b.bullet_id] ?? at;
+    const sg = suggestionOf(b, alts, t?.coverage_base);
+    const want = c === null || c === LIVE ? 0 : typeof c === "number" ? c : sg?.rung ?? 0;
     const { rung, text } = textOf(b, c, want, alts, live);
-    const refused = c === undefined || typeof c === "number" ? shownRung(b, want).refused : null;
-    return { b, c, want, rung, text, refused, pull: pullOf(b, rung, alts) };
-  }), [tb, choice, pos, at, alts, live]);
+    const refused = sg && c === undefined ? shownRung(b, b.ladder.length - 1).refused : null;
+    return { b, c, sg, rung, text, refused };
+  }), [tb, choice, alts, live, t?.coverage_base]);
   // The .tex and the PDF carry accepted steps only; the paper shows what each row shows now.
   const chosen = useMemo(() => Object.fromEntries(Object.entries(choice).filter((e): e is [string, number] => typeof e[1] === "number")), [choice]);
   const shownTex = useMemo(() => Object.fromEntries(tb.filter((b) => typeof choice[b.bullet_id] === "number").map((b) => [b.bullet_id, choice[b.bullet_id] === LIVE ? live[b.bullet_id] ?? b.original : rungAt(b, choice[b.bullet_id] as number, alts).text])), [tb, choice, alts, live]);
@@ -114,6 +109,39 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const preview = useMemo(() => (ready ? coverage(t!, Object.fromEntries(rows.map((r) => [r.b.bullet_id, r.rung])), alts) : null), [ready, t, rows, alts]);
   const source = useMemo(() => (tex && fold.tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shownTex) : []), [tex, fold.tex, tb, shownTex]);
   const paper = useMemo(() => paperOf(bullets, t?.bullets ?? []), [bullets, t]);
+
+  // Review order: the suggestions that lift a requirement first, then by gain. It depends on the suggestions only, never
+  // on what was kept, so rows do not jump under J and K. J and K move, Y keeps, N drops.
+  const order = useMemo(() => rows.filter((r) => r.sg).sort((x, y) => byImpact(x.sg!, y.sg!)).map((r) => r.b.bullet_id), [rows]);
+  const [cur, setCur] = useState<string | null>(null);
+  // What the choices were before "Keep all", so one press puts them back.
+  const [undoAll, setUndoAll] = useState<Record<string, Choice> | null>(null);
+  const [skim, setSkim] = useState(false);
+  const live_ = useRef({ order, cur });
+  live_.current = { order, cur };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable]")) return;
+      const k = e.key.toLowerCase();
+      const { order: o, cur: c } = live_.current;
+      if (k === "j" || k === "k") {
+        if (!o.length) return;
+        const at = c ? o.indexOf(c) : -1;
+        const next = o[k === "j" ? (at + 1) % o.length : (at <= 0 ? o.length : at) - 1]!;
+        setCur(next);
+        tailorSound((x) => sounds.step(1, 4, x), root.current);
+        root.current?.querySelector(`[data-bid="${CSS.escape(next)}"]`)?.scrollIntoView?.({ block: "center" });
+      } else if ((k === "y" || k === "n") && c && o.includes(c)) {
+        const r = rows.find((x) => x.b.bullet_id === c)!;
+        tailorSound(k === "y" ? sounds.accept : sounds.reject, root.current);
+        setChoice((q) => ({ ...q, [c]: k === "y" ? r.rung : null }));
+        setCur(o[o.indexOf(c) + 1] ?? c);
+      }
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [rows]);
 
   if (err) return <p role="alert" className="t-body m-0 p-4 text-fault">{err}</p>;
   if (!t || t.status === "pending") return <Pending t={t} root={root} paper={paper} />;
@@ -137,57 +165,62 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const texOut = tex ? substitute(tex, Object.fromEntries(tb.map((b) => [b.bullet_id, b.original])), shownTex).map((l) => l.text).join("\n") : "";
   const before = matchOf(cov!.before), could = matchOf(preview!.now);
   const accepted = rows.filter((r) => typeof r.c === "number").length;
-  const leaning = rows.filter((r) => r.c !== null && r.rung > 0).length;
-  const passing = rows.filter((r) => r.c === undefined && r.rung > 0);
-  // QA final P0 2: "Leaning" was jargon. The header counts the bullets that have a version closer to the job.
-  const canLean = rows.filter((r) => r.b.ladder.some((l) => l.text !== r.b.original)).length;
+  const open = rows.filter((r) => r.sg && r.c === undefined);
   const byId = new Map(rows.map((r, i) => [r.b.bullet_id, { r, i }]));
+  const nReq = reqs.length;
+  const nowCovered = coveredCount(cov!.before), thenCovered = coveredCount(preview!.now);
   const snd = (play: (x: number) => void) => tailorSound(play, root.current);
-  // A step crossed: a claim flagged (the step is refused), cleared (it was and no longer is), the end of the bar,
-  // or a plain tick.
-  const cross = (from: number, to: number, flagged: (n: number) => number) => {
-    if (to === from) return;
-    const a = flagged(from), b = flagged(to);
-    if (b > a) snd(sounds.rejected); else if (b < a) snd(sounds.cleared);
-    else if (to === 4) snd(sounds.limit); else snd((x) => sounds.step(to, 4, x));
-  };
-  const step = (b: TailoredBullet, from: number, n: number) => cross(from, n, (k) => (shownRung(b, k).refused ? 1 : 0));
-  // Me ↔ Job moves every row that follows it: how many of those show a refused step at n.
-  const followers = rows.filter((r) => r.c === undefined && pos[r.b.bullet_id] === undefined);
-  const stepAll = (from: number, n: number) => cross(from, n, (k) => followers.filter((r) => shownRung(r.b, k).refused).length);
-  // A bar taken and let go (keyboard steps tick instead).
-  const grab = { onPointerDownCapture: () => snd((x) => sounds.latch(true, x)), onPointerUpCapture: () => snd((x) => sounds.latch(false, x)) };
   const toggle = (k: keyof typeof fold) => { snd((x) => sounds.sector(["how", "reqs", "tex"].indexOf(k), x)); setFold((f) => ({ ...f, [k]: !f[k] })); };
-
   return (
     <div className="tailor tv3" ref={root}>
       <header className="tv3-head">
-        <p className="tv3-now m-0" role="status" aria-label={`Match ${before} to ${could} out of 100`}>
+        <p className="tv3-now m-0" role="status">
           {justReady && <span className="land">Ready. </span>}
-          {canLean} bullet{canLean === 1 ? "" : "s"} can lean toward this job · {leaning} changed · {accepted} accepted · your CV vs this job {before === could ? before : <>{before} <span aria-hidden="true">→</span> {could}</>} of 100
+          {nReq > 0
+            ? <>Covers {nowCovered} of {nReq} things this job asks for{thenCovered > nowCovered && <> <span aria-hidden="true">→</span> {thenCovered} of {nReq} with {accepted > 0 && !open.length ? "your" : "these"} changes</>}</>
+            : <>{open.length} suggested change{open.length === 1 ? "" : "s"} for this job</>}
         </p>
-        <Help label="the match score">Out of 100: how well your CV covers this job's requirements. For each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. 60 means covered, the same bar as Search. The first number is your CV as written; after the arrow, the paper as it reads now.</Help>
-        <span style={{ display: "contents" }} {...grab}><PullBar label="Me ↔ Job" origin="start" ends={["Me", "Job"]} stops={STOPS} requested={at / 4}
-          title="Slide toward Job: every undecided bullet on the paper moves closer to the job's words. Nothing is sent."
-          valueText={(v) => STEP_NAMES[Math.round(v * 4)]!}
-          // A transition: every bullet re-diffs on a new step, so the bar's thumb (moved outside React) stays at 60 FPS
-          // while the paper follows in interruptible slices.
-          onMove={(v) => { const n = Math.round(v * 4); stepAll(at, n); startTransition(() => setAt(n)); }}
-          onCommit={(v) => setAt(Math.round(v * 4))} /></span>
+        {nReq > 0 && <span className="t-meta tv3-honest">Counts only requirements a line of your CV supports{nReq - thenCovered > 0 ? `; ${nReq - thenCovered} stay open, with nothing true to add` : ""}.</span>}
+        <span className="tv3-ring" role="img" aria-label={`Match ${before} to ${could} out of 100`}>
+          <svg viewBox="0 0 36 36" width="40" height="40" aria-hidden="true">
+            <circle cx="18" cy="18" r="15" className="tv3-ring-bg" />
+            <circle cx="18" cy="18" r="15" className="tv3-ring-fg" strokeDasharray={`${(could / 100) * 94.25} 94.25`} transform="rotate(-90 18 18)" />
+          </svg>
+          <span className="t-data">{before === could ? could : <>{before}<span aria-hidden="true">→</span>{could}</>}</span>
+        </span>
+        <Help label="the match score">Out of 100: how well your CV covers this job's requirements. For each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. 60 means covered, the same bar as Search. The first number is your CV as written; after the arrow, with your suggested changes.</Help>
+        {nReq > 0 && (
+          <ul className="tv3-chips m-0 list-none p-0" aria-label="What the job asks for">
+            {reqs.map((r, k) => {
+              const state = (cov!.now[k] ?? 0) >= REQ_BAR ? "covered" : (preview!.now[k] ?? 0) >= REQ_BAR ? "soon" : "open";
+              return (
+                <li key={k}>
+                  <button type="button" className="pill t-meta tv3-chip" data-state={state} aria-pressed={lit === k} title={r}
+                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); }}>
+                    <span className="sr-only">{state === "covered" ? "Covered: " : state === "soon" ? "Covered with your changes: " : "Not covered: "}</span>{r}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         <div className="tv3-acts">
-          {/* QA final P0 4: one filled button per state: Accept all while there is something to accept, else Mark applied. */}
-          <button type="button" className={`btn t-tab${passing.length ? " primary" : ""}`} disabled={!passing.length}
-            onClick={() => { snd(sounds.accept); setChoice({ ...choice, ...Object.fromEntries(passing.map((r) => [r.b.bullet_id, r.rung])) }); }}>Accept all shown ({passing.length})</button>
-          <button type="button" className="btn ghost t-tab" disabled={!accepted && rows.every((r) => r.c === undefined) && !Object.keys(pos).length && !at}
-            onClick={() => { snd(sounds.unlock); setChoice({}); setPos({}); setAt(0); }}>Reset</button>
+          <button type="button" className={`btn t-tab${open.length ? " primary" : ""}`} disabled={!open.length}
+            title="Keeps every suggestion that passed the truth check"
+            onClick={() => { snd(sounds.accept); setUndoAll(choice); setChoice({ ...choice, ...Object.fromEntries(open.map((r) => [r.b.bullet_id, r.rung])) }); }}>Keep all ({open.length})</button>
+          {undoAll && <button type="button" className="btn ghost t-tab" onClick={() => { snd(sounds.unlock); setChoice(undoAll); setUndoAll(null); }}>↺ Undo keep all</button>}
+          <button type="button" className="btn ghost t-tab" disabled={!Object.keys(choice).length}
+            onClick={() => { snd(sounds.unlock); setChoice({}); setUndoAll(null); }}>Reset</button>
           <button type="button" className="btn ghost t-tab" aria-expanded={fold.how} onClick={() => toggle("how")}>How it works</button>
           {reqs.length > 0 && <button type="button" className="btn ghost t-tab tv3-reqs-toggle" aria-expanded={fold.reqs} onClick={() => toggle("reqs")}>What the job asks for ({reqs.length})</button>}
         </div>
+        {nReq > 0 && <button type="button" className="btn ghost t-tab tv3-skimbtn" aria-expanded={skim} onClick={() => { snd((x) => sounds.sector(3, x)); setSkim(!skim); }}>Recruiter skim</button>}
+        {skim && <Skim paper={paper} rows={rows} reqs={reqs} />}
         <div className="expand tv3-how" data-open={fold.how}>
           <div>
-            <p className="t-meta m-0">Your CV, pulled toward {title}. Each tailored bullet has five versions, from your wording to the job's; every one was checked against your CV, so nothing is invented. A version that would add a claim is skipped and the nearest safe one shows.</p>
-            <p className="t-meta m-0">Match is how well your CV covers the job's requirements, 0 to 100: for each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. The first number is your CV as written; the second, the paper as it reads now.</p>
-            <p className="t-meta m-0">The paper changes as you steer; the .tex and the PDF carry only what you accept.</p>
+            <p className="t-meta m-0">Your CV, pulled toward {title}. A bullet gets a suggestion only when its rewrite covers one of the job's requirements better; the rest stay as you wrote them. Struck words go, underlined words come in. The tag under a suggestion names the requirement it serves.</p>
+            <p className="t-meta m-0">Every rewrite was checked against your CV, so nothing is invented. A version that would add a claim is skipped and says so.</p>
+            <p className="t-meta m-0">J and K move between suggestions, Y keeps, N drops. The .tex and the PDF carry only what you keep.</p>
           </div>
         </div>
       </header>
@@ -195,71 +228,60 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       <div className="tv3-stage" data-reqs={fold.reqs ? "open" : undefined}>
         <section className="tv3-sheet" aria-label="Your CV, as it reads now">
           {paper.map((sec, si) => (
-            <div key={sec.name} className="tv3-sec" style={{ display: "contents" }}>
-              <h3 className="tv3-cell tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
-              {/* QA final P1 10: the control column says what it is, so its empty rows read as "nothing to change here". */}
-              {si === 0 ? <span className="tv3-colhead t-eyebrow">Rewrite strength · your wording to the job's</span> : <span className="tv3-gut" aria-hidden="true" />}
-              {sec.items.map((p, k) => {
+            <div key={sec.name} className="tv3-sec">
+              <h3 className="tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
+              {sec.items.map((p) => {
                 const hit = byId.get(p.id);
-                const last = si === paper.length - 1 && k === sec.items.length - 1 ? "" : undefined;
-                if (!hit) return (
-                  <div key={p.id} className="tv3-line" style={{ display: "contents" }}>
-                    <p className="tv3-cell tv3-b" data-last={last}>{p.text}</p>
-                    <span className="tv3-gut" aria-hidden="true" />
-                  </div>
-                );
-                const { r: { b, c, want, rung, text, refused, pull }, i } = hit;
+                if (!hit) return <div key={p.id} className="tv3-row"><p className="tv3-b">{p.text}</p></div>;
+                const { r: { b, c, sg, rung, text, refused }, i } = hit;
                 const s = rungAt(b, rung, alts);
                 const nAlts = b.ladder[rung]?.alternatives?.length ?? 0;
                 const on = lit !== null && (s.addresses ?? []).includes(lit);
-                const state = c === undefined ? (rung > 0 ? "leaning" : "open") : c === null ? "kept" : "accepted";
-                // QA final P0 3: on a bullet that reads as written, Accept and Reject mean nothing: they show once it differs.
-                const fits = !b.ladder.some((l) => l.text !== b.original);
-                const same = c === undefined && text === b.original;
+                const ctl = !!sg || c !== undefined;
+                const state = c === undefined ? (sg ? "open" : "plain") : c === null ? "dropped" : "kept";
+                const why = sg && c !== null && c !== LIVE ? reqs[sg.req] : undefined;
+                const keep = () => { snd(sounds.accept); setChoice({ ...choice, [b.bullet_id]: rung }); };
                 return (
-                  <div key={p.id} role="group" aria-label={`Bullet ${i + 1}`} className="tv3-line" data-state={state} data-lit={on ? "" : undefined} style={{ display: "contents" }}>
-                    <p className="tv3-cell tv3-b" data-last={last} data-state={state} data-lit={on ? "" : undefined} title={text !== b.original ? `Your wording: ${b.original}` : undefined}>
-                      <PaperText from={b.original} to={text} />
-                    </p>
-                    <div className="tv3-ctl" data-state={state} data-lit={on ? "" : undefined}>
-                      <div className="tv3-ctl-row">
-                        {fits ? <span /> : <span style={{ display: "contents" }} {...grab}><PullBar label={`Bullet ${i + 1}`} origin="start" stops={STOPS} requested={want / 4} measured={pull.now / 100}
-                          title="Rewrite strength: from your wording to the job's"
-                          delta={same ? null : (pull.now - pull.before) / 100} deadBand={0.005} fmt={points} disabled={c !== undefined}
-                          valueText={(v) => `${STEP_NAMES[Math.round(v * 4)]}; pull toward the job ${pull.now} of 100`}
-                          onMove={(v) => { const n = Math.round(v * 4); step(b, want, n); startTransition(() => setPos((q) => ({ ...q, [b.bullet_id]: n }))); }}
-                          onCommit={(v) => setPos((q) => ({ ...q, [b.bullet_id]: Math.round(v * 4) }))} /></span>}
-                        {same ? (
-                          <span className="tv3-fit">{fits ? "Already a good fit" : "Slide to rewrite"}</span>
-                        ) : c === undefined ? (
-                          <span className="tv3-ctl-acts">
-                            <button type="button" className="btn t-tab" disabled={rung === 0} onClick={() => { snd(sounds.accept); setChoice({ ...choice, [b.bullet_id]: rung }); }}
-                              aria-label={`Accept bullet ${i + 1}`}>Accept</button>
-                            <button type="button" className="btn ghost t-tab" onClick={() => { snd(sounds.reject); setChoice({ ...choice, [b.bullet_id]: null }); }}
-                              aria-label={`Reject bullet ${i + 1}, keep your wording`}>Reject</button>
-                          </span>
-                        ) : (
-                          <span className="tv3-ctl-acts">
-                            <span className={`pill t-meta ${c === null ? "" : "match"}`}>{c === null ? "Yours kept" : c === LIVE ? "Accepted (fast draft)" : "Accepted"}</span>
-                            <button type="button" className="linkbtn t-meta" onClick={() => { snd(sounds.unlock); const n = { ...choice }; delete n[b.bullet_id]; setChoice(n); }}
-                              aria-label={`Undo bullet ${i + 1}`}>Undo</button>
-                          </span>
-                        )}
-                      </div>
+                  <div key={p.id} role="group" aria-label={`Bullet ${i + 1}`} className="tv3-row" data-bid={b.bullet_id} data-state={state} data-cur={cur === b.bullet_id ? "" : undefined} data-lit={on ? "" : undefined}>
+                    <div className="tv3-main">
+                      <p className="tv3-b" title={c !== undefined && text !== b.original ? `Your wording: ${b.original}` : undefined}>
+                        {c === undefined && sg ? <BulletDiff from={b.original} to={text} /> : text}
+                      </p>
+                      {why && <p className="tv3-src t-meta m-0" title={`From your CV: ${b.original}`}>From your CV: “{b.original}”</p>}
+                      {why && <p className="tv3-why t-meta m-0"><span aria-hidden="true">→ </span>{why}{sg!.lifts && c === undefined ? " (not covered by your CV yet)" : ""}</p>}
                       {refused && (
-                        <p className="tv3-ghost t-meta m-0" role="status" title={`Closer version not used: ${refusedWhy(refused.guard)}.`}>Closer version not used: {refusedWhy(refused.guard)}. {rung === 0 ? "Showing your wording." : "Showing the nearest safe one."}</p>
+                        <p className="tv3-nope t-meta m-0" title={`Not used: ${refusedWhy(refused.guard)}.`}><span aria-hidden="true">ⓘ </span>Not used: {refusedWhy(refused.guard)}.</p>
                       )}
-                      {c === undefined && (
-                        <LiveRow api={api} eventId={eventId} bulletId={b.bullet_id} n={i + 1} snd={snd}
-                          requirement={lit ?? b.ladder.find((l) => l.addresses?.length)?.addresses?.[0] ?? (reqs.length ? 0 : null)}
-                          reqLabel={reqs[lit ?? b.ladder.find((l) => l.addresses?.length)?.addresses?.[0] ?? 0] ?? ""}
-                          onAccept={(text) => { setLive((q) => ({ ...q, [b.bullet_id]: text })); setChoice({ ...choice, [b.bullet_id]: LIVE }); }} />
-                      )}
-                      {nAlts > 1 && c === undefined && (
+                      {c === undefined && nAlts > 1 && (
                         <button type="button" className="linkbtn t-meta tv3-alt" onClick={() => { snd(sounds.variant); setAlts(cycleAlt(b, rung, alts, 1)); }}>
                           Another wording ({(alts[`${b.bullet_id}:${rung}`] ?? 0) + 1} of {nAlts})</button>
                       )}
+                      <div className="tv3-livewrap">
+                        {c === undefined && (
+                          <LiveRow api={api} eventId={eventId} bulletId={b.bullet_id} n={i + 1} snd={snd}
+                            requirement={lit ?? sg?.req ?? b.ladder.find((l) => l.addresses?.length)?.addresses?.[0] ?? (reqs.length ? 0 : null)}
+                            reqLabel={reqs[lit ?? sg?.req ?? b.ladder.find((l) => l.addresses?.length)?.addresses?.[0] ?? 0] ?? ""}
+                            onAccept={(t2) => { setLive((q) => ({ ...q, [b.bullet_id]: t2 })); setChoice({ ...choice, [b.bullet_id]: LIVE }); }} />
+                        )}
+                      </div>
                     </div>
+                    {ctl && (
+                      <div className="tv3-act">
+                        {c === undefined ? (
+                          <>
+                            <button type="button" className="btn t-tab" onClick={keep} aria-label={`Keep bullet ${i + 1}`} title="Keep this rewrite (Y)">✓ Keep</button>
+                            <button type="button" className="btn ghost t-tab" aria-label={`Drop bullet ${i + 1}, keep your wording`} title="Keep your wording (N)"
+                              onClick={() => { snd(sounds.reject); setChoice({ ...choice, [b.bullet_id]: null }); }}>✕</button>
+                          </>
+                        ) : (
+                          <>
+                            <span className={`pill t-meta ${c === null ? "" : "match"}`}>{c === null ? "Yours kept" : c === LIVE ? "Kept (fast draft)" : "Kept"}</span>
+                            <button type="button" className="btn ghost t-tab" aria-label={`Undo bullet ${i + 1}`} title="Undo"
+                              onClick={() => { snd(sounds.unlock); const n = { ...choice }; delete n[b.bullet_id]; setChoice(n); }}>↺</button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -308,7 +330,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           ? <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />Download PDF</a>
           : <button type="button" className="btn t-tab" onClick={() => void doRender()} disabled={render.busy}>{render.busy ? "Making the PDF…" : "Export PDF"}</button>}
         {applied.done ? <span className="pill match t-eyebrow">Applied</span>
-          : <button type="button" className={`btn t-tab${passing.length ? "" : " primary"}`} onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
+          : <button type="button" className={`btn t-tab${open.length ? "" : " primary"}`} onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
       </footer>
       {fold.tex && (
         <section aria-label="CV source" className="tailor-pane tv3-tex">
@@ -353,21 +375,15 @@ function Pending({ t, root, paper }: { t: Tailoring | null; root: React.RefObjec
         <div className="tv3-stage">
           <section className="tv3-sheet" aria-label="Your CV, as it reads now">
             {paper.map((sec, si) => (
-              <div key={sec.name} style={{ display: "contents" }}>
-                <h3 className="tv3-cell tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
-                <span className="tv3-gut" aria-hidden="true" />
-                {sec.items.map((b, k) => {
+              <div key={sec.name} className="tv3-sec">
+                <h3 className="tv3-h t-eyebrow" data-first={si === 0 ? "" : undefined}>{sec.name}</h3>
+                {sec.items.map((b) => {
                   const i = idx.get(b.id);
-                  const last = si === paper.length - 1 && k === sec.items.length - 1 ? "" : undefined;
                   const done = i !== undefined && (written.has(b.id) || (p && p.stage !== "writing"));
                   return (
-                    <div key={b.id} role={i === undefined ? undefined : "group"} aria-label={i === undefined ? undefined : `Bullet ${i + 1}`} style={{ display: "contents" }}>
-                      <p className="tv3-cell tv3-b" data-last={last} data-state={i === undefined ? undefined : done ? "written" : "writing"}>{b.text}</p>
-                      {i === undefined ? <span className="tv3-gut" aria-hidden="true" /> : (
-                        <div className="tv3-ctl" data-state={done ? "written" : "writing"}>
-                          <span className="t-meta">{done ? (p?.stage === "writing" ? "written · checking next" : "written") : "writing…"}</span>
-                        </div>
-                      )}
+                    <div key={b.id} role={i === undefined ? undefined : "group"} aria-label={i === undefined ? undefined : `Bullet ${i + 1}`} className="tv3-row" data-state={i === undefined ? "plain" : done ? "written" : "writing"}>
+                      <div className="tv3-main"><p className="tv3-b">{b.text}</p></div>
+                      {i !== undefined && <div className="tv3-act"><span className="t-meta">{done ? (p?.stage === "writing" ? "written · checking next" : "written") : "writing…"}</span></div>}
                     </div>
                   );
                 })}
@@ -395,24 +411,6 @@ const TexLine = memo(function TexLine({ n, text, changed }: { n: number; text: s
   return <span className={`texline ${changed ? "is-changed" : ""}`}><span className="ln" aria-hidden="true">{n}</span>{text}{"\n"}</span>;
 });
 
-/**
- * A bullet as it prints, the words that came from the job lit. The paper reads as the CV would, so removed words
- * are not shown (the row's title carries the original). Memoised on the pair: a step move re-diffs only the
- * bullets whose text changed.
- */
-const PaperText = memo(function PaperText({ from, to }: { from: string; to: string }) {
-  if (from === to) return <>{to}</>;
-  const pieces = wordDiff(from, to).filter((x) => x.kind !== "del");
-  return (
-    <>
-      <span aria-hidden="true">
-        {pieces.map((x, k) => <span key={k}>{k > 0 && " "}{x.kind === "ins" ? <mark className="tv3-ins">{x.text}</mark> : x.text}</span>)}
-      </span>
-      <span className="sr-only">{to}</span>
-    </>
-  );
-});
-
 /** A failed PDF in plain words (e2e-live P0 #1 showed the raw "tailor: invalid cv:"); the choices stay put. */
 export function renderWhy(msg: string): string {
   const reason = msg.replace(/^tailor:\s*/i, "").replace(/^invalid cv:\s*/i, "").trim();
@@ -421,4 +419,37 @@ export function renderWhy(msg: string): string {
   if (/not found|404/i.test(reason)) return `${head}: this tailoring is gone. Open Tailor CV again to rewrite it.`;
   if (/unavailable|503|502|timeout/i.test(reason)) return `${head}: the PDF service is busy. Try again in a minute; your choices are kept.`;
   return reason ? `${head} (${reason}). Try again; your choices are kept.` : `${head}. Try again; your choices are kept.`;
+}
+
+const STOP = new Set(["with", "and", "the", "for", "that", "from", "your", "you", "our", "are", "have", "will", "experience", "years", "ability", "strong", "knowledge", "understanding", "working", "work"]);
+/** The words worth finding in a CV: a requirement's longer words, lower case, without filler. */
+export const reqWords = (reqs: string[]) => new Set(reqs.flatMap((r) => r.toLowerCase().split(/[^\p{L}\p{N}+#.]+/u)).map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w.length >= 3 && !STOP.has(w)));
+
+function lit(text: string, words: Set<string>) {
+  return text.split(/(\s+)/).map((w, k) => (words.has(w.toLowerCase().replace(/[^\p{L}\p{N}+#.]/gu, "").replace(/^\.+|\.+$/g, "")) ? <mark key={k} className="tv3-hit">{w}</mark> : w));
+}
+
+/**
+ * An optional view, below the coverage header: the top third of the CV, before and with the suggested changes, with
+ * the job's words lit. It shows what a scanner (an ATS or a quick read) can find, not where a recruiter's eye lands
+ * first (that is names, titles and dates), so it is a toggle and not the headline.
+ */
+function Skim({ paper, rows, reqs }: { paper: ReturnType<typeof paperOf>; rows: { b: { bullet_id: string }; text: string }[]; reqs: string[] }) {
+  const words = useMemo(() => reqWords(reqs), [reqs]);
+  const after = new Map(rows.map((r) => [r.b.bullet_id, r.text]));
+  const items = paper.flatMap((s) => s.items);
+  const top = items.slice(0, Math.max(1, Math.ceil(items.length / 3)));
+  const hits = (texts: string[]) => texts.reduce((n, t) => n + [...words].filter((w) => t.toLowerCase().includes(w)).length, 0);
+  const a = top.map((i) => i.text), b = top.map((i) => after.get(i.id) ?? i.text);
+  return (
+    <div className="tv3-skim" role="region" aria-label="Recruiter skim">
+      <p className="t-meta m-0">The top third of your CV, as a quick scan finds it. The job's words are lit: {hits(a)} found before, {hits(b)} with your changes.</p>
+      {[["Before", a], ["With these changes", b]].map(([name, list]) => (
+        <div key={name as string} className="tv3-skim-col">
+          <h4 className="t-eyebrow m-0">{name as string}</h4>
+          <ul className="m-0 list-none p-0">{(list as string[]).map((t, k) => <li key={k} className="t-meta">{lit(t, words)}</li>)}</ul>
+        </div>
+      ))}
+    </div>
+  );
 }
