@@ -15,6 +15,7 @@ import { SentenceMenu } from "./SentenceMenu";
 import { GapQuestion } from "./GapQuestion";
 import { RequirementMap } from "./RequirementMap";
 import { GhostDemo } from "./GhostDemo";
+import { CoverTour, seenTour } from "./CoverTour";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
 import { addWithin, BOX_MAX_WORDS, boxesIn, snapToWords, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
@@ -784,6 +785,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
   // top layer without moving it in the DOM, so the letter, the knob and any stream stay as they are; Esc leaves.
   const [focus, setFocus] = useState(false);
+  // Owner 10:40 item 6: the tour, once on the first written letter, and again from "?".
+  const [tour, setTour] = useState<{ asked: boolean } | null>(null);
+  useEffect(() => {
+    // Once the first letter rests on the page; the ghost demo plays under step 1 (select to rewrite).
+    if (empty || writing || plan || seenTour()) return;
+    const t = window.setTimeout(() => setTour((x) => x ?? { asked: false }), 600);
+    return () => window.clearTimeout(t);
+  }, [empty, writing, plan]);
   useEffect(() => {
     const f = frame.current;
     if (!f || typeof f.showPopover !== "function") return;
@@ -1140,6 +1149,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <span className="pill match ml-2" title={frameOf.style === "example" ? "Your example letter sets the voice and structure; none of its facts are used." : "Your own instructions set the structure and style."}>In your style</span>)}{frameOf?.fast_draft && <FastDraftPill />}</h2>
         <div className="relative flex gap-1">
           {/* Cover v6: the letter is the surface; the cards, checks, facts and sentence tools are behind Plan. */}
+          <button type="button" className="btn ghost t-tab" aria-label="How to use the cover note" title="How to use it"
+            onClick={() => { if (plan) { setView("letter"); try { localStorage.setItem(VIEW_KEY, "letter"); } catch { /* this visit only */ } } setTour({ asked: true }); }}>?</button>
           <div role="tablist" aria-label="View" className="flex gap-1">
             {(["letter", "plan"] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn t-tab${view === v ? "" : " ghost"}`}
@@ -1356,6 +1367,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       )}
       </div>
       <GhostDemo root={demoRoot} ready={!empty && !writing && !plan} />
+      <CoverTour root={demoRoot} open={tour !== null} focus={tour?.asked} onClose={() => setTour(null)} />
       {menuAt && (
         <SentenceMenu x={menuAt.x} y={menuAt.y} locked={lockedAt(menuAt.i)} onClose={() => setMenuAt(null)}
           onLock={() => toolLock(menuAt.i)} onSwap={aim ? () => toolSwap(menuAt.i) : undefined} onVersions={alts ? () => toolVersions(menuAt.i) : undefined}

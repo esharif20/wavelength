@@ -951,6 +951,12 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
 .sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
 .sp-boxes > i[hidden] { display: none; }
+/* Owner 10:40: the tour. A card beside the element it explains and a ring around that element; the page stays usable. */
+.sp-tour { position: fixed; z-index: 60; width: 300px; display: grid; gap: 8px; padding: 10px 12px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
+.sp-tour-foot { display: flex; align-items: center; gap: 8px; }
+.sp-tour-foot > .t-meta:first-child { margin-right: auto; color: var(--ink-3); }
+.sp-tour-ring { position: fixed; z-index: 59; border: 2px solid var(--hot); border-radius: 6px; pointer-events: none; transition: left 200ms ease, top 200ms ease, width 200ms ease, height 200ms ease; }
+@media (prefers-reduced-motion: reduce) { .sp-tour-ring { transition: none; } }
 /* Owner 10:50: a paragraph that repeats the ad says so on one line under it, with a one-click redraft. */
 .sp-paraflag { position: absolute; z-index: 2; max-width: 60ch; color: var(--ink-2); pointer-events: auto; }
 /* Cover v6: the endings for the sentence at the knob are cached: a second dot, left, says V or a press is instant. */
