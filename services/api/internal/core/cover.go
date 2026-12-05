@@ -88,6 +88,11 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > maxCoverPrefix || !(ed.Pull >= -1 && ed.Pull <= 1) || ed.Pull == 0 {
 			return errf("invalid", "lean needs the paragraph and a pull between -1 and 1")
 		}
+	case "spokes":
+		// Cover v6: one continuation per fan spoke for the text after the knob (Prefix), each with other material.
+		if strings.TrimSpace(prefix) == "" || len(ed.Para) > maxCoverPrefix {
+			return errf("invalid", "spokes needs the text up to the knob")
+		}
 	case "gist":
 		if strings.TrimSpace(ed.Para) == "" || len(ed.Para) > 300 {
 			return errf("invalid", "gist needs the highlighted span (at most 300 bytes)")
@@ -109,7 +114,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "restore needs the note text")
 		}
 	default:
-		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts, gist, meter or restore")
+		return errf("invalid", "mode is note, prefetch, sentence, variants, prewrite, lean, aim, alts, gist, meter, spokes or restore")
 	}
 	if ed.Fast && ((ed.Mode != "" && ed.Mode != "note") || strings.TrimSpace(prefix) != "") {
 		return errf("invalid", "a fast draft is a first draft: mode note and no text")
@@ -235,7 +240,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 				sawDone = true
 			}
 			// A lean is one paragraph the owner may never keep: the web stores the letter with restore if they do.
-			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" && ed.Mode != "alts" && ed.Mode != "gist" && ed.Mode != "meter" {
+			if name == "done" && ed.Mode != "prefetch" && ed.Mode != "variants" && ed.Mode != "prewrite" && ed.Mode != "lean" && ed.Mode != "aim" && ed.Mode != "alts" && ed.Mode != "gist" && ed.Mode != "meter" && ed.Mode != "spokes" {
 				if err := s.storeCover(ctx, uid, eventID, payload); err != nil {
 					return err
 				}

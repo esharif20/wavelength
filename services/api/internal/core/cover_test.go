@@ -444,3 +444,23 @@ func TestStreamCoverFastDraftForwardsStoresItsMarkAndMapsASpentShare(t *testing.
 		t.Fatalf("%v", err)
 	}
 }
+
+// Cover v6: spokes carries the text up to the knob, the rest of its paragraph and what follows, and is never stored.
+func TestStreamCoverSpokesForwardsAndIsNeverStored(t *testing.T) {
+	e := coverEnv(t)
+	e.Cover.Body = "event: done\ndata: {\"spokes\":[{\"id\":\"b2\",\"kind\":\"cv\",\"label\":\"Go services\",\"text\":\"x\",\"values\":{}}],\"best\":\"b2\"}\n\n"
+	err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "spokes", Prefix: "Dear team,\n\nI build Go. ", Para: "I would like a chat.", After: "\n\nBest."},
+		func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := e.Cover.Calls[0]; c.Mode != "spokes" || c.Para != "I would like a chat." || c.After != "\n\nBest." {
+		t.Fatalf("request %+v", c)
+	}
+	if tl, _ := e.Store.GetTailoring(ctx, store.UserDocID("alice", "ev1")); tl.Cover != nil {
+		t.Fatalf("spokes were stored: %+v", tl.Cover)
+	}
+	if err := e.Core.StreamCoverEdit(ctx, "alice", "ev1", store.CoverDials{}, core.CoverEdit{Mode: "spokes"}, func(string, []byte) error { return nil }); code(err) != "invalid" {
+		t.Fatalf("empty prefix: %v", err)
+	}
+}

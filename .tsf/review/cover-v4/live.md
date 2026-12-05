@@ -110,3 +110,36 @@ let it save, reload, reopen.
 
 Result: PASS. Note: the writer has no free-text typing, so the letter was lengthened by a direct restore call, not in
 the editor. Harness copy: scratchpad `retest.js` (not in the repo).
+
+## Cover v5 live (2026-12-04 23:44 to 2026-12-05 00:06, builder lane cover)
+
+Fictional e2e account (wl-e2e), Chrome via Playwright at 1512 px, signed in by the seeded Firebase Auth record (password
+read from Secret Manager in-process, never printed). Live: 72aae27, then api-00112 (evidence fix) and tailor-00048
+(axes fix). Harness and shots: `.tsf/review/cover-v4/live/v5.js` and `live/v5/*.png` in the main checkout (not in the
+repo). Only paths, statuses, modes and check results were logged, never CV or letter text.
+
+| Check | Result |
+|---|---|
+| Tailor live row (job 48926d883cea1db4) | "Aim at" took 5.4 s and came back refused by the Gemini claim check (ok false, reason claim_check), Accept disabled. "Shorter" took 1.8 s on Cerebras, guard and claim check both passed, Accept enabled. Accepted: "Accepted (fast draft)". Export PDF: POST /render 200 with choice -1, "1 page, fits". PASS |
+| Fast draft, api | POST /cover/{id}/stream with fast and fresh: 200, source cerebras, done fast_draft true, saved letter fast_draft true, model qwen-3.8-27b. Letters left 14 of 15 before and after both drafts (no letter taken). First token 389 and 488 ms, whole stream 6.1 and 6.3 s. 26 of 32 and 34 of 39 sentences backed on Gemini, 0 not checked. PASS |
+| Fast draft, UI | The letters 429 is answered in the browser only for a non-fast first draft (no real letter spent); the card's first action is "Write a fast draft"; pressed, the live stream ran (200, fast) and the header shows "Fast draft". Shots f1, f2. PASS |
+| Fast draft cost (micro-USD, from done.fast_micro_usd and the tailor log) | 3,286, 2,983 and 2,254 on three drafts: mean 2,841 (USD 0.0028). The user's day share (345,000) holds about 120 at that mean |
+| Gap answer | First run on 72aae27: GET /profile/evidence 503 (bug 1). After api-00112: question shown on a gap card, answer saved (PUT 200; stored with its requirement and a CV section). PASS |
+| Used as evidence | First run: axes rebuilt after the answer and failed 503 (bug 2). After tailor-00048: the outline and the axes both cite answer:<id>, and the "Projects you have" card reads "from your answer: …" (shot g3). PASS |
+| Deleted in Profile | "Your answers" lists it; "Delete all answers": DELETE 204, GET shows 0. PASS |
+| fps.js, prod build (vite build + preview, CPU 6x) | Steer spoke p95 16.8 ms (max 83.4, 11 frames over 33 ms of 313); Tailor Me-Job p95 16.8 ms (max 33.3, 1 over of 246); Cover PullBar: no enabled bar to drag (requirement-card bars are read-only since cover v4). Both under 17.5 ms. PASS (`fps-v5.txt`) |
+
+Bugs found and fixed on lane cover:
+1. The api's gap answers were unreachable in prod: main.go wraps Store in notify.Store, so core's store.EvidenceStore
+   assertion failed (503), and the profile cascade would have skipped the answers. Fixed with an explicit
+   Service.Evidence; the cascade now fails rather than skip them.
+2. /cover/axes answered 503 on every job with long requirements, also before this lane (18:29): one embedder request
+   with every label window, over its 256-text limit. Batched by 256. On the owner's account this means the requirement
+   cards (and so the gap questions) were never shown.
+3. A live draft refused by the claim check said "did not pass the local check"; it now names the claim check.
+
+Open: the gap question reads the axis's short label, so a clipped label makes an odd question ("Have you done oak a
+medical-specific? Where?"). The gaps carry only the label today; the full requirement text would read better.
+
+Final: cover v5 PASS live on the e2e account (tailor live row, fast draft by api and by the card, gap answer saved,
+used and deleted), fps p95 16.8 ms, after three fixes now deployed.

@@ -32,6 +32,7 @@ import letter
 import axes
 import research
 import fast as fastmod
+import spokes
 import copy
 import os
 import time
@@ -88,7 +89,7 @@ SENTENCE_TOKENS = 160  # one ~30 word sentence, with room for a model that runs 
 # lean (Cover v3 C2+C3): the fast model rewrites one paragraph to lean toward or away from one of the job's axes
 # (axes.py), with that axis's evidence; the paragraph comes back in done, never stored by the api (the web keeps it
 # with restore once shown). Fast model only: a refusal is a reason, never a Gemini call.
-MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts", "gist", "meter")
+MODES = ("note", "prefetch", "sentence", "restore", "variants", "prewrite", "lean", "aim", "alts", "gist", "meter", "spokes")
 # Cover v4 F emphasis (.tsf/research/emphasis-steering.md 3): a highlighted span becomes a theme the letter alludes to.
 THEME_SOURCES = ("cv", "letter", "ad", "research")
 THEME_WEIGHTS = {"touch": "one sentence somewhere", "thread": "the opening and one more paragraph",
@@ -397,7 +398,7 @@ class Note:
         if self.facts:
             p += ("\n\nCompany facts from a web search (in company_facts above). With the ad, they are the only "
                   "things you may say about the company; use its figures as given.")
-        if self.mode in ("sentence", "variants", "lean", "aim", "alts"):
+        if self.mode in ("sentence", "variants", "lean", "aim", "alts", "spokes"):
             p += "\n\n" + _tone(self.dials)
         elif self.owner_prompt.strip():
             # Cover v2: the owner's saved prompt replaces the built-in structure; the fact rules (system) still hold.
@@ -654,7 +655,7 @@ def _logged(note: Note, pieces, in_bytes: int):
 
 def _kind(note: Note) -> str:
     """Who asked: the owner (a steer, a lean, one sentence), the endings scrubber, or the writer ahead of them."""
-    return {"variants": "ending", "prewrite": "prewrite", "prefetch": "prewrite", "lean": "lean"}.get(note.mode, "steer")
+    return {"variants": "ending", "prewrite": "prewrite", "prefetch": "prewrite", "lean": "lean", "spokes": "spokes"}.get(note.mode, "steer")
 
 
 def _write(note: Note, prompt: str, max_output: int):
@@ -1215,6 +1216,9 @@ def stream(note: Note) -> Iterator[str]:
         return
     if note.mode == "gist":
         yield from _gist(note)
+        return
+    if note.mode == "spokes":
+        yield from spokes.stream(note, _sse)
         return
     if note.mode == "meter":
         yield _sse("done", {"meters": meters(note, note.prefix, note.themes)})
