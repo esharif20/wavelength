@@ -1141,6 +1141,11 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-page:not([data-cursor="custom"]) .sp-cursor { display: none; }
 .sp-cursor[data-live] { --line: rgb(255 90 31 / 0.3); }
 .sp-cursor .hairline { position: absolute; top: 0; left: 0; }
+/* Owner 03:50: the edge-to-edge crosshair read as stray guide lines through the letter. It shows only while the hand
+   changes something (a held or dragged knob, a pull, a selection); otherwise the dot marks the hand where no I-beam or
+   bracket does. */
+.sp-cursor:not([data-live]) .hairline { display: none; }
+.sp-cursor[data-zone="other"]:not([data-live]) .dot { display: block; }
 .sp-cursor .vertical { bottom: 0; width: 1px; translate: var(--x) 0; background: linear-gradient(to bottom, var(--line) calc(var(--y) - 6px), transparent 0 calc(var(--y) + 6px), var(--line) 0); }
 .sp-cursor .horizontal { right: 0; height: 1px; translate: 0 var(--y); background: linear-gradient(to right, var(--line) calc(var(--x) - 6px), transparent 0 calc(var(--x) + 6px), var(--line) 0); }
 .sp-cursor .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
