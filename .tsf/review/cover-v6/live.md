@@ -37,4 +37,19 @@ and counts, never letter or CV text.
 
 ## Frames (prod build, sample, CPU 6x): see fps-v6.txt. Fan sweep p95 16.8 ms, box drag p95 16.8 ms.
 
-Cover v6 live gate: PASS on axes, press-to-text, fan, boxes and frames; first open of an unbuilt job still slow until line 10 is live.
+## First open of a never-drafted job (cb8c685 live, 02:56Z)
+- Job 5135d2 (no letter, no axes from earlier probes). Write note clicked at t=0 (Letter view: the draft starts).
+- First words of the draft: 8.1 s.
+- Axes: asked at 7.0 s, answered at 52.1 s (44.7 s). One build only (the request waited for it; api log shows a single
+  /axes call): tailor log "cover axes built ms=45224 themes=10", on an embedder that was scaled to zero.
+- Plan tab cards: 4 ms after the tab click (axes already there). Draft fully written at 191 s (letter streamed with
+  claim checks; one continuation pass).
+- Sweep: 1 endings call from the hold on (line 11 works), 1 spokes call (4 spokes, 1,908 micro-USD).
+- Unexplained: the spokes call built the axes again at 02:59:51 (7,489 ms, warm embedder), same job and instance as
+  the 02:57:21 build. Line 12 logs the reason for any build.
+- Gate "dials in 2 s on first open": FAIL on a cold embedder (52 s). The build is 7.5 s on a warm embedder. Line 12
+  warms the embedder when the Cover tab opens, which helps only when the tab opens before the draft; in the Letter
+  view they start together. Remaining options: keep one embedder instance warm, or a lighter build (fewer label
+  windows). Not done.
+
+Cover v6 live gate: PASS on cached axes, press-to-text, fan, boxes, endings and frames; FAIL on first-open axes time with a cold embedder (52 s).

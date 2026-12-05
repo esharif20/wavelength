@@ -147,9 +147,12 @@ def _cached(note, key: str) -> dict:
             got = {**got, "themes": [{**th, "evidence": e} for th, e in zip(got["themes"], ev)], "answers": answers}
             note.d.store.merge_tailoring(note.uid, key, {"cover_axes": {"themes": got["themes"], "answers": answers}})
             return got
+    # Why it builds (live 2026-12-05: a job built at 02:57:21 built again at 02:59:51; the reason was not logged).
+    why = ("none" if not isinstance(got, dict) else "version" if got.get("version") != VERSION
+           else "no themes" if not got.get("themes") else "answers, no vectors")
     t0 = time.monotonic()
     got = {**build(note), "answers": answers}
-    log.info("cover axes built ms=%d themes=%d", int((time.monotonic() - t0) * 1000), len(got["themes"]))
+    log.info("cover axes built ms=%d themes=%d why=%s", int((time.monotonic() - t0) * 1000), len(got["themes"]), why)
     if got["themes"]:
         note.d.store.merge_tailoring(note.uid, key, {"cover_axes": got})
     return got
