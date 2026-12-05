@@ -634,7 +634,7 @@ describe("Tailor editor", () => {
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     expect(await within(stage).findByRole("button", { name: "Tailor CV" })).toHaveAttribute("aria-pressed", "true");
-    await within(stage).findByRole("button", { name: "Export PDF" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const groups = () => within(sheet).getAllByRole("group", { name: /^Bullet \d+$/ });
     expect(groups()).toHaveLength(t.bullets.length);
@@ -670,7 +670,7 @@ describe("Tailor editor", () => {
     expect(ok).toBeGreaterThan(0);
     // A refusal, when shown, is one plain grey line (no red box).
     expect(sheet.querySelector(".tv3-ghost")).toBeNull();
-    await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
+    await u.click(within(stage).getByRole("button", { name: /^Download tailored CV \(PDF\)/ }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [bid]: ok } }));
     expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
     expect(within(stage).getByRole("link", { name: "Download .tex" })).toHaveAttribute("download", "cv-tailored.tex");
@@ -691,7 +691,7 @@ describe("Tailor editor", () => {
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await within(stage).findByRole("button", { name: "Export PDF" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const open = [...sheet.querySelectorAll<HTMLElement>('.tv3-row[data-state="open"]')];
     expect(open.length).toBeGreaterThan(0);
@@ -729,7 +729,7 @@ describe("Tailor editor", () => {
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    await within(stage).findByRole("button", { name: "Export PDF" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const row = within(sheet).getByRole("group", { name: "Bullet 1" });
     await u.click(await within(row).findByRole("button", { name: "Shorten bullet 1" }));
@@ -742,7 +742,7 @@ describe("Tailor editor", () => {
     expect(within(row).getByText("Kept (fast draft)")).toBeInTheDocument();
     expect(row.querySelector(".tv3-b")).toHaveTextContent("Shorter, same facts.");
     expect(asked).toEqual([`${b0.bullet_id}:shorten`, `${b0.bullet_id}:shorten`]);
-    await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
+    await u.click(within(stage).getByRole("button", { name: /^Download tailored CV \(PDF\)/ }));
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [b0.bullet_id]: -1 } }));
     // A spent share says so plainly and points at the written versions.
     next = "spent";
@@ -784,7 +784,7 @@ describe("Tailor editor", () => {
     try {
       const u = userEvent.setup();
       const stage = await screen.findByRole("region", { name: "Job stage" });
-      await within(stage).findByRole("button", { name: "Export PDF" });
+      await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
       heard.length = 0;
       expect(heard).toEqual([]);
       // Each handler, alone: the 60 ms gate is reset so every one is heard.
@@ -803,7 +803,8 @@ describe("Tailor editor", () => {
       await hears("sector", () => u.click(within(stage).getByRole("button", { name: /^What the job asks for/ })));
       const meter = within(stage).getByRole("complementary", { name: "What the job asks for" }).querySelector<HTMLButtonElement>(".tv2-meter")!;
       await hears("evidence", () => u.click(meter));
-      await hears("limit", () => u.click(within(stage).getByRole("button", { name: "Export PDF" })));
+      await u.click(within(row).getByRole("button", { name: `Keep bullet ${n}` }));
+      await hears("limit", () => u.click(within(stage).getByRole("button", { name: /^Download tailored CV \(PDF\)/ })));
       // The header toggle off: the same handler is silent.
       setSoundOn(false);
       resetTailorSoundGate(); heard.length = 0;
@@ -839,8 +840,11 @@ describe("Tailor editor", () => {
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
-    const exp = await within(stage).findByRole("button", { name: "Export PDF" });
+    const exp = await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
+    expect(exp).toBeDisabled();
     expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(0);
+    await u.click(within(stage).getByRole("button", { name: /^Keep all \(\d+\)/ }));
+    expect(exp).toHaveTextContent(/· [1-9]\d* kept$/);
     await u.click(exp);
     await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(1));
     expect(await within(stage).findByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "https://storage.example/signed.pdf");

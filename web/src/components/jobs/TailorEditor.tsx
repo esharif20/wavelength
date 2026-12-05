@@ -328,7 +328,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         <a className="btn ghost t-tab no-underline" download="cv-tailored.tex" href={`data:text/x-tex;charset=utf-8,${encodeURIComponent(texOut)}`}><Download />Download .tex</a>
         {render.out?.pdf_url
           ? <a className="btn t-tab no-underline" href={render.out.pdf_url} download target="_blank" rel="noreferrer"><Download />Download PDF</a>
-          : <button type="button" className="btn t-tab" onClick={() => void doRender()} disabled={render.busy}>{render.busy ? "Making the PDF…" : "Export PDF"}</button>}
+          : <button type="button" className="btn t-tab" onClick={() => void doRender()} disabled={render.busy || !accepted}
+              title={accepted ? undefined : "Keep at least one change first"}>{render.busy ? "Making the PDF…" : `Download tailored CV (PDF) · ${accepted} kept`}</button>}
         {applied.done ? <span className="pill match t-eyebrow">Applied</span>
           : <button type="button" className={`btn t-tab${open.length ? "" : " primary"}`} onClick={() => void markApplied()} disabled={applied.busy}>{applied.busy ? "Saving…" : "Mark applied"}</button>}
       </footer>
