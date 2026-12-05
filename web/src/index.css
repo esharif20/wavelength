@@ -947,6 +947,10 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
 .sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
 .sp-boxes > i[hidden] { display: none; }
+/* Cover v6 word boxes: small, medium and big emphasis (touch, thread, motif). */
+.sp-boxes > i[data-kind="emph"] { border-color: color-mix(in srgb, var(--accent, #6b7cff) 55%, transparent); }
+.sp-boxes > i[data-kind="emph"][data-size="2"] { border-width: 2px; background: color-mix(in srgb, var(--accent, #6b7cff) 7%, transparent); }
+.sp-boxes > i[data-kind="emph"][data-size="3"] { border-width: 3px; background: color-mix(in srgb, var(--accent, #6b7cff) 14%, transparent); }
 /* The variant scrubber: under the knob, a slot strip and the chosen ending diffed against the current one. */
 .sp-scrub { position: absolute; left: 0; top: 0; z-index: 3; width: min(46ch, 70vw); padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: none; will-change: transform; }
 .sp-scrub[hidden] { display: none; }

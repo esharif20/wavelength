@@ -81,3 +81,27 @@ export function themesFor(eventId: string, para?: number): ThemeWire[] {
   const got = live.get(`cover-${eventId}`);
   return got ? themesOf(got.list, got.meters, para) : [];
 }
+
+/** Cover v6 word boxes: the letter's characters [start, end) that a span covers, matched word by word (any spacing). */
+export function spanIn(text: string, span: string): { start: number; end: number } | null {
+  const words = span.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
+  const m = re.exec(text);
+  return m ? { start: m.index, end: m.index + m[0].length } : null;
+}
+
+/** Cover v6: the boxes to draw, one per emphasis the owner boxed in the letter (source "letter") that is still in it. */
+export function boxesIn(text: string, list: Emphasis[]): { id: string; start: number; end: number; size: 1 | 2 | 3 }[] {
+  return list.flatMap((e) => {
+    if (e.source !== "letter" || faded(e)) return [];
+    const at = spanIn(text, e.span);
+    return at ? [{ id: e.id, ...at, size: (Math.max(1, Math.min(3, Math.round(e.strength))) as 1 | 2 | 3) }] : [];
+  });
+}
+
+/** Cover v6: a click on a box steps it small, medium, big, then off (null). */
+export const nextSize = (strength: number): number | null => (strength >= 3 ? null : Math.floor(strength) + 1);
+
+/** A drag over this many words (at most) boxes them; longer selections are for Swap and Emphasise. */
+export const BOX_MAX_WORDS = 12;

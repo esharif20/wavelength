@@ -93,6 +93,8 @@ export type WriterOptions = {
   onText?(full: string, shown: number): void
   /** Sentence spans (in the full text) to mark as unsupported by the claim check. */
   unsupported?: () => Span[]
+  /** Cover v6: the owner's word boxes (emphasis), as spans of the letter with a size of 1 to 3. */
+  emphasised?: () => (Span & { size: number })[]
   /**
    * The bar #1, Lock: sentence spans (in the full text) no rewrite may touch. A rewrite past the knob that would reach
    * one writes on from after the last of them instead; the endings are not offered on a locked sentence.
@@ -906,9 +908,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     layer.style.visibility = ""
     const map = offsetMap(stream.text, element.textContent ?? "")
     const origin = layer.getBoundingClientRect()
-    const rects: { kind: string; r: DOMRect }[] = []
-    for (const [kind, spans] of [["backed", opts.backed?.() ?? []], ["unbacked", opts.unsupported?.() ?? []]] as const) {
-      for (const { start, end } of spans) {
+    const rects: { kind: string; r: DOMRect; size?: number }[] = []
+    const emph = opts.emphasised?.() ?? []
+    for (const [kind, spans] of [["backed", opts.backed?.() ?? []], ["unbacked", opts.unsupported?.() ?? []], ["emph", emph]] as const) {
+      for (const sp of spans as (Span & { size?: number })[]) {
+        const { start, end } = sp
         const a = map(start), b = map(end)
         if (a === undefined || b === undefined || b <= a) continue
         const range = document.createRange()
@@ -922,7 +926,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           const had = lines.get(key)
           lines.set(key, had ? new DOMRect(Math.min(had.left, r.left), had.top, Math.max(had.right, r.right) - Math.min(had.left, r.left), had.height) : r)
         }
-        for (const r of lines.values()) rects.push({ kind, r })
+        for (const r of lines.values()) rects.push({ kind, r, size: sp.size })
       }
     }
     while (layer.children.length < rects.length) layer.append(document.createElement("i"))
@@ -932,6 +936,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (!it) { box.hidden = true; return }
       box.hidden = false
       box.dataset.kind = it.kind
+      if (it.size) box.dataset.size = String(it.size); else delete box.dataset.size
       box.style.transform = `translate(${it.r.left - origin.left - 3}px, ${it.r.top - origin.top - 1}px)`
       box.style.width = `${it.r.width + 6}px`
       box.style.height = `${it.r.height + 2}px`
