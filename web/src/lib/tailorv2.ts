@@ -120,3 +120,46 @@ export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tok
   if (g.claim_ok !== true) return g.unsupported?.length ? `the claim check could not back "${g.unsupported[0]}"` : "the claim check did not clear it";
   return null;
 }
+
+/** A requirement's cosine must rise by more than this for a rewrite to count (below it the two read the same). */
+export const DEAD = 0.02;
+
+export type Suggestion = {
+  /** The ladder step to show and keep. */
+  rung: number;
+  /** The requirement it serves (index into Tailoring.requirements). */
+  req: number;
+  /** Cosine gained on that requirement over the bullet as written. */
+  gain: number;
+  /** True when this rewrite takes the requirement over the bar and the CV as written did not cover it. */
+  lifts: boolean;
+};
+
+const passes = (r: { guard: { ok: boolean; claim_ok: boolean | null } } | undefined) => !!r && r.guard.ok && !!r.guard.claim_ok;
+
+/**
+ * The one rewrite worth offering for a bullet, or null (the bullet then shows plain, with no controls). It must pass
+ * the truth guard, differ from the original, and cover some requirement better than the bullet as written by more
+ * than DEAD. Among such steps the biggest single-requirement gain wins; ties go to the step nearer the user's words.
+ */
+export function suggestionOf(b: TailoredBullet, alts: Alts, base: number[] = []): Suggestion | null {
+  const own = coverOf(b, 0, alts);
+  let best: Suggestion | null = null;
+  for (let k = 1; k < b.ladder.length; k++) {
+    if (!passes(b.ladder[k]) || rungAt(b, k, alts).text === b.original) continue;
+    const c = coverOf(b, k, alts);
+    for (let r = 0; r < c.length; r++) {
+      const gain = c[r]! - (own[r] ?? -1);
+      if (gain <= DEAD) continue;
+      const lifts = c[r]! >= REQ_BAR && (base[r] ?? -1) < REQ_BAR;
+      if (!best || gain > best.gain + 1e-9) best = { rung: k, req: r, gain, lifts };
+    }
+  }
+  return best;
+}
+
+/** Suggestions in the order to review them: requirements gained first, then the biggest gain. */
+export const byImpact = (a: Suggestion, b: Suggestion) => Number(b.lifts) - Number(a.lifts) || b.gain - a.gain;
+
+/** How many requirements a coverage list clears (the same bar the meters use). */
+export const coveredCount = (cov: number[]) => cov.filter((c) => c >= REQ_BAR).length;

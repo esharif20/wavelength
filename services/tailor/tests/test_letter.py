@@ -33,7 +33,7 @@ def test_ranges_follow_the_length_dial():
     assert letter.ranges(0.5)[1] == ("Why this company", 140, 180)
     assert letter.ranges(0)[1][1] < 140 and letter.ranges(1)[1][2] > 180
     s = letter.structure(0.5)
-    assert "140 to 180" in s and "400 to 500" in s and "Oxford" in s and "semicolons" in s
+    assert "140 to 180" in s and "400 to 500" in s and "-ise spelling" in s and "semicolons" in s
 
 
 def test_lengths_flag_paragraphs_outside_their_range():

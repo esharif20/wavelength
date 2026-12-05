@@ -627,10 +627,8 @@ describe("Profile: gap answers (cover v5)", () => {
 
 describe("Tailor editor", () => {
   const [id, t] = Object.entries(SAMPLE_TAILORINGS).find(([, x]) => x.status === "ready" && x.bullets.some((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok)))!;
-  const bi = t.bullets.findIndex((b) => b.ladder.some((l) => !l.guard.ok || !l.guard.claim_ok));
-  const bad = t.bullets[bi].ladder.findIndex((l) => !l.guard.ok || !l.guard.claim_ok);
 
-  it("Tailor v3: the CV is the stage; Me ↔ Job swaps bullets on the paper with no network; a refusal says why; Export PDF is the only render", async () => {
+  it("Tailor v4: the header says the impact; only meaningful rewrites get controls, as a diff in place; Keep and Undo; Export PDF is the only render", async () => {
     localStorage.clear();
     await at(`#/tailor/${id}`);
     const u = userEvent.setup();
@@ -640,38 +638,40 @@ describe("Tailor editor", () => {
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
     const groups = () => within(sheet).getAllByRole("group", { name: /^Bullet \d+$/ });
     expect(groups()).toHaveLength(t.bullets.length);
-    // One line says what is happening; nothing on the surface counts steps.
-    const now = within(stage).getByLabelText(/^Match \d+ to \d+ out of 100$/);
-    expect(now).toHaveTextContent(/^\d+ bullets? can lean toward this job · 0 changed · 0 accepted · your CV vs this job \d+ of 100$/);
-    expect(within(stage).queryByText(/Step \d of 5/)).toBeNull();
+    // The header is the impact: requirements covered now, and with the suggested changes. One score scale.
+    const now = within(stage).getByRole("status");
+    expect(now).toHaveTextContent(/^Covers \d+ of \d+ things this job asks for( → \d+ of \d+ with these changes)?$/);
+    expect(within(stage).getByLabelText(/^Match \d+ to \d+ out of 100$/)).toBeInTheDocument();
+    expect(within(stage).queryByText(/Step \d of 5|bar 0\.|Me ↔ Job/)).toBeNull();
     // Nothing renders by itself: the PDF is export only.
     const tailorCalls = () => log.filter((c) => c.path.includes("/tailor")).length;
     const before = tailorCalls();
-    const row = within(sheet).getByRole("group", { name: `Bullet ${bi + 1}` });
-    expect(row.querySelector(".tv3-b")).toHaveTextContent(t.bullets[bi].original);
-    const all = within(stage).getByRole("slider", { name: "Me ↔ Job" });
-    all.focus();
-    for (let i = 0; i < bad; i++) await u.keyboard("{ArrowRight}");
+    // Only a bullet with a meaningful rewrite has controls; the rest show plain.
+    const rows = [...sheet.querySelectorAll<HTMLElement>(".tv3-row[data-bid]")];
+    const open = rows.filter((r) => r.dataset.state === "open");
+    expect(open.length).toBeGreaterThan(0);
+    for (const r of rows.filter((x) => x.dataset.state === "plain")) expect(within(r).queryByRole("button", { name: /^(Keep|Drop|Undo) bullet/ })).toBeNull();
+    const row = open[0]!;
+    const n = Number(row.getAttribute("aria-label")!.replace("Bullet ", ""));
+    const bid = row.dataset.bid!;
+    // The suggestion is a word diff in place with a tag naming the requirement; no highlight on unchanged words.
+    expect(row.querySelector("ins")).not.toBeNull();
+    expect(row.querySelector(".tv3-why")!.textContent).toMatch(/^→ \S/);
+    expect(sheet.querySelectorAll("mark").length).toBe(0);
     expect(tailorCalls()).toBe(before);
-    expect(sent("POST", `/tailorings/${id}/render`)).toHaveLength(0);
-    // The paper swapped at once, the job's words lit, and the line counts it.
-    await waitFor(() => expect(sheet.querySelectorAll("mark.tv3-ins").length).toBeGreaterThan(0));
-    expect(now.textContent).toMatch(/can lean toward this job · [1-9]\d* changed · 0 accepted/);
-    // The refused step is never a silent snap-back: a ghost line beside its bullet says why.
-    expect(within(row).getByText(/^Closer version not used: it adds/)).toBeInTheDocument();
-    // Accept one row's shown step; the choice survives closing the editor.
-    const ok = t.bullets[bi].ladder.findIndex((l) => l.guard.ok && l.guard.claim_ok && l.text !== t.bullets[bi].original);
-    const mine = within(row).getByRole("slider", { name: `Bullet ${bi + 1}` });
-    mine.focus();
-    await u.keyboard("{Home}");
-    for (let i = 0; i < ok; i++) await u.keyboard("{ArrowRight}");
-    await u.keyboard("{Enter}");
-    await u.click(within(row).getByRole("button", { name: `Accept bullet ${bi + 1}` }));
-    expect(within(row).getByText("Accepted")).toBeInTheDocument();
-    expect(now).toHaveTextContent(/· 1 accepted ·/);
-    expect(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice).toEqual({ [t.bullets[bi].bullet_id]: ok });
+    // Keep one row; the choice survives closing the editor and the header counts it.
+    await u.click(within(row).getByRole("button", { name: `Keep bullet ${n}` }));
+    expect(within(row).getByText("Kept")).toBeInTheDocument();
+    expect(Object.keys(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice)).toEqual([bid]);
+    await u.click(within(row).getByRole("button", { name: `Undo bullet ${n}` }));
+    expect(within(row).getByRole("button", { name: `Keep bullet ${n}` })).toBeInTheDocument();
+    await u.click(within(row).getByRole("button", { name: `Keep bullet ${n}` }));
+    const ok = JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice[bid] as number;
+    expect(ok).toBeGreaterThan(0);
+    // A refusal, when shown, is one plain grey line (no red box).
+    expect(sheet.querySelector(".tv3-ghost")).toBeNull();
     await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
-    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [t.bullets[bi].bullet_id]: ok } }));
+    await waitFor(() => expect(sent("POST", `/tailorings/${id}/render`).at(-1)?.body).toEqual({ choices: { [bid]: ok } }));
     expect(await within(stage).findByLabelText("Render result")).toHaveTextContent(/^1 page/);
     expect(within(stage).getByRole("link", { name: "Download .tex" })).toHaveAttribute("download", "cv-tailored.tex");
     // A requirement meter (folded on a narrow stage) lights the bullets that speak to it.
@@ -684,6 +684,33 @@ describe("Tailor editor", () => {
     await waitFor(() => expect(sent("POST", `/applications/${id}`).at(-1)?.body).toEqual({ state: "applied" }));
     expect(await within(stage).findByText("Applied")).toBeInTheDocument();
     expect(log.filter((c) => c.path.includes("/tailor") && c.m !== "GET" && !c.path.endsWith("/render"))).toHaveLength(0);
+  });
+
+  it("Tailor v4: source bullet under the tag; Keep all (n) keeps guard-passed edits and undoes; skim is a toggle; J/K order does not change as rows are kept", async () => {
+    localStorage.clear();
+    await at(`#/tailor/${id}`);
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await within(stage).findByRole("button", { name: "Export PDF" });
+    const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+    const open = [...sheet.querySelectorAll<HTMLElement>('.tv3-row[data-state="open"]')];
+    expect(open.length).toBeGreaterThan(0);
+    expect(open[0]!.querySelector(".tv3-src")!.textContent).toMatch(/^From your CV: “/);
+    expect(within(stage).getByText(/^Counts only requirements a line of your CV supports/)).toBeInTheDocument();
+    // The skim is off until asked for.
+    expect(within(stage).queryByRole("region", { name: "Recruiter skim" })).toBeNull();
+    await u.click(within(stage).getByRole("button", { name: "Recruiter skim" }));
+    expect(within(stage).getByRole("region", { name: "Recruiter skim" })).toHaveTextContent(/found before, \d+ with your changes/);
+    // J/K walk a fixed order: after Y the next J lands on the row after it, not the same index again.
+    const bids = () => [...sheet.querySelectorAll<HTMLElement>(".tv3-row[data-cur]")].map((r) => r.dataset.bid);
+    await u.keyboard("j"); const first = bids()[0];
+    await u.keyboard("y"); await u.keyboard("k"); expect(bids()[0]).toBe(first);
+    // Keep all keeps what is left; Undo puts the choices back as they were.
+    const n = sheet.querySelectorAll('.tv3-row[data-state="open"]').length;
+    await u.click(within(stage).getByRole("button", { name: `Keep all (${n})` }));
+    expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(0);
+    await u.click(within(stage).getByRole("button", { name: "↺ Undo keep all" }));
+    expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(n);
   });
 
   it("Tailor v2 live row: Aim at / Shorter go to /steer; Accept waits for both checks; an accepted draft prints as -1", async () => {
@@ -712,7 +739,7 @@ describe("Tailor editor", () => {
     await u.click(within(row).getByRole("button", { name: "Shorten bullet 1" }));
     expect(await within(row).findByText(/^Checked: no new facts/)).toBeInTheDocument();
     await u.click(within(row).getByRole("button", { name: "Accept live draft for bullet 1" }));
-    expect(within(row).getByText("Accepted (fast draft)")).toBeInTheDocument();
+    expect(within(row).getByText("Kept (fast draft)")).toBeInTheDocument();
     expect(row.querySelector(".tv3-b")).toHaveTextContent("Shorter, same facts.");
     expect(asked).toEqual([`${b0.bullet_id}:shorten`, `${b0.bullet_id}:shorten`]);
     await u.click(within(stage).getByRole("button", { name: "Export PDF" }));
@@ -743,14 +770,13 @@ describe("Tailor editor", () => {
 
   it("Tailor v3 sounds: every handler calls cue(), none on load, and the toggle silences them", async () => {
     localStorage.clear();
-    const ok = t.bullets[bi].ladder.findIndex((l) => l.guard.ok && l.guard.claim_ok && l.text !== t.bullets[bi].original);
     await at(`#/tailor/${id}`, async (st) => {
       const get = st.tailoring.bind(st), r = st.render.bind(st);
       // A second wording on one rung (the variant flip), and a render that runs a line over (a limit reached).
       st.tailoring = async (x) => {
         const v = await get(x);
         if (x !== id) return v;
-        return { ...v, bullets: v.bullets.map((b, k) => k !== bi ? b : { ...b, ladder: b.ladder.map((l, j) => j !== ok ? l : { ...l, alternatives: [l, { ...l, text: `${l.text} in production` }] }) }) };
+        return { ...v, bullets: v.bullets.map((b) => ({ ...b, ladder: b.ladder.map((l, j) => j === 0 ? l : { ...l, alternatives: [l, { ...l, text: `${l.text} in production` }] }) })) };
       };
       st.render = async (...a) => ({ ...(await r(...a)), overflow_lines: 1 });
     });
@@ -763,24 +789,17 @@ describe("Tailor editor", () => {
       expect(heard).toEqual([]);
       // Each handler, alone: the 60 ms gate is reset so every one is heard.
       const hears = async (name: string, act: () => Promise<unknown> | void) => { resetTailorSoundGate(); heard.length = 0; await act(); await waitFor(() => expect(heard).toContain(name)); };
-      const all = within(stage).getByRole("slider", { name: "Me ↔ Job" });
-      await hears("grab", () => { fireEvent.pointerDown(all); });
-      await hears("release", () => { fireEvent.pointerUp(all); });
-      all.focus();
-      for (let i = 0; i < bad - 1; i++) { resetTailorSoundGate(); await u.keyboard("{ArrowRight}"); }
-      await hears("rejected", () => u.keyboard("{ArrowRight}")); // a claim flagged
-      await hears("cleared", () => u.keyboard("{Home}")); // and cleared
-      await hears("step", () => u.keyboard("{ArrowRight}")); // a drag tick
       const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
-      const row = within(sheet).getByRole("group", { name: `Bullet ${bi + 1}` });
-      const mine = within(row).getByRole("slider", { name: `Bullet ${bi + 1}` });
-      mine.focus();
-      await u.keyboard("{Home}");
-      for (let i = 0; i < ok; i++) { resetTailorSoundGate(); await u.keyboard("{ArrowRight}"); }
+      const row = sheet.querySelector<HTMLElement>('.tv3-row[data-state="open"]')!;
+      const n = Number(row.getAttribute("aria-label")!.replace("Bullet ", ""));
       await hears("variant", () => u.click(within(row).getByRole("button", { name: /^Another wording/ })));
-      await hears("accept", () => u.click(within(row).getByRole("button", { name: `Accept bullet ${bi + 1}` })));
-      await hears("unlock", () => u.click(within(row).getByRole("button", { name: `Undo bullet ${bi + 1}` })));
-      await hears("reject", () => u.click(within(row).getByRole("button", { name: `Reject bullet ${bi + 1}, keep your wording` })));
+      await hears("accept", () => u.click(within(row).getByRole("button", { name: `Keep bullet ${n}` })));
+      await hears("unlock", () => u.click(within(row).getByRole("button", { name: `Undo bullet ${n}` })));
+      await hears("reject", () => u.click(within(row).getByRole("button", { name: `Drop bullet ${n}, keep your wording` })));
+      await hears("unlock", () => u.click(within(row).getByRole("button", { name: `Undo bullet ${n}` })));
+      await hears("step", () => u.keyboard("j")); // J moves to the next suggestion
+      await hears("accept", () => u.keyboard("y")); // Y keeps it
+      await hears("unlock", () => u.click(within(sheet).getAllByRole("button", { name: /^Undo bullet/ })[0]!));
       await hears("sector", () => u.click(within(stage).getByRole("button", { name: /^What the job asks for/ })));
       const meter = within(stage).getByRole("complementary", { name: "What the job asks for" }).querySelector<HTMLButtonElement>(".tv2-meter")!;
       await hears("evidence", () => u.click(meter));

@@ -452,7 +452,7 @@ def test_letter_structure_header_kept_out_of_the_prompt_and_lengths_checked(env)
     llm = StreamLLM(["I build payment systems in Go — fast; reliable too.\n\n", "I cut ledger p99 by 38% with Redis."])
     ev = run(env, llm)
     p = llm.prompts[0]
-    assert "exactly five paragraphs" in p and "140 to 180" in p and "Oxford spelling" in p
+    assert "exactly five paragraphs" in p and "140 to 180" in p and "-ise spelling" in p
     for private in ("Alex Example", "alex@example.org", "07700 900000", "github.com/alex-example"):
         assert private not in p
     chunks = "".join(d["text"] for n, d in ev if n == "chunk")

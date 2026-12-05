@@ -13,6 +13,7 @@ import os
 
 import fast as fastmod
 import letter
+import ukenglish
 import tailoring
 from tailoring import Deps, Version, doc_id
 
@@ -21,10 +22,10 @@ log = logging.getLogger(__name__)
 STEER_TOKENS = 160  # one bullet of up to ~60 words, with room
 SYSTEM = ("You rewrite one CV bullet so it speaks more directly to one job requirement. Use only the facts already in "
           "the bullet: no new tools, employers, numbers or claims. Keep it one line, about the same length, in the "
-          "bullet's own voice. Output only the bullet.")
+          "bullet's own voice. Output only the bullet. " + ukenglish.PROMPT_RULE)
 SHORTEN_SYSTEM = ("You shorten one CV bullet. Use only the facts already in the bullet: no new tools, employers, numbers "
                   "or claims. Keep it one line, at most the given number of characters, in the bullet's own voice. "
-                  "Output only the bullet.")
+                  "Output only the bullet. " + ukenglish.PROMPT_RULE)
 MODES = ("steer", "shorten")
 
 
@@ -59,8 +60,8 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         limit = max(40, int(len(base) * 0.85))
         prompt, system = ("Bullet and character limit (JSON):\n"
                           + json.dumps({"bullet": base, "max_chars": limit}, ensure_ascii=False)), SHORTEN_SYSTEM
-    text = tailoring._one_line("".join(d.fast.stream(fastmod.redact(prompt, c), fastmod.redact(system, c),
-                                                     STEER_TOKENS, uid=uid, priority="live")))
+    text = ukenglish.uk(tailoring._one_line("".join(d.fast.stream(fastmod.redact(prompt, c), fastmod.redact(system, c),
+                                                     STEER_TOKENS, uid=uid, priority="live"))))
     addr = [requirement] if mode == "steer" else []
     v = Version(text=text, why="live", adds_facts=False, addresses=addr)
     tailoring._check(d, original, v, "\n".join(reqs))
