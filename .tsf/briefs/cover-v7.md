@@ -40,3 +40,19 @@ On the live e2e account, on a FINISHED letter:
 Record a Playwright video. Report pence per selection. Hover p95 ≤16.7 ms. UK English throughout.
 
 The remaining 03:50 items (hover lag, UK English, the gap) finish first.
+
+## The right column (owner, 05:05Z, screenshot: the letter fills the left ~45%, the right ~50% is empty)
+"Make use of the empty space on the right, part of the vector stuff. Be clever and creative, but don't bombard with information. Genuinely useful things a general chatbot (Claude, ChatGPT) doesn't offer."
+
+**What a chatbot can't do:** show WHY each sentence is there and WHAT the job still wants, linked live to the text. So the right column is a **Requirement map**, the job ad distilled and wired to the letter:
+- **One row per job theme** (C3 axes, 3–6 rows, ≤3-word labels), aligned vertically with the paragraph that serves it best.
+- **Thin curved links** (lib/spaceship/links.ts) from each row to the sentence(s) covering it.
+  - Hover a sentence and its rows light up; hover a row and its sentences light up.
+  - Uncovered rows are hollow, with a faint "not in your letter yet".
+- **Each row's evidence in one line, on hover:** "from your CV: <bullet title>" or "gap: ask me". Click it to see the ad's own words for that theme. These ad phrases are what you SELECT to steer (v7 select-to-steer), so the column is the steering surface.
+- **One "Why here" pin** at the top: the strongest company research hook, selectable to steer too.
+- **Live movement:** each row's fill shows measured coverage and moves after a rewrite (honest: "same" inside the dead band). That is the vector display.
+
+Nothing else: no scores in numbers, no paragraphs of text, and ≤6 rows. It collapses to a thin rail under 1200 px. The Focus mode hides it.
+
+Gate addition: the shot at 1512 shows the column with links. The owner's question "what is this sentence doing here?" is answered by hover alone.
