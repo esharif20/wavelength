@@ -34,7 +34,8 @@ export interface JobsApi {
   getFacts(): Promise<Facts>;
   putFacts(f: Facts): Promise<Facts>;
   /** `within` (24h|3d|7d|14d|30d, default 30d) filters on each posting's own date; older open jobs come back in `older`. */
-  inbox(within?: string): Promise<Inbox>;
+  /** keep: the picks the page shows, held unless beaten (radar v2 hysteresis). */
+  inbox(within?: string, keep?: string[]): Promise<Inbox>;
   paste(b: { title: string; company: string; text: string; url?: string }): Promise<{ event_id: string }>;
   /** JR-45: one-box add, also behind the bookmarklet and the Android share sheet. Owner only (sandbox gets 403). */
   captureJob(b: CaptureInput): Promise<CaptureResult>;
@@ -198,6 +199,7 @@ export function normInbox(inb: Inbox): Inbox {
   const linkedin = (inb as { from_linkedin?: { items?: InboxItem[] | null } | null }).from_linkedin;
   return { ...orNone(inb, "spoke_ids"), hidden_by: inb.hidden_by ?? {}, top: list(inb.top).map(one), below: { count: inb.below?.count ?? 0, items: list(inb.below?.items).map(one) },
     older: { count: inb.older?.count ?? 0, items: list(inb.older?.items).map(one) },
+    under_bar: { count: inb.under_bar?.count ?? 0, items: list(inb.under_bar?.items).map(one) },
     ...(linkedin ? { from_linkedin: { ...linkedin, items: list(linkedin.items).map(one) } } : {}) };
 }
 
@@ -290,7 +292,10 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     deleteProfile: () => call("DELETE", "/profile"),
     getFacts: () => call<Facts>("GET", "/profile/facts").then(normFacts),
     putFacts: (f) => call<Facts>("PUT", "/profile/facts", f).then(normFacts),
-    inbox: (within) => call<Inbox>("GET", within ? `/inbox?within=${enc(within)}` : "/inbox").then(normInbox),
+    inbox: (within, keep) => {
+      const q = [within ? `within=${enc(within)}` : "", keep?.length ? `keep=${enc(keep.slice(0, 50).join(","))}` : ""].filter(Boolean).join("&");
+      return call<Inbox>("GET", q ? `/inbox?${q}` : "/inbox").then(normInbox);
+    },
     paste: (b) => call("POST", "/jobs/paste", b),
     captureJob: (b) => call("POST", "/jobs/capture", b),
     coverKit: () => call("GET", "/profile/cover"),
