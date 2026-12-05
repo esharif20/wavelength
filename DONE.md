@@ -238,7 +238,9 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
 - **Also fixed:**
   - pasted or linked jobs open themselves (they used to open another job);
   - pasted ads read the company from structured data or 'at <Company>', not the ad's 2nd line.
-- **Known gap:** on a pasted job you haven't kept, Write note does nothing until you press Keep. It needs a clear prompt.
+- **Fixed 09:00Z:**
+  - Write note (or Tailor CV) on a pasted job you haven't kept now keeps it and opens the writer: first Cover call 180 ms after the click, live.
+  - Search 'Everything' live p50 297–362 ms (was 380); Your rules 263–309 ms. Eval unchanged.
 - **Not done or not enabled (your call):**
   - LLM enrichment of every job at ingest would cost £17–34/month, over your £5 cap, so it's off.
   - Keeping instances warm (10p/month ping; ~£4–6 for a warm embedder) is off.
