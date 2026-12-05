@@ -131,6 +131,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
             }
             return { spokes: [], refused: "no answer" };
           }}
+          select={(d, s, signal) => api.coverEdit(eventId, d, { mode: "select", from: s.before, para: s.para, after: s.after, themes: s.themes.map((t) => ({ ...t, gist: "", weight: "touch" as const })), locked: s.locked }, signal)}
           aim={async (d, before, span, after, evidence, signal) => {
             for await (const e of api.coverEdit(eventId, d, { mode: "aim", from: before, after, para: span, evidence }, signal)) {
               if (e.type === "done") return { ...(e.text ? { text: e.text } : {}), ...(e.refused ? { refused: e.refused } : {}), ...(e.checks ? { checks: e.checks } : {}) };
