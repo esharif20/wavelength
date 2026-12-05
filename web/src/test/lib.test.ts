@@ -129,3 +129,36 @@ describe("Stretch preview (lag.md R2)", () => {
     expect(rescore(ids, ...rebase(sub0, { stretch: 0.3 }, ev0, 1), cur).score).toBeCloseTo(rescore(ids, sub0, ev0, cur).score, 12);
   });
 });
+
+// Radar v2: the browser's additive score is the api's (services/api/internal/steer additive_test.go writes the fixture).
+describe("additive rescore (radar v2)", () => {
+  it("matches the Go scores within 1e-6, rebased Stretch too, and a raised dial never lowers a job", async () => {
+    const { rescore, rebase } = await import("../lib/rescore");
+    const g = (await import("./fixtures/steer_additive.json")).default as unknown as {
+      ids: string[]; sub: SubDots; events: EventDots[]; weights: Record<string, number>[]; scores: number[][]; stretch: number; rebased: number[];
+    };
+    g.weights.forEach((w, i) => g.events.forEach((ev, j) => expect(Math.abs(rescore(g.ids, g.sub, ev, w).score - g.scores[i][j])).toBeLessThan(1e-6)));
+    g.events.forEach((ev, j) => expect(Math.abs(rescore(g.ids, ...rebase(g.sub, { stretch: g.stretch }, ev, 0.8), g.weights[0]).score - g.rebased[j])).toBeLessThan(1e-6));
+    for (const ev of g.events) for (const id of g.ids) {
+      const w = { ...g.weights[1] };
+      const before = rescore(g.ids, g.sub, ev, w).score;
+      w[id] = (w[id] ?? 0) + 0.2;
+      expect(rescore(g.ids, g.sub, ev, w).score).toBeGreaterThanOrEqual(before - 1e-12);
+    }
+  });
+});
+
+
+// Radar v2: the browser picks exactly as the api (services/api/internal/core picks_test.go writes the fixture).
+describe("selectPicks (radar v2)", () => {
+  it("picks the same jobs in the same order as Go", async () => {
+    const { selectPicks } = await import("../lib/picks");
+    const g = (await import("./fixtures/picks.json")).default as unknown as {
+      cases: { cands: { id: string; score: number; cv: number; parts: Record<string, number> | null; tier: number }[]; n: number; w: Record<string, number>; prev: string[]; picks: number[] }[];
+    };
+    expect(g.cases.length).toBe(4);
+    for (const c of g.cases) {
+      expect(selectPicks(c.cands.map((x) => ({ ...x, parts: x.parts ?? undefined })), c.n, c.w, new Set(c.prev))).toEqual(c.picks);
+    }
+  });
+});

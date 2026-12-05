@@ -20,6 +20,7 @@ import (
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
 	"github.com/esharif20/wavelength/services/api/internal/search"
+	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 	"github.com/esharif20/wavelength/services/api/internal/verdict"
@@ -139,6 +140,12 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	}
 	vj := search.JudgeFor(v, mean, v.Sub.Weights, v.Sub.Rules, f.Hide)
 	bar := v.Sub.Threshold
+	// Radar v2: the dials add to the CV match and the bar is the CV
+	// match's own (core.JobSet); nil without a core keeps v.Vector.
+	var set *steer.Set
+	if f.Core != nil {
+		set = f.Core.JobSet(ctx, v.Sub)
+	}
 	// Stretch scales the positively weighted interest phrases
 	// (core.OwnScale); say so when one was set with none to scale.
 	res.Stats.StretchIgnored = v.Profile.Stretch > 0 && !core.HasAim(v.Sub)
@@ -147,6 +154,8 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 		j     search.Job
 		attrs map[string]string
 		score float64
+		cv    float64
+		parts map[string]float64
 		dated bool
 		ev    float64
 	}
@@ -182,9 +191,16 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 			continue
 		}
 		res.Stats.PassedRules++
-		sc := vec.Dot(j.Vector, v.Vector)
-		if sc >= bar {
-			above = append(above, cand{j: j, attrs: attrs, score: sc, dated: rec == search.PostedRecent})
+		sc, ok := vec.Dot(j.Vector, v.Vector), false
+		cos, parts := sc, map[string]float64(nil)
+		if set != nil {
+			sc, cos, parts = core.JobScore(set, j.Vector, v.Base, v.Sub.Weights)
+			ok = core.Live{Score: sc, CV: cos, Additive: set.Additive()}.Above(bar)
+		} else {
+			ok = sc >= bar
+		}
+		if ok {
+			above = append(above, cand{j: j, attrs: attrs, score: sc, cv: cos, parts: parts, dated: rec == search.PostedRecent})
 		}
 	}
 	res.Stats.AboveBar = len(above)
@@ -214,6 +230,30 @@ func (f *Filler) Run(ctx context.Context, uid string, deliver bool) (Result, err
 	limit := v.Profile.DailyCap
 	if limit <= 0 {
 		limit = defaultCap
+	}
+	// Radar v2: each raised dial's best job goes first (core.ReservedPicks,
+	// the inbox's reserved slots), so a raised dial is never left without
+	// its job to pick; the rest keep the evidence order above.
+	pc := make([]core.PickCand, len(above))
+	for i, c := range above {
+		tier := 0
+		if c.dated {
+			tier = 1
+		}
+		pc[i] = core.PickCand{ID: c.j.EventID, Score: c.score, CV: c.cv, Parts: c.parts, Tier: tier}
+	}
+	if res := core.ReservedPicks(pc, limit, v.Sub.Weights); len(res) > 0 {
+		first := make([]bool, len(above))
+		ordered := make([]cand, 0, len(above))
+		for _, i := range res {
+			first[i], ordered = true, append(ordered, above[i])
+		}
+		for i, c := range above {
+			if !first[i] {
+				ordered = append(ordered, c)
+			}
+		}
+		above = ordered
 	}
 	// A dry run lists up to DryRunList so a reviewer sees what sits just
 	// below the cap too; only the first limit are ever delivered.

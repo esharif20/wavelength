@@ -248,15 +248,20 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	// Items carry the verdict as it is now (core.Inbox already dropped
 	// those it hides, through Verdicts).
 	var ids []string
-	for _, g := range [][]core.InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items} {
+	for _, g := range [][]core.InboxItem{in.Top, in.Below.Items, in.Older.Items, in.FromLinkedIn.Items, in.UnderBar.Items} {
 		for _, it := range g {
 			ids = append(ids, it.EventID)
 		}
 	}
 	verdicts := s.rejudge(ctx, uid, v, only(jobs, ids), mean)
 	evVecs, bulletIDs := v.EvidenceBullets()
-	d := v.Set.SubDots(v.Base)
-	in.SpokeIDs, in.Dots = v.Set.IDs(), &d
+	// The dots carry the dials' stats, so the client scores additively.
+	set := s.jobSet(ctx, v)
+	if set == nil {
+		set = v.Set
+	}
+	d := set.SubDots(v.Base)
+	in.SpokeIDs, in.Dots = set.IDs(), &d
 	// The Stretch the dots were made at, for a live Stretch preview
 	// (lag.md R2, steer.Rebase).
 	in.Mix = &steer.MixDots{Stretch: v.Sub.Stretch}
@@ -268,7 +273,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 				it.Verdict = &vd
 			}
 			if e, ok := vecs[it.EventID]; ok {
-				ed := v.Set.EventDots(e, v.Base)
+				ed := set.EventDots(e, v.Base)
 				it.Dots = &ed
 				it.MatchedSpoke = core.MatchedSpoke(in.SpokeIDs, ed.ED, v.Sub.Weights, spokeFields, field(it.EventID))
 				it.EvidenceScore, it.Evidence = core.Evidence(e, evVecs, bulletIDs)
@@ -281,6 +286,7 @@ func (s *Service) Dots(ctx context.Context, uid string, in *core.Inbox) error {
 	in.Below.Items = dot(in.Below.Items)
 	in.Older.Items = dot(in.Older.Items)
 	in.FromLinkedIn.Items = dot(in.FromLinkedIn.Items)
+	in.UnderBar.Items = dot(in.UnderBar.Items)
 	// JR-67: the best picks are ordered by evidence; the alert and
 	// captured groups keep their own order.
 	if bulletIDs != nil {
@@ -424,10 +430,10 @@ func (sc scanned) preview(v search.View, phrase []float64, w float64) Preview {
 	return out
 }
 
-// Scorer is core.Service.LiveScore: e·v.Vector for each archived job (the
-// same steered vector search, the radar summary and the client's rescore
-// use), from the shared Recent scan.
-func (s *Service) Scorer(ctx context.Context, uid string) (func(string) (float64, bool), error) {
+// Scorer is core.Service.LiveScore: each archived job's score for uid's
+// profile as core.JobScore gives it (the additive dials, as the client's
+// rescore), from the shared Recent scan.
+func (s *Service) Scorer(ctx context.Context, uid string) (func(string) (core.Live, bool), error) {
 	v, err := s.Profiles.Load(ctx, uid)
 	if err != nil {
 		return nil, err
@@ -442,11 +448,29 @@ func (s *Service) Scorer(ctx context.Context, uid string) (func(string) (float64
 			vecs[j.EventID] = j.Vector
 		}
 	}
-	return func(id string) (float64, bool) {
+	set := s.jobSet(ctx, v)
+	return func(id string) (core.Live, bool) {
 		e, ok := vecs[id]
 		if !ok {
-			return 0, false
+			return core.Live{}, false
 		}
-		return vec.Dot(e, v.Vector), true
+		if set == nil {
+			x := vec.Dot(e, v.Vector)
+			return core.Live{Score: x, CV: x}, true
+		}
+		sc, cos, parts := core.JobScore(set, e, v.Base, v.Sub.Weights)
+		return core.Live{Score: sc, CV: cos, Additive: set.Additive(), Parts: parts}, true
 	}, nil
+}
+
+// jobSet is the Set v's profile is scored with (core.JobSet), or v.Set
+// when there is no core.
+func (s *Service) jobSet(ctx context.Context, v search.View) *steer.Set {
+	if s.Core == nil {
+		return v.Set
+	}
+	if set := s.Core.JobSet(ctx, v.Sub); set != nil {
+		return set
+	}
+	return v.Set
 }

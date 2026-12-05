@@ -128,3 +128,57 @@ describe("rerankPool at a dragged Stretch (exact, lib/rescore rebase)", () => {
     expect(at(1)).toEqual(["mine:0.800", "plain:0.700"]);
   });
 });
+
+// Radar v2 in the browser: additive dots (mu, sigma), reserved slots, hysteresis and the bar.
+describe("rerankPool with additive dials (radar v2)", () => {
+  // Two dials, unit spread and zero median: a dial's term is 0.05·w·max(0, e.d).
+  const basis = { ids: ["ml_ai", "frontend"], sub: { bb: 1, bd: [0, 0], dd: [[1, -0.6], [-0.6, 1]], mu: [0, 0], sigma: [1, 1], gain: [1, 1], kappa: 0.05 } };
+  const job = (id: string, eb: number, ml: number, fe: number) => ({
+    event_id: id, kind: "job", score: eb, threshold: 0.6, contributions: { cv: eb },
+    event: { title: id, url: "", source: "", published_at: "2026-12-02T09:00:00Z", company: { name: "Co" } },
+    dots: { eb, ed: [ml, fe] },
+  }) as unknown as InboxItem;
+  const dated = () => true;
+
+  it("the owner's case: Frontend 0 to 0.6 keeps the ML Graduate job picked", () => {
+    const ml = job("ml-grad", 0.66, 1.2, -0.3);
+    const fes = Array.from({ length: 6 }, (_, i) => job(`fe${i}`, 0.67, -0.3, 1.5));
+    const top = [ml, ...fes.slice(0, 3)];
+    const below = fes.slice(3);
+    const before = rerankPool(top, below, basis, { ml_ai: 0.6 }, dated, undefined, { bar: 0.6 });
+    expect(before.top.map((x) => x.event_id)).toContain("ml-grad");
+    const after = rerankPool(before.top, before.below, basis, { ml_ai: 0.6, frontend: 0.6 }, dated, undefined, { bar: 0.6 });
+    expect(after.top.map((x) => x.event_id)).toContain("ml-grad");
+    // Additive: Frontend did not take from the ML job's score.
+    expect(after.top.find((x) => x.event_id === "ml-grad")!.score).toBeCloseTo(before.top.find((x) => x.event_id === "ml-grad")!.score, 12);
+  });
+
+  it("holds a pick unless a challenger beats it by the margin", () => {
+    const top = [job("a", 0.70, 0, 0), job("inc", 0.65, 0, 0)];
+    const below = [job("ch", 0.66, 0, 0)];
+    expect(rerankPool(top, below, basis, {}, dated, undefined, { bar: 0.6 }).top.map((x) => x.event_id)).toEqual(["a", "inc"]);
+    const beaten = [job("ch", 0.68, 0, 0)];
+    expect(rerankPool(top, beaten, basis, {}, dated, undefined, { bar: 0.6 }).top.map((x) => x.event_id)).toEqual(["a", "ch"]);
+  });
+
+  it("moves a job the dials sink under the bar to 'under', and back when they lift it", () => {
+    const top = [job("a", 0.70, 0, 0), job("fe", 0.62, 0, 1)];
+    const below = [job("b", 0.64, 0, 0)];
+    const sunk = rerankPool(top, below, basis, { frontend: -0.6 }, dated, undefined, { bar: 0.6 });
+    expect(sunk.under.map((x) => x.event_id)).toEqual(["fe"]);
+    expect(sunk.top.map((x) => x.event_id)).toEqual(["a", "b"]);
+    const lifted = rerankPool(sunk.top, sunk.below, basis, { frontend: 0 }, dated, undefined, { bar: 0.6, under: sunk.under });
+    expect(lifted.under).toEqual([]);
+    expect([...lifted.top, ...lifted.below].map((x) => x.event_id).sort()).toEqual(["a", "b", "fe"]);
+  });
+});
+
+describe("dialLift: the explain pill (radar v2)", () => {
+  it("names the dial that added most, skips the CV parts and tiny terms", async () => {
+    const { dialLift } = await import("./live");
+    expect(dialLift({ cv: 0.7, ml_ai: 0.03, frontend: 0.01 })).toEqual({ id: "ml_ai", name: "ML", value: 0.03 });
+    expect(dialLift({ cv: 0.7, "own:robotics-software": 0.02 })?.name).toBe("robotics software");
+    expect(dialLift({ cv: 0.9, base: 0.1, ml_ai: 0.004 })).toBeNull();
+    expect(dialLift({ cv: 0.7, frontend: -0.03 })).toBeNull();
+  });
+});

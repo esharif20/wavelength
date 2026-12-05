@@ -16,10 +16,11 @@ import (
 // ones (Forward Deployed Engineer, Software Engineer (Compilers)).
 const GateTau = 0.25
 
-// Gate is the relevance gate of a profile with own spokes: a job is shown
-// only if it is near one of the spoke phrases or has a strong tech title.
-// It replaces the field rule for such profiles, so "AI engineering at a
-// consultancy" can pass while "Client Services Associate" does not.
+// Gate is a profile's raised own spoke phrases: a job near one of them,
+// or with a strong tech title, gets past the field rule (Judge), so "AI
+// engineering at a consultancy" can pass. Radar v2: it no longer hides
+// the jobs near none of them; it was a hard filter, so raising a phrase
+// from 0 removed jobs the curated dials matched.
 type Gate struct {
 	mean    []float64
 	phrases [][]float64 // centred, unit

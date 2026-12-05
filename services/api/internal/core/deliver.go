@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
@@ -156,7 +157,17 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 		// research or sandbox subscription, nor a paper a profile.
 		return nil
 	}
-	d := s.newDelivery(m, mt, c, delivered)
+	set := s.JobSet(ctx, c.sub)
+	if s.additive(c.sub) && m.Event.Kind == "job" {
+		// The matcher passed the CV match at the bar less DialDelta
+		// (entry); the dials decide the rest.
+		score, cos, _ := JobScore(set, m.Vector, c.base, c.sub.Weights)
+		if !Above(score, cos, c.sub.Threshold) {
+			return nil
+		}
+		mt.Score, mt.Threshold = score, c.sub.Threshold
+	}
+	d := s.newDelivery(m, mt, c, set, delivered)
 	if m.Event.Kind == "job" && c.sub.Kind == store.KindProfile {
 		// Skip the embedder calls when a redelivered message would
 		// change nothing. A below-bar alert delivery is the exception: a
@@ -187,12 +198,12 @@ func (s *Service) deliver(ctx context.Context, m Matches, mt Match, delivered st
 }
 
 // newDelivery is the Delivery doc for one (event, subscription) pair.
-func (s *Service) newDelivery(m Matches, mt Match, c cached, delivered string) store.Delivery {
+func (s *Service) newDelivery(m Matches, mt Match, c cached, set *steer.Set, delivered string) store.Delivery {
 	// Contributions use the subscription's current weights. If the router
 	// matched this event against an older index_version (it was in flight
 	// during a PATCH), they describe the new vector and may not add up to the
 	// recorded score; index_version records which vector matched.
-	contrib := s.explain(m.Vector, c)
+	contrib := s.explain(m.Vector, c, set)
 	d := store.Delivery{
 		ID:            store.DeliveryID(mt.SubID, m.EventID),
 		SubID:         mt.SubID,
@@ -293,10 +304,10 @@ func (s *Service) alertDeliver(ctx context.Context, m Matches, subID, delivered 
 	case !exists && m.Event.Source != AlertSource:
 		return nil
 	}
-	steered, _ := s.ConceptsFor(c.sub).Steer(c.base, c.sub.Weights)
-	score := vec.Dot(m.Vector, steered)
-	d := s.newDelivery(m, Match{SubID: subID, Score: score, Threshold: c.sub.Threshold}, c, delivered)
-	d.BelowBar = score < c.sub.Threshold
+	set := s.JobSet(ctx, c.sub)
+	score, cos, _ := JobScore(set, m.Vector, c.base, c.sub.Weights)
+	d := s.newDelivery(m, Match{SubID: subID, Score: score, Threshold: c.sub.Threshold}, c, set, delivered)
+	d.BelowBar = !jobAbove(set, score, cos, c.sub.Threshold)
 	if exists {
 		return s.refresh(ctx, old, d)
 	}
@@ -452,7 +463,7 @@ func (s *Service) Replay(ctx context.Context, sub store.Subscription, days int) 
 	if err := s.loadArchive(ctx); err != nil {
 		return nil, err
 	}
-	steered, _ := s.ConceptsFor(c.sub).Steer(c.base, c.sub.Weights)
+	set := s.JobSet(ctx, c.sub)
 	s.archMu.Lock()
 	var newest time.Time
 	for _, a := range s.arch {
@@ -466,8 +477,8 @@ func (s *Service) Replay(ctx context.Context, sub store.Subscription, days int) 
 		if a.ev.PublishedAt.Before(since) || !sameRadar(a.ev.Kind, c.sub) {
 			continue
 		}
-		if score := vec.Dot(a.vec, steered); score >= c.sub.Threshold {
-			contrib := s.explain(a.vec, c)
+		if score, cos, _ := JobScore(set, a.vec, c.base, c.sub.Weights); jobAbove(set, score, cos, c.sub.Threshold) {
+			contrib := s.explain(a.vec, c, set)
 			out = append(out, ReplayMatch{Event: a.ev, Score: score, Contributions: contrib})
 		}
 	}

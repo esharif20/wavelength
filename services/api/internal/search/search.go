@@ -695,6 +695,17 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 	// collect fills the result lists for plan p. The query decides the
 	// order: lexical and vector ranks fused, on the unsteered query. A
 	// company or place it named filters.
+	// decorate adds a result's dots (live re-rank) and CV evidence.
+	decorate := func(r *Result) {
+		if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
+			d := set.EventDots(e, base)
+			r.Dots = &d
+			r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, RetagJob(jobs[byID[r.EventID]])["field"])
+		}
+		if e := vecs[r.EventID]; len(e) == len(base) {
+			r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
+		}
+	}
 	var place map[string]int
 	collect := func(p Plan) Response {
 		out := res
@@ -736,6 +747,9 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			r := judgeWith(*j, qv, res.Bar, *sj.v)
 			r.Gap, r.Matched, r.OtherRole = round(r.Score-res.Bar), matched, other
 			r.Level = entry[j.EventID]
+			if r.Level == "" {
+				r.Level = InferredLabel(RetagJob(*j))
+			}
 			r.TitleNear = near[j.EventID]
 			if !q.All && (r.Outcome == OutcomeRemoved || JunkTitle(r.Title)) {
 				out.Hidden++
@@ -747,13 +761,8 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 			if other {
 				out.Unrelated++
 			}
-			if e := vecs[r.EventID]; set != nil && len(e) == len(base) {
-				d := set.EventDots(e, base)
-				r.Dots = &d
-				r.MatchedSpoke = core.MatchedSpoke(res.SpokeIDs, d.ED, q.Weights, spokeFields, RetagJob(jobs[byID[r.EventID]])["field"])
-			}
-			if e := vecs[r.EventID]; len(e) == len(base) {
-				r.EvidenceScore, r.Evidence = core.Evidence(e, evVecs, bulletIDs)
+			if !other {
+				decorate(&r) // other roles once trimmed (otherShown)
 			}
 			if r.Eligibility.Band == verdict.Blocked && r.Outcome != OutcomeRemoved {
 				out.Blocked++
@@ -817,8 +826,37 @@ func (s *Service) search(ctx context.Context, v View, q Query, clock *stageClock
 		byPay(res.Results, q.IncludeEstimates)
 		byPay(res.Older, q.IncludeEstimates)
 	}
+	res.Results, res.Older = trimOther(res.Results, otherShown), trimOther(res.Older, otherShown)
+	for _, rs := range [][]Result{res.Results, res.Older} {
+		for i := range rs {
+			if rs[i].OtherRole {
+				decorate(&rs[i])
+			}
+		}
+	}
 	clock.mark("sort")
 	return res, nil
+}
+
+// otherShown is how many other-role results each list carries; Unrelated
+// counts them all. Everything sent every one: 7,321 results and 12,536
+// older for "ai engineer", 28 MB and a 2.06 s p50 (live, 2026-12-05),
+// for a fold the page keeps shut.
+const otherShown = 200
+
+// trimOther keeps rs's first max other-role results, in order.
+func trimOther(rs []Result, max int) []Result {
+	out, n := rs[:0], 0
+	for _, r := range rs {
+		if r.OtherRole {
+			if n == max {
+				continue
+			}
+			n++
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // shownCount is how many jobs of the query's role a search shows that no
