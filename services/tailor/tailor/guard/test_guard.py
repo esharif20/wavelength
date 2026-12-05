@@ -161,3 +161,20 @@ def test_new_name_at_sentence_start(rewrite, name):
 ])
 def test_sentence_initial_verbs_and_articles_pass(rewrite):
     assert check("Built a payments ledger in Go", rewrite).ok, check("Built a payments ledger in Go", rewrite).reasons
+
+
+def test_a_sentence_opener_that_is_an_ordinary_word_of_the_source_or_requirement_is_not_a_name():
+    # Fictional fixtures. An honest rewrite may open with a noun or compound ("Leadership of ...", "Team-led ...")
+    # the source only has in another form; it must not be read as a name (live 2026-12-05).
+    src = "Led 4 students building a route-planning service in Rust for a campus shuttle fleet, cutting dispatch time by 30%"
+    req = "A collaborative problem-solver who thrives in ambitious teams and enjoys leading projects"
+    for rw in ("Leadership of 4 students building a route-planning service in Rust for a campus shuttle fleet, cutting dispatch time by 30%",
+               "Team-led build of a route-planning service in Rust for a campus shuttle fleet, cutting dispatch time by 30%",
+               "Problem-solved dispatch delays: led 4 students building a route-planning service in Rust, cutting dispatch time by 30%"):
+        assert check(src, rw, req).ok, rw
+    # A name nothing in the source or requirement uses still fails, at the start or in the middle.
+    assert check(src, "Zorblax route-planning service in Rust led by 4 students", req).new_tokens == ["Zorblax"]
+    assert check(src, "Mentorship of 4 students building a route-planning service in Rust", req).new_tokens == ["Mentorship"]
+    assert check(src, "Led 4 students building a route-planning service in Rust for Zorblax Labs", req).new_tokens == ["Zorblax Labs"]
+    # A capitalised word in the requirement is a name there, so it does not vouch for itself.
+    assert not check(src, "Zorblax route-planning service in Rust led by 4 students", req + " at Zorblax").ok

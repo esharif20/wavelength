@@ -131,6 +131,10 @@ const statedVersion = 1
 // levelVersion is the Stored.LevelVersion this ingest writes.
 const levelVersion = 1
 
+// LevelVersion is levelVersion for the tick: a source whose stored level_v is below it is polled once without
+// validators, so every open job is read again and the doc's own level_v catches up (cardFixed).
+const LevelVersion = levelVersion
+
 // closedEvent is the Event for a job gone from its listing. The text is the
 // title only: the ad body is gone, and a closed Event exists to retire the
 // job's deliveries, not to be matched afresh.

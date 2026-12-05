@@ -142,3 +142,107 @@ def test_a_steer_that_adds_a_tool_is_shown_but_not_kept(env, monkeypatch):
     got = r.json()
     assert r.status_code == 200 and not got["guard"]["ok"] and got["text"] == b["original"]
     assert "live" not in env.store.get_tailoring(DID)
+
+
+class SeqLLM(FastLLM):
+    """A Cerebras stand-in that answers each call with the next scripted text."""
+
+    def __init__(self, *texts):
+        super().__init__()
+        self.texts = list(texts)
+
+    def stream(self, prompt, system="", max_output=1024, usage=None):
+        self.pieces = [self.texts[min(len(self.prompts), len(self.texts) - 1)]]
+        return super().stream(prompt, system, max_output, usage)
+
+
+def test_a_refused_steer_is_asked_again_with_what_was_refused_and_the_honest_draft_is_kept(env, monkeypatch):
+    # Live 2026-12-05: the model appended the requirement's claims and every chip came back "Not used".
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    orig = b["original"].rstrip(".")
+    honest = orig.replace(orig.split()[0], orig.split()[0] + " and shipped", 1)
+    f = SeqLLM(orig + " on Kubernetes at Zorblax", honest)
+    r = _steer(env, f, bullet_id=b["bullet_id"], requirement=0)
+    got = r.json()
+    assert r.status_code == 200 and len(f.prompts) == 2, got
+    assert "refused" in f.prompts[1] and "Kubernetes" in f.prompts[1]
+    assert got["guard"]["ok"] and got["draft"] == honest
+    assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == honest
+
+
+def test_a_steer_that_still_invents_after_the_retry_stays_refused_and_unkept(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    f = SeqLLM(b["original"].rstrip(".") + " on Kubernetes at Zorblax", b["original"].rstrip(".") + " using Terraform at Zorblax")
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert len(f.prompts) == 2 and not got["guard"]["ok"] and got["text"] == b["original"]
+    assert "live" not in env.store.get_tailoring(DID)
+
+
+def test_a_steer_that_only_repeats_the_bullet_says_so_and_keeps_nothing(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    got = _steer(env, SeqLLM(b["original"]), bullet_id=b["bullet_id"], requirement=0).json()
+    assert not got["guard"]["ok"] and got["guard"]["reasons"] == ["unchanged"]
+    assert "live" not in env.store.get_tailoring(DID)
+
+
+def _fiction(env, monkeypatch, req):
+    """A tailoring whose requirement 0 is a fictional one, checked by the real truth guard (echo trap included)."""
+    import deps
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    env.guard = deps.truth_guard
+    env.store.merge_tailoring(UID, DID, {"requirements": [req]})
+    return env.store.get_tailoring(DID)["bullets"][0]
+
+
+def test_a_draft_that_copies_the_requirements_words_is_asked_again_and_the_honest_one_kept(env, monkeypatch):
+    b = _fiction(env, monkeypatch, "Owns dispatch reliability with high accountability and ownership across squads")
+    orig = b["original"].rstrip(".")
+    honest = orig.replace(orig.split()[0], orig.split()[0] + " and owned", 1)
+    f = SeqLLM(orig + ", with high accountability and ownership across squads", honest)
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert len(f.prompts) == 2 and "copies the requirement" in f.prompts[1], f.prompts
+    assert got["guard"]["ok"] and got["draft"] == honest
+    assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == honest
+
+
+def test_a_draft_that_only_drops_facts_is_asked_again_then_stays_as_written(env, monkeypatch):
+    b = _fiction(env, monkeypatch, "Owns dispatch reliability across squads")
+    cut = " ".join(b["original"].split()[:4])
+    f = SeqLLM(cut, cut)
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert len(f.prompts) == 2 and "only dropped facts" in f.prompts[1]
+    assert not got["guard"]["ok"] and got["guard"]["reasons"] == ["unchanged"] and got["text"] == b["original"]
+    assert "live" not in env.store.get_tailoring(DID)
+
+
+def test_a_cut_then_an_honest_reorder_keeps_the_reorder(env, monkeypatch):
+    b = _fiction(env, monkeypatch, "Owns dispatch reliability across squads")
+    words = b["original"].rstrip(".").split()
+    reordered = " ".join(words[:2] + ["and", "shipped"] + words[2:])
+    f = SeqLLM(" ".join(words[:4]), reordered)
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert got["guard"]["ok"] and got["draft"] == reordered
+    assert "live" in env.store.get_tailoring(DID)
+
+
+def test_the_steer_prompt_asks_to_lead_with_the_matching_fact_and_not_to_copy_the_requirement(env, monkeypatch):
+    b = _fiction(env, monkeypatch, "Owns dispatch reliability across squads")
+    f = SeqLLM(b["original"].rstrip(".") + " and shipped")
+    _steer(env, f, bullet_id=b["bullet_id"], requirement=0)
+    assert "best matches the requirement" in f.systems[0] and "five or more words" in f.systems[0]
+
+
+def test_drops_only_reads_a_cut_but_not_a_reorder_or_a_swap():
+    import steer
+    o = "Cut p99 latency of the ledger API by 38% by adding a Redis read-through cache"
+    assert steer.drops_only(o, "Cut p99 latency of the ledger API by 38%")
+    assert not steer.drops_only(o, o)
+    assert not steer.drops_only(o, "Adding a Redis read-through cache cut p99 latency of the ledger API by 38%")
+    assert not steer.drops_only(o, "Reduced p99 latency of the ledger API by 38% by adding a Redis read-through cache")

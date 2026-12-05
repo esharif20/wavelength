@@ -72,7 +72,7 @@ func (s *Service) entryLevel(j *Job) string {
 		return ""
 	}
 	if y := verdict.MinYears(j.Stated); y >= 0 {
-		if y <= entryMaxYears {
+		if y <= entryMaxYears && !verdict.AsksMore(j.Stated) {
 			return LabelLikelyEntry
 		}
 		return ""

@@ -27,16 +27,30 @@ var (
 	gradWords       = regexp.MustCompile(`(?i)graduate|new grad|early[- ]career`)
 )
 
+// AsksExperienced reports whether a years ask reaches past entry level by its
+// top: "2-4+ years" and "1-3 years" ask for up to 3 or 4, so the range's low
+// end (which MinYears reads) does not make them entry level.
+func AsksExperienced(quote string) bool { return experiencedText.MatchString(quote) }
+
 // InferEntry reads an unstated job as entry level, or returns "". minYears
-// is the essential years the ad states (-1: none) and yearsQuote the
-// sentence it came from. role is RoleGraduate when the ad says graduate,
-// else RoleJunior; evidence is the phrase or sentence it rests on.
-func InferEntry(fullText string, minYears int, yearsQuote string) (role, evidence string) {
+// is the essential years the ad states (-1: none) and quotes are the
+// sentences of every essential years ask, the lowest first. role is
+// RoleGraduate when the ad says graduate, else RoleJunior; evidence is the
+// phrase or sentence it rests on. A range counts by its top.
+func InferEntry(fullText string, minYears int, quotes []string) (role, evidence string) {
 	if minYears >= 0 {
 		if minYears > EntryMaxYears {
 			return "", ""
 		}
-		return RoleJunior, strings.TrimSpace(yearsQuote)
+		for _, q := range quotes {
+			if AsksExperienced(q) {
+				return "", ""
+			}
+		}
+		if len(quotes) == 0 {
+			return RoleJunior, ""
+		}
+		return RoleJunior, strings.TrimSpace(quotes[0])
 	}
 	m := entryText.FindString(fullText)
 	if m == "" || experiencedText.MatchString(fullText) {

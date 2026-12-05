@@ -101,7 +101,7 @@ func TestEntryRuleParityWithJobclass(t *testing.T) {
 		"You have 3-5 years in production ML.", "We are an AI company in London building agents for law.",
 		"Join our graduate scheme", "This is an entry-level role", "No prior experience required.",
 	} {
-		role, _ := jobclass.InferEntry(text, -1, "")
+		role, _ := jobclass.InferEntry(text, -1, nil)
 		if (role != "") != (entryFromText(text) != "") {
 			t.Errorf("%q: jobclass %q, search %q", text, role, entryFromText(text))
 		}

@@ -370,3 +370,12 @@ func TestCardFixedBackfillsInferredLevel(t *testing.T) {
 		t.Fatal("current doc refreshed again")
 	}
 }
+
+// An ad asking "2-4+ years" is not read as entry level though its low end is 2.
+func TestBuildDoesNotInferFromARangeThatReachesPastEntryLevel(t *testing.T) {
+	p := ghPosting("22", "Implementation Consultant", "x")
+	p.HTML += `<p>Requirements: 2 – 4+ years of experience in an implementation consultant role.</p>`
+	if e := Build(p, nil, nil); e.RoleType != "unstated" || e.LevelSource != "" {
+		t.Fatalf("%q %q %q", e.RoleType, e.LevelSource, e.LevelEvidence)
+	}
+}

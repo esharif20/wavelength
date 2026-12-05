@@ -10,6 +10,7 @@ from the browser."""
 import json
 import logging
 import os
+import re
 
 import fast as fastmod
 import letter
@@ -20,13 +21,34 @@ from tailoring import Deps, Version, doc_id
 log = logging.getLogger(__name__)
 
 STEER_TOKENS = 160  # one bullet of up to ~60 words, with room
-SYSTEM = ("You rewrite one CV bullet so it speaks more directly to one job requirement. Use only the facts already in "
-          "the bullet: no new tools, employers, numbers or claims. Keep it one line, about the same length, in the "
-          "bullet's own voice. Output only the bullet. " + ukenglish.PROMPT_RULE)
+SYSTEM = ("You rewrite one CV bullet so the part of it that bears on one job requirement comes first, in the "
+          "requirement's own vocabulary where the bullet's facts allow. Start with the fact in the bullet that best "
+          "matches the requirement (its task, tool or outcome), and word the rest around it, even if that means "
+          "re-ordering the whole sentence. Never copy a phrase of five or more words from the requirement. Re-order, re-word and emphasise what the bullet "
+          "already says. Never add a clause, adjective or claim, never restate the requirement, and never name a degree, "
+          "subject, qualification, tool, employer or number the bullet does not contain. If nothing in the bullet bears on "
+          "the requirement, output the bullet unchanged. Keep it one line, about the same length, in the bullet's own "
+          "voice. Output only the bullet. " + ukenglish.PROMPT_RULE)
+RETRY_NOTE = ("Your last draft was refused because it said something the bullet does not: {why}. Write it again with "
+              "only the bullet's own facts, re-ordered or re-worded; if that leaves nothing to say toward the "
+              "requirement, output the bullet unchanged.")
 SHORTEN_SYSTEM = ("You shorten one CV bullet. Use only the facts already in the bullet: no new tools, employers, numbers "
                   "or claims. Keep it one line, at most the given number of characters, in the bullet's own voice. "
                   "Output only the bullet. " + ukenglish.PROMPT_RULE)
+DROP_NOTE = ("Your last draft only dropped facts from the bullet; that is a shorter bullet, not a rewrite. Write it "
+             "again keeping every fact, led by the one that best matches the requirement, or output the bullet "
+             "unchanged.")
 MODES = ("steer", "shorten")
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9][a-z0-9+#.]*[a-z0-9+#]|[a-z0-9]", text.casefold()))
+
+
+def drops_only(original: str, draft: str) -> bool:
+    """True when the draft says nothing the original does not and leaves some of it out: a cut, not a rewrite."""
+    o, d = _words(original), _words(draft)
+    return bool(d) and d < o
 
 
 class Off(Exception):
@@ -60,17 +82,41 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         limit = max(40, int(len(base) * 0.85))
         prompt, system = ("Bullet and character limit (JSON):\n"
                           + json.dumps({"bullet": base, "max_chars": limit}, ensure_ascii=False)), SHORTEN_SYSTEM
-    text = ukenglish.uk(tailoring._one_line("".join(d.fast.stream(fastmod.redact(prompt, c), fastmod.redact(system, c),
-                                                     STEER_TOKENS, uid=uid, priority="live"))))
-    addr = [requirement] if mode == "steer" else []
-    v = Version(text=text, why="live", adds_facts=False, addresses=addr)
-    tailoring._check(d, original, v, "\n".join(reqs))
-    if v.ok:
-        ok, unsupported = tailoring._claims(d.llm, {"live": (original, v.text)}).get("live", (False, []))
-        v.claim_ok, v.unsupported = ok, unsupported
-        if not ok:
-            v.reasons.append("claim_check")
-    if v.ok:
+    def draft(extra: str = "") -> Version:
+        p = prompt if not extra else prompt + "\n" + extra
+        text = ukenglish.uk(tailoring._one_line("".join(d.fast.stream(fastmod.redact(p, c), fastmod.redact(system, c),
+                                                                      STEER_TOKENS, uid=uid, priority="live"))))
+        v = Version(text=text, why="live", adds_facts=False, addresses=[requirement] if mode == "steer" else [])
+        tailoring._check(d, original, v, "\n".join(reqs))
+        if v.ok:
+            ok, unsupported = tailoring._claims(d.llm, {"live": (original, v.text)}).get("live", (False, []))
+            v.claim_ok, v.unsupported = ok, unsupported
+            if not ok:
+                v.reasons.append("claim_check")
+        return v
+
+    def echoed(x: Version) -> list[str]:
+        return [r.split(":", 1)[1] for r in x.reasons if r.startswith("echo:")]
+
+    v = draft()
+    # A refused steer is tried once more with what was refused, so one clause the bullet cannot back (or one phrase
+    # copied from the requirement) does not cost the owner the whole rewrite. A draft that only cuts facts is tried
+    # again the same way (live 2026-12-05: every chip came back refused, then "rewrites" that only truncated).
+    if mode == "steer":
+        note = ""
+        if not v.ok and (v.new_tokens or v.unsupported):
+            note = RETRY_NOTE.format(why=", ".join((v.unsupported or v.new_tokens)[:3]))
+        elif not v.ok and echoed(v):
+            note = RETRY_NOTE.format(why="it copies the requirement's own words (" + "; ".join(echoed(v)[:2]) + ")")
+        elif v.ok and drops_only(original, v.text):
+            note = DROP_NOTE
+        if note:
+            v = draft(note)
+        # Nothing honest to change: the bullet repeated, or only cut. Say so; keep nothing.
+        if v.ok and (tailoring._one_line(v.text).casefold() == tailoring._one_line(original).casefold()
+                     or drops_only(original, v.text)):
+            v.reasons.append("unchanged")
+    if v.ok and "unchanged" not in v.reasons:
         d.store.merge_tailoring(uid, did, {"live": {bullet_id: {"text": v.text, "mode": mode, "requirement": requirement}}})
     return {"text": v.text if v.ok else original, "mode": mode, "draft": v.text, "provider": "cerebras",
             "guard": {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
