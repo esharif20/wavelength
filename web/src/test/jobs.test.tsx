@@ -1165,7 +1165,9 @@ describe("Mounted panels (JR-25, JR-28)", () => {
   // Cover v2 (Spaceship's writer): the letter is shown up to the knob. Its keyboard reads it: End shows it all,
   // arrows move a word; moving back and resting writes everything past the knob again.
   const knobOf = (stage: HTMLElement) => within(stage).getByRole("button", { name: /^Drag to read the letter/ });
-  const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 6000) => {
+  // The sample writes at the real model's pace: a loaded parallel run (load average 14) took over 6 s. The wait is on
+  // the Checks line, not a timer; the tests' own 20 s budgets leave room.
+  const writeNote = async (stage: HTMLElement, u: ReturnType<typeof userEvent.setup>, timeout = 12000) => {
     await u.click(await within(stage).findByRole("button", { name: "Write note" }));
     await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout });
     knobOf(stage).focus();

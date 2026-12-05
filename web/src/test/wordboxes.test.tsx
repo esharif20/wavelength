@@ -43,7 +43,7 @@ describe("cover v6 word boxes", () => {
     const had = Range.prototype.getClientRects;
     Range.prototype.getClientRects = (() => [new DOMRect(10, 10, 60, 18)]) as never;
     fireEvent.click(document.body);
-    await waitFor(() => expect(document.querySelector('.sp-boxes > i[data-kind="emph"][data-size="1"]:not([hidden])')).not.toBeNull(), { timeout: 3000 }); // drawn on a frame: slow under the full suite's load
+    await waitFor(() => expect(document.querySelector('.sp-boxes > i[data-kind="emph"][data-size="1"]:not([hidden])')).not.toBeNull(), { timeout: 8000 }); // waits on the box element, drawn on a frame: slow under a loaded parallel run
     getSelection()!.removeAllRanges();
     // A click inside the box (the point maps to the middle of "Go services").
     const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
@@ -57,5 +57,5 @@ describe("cover v6 word boxes", () => {
     Reflect.deleteProperty(doc, "caretRangeFromPoint");
     Range.prototype.getClientRects = had;
     await act(async () => {});
-  });
+  }, 15000); // the waits are on elements; this is only the budget for a loaded parallel run
 });
