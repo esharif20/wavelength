@@ -115,3 +115,16 @@ def test_a_research_hook_picks_the_nearest_sentence_as_an_angle_not_a_claim(env)
     assert ev[0][0] == "scope" and "card payments" in LETTER[s:e]
     assert "as understanding, never as something the applicant did" in f.prompts[0]
     assert ev[-1][1].get("text")
+
+
+def test_warm_embeds_the_letter_so_the_first_ad_phrase_embeds_only_the_phrase(env):
+    selectsteer._VECS.clear()
+    note = cover.Note(env, UID, EID, {}, LETTER, mode="select")
+    selectsteer.warm(note, LETTER)
+    calls = []
+    real = env.embedder.embed
+    env.embedder.embed = lambda texts: calls.append(list(texts)) or real(texts)
+    _run(env, ["I added a Redis read-through cache that cut ledger API latency by 38%."], LETTER,
+         themes=[{"span": "a Redis read-through cache to cut API latency", "source": "ad"}])
+    sel = [c for c in calls if "a Redis read-through cache to cut API latency" in c]
+    assert sel == [["a Redis read-through cache to cut API latency"]]

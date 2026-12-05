@@ -20,6 +20,7 @@ import axes as axes_mod
 import steer as steer_mod
 import cover
 import research
+import selectsteer
 import letter
 import fast as fastmod
 import cvparse
@@ -367,6 +368,8 @@ def cover_axes(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
         if ax.get("labels") == "rough" and time.time() - float(ax.get("built_at") or 0) > axes_mod.REFINE_AFTER_S:
             ax = axes_mod.refined(note)
         out = axes_mod.measure(note, ax, body.text)
+        # The map is drawn from this reading and its rows are what the owner selects next: warm the select vectors.
+        threading.Thread(target=selectsteer.warm, args=(note, body.text), daemon=True).start()
         # Cover v7 map: the strongest "why here" hook from cached research (no call), pinned and selectable to steer.
         hook = research.hooks(note.facts or [], note.reqs or [], 1)
         if hook:
