@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tailoring } from "./jobtypes";
-import { coverage, draftBlocked, LIVE, loadChoices, matchOf, saveChoices, steerWhy, textOf, toScore } from "./tailorv2";
+import { byImpact, coverage, coveredCount, suggestionOf, draftBlocked, LIVE, loadChoices, matchOf, saveChoices, steerWhy, textOf, toScore } from "./tailorv2";
 
 const rung = (text: string, cover: number[], ok = true) => ({ text, why: "", adds_facts: false, fit: Math.max(...cover), cover,
   guard: { ok, new_tokens: [], claim_ok: ok } });
@@ -40,5 +40,22 @@ describe("tailor v2 numbers", () => {
     expect(draftBlocked({ ok: true, claim_ok: false, unsupported: ["led a team"] })).toMatch(/led a team/);
     expect(draftBlocked({ ok: true, claim_ok: true })).toBeNull();
     expect(draftBlocked({ ok: false, claim_ok: false, reasons: ["claim_check"] })).toBe("the claim check did not clear it");
+  });
+});
+
+describe("tailor v4 suggestions", () => {
+  it("offers a rewrite only when it covers a requirement better than the bullet as written, beyond the dead band", () => {
+    const sg = suggestionOf(T.bullets[0]!, {}, T.coverage_base);
+    // Step 1 lifts Kubernetes from 0.55 to 0.8 and the CV as written (0.6) did not cover it; step 2 fails the guard.
+    expect(sg).toMatchObject({ rung: 1, req: 1, lifts: true });
+    const flat = { ...T.bullets[0]!, ladder: [rung("a", [0.7, 0.55]), rung("b", [0.71, 0.56])] };
+    expect(suggestionOf(flat, {}, T.coverage_base)).toBeNull();
+    const refusedOnly = { ...T.bullets[0]!, ladder: [rung("a", [0.7, 0.55]), rung("b", [0.9, 0.9], false)] };
+    expect(suggestionOf(refusedOnly, {}, T.coverage_base)).toBeNull();
+  });
+  it("orders by requirement gained, then gain; counts requirements over the bar", () => {
+    const a = { rung: 1, req: 0, gain: 0.3, lifts: false }, b = { rung: 1, req: 1, gain: 0.1, lifts: true };
+    expect([a, b].sort(byImpact)).toEqual([b, a]);
+    expect(coveredCount([0.7, 0.69, 0.9])).toBe(2);
   });
 });

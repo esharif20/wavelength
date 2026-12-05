@@ -1536,32 +1536,36 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-progress > span { display: block; height: 100%; background: var(--active); transform-origin: left center; transition: transform var(--d-slow) var(--ease-out); }
 
 .tv3-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start; }
-.tv3-sheet { display: grid; grid-template-columns: minmax(0, 960px) minmax(320px, 420px); column-gap: var(--s5); row-gap: 0; align-items: stretch; }
-.tv3-cell { margin: 0; background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-.tv3-h { padding: var(--s4) var(--s6) var(--s1); color: var(--ink-strong); }
-.tv3-h[data-first] { border-top: 1px solid var(--line); padding-top: var(--s6); }
-.tv3-b { position: relative; padding: 6px var(--s6) 6px calc(var(--s6) + 16px); font: 400 13.5px/1.6 var(--font-body, inherit); color: var(--ink);
-  transition: background var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
-.tv3-b::before { content: "•"; position: absolute; left: calc(var(--s6) + 2px); color: var(--ink-soft); }
-.tv3-b[data-last] { border-bottom: 1px solid var(--line); padding-bottom: var(--s6); }
-.tv3-b[data-state="leaning"] { box-shadow: inset 3px 0 0 var(--active); }
-.tv3-b[data-state="accepted"] { box-shadow: inset 3px 0 0 var(--match-text); }
-.tv3-b[data-state="writing"] { color: var(--ink-soft); }
-.tv3-ins { background: var(--match-tint); color: var(--ink-strong); border-radius: 2px; padding: 0 1px; }
-.tv3-ctl { display: flex; flex-direction: column; justify-content: center; gap: var(--s1); padding: 4px var(--s2); border-radius: 4px; min-width: 0;
-  transition: background var(--d-fast) var(--ease-out); }
-.tv3-ctl[data-state="writing"] { color: var(--ink-soft); }
-.tv3-ctl-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); }
-.tv3-ctl .pullbar { grid-template-columns: minmax(0, 1fr) 9ch; border-bottom: 0; padding: 0; }
-.tv3-ctl .pullbar-delta { white-space: nowrap; }
-.tv3-ctl .pullbar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.tv3-ctl-acts { display: flex; align-items: center; gap: var(--s2); }
-.tv3-ctl-acts .btn { padding-inline: 10px; }
-.tv3-alt { align-self: flex-start; }
-.tv3-ghost { border-left: 3px solid var(--fault-text); padding: 2px var(--s2); color: var(--fault-text); background: var(--fault-tint); font-size: 12.5px; line-height: 1.5;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tv3-line:hover > .tv3-b, .tv3-line:focus-within > .tv3-b, .tv3-line:hover > .tv3-ctl, .tv3-line:focus-within > .tv3-ctl { background: var(--select); }
-.tv3-b[data-lit], .tv3-ctl[data-lit] { outline: 2px solid var(--active); outline-offset: -2px; }
+.tv3-sheet { display: flex; flex-direction: column; max-width: 960px; background: var(--panel); border: 1px solid var(--line); }
+.tv3-sec { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s4); }
+.tv3-h { margin: 0; padding: var(--s4) var(--s5) 0; color: var(--ink-strong); }
+.tv3-h[data-first] { padding-top: var(--s5); }
+/* A row is the bullet and its two buttons on one line: the buttons sit at the row's right edge, never in a column apart. */
+.tv3-row { display: flex; align-items: flex-start; gap: var(--s3); padding: 0 var(--s5); transition: background var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
+.tv3-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.tv3-b { position: relative; margin: 0; padding-left: 16px; font: 400 14px/1.5 var(--font-body, inherit); color: var(--ink); }
+.tv3-b::before { content: "•"; position: absolute; left: 2px; color: var(--ink-soft); }
+.tv3-row[data-state="open"] { box-shadow: inset 3px 0 0 var(--active); }
+.tv3-row[data-state="kept"] { box-shadow: inset 3px 0 0 var(--match-text); }
+.tv3-row[data-state="writing"] .tv3-b { color: var(--ink-soft); }
+.tv3-row[data-cur] { background: var(--select); }
+.tv3-row:hover, .tv3-row:focus-within { background: var(--select); }
+.tv3-row[data-lit] { outline: 2px solid var(--active); outline-offset: -2px; }
+.tv3-act { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s2); min-height: 21px; }
+.tv3-act .btn { padding-inline: 10px; }
+.tv3-why { padding-left: 16px; color: var(--ink-soft); }
+.tv3-nope { padding-left: 16px; color: var(--ink-soft); }
+.tv3-alt { align-self: flex-start; margin-left: 16px; }
+.tv3-livewrap:not(:hover):not(:focus-within) { display: none; }
+.tv3-row:hover .tv3-livewrap, .tv3-row:focus-within .tv3-livewrap, .tv3-row[data-cur] .tv3-livewrap { display: block; padding-left: 16px; }
+.tv3-ring { display: inline-flex; align-items: center; gap: var(--s2); }
+.tv3-ring-bg { fill: none; stroke: var(--line-soft); stroke-width: 4; }
+.tv3-ring-fg { fill: none; stroke: var(--active); stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray var(--d-slow) var(--ease-out); }
+.tv3-chips { display: flex; flex-wrap: wrap; gap: var(--s2); flex: 1 1 100%; }
+.tv3-chip { height: auto; min-height: 24px; max-width: 28ch; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 22px; }
+.tv3-chip[data-state="soon"] { border-style: dashed; border-color: var(--active); color: var(--ink); }
+.tv3-chip[data-state="covered"] { background: var(--match-tint); border-color: transparent; color: var(--match-text); }
+.tv3-chip[aria-pressed="true"] { outline: 2px solid var(--active); outline-offset: 1px; }
 .tv3-meters { display: none; flex-direction: column; gap: var(--s2); }
 .tv3-stage[data-reqs] .tv3-meters { display: flex; grid-row: 1; }
 .tv3-meters ul { display: flex; flex-direction: column; gap: var(--s1); }
@@ -1573,21 +1577,12 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 @container stage (min-width: 1700px) {
   .tailor.tv3 { min-height: 100%; }
   .tv3-stage { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: stretch; }
-  .tv3-sheet { grid-template-columns: minmax(0, 1fr) minmax(400px, 500px); align-content: stretch; }
-  .tv3-b { font-size: 17px; line-height: 1.7; padding-block: 12px; }
-  .tv3-b::before { line-height: inherit; }
-  .tv3-h { font-size: 15px; padding-top: var(--s6); }
   .tv3-now { font-size: 18px; }
+  .tv3-sheet { max-width: none; }
+  .tv3-b { font-size: 16px; line-height: 1.6; }
   .tv3-meters { align-self: start; }
-  .tv3-ctl { justify-content: flex-start; padding-top: 10px; }
   .tv3-meters, .tv3-stage[data-reqs] .tv3-meters { display: flex; grid-row: auto; position: sticky; top: 0; }
   .tv3-reqs-toggle { display: none; }
-}
-/* A narrow stage: each bullet's controls sit under it. */
-@container stage (max-width: 899px) {
-  .tv3-sheet { grid-template-columns: minmax(0, 1fr); }
-  .tv3-gut { display: none; }
-  .tv3-ctl { background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: 0; padding: 4px var(--s6) var(--s2); }
 }
 
 /* A held dial owns the frames (lib/held.ts): decorative repaints pause. */
@@ -1682,13 +1677,8 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
   .cover-note .sp:not(:popover-open) > .sp-aside .sp-axes > :not(article) { grid-column: 1 / -1; }
 }
 /* Tailor: controls sit close to their bullet; the header reads plain; 13 px floor for notes. */
-.tv3-sheet { column-gap: var(--s2); }
-.tv3-ghost { font-size: 13px; }
-.tv3-fit { color: var(--ink-soft); font: 400 13px/1.4 var(--font-text); }
 .tv3-acts .btn.ghost[aria-expanded="true"] { background: var(--select); }
 .tv3-score { font: 400 13px/1.45 var(--font-text); color: var(--ink-soft); }
-.tv3-colhead { align-self: end; padding: var(--s4) var(--s2) var(--s1); color: var(--ink-soft); }
-.tv3-gut { border-bottom: 1px dashed var(--line-soft); }
 
 /* Research v2 CompanyBrief: one fold per section; each fact, its source chips, then its action. */
 .sp-brief { display: flex; flex-direction: column; gap: var(--s2); }
