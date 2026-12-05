@@ -81,6 +81,10 @@ type SourceState struct {
 	// ReleaseHold, set by hand on a held source, lets its next poll
 	// through the breaker once (a genuine mass close); the tick clears it.
 	ReleaseHold bool `firestore:"release_hold,omitempty"`
+	// LevelV is the pipeline.LevelVersion this source was last read in full under. Below it, the source is
+	// polled once without validators (a 304 would skip every unchanged job), then LevelV is set: the archive
+	// learns inferred levels by itself, spread over ticks by the budget.
+	LevelV int `firestore:"level_v"`
 	Health
 }
 
@@ -195,7 +199,10 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		// Due a whole interval after its last poll, or at its next_due_at if that is sooner (a failed poll's
 		// retry, retryAfter; or an operator asking for a poll now).
 		soon := !st.NextDueAt.IsZero() && !start.Before(st.NextDueAt)
-		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon) && !st.Health.Shut(start) {
+		// A board not yet read in full under this level version is due now, whatever its interval (feeds wait for
+		// their own: they are polled without validators then).
+		stale := st.LevelV < pipeline.LevelVersion && !isFeed(s)
+		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon || stale) && !st.Health.Shut(start) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
@@ -279,8 +286,14 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 	polled := t.Now()
 	st = SourceState{Validators: d.state.Validators, PolledAt: polled, Outcome: "unchanged",
 		NextDueAt:   polled.Add(interval(d.src.Kind, fast)),
-		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold, Health: d.state.Health}
-	fr, err := sources.Fetch(ctx, t.Getter, d.src, d.state.Validators, t.Now())
+		CloseShares: d.state.CloseShares, ReleaseHold: d.state.ReleaseHold, LevelV: d.state.LevelV, Health: d.state.Health}
+	// Below the current level version the poll asks for the whole listing: with validators, a board that has not
+	// changed answers 304 and its open jobs are never read again.
+	validators := d.state.Validators
+	if d.state.LevelV < pipeline.LevelVersion {
+		validators = fetch.Validators{}
+	}
+	fr, err := sources.Fetch(ctx, t.Getter, d.src, validators, t.Now())
 	latency := t.Now().Sub(polled)
 	defer func() {
 		// A held poll is the close breaker doing its job, not a failing source.
@@ -346,6 +359,7 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 			return st, out
 		}
 		st.Validators = fr.Validators
+		st.LevelV = pipeline.LevelVersion // read in full and processed; an error or a held poll leaves it for the next try
 	}
 	return st, out
 }

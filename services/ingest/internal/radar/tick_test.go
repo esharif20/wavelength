@@ -288,3 +288,93 @@ func TestPollOnePublishesANewBoardLikeATick(t *testing.T) {
 		t.Fatalf("workable %+v %v", p, err)
 	}
 }
+
+// spyGetter records the validators each URL was fetched with.
+type spyGetter struct {
+	Getter interface {
+		Get(ctx context.Context, u string, v fetch.Validators) (*fetch.Response, error)
+	}
+	mu   sync.Mutex
+	with map[string]bool // url -> a fetch carried validators
+}
+
+func (s *spyGetter) Get(ctx context.Context, u string, v fetch.Validators) (*fetch.Response, error) {
+	s.mu.Lock()
+	if s.with == nil {
+		s.with = map[string]bool{}
+	}
+	s.with[u] = s.with[u] || v != (fetch.Validators{})
+	s.mu.Unlock()
+	return s.Getter.Get(ctx, u, v)
+}
+
+// A board whose stored level_v is below the current one is polled once without validators, though it is not
+// due by interval and would answer 304; its level_v is then set, and the next tick leaves it alone.
+func TestTickReadsABoardInFullOnceWhenItsLevelVersionIsOld(t *testing.T) {
+	tk, st, _, now := setup(t)
+	spy := &spyGetter{Getter: tk.Getter}
+	tk.Getter = spy
+	if res, _ := tk.Tick(context.Background()); res.Polled != 5 {
+		t.Fatalf("%+v", res)
+	}
+	gh, lv := "greenhouse:gocardless", "lever:palantir"
+	if st.states[gh].LevelV != pipeline.LevelVersion {
+		t.Fatalf("level_v %d", st.states[gh].LevelV)
+	}
+	// As stored before level inference: validators kept, level_v 0.
+	for _, id := range []string{gh, lv} {
+		s := st.states[id]
+		s.LevelV = 0
+		st.states[id] = s
+	}
+	*now = now.Add(10 * time.Minute) // nothing is due by interval
+	spy.with = nil
+	res, _ := tk.Tick(context.Background())
+	if res.Due != 2 || res.Polled != 2 || res.NotModified != 0 || len(res.Errors) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	for u, with := range spy.with {
+		if with {
+			t.Errorf("%s fetched with validators", u)
+		}
+	}
+	if st.states[gh].LevelV != pipeline.LevelVersion || st.states[lv].LevelV != pipeline.LevelVersion {
+		t.Fatal("level_v not stored")
+	}
+	if res, _ := tk.Tick(context.Background()); res.Due != 0 {
+		t.Fatalf("polled again: %+v", res)
+	}
+}
+
+// A poll that fails keeps the old level_v, so the board is read in full on the next tick.
+func TestAFailedFullReadKeepsTheLevelVersionForARetry(t *testing.T) {
+	tk, st, _, now := setup(t)
+	st.companies = []CompanyRow{{ID: "ghost", Name: "Ghost", ATSType: "greenhouse", ATSSlug: "ghost"}}
+	tk.Tick(context.Background())
+	if s := st.states["greenhouse:ghost"]; s.Outcome != "error" || s.LevelV != 0 {
+		t.Fatalf("%+v", s)
+	}
+	*now = now.Add(2 * time.Hour)
+	if res, _ := tk.Tick(context.Background()); res.Due == 0 {
+		t.Fatalf("not retried: %+v", res)
+	}
+}
+
+// The per-tick budget still spreads the reads: boards left over are read on later ticks.
+func TestStaleLevelVersionsRespectTheTickBudget(t *testing.T) {
+	tk, st, _, now := setup(t)
+	tk.Tick(context.Background())
+	for id, s := range st.states {
+		s.LevelV = 0
+		st.states[id] = s
+	}
+	*now = now.Add(10 * time.Minute)
+	calls := 0
+	base := *now
+	tk.Now = func() time.Time { calls++; return base.Add(time.Duration(calls) * time.Minute) }
+	tk.Budget = 3 * time.Minute
+	res, _ := tk.Tick(context.Background())
+	if res.Deferred == 0 || res.Due < 3 {
+		t.Fatalf("%+v", res)
+	}
+}
