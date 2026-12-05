@@ -424,7 +424,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
    * range). The one or two sentences at it re-form in place as Cerebras streams; new words are marked; Esc or ⌘Z puts
    * the letter back. Works on a finished letter: no knob involved. A newer selection cancels this one.
    */
-  const steerBySelection = async (span: string, source: "letter" | "ad", a = -1, b = -1) => {
+  const steerBySelection = async (span: string, source: "letter" | "ad" | "research", a = -1, b = -1) => {
     const w = writer.current;
     if (!w || !select || w.generating()) return;
     const full = w.text();
@@ -499,6 +499,19 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     } finally {
       if (selCtl.current === ac) selCtl.current = null;
     }
+  };
+  /** The owner's letter highlights as fan spokes (at most 3, newest first), named by their words. */
+  const ownSpokes = () => emphNow.current.filter((e) => e.source === "letter").slice(-3).reverse()
+    .map((e) => ({ id: e.id, name: `More: ${e.span.trim().split(/\s+/).slice(0, 3).join(" ")}` }));
+  /** A highlight chosen in the fan: one size stronger, and the sentence at it rewritten around it now. */
+  const leanOnHighlight = (id: string) => {
+    const e = emphNow.current.find((x) => x.id === id);
+    if (!e) return;
+    const n = Math.min(3, e.strength + 1);
+    setEmph((l) => l.map((x) => (x.id === id ? { ...x, strength: n, revs: 0 } : x)));
+    cues.variantFlip(n, xOfEl(root.current));
+    const at = spanOfLoose(writer.current?.text() ?? "", e.span);
+    if (at) window.setTimeout(() => void steerBySelection(e.span, "letter", at[0], at[1]), 0);
   };
   const restoreTo = (full: string) => { const w = writer.current; w?.showText(full, w.knobOffset() >= w.text().trimEnd().length); clearNew(); };
   const undoSelection = () => {
@@ -819,12 +832,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         // finding them (filled in when they arrive); with none to offer it says why in one line.
         dimensions: () => {
           const f = fan.current;
+          // Cover v7: the owner's own highlights are spokes too, for strength only (choose one: lean on it harder).
+          const own = ownSpokes().map((o) => ({ name: o.name, kind: "scale" as const, low: "", high: "more" }));
           if (!f || f.list.length === 0) {
             if (!f || f.state !== "pending") askSpokesNow.current();
             const g = fan.current;
-            return [{ name: g?.state === "empty" ? g.line ?? NOTHING_NEW : g ? FINDING : NO_REST, kind: "scale" as const, low: "", high: "" }];
+            return [{ name: g?.state === "empty" ? g.line ?? NOTHING_NEW : g ? FINDING : NO_REST, kind: "scale" as const, low: "", high: "" }, ...own];
           }
-          return f.list.map((s) => ({ name: s.label, kind: "scale" as const, low: "less", high: "more" }));
+          return [...f.list.map((s) => ({ name: s.label, kind: "scale" as const, low: "less", high: "more" })), ...own];
         },
         best: () => { const f = fan.current; const i = f?.list.findIndex((s) => s.id === f.best) ?? -1; return i >= 0 ? i : undefined; },
         preview: (d) => {
@@ -836,6 +851,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           if (s) cues.variantFlip(f.list.indexOf(s), xOfEl(root.current));
         },
         choose: (d) => {
+          const mine = ownSpokes().find((o) => o.name === d.name);
+          if (mine) { leanOnHighlight(mine.id); return true; }
           const f = fan.current, ww = writer.current;
           const s = f?.list.find((x) => x.label === d.name);
           if (!f || !ww || !s) return true; // a status line, not a spoke: the knob goes and nothing changes
@@ -1225,11 +1242,11 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {axes && !empty && !plan && (
         <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
           version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}
-          onSteer={select ? (phrase, cover) => {
+          onSteer={select ? (phrase, cover, source = "ad") => {
             // A covered theme rewrites the sentence that carries it (the server need not look for one: live 06:25, 4 s).
             const full = writer.current?.text() ?? "";
             const at = cover ? spanOfLoose(full, cover) : null;
-            void steerBySelection(phrase, "ad", at?.[0] ?? -1, at?.[1] ?? -1);
+            void steerBySelection(phrase, source, at?.[0] ?? -1, at?.[1] ?? -1);
           } : undefined} />
       )}
       {axes && !empty && plan && (

@@ -12,7 +12,8 @@ import { GapQuestion } from "./GapQuestion";
 
 export const MAX_ROWS = 6;
 const ROW_GAP = 48; // px between rows that would otherwise overlap
-const SETTLE_MS = 250; // a selection in the ad's words steers once it is still this long
+const SETTLE_MS = 250;
+const PIN_H = 84; // the "Why here" pin's room at the top of the column // a selection in the ad's words steers once it is still this long
 
 export interface MapRow { id: number; label: string; text: string; covers: string[]; value: number; evidence: string | null; gap: boolean }
 
@@ -55,7 +56,7 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
   /** After a rewrite: each theme's measured move (null: none yet). */
   deltas: Record<number, number | null>;
   /** A selection in a row's ad words: the phrase, and the sentence that carries the theme now (if any). */
-  onSteer?: (phrase: string, cover?: string) => void;
+  onSteer?: (phrase: string, cover?: string, source?: "ad" | "research") => void;
 }) {
   const rows = rowsOf(data);
   const box = useRef<HTMLDivElement>(null);
@@ -85,7 +86,7 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
     }).sort((x, y) => x.want - y.want);
     const tops: Record<number, number> = {};
     const links: { id: number; d: string }[] = [];
-    let floor = 0;
+    let floor = data?.why_here ? PIN_H : 0; // the pin sits at the top
     for (const { r, rects, want } of placed) {
       const top = Math.max(floor, Number.isFinite(want) ? want : floor);
       tops[r.id] = top;
@@ -158,6 +159,16 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
         <svg ref={svg} className="rm-links" aria-hidden="true">
           {place.links.map((l, k) => <path key={k} d={l.d} data-lit={on(l.id) || undefined} />)}
         </svg>, L)}
+      {data?.why_here && (
+        <div className="rm-pin" data-testid="why-here">
+          <span className="rm-pin-k t-meta">Why here</span>
+          <p className="rm-ad rm-pin-t" onMouseUp={() => {
+            const s = getSelection()?.toString().trim() ?? "";
+            window.clearTimeout(steerTimer.current);
+            if (s && onSteer) steerTimer.current = window.setTimeout(() => onSteer(s.slice(0, 300), undefined, "research"), SETTLE_MS);
+          }}>{data.why_here.text}</p>
+        </div>
+      )}
       {rows.map((r, i) => {
         const d = deltas[r.id];
         const same = typeof d === "number" && data && Math.abs(d) <= data.dead_band;

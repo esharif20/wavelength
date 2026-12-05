@@ -257,7 +257,7 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
         return error(400, "invalid", "dials are 0 to 1 and the note so far is at most 4000 characters")
     if (body.mode not in cover.MODES or len(body.after) > (cover.MAX_LETTER if body.mode == "select" else cover.MAX_PREFIX)
             or len(body.locked) > 20 or any(len(x) > 600 for x in body.locked)
-            or (body.mode == "select" and not (body.themes and (body.para.strip() or any(t.get("source") == "ad" for t in body.themes)))) or len(body.para) > cover.MAX_PREFIX
+            or (body.mode == "select" and not (body.themes and (body.para.strip() or any(t.get("source") in ("ad", "research") for t in body.themes)))) or len(body.para) > cover.MAX_PREFIX
             or not -1 <= body.pull <= 1 or (body.mode == "restore" and not body.prefix.strip())
             or len(body.evidence) > 160 or (body.mode == "aim" and not (body.para.strip() and body.evidence))
             or (body.mode == "alts" and not body.para.strip())
@@ -366,7 +366,12 @@ def cover_axes(body: CheckIn, d: tailoring.Deps = Depends(get_deps)):
         # Cover v6: rough labels (first open) are refined on a later reading, never in the call that built them.
         if ax.get("labels") == "rough" and time.time() - float(ax.get("built_at") or 0) > axes_mod.REFINE_AFTER_S:
             ax = axes_mod.refined(note)
-        return axes_mod.measure(note, ax, body.text)
+        out = axes_mod.measure(note, ax, body.text)
+        # Cover v7 map: the strongest "why here" hook from cached research (no call), pinned and selectable to steer.
+        hook = research.hooks(note.facts or [], note.reqs or [], 1)
+        if hook:
+            out["why_here"] = {"text": hook[0]["text"][:300]}
+        return out
     except Exception as e:  # the embedder scales to zero and 429s under load: the bars wait, the letter does not
         log.warning("cover axes: %s", type(e).__name__)
         return error(503, "model_unavailable", "the embedder is unavailable")

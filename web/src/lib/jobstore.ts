@@ -274,6 +274,7 @@ export function createSampleStore(): JobsApi {
       axes: rows.filter((r) => chosen.includes(r.id)).sort((a, b) => b.headroom - a.headroom),
       gaps: rows.filter((r) => !r.evidence.length).slice(0, 2).map((r) => ({ id: r.id, label: r.label, source: r.source, text: r.text })),
       dead_band: 0.05,
+      why_here: { text: sampleFactsFor(jobs.find((x) => x.event_id === id))[1].text },
     };
   };
   const sampleChosen: Record<string, number[]> = {};

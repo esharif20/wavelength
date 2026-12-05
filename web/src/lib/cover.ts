@@ -97,7 +97,9 @@ export interface CoverAxis {
  *  the dead band); elsewhere a lean away is refused, so the bar does not offer it. */
 export const canLeanAway = (a: CoverAxis, deadBand: number) => a.para_value > deadBand;
 
-export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string; text?: string }[]; dead_band: number }
+export interface CoverAxes { axes: CoverAxis[]; gaps: { id: number; label: string; source?: string; text?: string }[]; dead_band: number;
+  /** Cover v7 map: the strongest "why here" hook from the company research, pinned and selectable to steer. */
+  why_here?: { text: string } }
 
 /** Cover v4 D1: the plan before prose. Each body paragraph answers a requirement with a CV bullet (the first of its
  *  options) and at most one company fact (an index into facts, or -1). From the job's axes: no model call. */
