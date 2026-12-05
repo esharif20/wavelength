@@ -183,6 +183,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let disposed = false
   /** Cover v4 E3: today's fast share is spent, so the endings are not offered until the page is opened again. */
   let endingsOff = false
+  /** Cover v6: endings asked for ahead, by the text before the sentence and the sentence (at most 16 kept). */
+  const endings = new Map<string, Promise<{ variants: Variant[]; reason?: string }>>()
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
@@ -593,7 +595,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     dwellTimer = window.setTimeout(() => {
       if (isFutureStale) regenerateFuture()
       else topUp()
+      prefetchEndings()
     }, DWELL_MS)
+    handle.removeAttribute("data-endings")
   }
 
   /** Words up to the end of the last locked sentence: no rewrite starts before it (the bar #1). */
@@ -948,8 +952,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
    * sentence at the knob arrive in one call; moving sideways (or arrow keys) picks one, with its words diffed against
    * the current ending and its claim check shown; release (Enter) takes it in place, Escape or slot 0 keeps the text.
    */
-  function openScrub(x: number, keyboard = false) {
-    if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
+  /** The sentence the scrubber would offer endings for at the knob: the text before it, its lead space, the ending. */
+  function endingAtKnob() {
     const full = stream.text
     let before = firstWords(full, shownCount ?? 0)
     let after = full.slice(before.length)
@@ -959,15 +963,57 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const lead = after.match(/^\s*/)![0]
     const end = after.slice(lead.length).match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
     const ending = end ? end[0] : after.slice(lead.length)
-    if (!ending.trim()) return
+    if (!ending.trim()) return null
     // A locked sentence keeps its words (the bar #1).
     const at = before.length + lead.length
-    if ((opts.locked?.() ?? []).some((sp) => at < sp.end && at + ending.length > sp.start)) return
+    if ((opts.locked?.() ?? []).some((sp) => at < sp.end && at + ending.length > sp.start)) return null
+    return { before, lead, ending, after }
+  }
+
+  /**
+   * Cover v6: the endings for the sentence at the knob, asked for once when the knob rests on a finished letter (not
+   * while a pass is written), so a press opens the scrubber from the cache. The knob wears a dot while they are ready.
+   */
+  function prefetchEndings() {
+    if (!opts.variants || endingsOff || disposed || stream.activity().isGenerating || !isComplete) return
+    const at = endingAtKnob()
+    if (!at) return
+    const key = `${at.before + at.lead}|${at.ending}`
+    if (!endings.has(key)) {
+      if (endings.size >= 16) endings.delete(endings.keys().next().value!)
+      const got = opts.variants(at.before + at.lead, at.ending, new AbortController().signal).catch(() => ({ variants: [] as Variant[], reason: "failed" }))
+      endings.set(key, got)
+      got.then((r) => {
+        if (!r.variants.length) endings.delete(key)
+        if (r.reason === "cap") { endingsOff = true; opts.onFastSpent?.(); placeChips() }
+        markEndings()
+      })
+    }
+    markEndings()
+  }
+  /** The ready dot: on while the endings for the sentence at the knob are cached and came back with some. */
+  function markEndings() {
+    const at = endingAtKnob()
+    const key = at && `${at.before + at.lead}|${at.ending}`
+    const p = key ? endings.get(key) : undefined
+    if (!p) { handle.removeAttribute("data-endings"); return }
+    p.then((r) => {
+      const now = endingAtKnob()
+      handle.toggleAttribute("data-endings", !!now && `${now.before + now.lead}|${now.ending}` === key && r.variants.length > 0)
+    })
+  }
+
+  function openScrub(x: number, keyboard = false) {
+    if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
+    const at = endingAtKnob()
+    if (!at) return
+    const { before, lead, ending, after } = at
     const ctrl = new AbortController()
     scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard }
     handle.toggleAttribute("data-scrubbing", true)
     drawScrub("asking for endings…")
-    opts.variants(scrub.before, ending, ctrl.signal).then(({ variants, reason }) => {
+    const cached = endings.get(`${scrub.before}|${ending}`)
+    ;(cached ?? opts.variants(scrub.before, ending, ctrl.signal)).then(({ variants, reason }) => {
       if (!scrub || scrub.ctrl !== ctrl) return
       scrub.list = variants
       if (!variants.length) {

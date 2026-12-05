@@ -266,3 +266,10 @@ export function draftFrame(job: JobEvent, today = new Date()): Pick<CoverLetterF
     sign_off: ["Kind regards,", blank],
   };
 }
+
+/** Cover v6: the writer's view, kept on the device. Letter (the default) is the letter and its knob; Plan adds the
+ *  outline before a draft, the requirement cards, checks, facts and sentence tools. */
+export const COVER_VIEW_KEY = "wl.cover.view";
+export function readCoverView(): "letter" | "plan" {
+  try { return localStorage.getItem(COVER_VIEW_KEY) === "plan" ? "plan" : "letter"; } catch { return "letter"; }
+}

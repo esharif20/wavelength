@@ -1,6 +1,6 @@
 import { letterOf } from "../../lib/coverstream";
 import { useEffect, useState } from "react";
-import { DEFAULT_DIALS, draftFrame, planOf, samePrompt, sentences, type CoverOutline, type Dials } from "../../lib/cover";
+import { DEFAULT_DIALS, draftFrame, planOf, readCoverView, samePrompt, sentences, type CoverOutline, type Dials } from "../../lib/cover";
 import { setPlan } from "../../lib/covermemory";
 import { OutlinePanel } from "../cover/OutlinePanel";
 import { sameDials, toneDials } from "../cover/handoff";
@@ -57,7 +57,8 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
     }).catch(() => undefined).finally(async () => {
       if (!live) return;
       // No outline (the embedder is busy, or no requirement has CV evidence): the writer opens at once, as before.
-      if (!hadSaved && api.coverOutline) {
+      // Cover v6: the outline is part of Plan; on the Letter view (the default) the first open is the writer itself.
+      if (!hadSaved && api.coverOutline && readCoverView() === "plan") {
         setReading(true);
         // At most OUTLINE_WAIT_MS: past it the writer opens as before (the outline is a help, not a gate).
         const o = await Promise.race([api.coverOutline(eventId).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), OUTLINE_WAIT_MS))]);
