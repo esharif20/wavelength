@@ -43,3 +43,16 @@ describe("cover v6 spokes", () => {
     expect(spokes).toHaveBeenCalledTimes(1); // the same rest is not asked again
   });
 });
+
+describe("cover v6 spokes request", () => {
+  it("sends the kept text, the rest of the paragraph and what follows", async () => {
+    const { coverEditSource } = await import("../lib/coverstream");
+    let sent: Record<string, unknown> = {};
+    const open = async (_p: string, _s: AbortSignal, body?: unknown) => {
+      sent = body as Record<string, unknown>;
+      return new Response('event: done\ndata: {"spokes":[],"best":null}\n\n').body!;
+    };
+    for await (const e of coverEditSource(open as never, "ev1", BASE, { mode: "spokes", from: "Kept. ", para: "Rest.", after: "\n\nNext." }, new AbortController().signal)) void e;
+    expect(sent).toMatchObject({ mode: "spokes", from: "Kept. ", para: "Rest.", after: "\n\nNext." });
+  });
+});

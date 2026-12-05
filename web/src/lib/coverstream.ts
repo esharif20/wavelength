@@ -171,7 +171,7 @@ export async function* coverEditSource(open: OpenStream, eventId: string, dials:
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), mode: edit.mode, from: edit.from, ...(edit.after ? { after: edit.after } : {}),
       ...(edit.mode === "lean" ? { para: edit.para ?? "", axis: edit.axis ?? -1, pull: edit.pull ?? 0 } : {}),
       ...(edit.mode === "aim" ? { para: edit.para ?? "", evidence: edit.evidence ?? "" } : {}),
-      ...(edit.mode === "alts" || edit.mode === "gist" ? { para: edit.para ?? "" } : {}),
+      ...(edit.mode === "alts" || edit.mode === "gist" || edit.mode === "spokes" ? { para: edit.para ?? "" } : {}),
       ...(edit.mode === "meter" ? { themes: edit.themes ?? [] }
         : edit.mode !== "gist" && edit.mode !== "restore" && themesFor(eventId, paraAt(edit.from)).length ? { themes: themesFor(eventId, paraAt(edit.from)) } : {}) });
   yield* coverEvents(sseFrames(body, signal), edit.mode === "prefetch" ? edit.from : "");
