@@ -2,6 +2,7 @@ import { Help } from "../bits/Help";
 import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant } from "../../lib/cover";
+import { CompanyBrief } from "./CompanyBrief";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
@@ -1013,6 +1014,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {(checked !== null || flagged.length > 0) && <ChecksPanel flagged={flagged} pending={pendingOf(text(), flagged, backed.current)} checking={checking}
         onCheck={check ? () => checkNow.current() : undefined} onShow={showSentence} />}
       {facts && <FactsPanel facts={facts} letter={text()} onShow={showSentence} />}
+      {facts && aim && <CompanyBrief facts={facts.facts} canUse={picked !== null && !aiming} onUse={(i) => picked !== null && void runAim(picked, `fact:${i}`)} />}
       {emph.length > 0 && (
         <EmphasisPanel list={emph} meters={emphMeters}
           onStrength={(id, s) => { setEmph((l) => l.map((e) => (e.id === id ? { ...e, strength: s, revs: 0 } : e))); cues.variantFlip(s, xOfEl(root.current)); }}

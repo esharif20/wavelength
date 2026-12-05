@@ -48,6 +48,8 @@ type Lexicon struct {
 	postedOK []bool
 	cityN    map[string]int
 	built    time.Time
+	// fam holds word families (morph.go), built as queries ask.
+	fam *famCache
 }
 
 type lexDoc struct {
@@ -98,7 +100,7 @@ func stem(w string) string {
 func NewLexicon(jobs []Job) *Lexicon {
 	lx := &Lexicon{df: map[string]int{}, companies: map[string]string{}, cities: map[string]string{},
 		countries: map[string]bool{}, modes: map[string]bool{}, pos: make(map[string]int, len(jobs)),
-		cityN: map[string]int{}, built: time.Now()}
+		cityN: map[string]int{}, built: time.Now(), fam: newFamCache()}
 	lx.jobs, lx.docs = make([]Job, 0, len(jobs)), make([]lexDoc, 0, len(jobs))
 	lx.vecs = make([][]float64, 0, len(jobs))
 	lx.keyID, lx.keyIDs = make(map[string]int32, len(jobs)*2), make([][]int32, 0, len(jobs))
@@ -223,6 +225,8 @@ func (lx *Lexicon) extend(jobs []Job, now time.Time) (*Lexicon, bool) {
 	nl.df, nl.pos, nl.cityN = maps.Clone(lx.df), maps.Clone(lx.pos), maps.Clone(lx.cityN)
 	nl.companies, nl.cities = maps.Clone(lx.companies), maps.Clone(lx.cities)
 	nl.countries, nl.modes = maps.Clone(lx.countries), maps.Clone(lx.modes)
+	// New titles move the families' counts and centroids.
+	nl.fam = newFamCache()
 	known := func(m map[string]string) map[string]bool {
 		out := make(map[string]bool, len(m))
 		for k := range m {
@@ -267,6 +271,14 @@ type Plan struct {
 	// RoleType is the level the query names, read by jobclass as a title
 	// would be ("ai engineer intern": internship), or empty.
 	RoleType string
+	// Role is the query's head role word, the one most titles use ("ai
+	// engineering": engineering). Jobs whose title holds no form of it are
+	// other roles: listed after the rest, or left out once the owner
+	// confirms the chip. Empty when no title uses any of the query's role
+	// words.
+	Role string
+	// forms are each term's word family (morph.go), parallel to Terms.
+	forms [][]string
 	// hard holds the filter kinds that filter hard: typed as a pattern ("in
 	// London", "at Acme") or confirmed on the page. The rest are guesses.
 	hard map[string]bool
@@ -279,6 +291,7 @@ const (
 	KindCountry  = "country"
 	KindMode     = "work_mode"
 	KindRoleType = "role_type"
+	KindRole     = "role"
 )
 
 // Chip sources: a pattern the owner typed, a guess from one word, or a
@@ -322,6 +335,7 @@ func (p Plan) Chips() []Chip {
 	add(KindCountry, p.Country)
 	add(KindMode, p.Mode)
 	add(KindRoleType, p.RoleType)
+	add(KindRole, p.Role)
 	return out
 }
 
@@ -358,6 +372,9 @@ func (p Plan) without(drop func(kind string) bool) Plan {
 	if drop(KindRoleType) {
 		p.RoleType = ""
 	}
+	if drop(KindRole) {
+		p.Role = ""
+	}
 	return p
 }
 
@@ -367,7 +384,7 @@ func (p Plan) without(drop func(kind string) bool) Plan {
 func (p Plan) Loose(n int) (Plan, bool) {
 	had := false
 	q := p.without(func(k string) bool {
-		if k == KindRoleType || p.hard[k] || (k == KindCompany && n > 0) || n >= nearEmpty {
+		if k == KindRoleType || k == KindRole || p.hard[k] || (k == KindCompany && n > 0) || n >= nearEmpty {
 			return false
 		}
 		had = had || (k == KindCompany && p.Company != "") || (k == KindCity && p.City != "") ||
@@ -489,7 +506,25 @@ func (lx *Lexicon) Read(q string) Plan {
 	if rt := jobclass.RoleType(strings.Join(p.Terms, " "), ""); rt != jobclass.RoleUnstated && rt != jobclass.RoleExperienced {
 		p.RoleType = rt
 	}
+	p.forms = make([][]string, len(p.Terms))
+	headDF := 0
+	for i, t := range p.Terms {
+		f := lx.family(t)
+		p.forms[i] = f.forms
+		if jobclass.TitleSeniority(t) == "" && f.df > 0 && f.df >= headDF {
+			p.Role, headDF = t, f.df
+		}
+	}
 	return p
+}
+
+// termForms is term i's family, or the term alone for a plan not made by
+// Read.
+func (p Plan) termForms(i int) []string {
+	if i < len(p.forms) && len(p.forms[i]) > 0 {
+		return p.forms[i]
+	}
+	return []string{p.Terms[i]}
 }
 
 // relatedTop is how close to the query, by vector rank over the whole
@@ -498,19 +533,6 @@ func (lx *Lexicon) Read(q string) Plan {
 // AI company sat at rank 1080 for "ai engineer" (cosine .70, above many
 // real AI engineer ads), so the vector alone cannot tell the role apart.
 const relatedTop = 200
-
-// roleTerms are the plan's terms that name the role: a level word
-// ("intern", "graduate", "associate") says how senior, not what job, so a
-// title sharing only that word is not a match.
-func roleTerms(terms []string) []string {
-	var out []string
-	for _, t := range terms {
-		if jobclass.TitleSeniority(t) == "" {
-			out = append(out, t)
-		}
-	}
-	return out
-}
 
 // Related is the jobs related to the query: by event id, the query's role
 // words in its title (none when it is related by vector rank alone). A
@@ -548,15 +570,21 @@ func (lx *Lexicon) Retrieve(p Plan, q []float64) (ids []string, scores []float64
 }
 
 func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
-	terms := roleTerms(p.Terms)
-	head := ""
-	for _, t := range terms {
-		if lx.df[t] > 0 && lx.df[t] >= lx.df[head] {
-			head = t
-		}
-	}
-	if head == "" {
+	if p.Role == "" {
 		return nil
+	}
+	// Each role term's forms; the head's are what a title must hold.
+	type role struct{ forms []string }
+	var terms []role
+	var head []string
+	for i, t := range p.Terms {
+		if jobclass.TitleSeniority(t) != "" {
+			continue
+		}
+		terms = append(terms, role{p.termForms(i)})
+		if t == p.Role {
+			head = p.termForms(i)
+		}
 	}
 	floor := noVector
 	if len(cos) > relatedTop {
@@ -566,11 +594,12 @@ func (lx *Lexicon) related(p Plan, cos []float64) map[string][]string {
 	for i, j := range lx.jobs {
 		var hit []string
 		for _, t := range terms {
-			if slices.Contains(lx.docs[i].title, t) {
-				hit = append(hit, t)
+			if w, ok := hasAny(lx.docs[i].title, t.forms); ok && !slices.Contains(hit, w) {
+				hit = append(hit, w)
 			}
 		}
-		if slices.Contains(hit, head) || cos[i] >= floor {
+		_, hasHead := hasAny(lx.docs[i].title, head)
+		if hasHead || cos[i] >= floor {
 			out[j.EventID] = hit
 		}
 	}
@@ -738,14 +767,21 @@ func (lx *Lexicon) bm25(p Plan, i int) float64 {
 // lexScorer is bm25 for one plan: each term's idf is looked up once, not
 // once a job.
 func (lx *Lexicon) lexScorer(p Plan) func(i int) float64 {
+	// A term counts in any of its forms ("engineering" in an Engineer
+	// title), with the idf of the family as one word.
 	type term struct {
-		w   string
-		idf float64
+		forms []string
+		idf   float64
 	}
 	var ts []term
-	for _, t := range p.Terms {
-		if df := lx.df[t]; df > 0 {
-			ts = append(ts, term{t, math.Log(1 + (float64(lx.n)-float64(df)+0.5)/(float64(df)+0.5))})
+	for i, t := range p.Terms {
+		f := p.termForms(i)
+		df := lx.df[t]
+		if len(f) > 1 {
+			df = lx.family(t).df
+		}
+		if df > 0 {
+			ts = append(ts, term{f, math.Log(1 + (float64(lx.n)-float64(df)+0.5)/(float64(df)+0.5))})
 		}
 	}
 	return func(i int) float64 {
@@ -754,12 +790,12 @@ func (lx *Lexicon) lexScorer(p Plan) func(i int) float64 {
 		for _, t := range ts {
 			tf := 0.0
 			for _, w := range d.title {
-				if w == t.w {
+				if slices.Contains(t.forms, w) {
 					tf++
 				}
 			}
 			for _, w := range d.company {
-				if w == t.w {
+				if slices.Contains(t.forms, w) {
 					tf += 0.5
 				}
 			}
@@ -772,9 +808,9 @@ func (lx *Lexicon) lexScorer(p Plan) func(i int) float64 {
 		// Words typed together that stand together in the title ("research
 		// engineer") are the phrase, not two words anywhere in it.
 		for k := 0; k+1 < len(p.Terms); k++ {
-			a, b := p.Terms[k], p.Terms[k+1]
+			a, b := p.termForms(k), p.termForms(k+1)
 			for x := 0; x+1 < len(d.title); x++ {
-				if d.title[x] == a && d.title[x+1] == b {
+				if slices.Contains(a, d.title[x]) && slices.Contains(b, d.title[x+1]) {
 					s += phraseBonus
 					break
 				}

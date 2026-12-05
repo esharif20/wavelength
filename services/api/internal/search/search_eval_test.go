@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/esharif20/wavelength/services/api/internal/blob"
 	"github.com/esharif20/wavelength/services/api/internal/embed"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
+	"github.com/esharif20/wavelength/services/api/internal/store"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
@@ -32,7 +34,11 @@ type evalQuery struct {
 	Country string   `json:"country"`
 	Remote  string   `json:"remote"`
 	Exact   string   `json:"exact"`
-	title   []*regexp.Regexp
+	// RoleTypes are the level chips the query runs with (Graduate +
+	// Junior); the corpus is the jobs those chips, plus a level the query
+	// names, allow.
+	RoleTypes []string `json:"role_types"`
+	title     []*regexp.Regexp
 }
 
 func loadEval(t *testing.T) []evalQuery {
@@ -183,39 +189,80 @@ func TestSearchEvalWithLevelChips(t *testing.T) {
 		return out
 	}
 
-	for _, all := range []bool{false, true} {
-		res, err := s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, All: all})
+	// split is the shown jobs of the query's role, then those of other
+	// roles, in order.
+	split := func(res Response) (role, other []Result) {
+		for _, r := range append(res.Results, res.Older...) {
+			switch {
+			case r.Outcome == OutcomeRemoved:
+			case r.OtherRole:
+				other = append(other, r)
+			default:
+				if len(other) > 0 {
+					t.Errorf("%s of the role listed after another role", r.EventID)
+				}
+				role = append(role, r)
+			}
+		}
+		return role, other
+	}
+	// The role read from the query is a guess: other roles are listed
+	// after the role's jobs, and left out only once the chip is confirmed.
+	for _, c := range []struct {
+		all       bool
+		confirm   []string
+		other     string
+		unrelated int
+	}{{false, nil, "analyst", 1}, {true, nil, "analyst", 2}, {false, []string{KindRole}, "", 2}, {true, []string{KindRole}, "", 2}} {
+		res, err := s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, All: c.all, Confirm: c.confirm})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var shown []Result
-		for _, r := range append(res.Results, res.Older...) {
-			if r.Outcome != OutcomeRemoved {
-				shown = append(shown, r)
-			}
-		}
+		role, other := split(res)
 		// The AI engineer leads even with a lower vector score.
-		if got := ids(shown); strings.Join(got, " ") != "junior-ai grad" {
-			t.Errorf("all=%v: ai engineer London showed %v, want junior-ai grad", all, got)
+		if got := ids(role); strings.Join(got, " ") != "junior-ai grad" {
+			t.Errorf("%+v: ai engineer London showed %v, want junior-ai grad", c, got)
 		}
-		if len(shown) == 2 && strings.Join(shown[1].Matched, " ") != "engineer" {
-			t.Errorf("matched %v", shown[1].Matched)
+		if got := strings.Join(ids(other), " "); got != c.other {
+			t.Errorf("%+v: other roles %q, want %q", c, got, c.other)
 		}
-		if res.Unrelated != 2 {
-			t.Errorf("all=%v: unrelated %d, want 2", all, res.Unrelated)
+		if len(role) == 2 && strings.Join(role[1].Matched, " ") != "engineer" {
+			t.Errorf("matched %v", role[1].Matched)
+		}
+		if res.Unrelated != c.unrelated {
+			t.Errorf("%+v: unrelated %d, want %d", c, res.Unrelated, c.unrelated)
+		}
+		want := Chip{Kind: KindRole, Value: "engineer", Source: SourceInferred, Applied: true}
+		if len(c.confirm) > 0 {
+			want.Source = SourceConfirmed
+		}
+		if !slices.Contains(res.Read.Chips, want) {
+			t.Errorf("%+v: chips %+v, want %+v", c, res.Read.Chips, want)
 		}
 	}
-
-	res, err := s.Search(ctx, "alice", Query{Text: "ai engineer intern", RoleTypes: &chips})
+	// Dropping the role chip lists every job by the query's order alone.
+	res, err := s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, Drop: []string{KindRole}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ids(res.Results); len(got) != 3 || got[0] != "intern" {
-		t.Errorf("ai engineer intern showed %v, want intern first of 3", got)
+	if role, other := split(res); len(other) != 0 || res.Unrelated != 0 || len(role) != 3 {
+		t.Errorf("role dropped: role %v other %v unrelated %d", ids(role), ids(other), res.Unrelated)
+	}
+	// noRole is chips without the role reading, for the checks below.
+	noRole := func(cs []Chip) []Chip {
+		return slices.DeleteFunc(slices.Clone(cs), func(c Chip) bool { return c.Kind == KindRole })
+	}
+
+	res, err = s.Search(ctx, "alice", Query{Text: "ai engineer intern", RoleTypes: &chips})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role, _ := split(res); len(role) != 3 || role[0].EventID != "intern" {
+		t.Errorf("ai engineer intern showed %v, want intern first of 3", ids(role))
 	}
 	// Internship is lit as a guess; no place is read.
-	if res.Read == nil || res.Read.RoleType != "internship" || res.Read.City != "" ||
-		len(res.Read.Chips) != 1 || res.Read.Chips[0] != (Chip{Kind: KindRoleType, Value: "internship", Source: SourceInferred, Applied: true}) {
+	if c := noRole(res.Read.Chips); res.Read == nil || res.Read.RoleType != "internship" || res.Read.City != "" ||
+		len(c) != 1 || c[0] != (Chip{Kind: KindRoleType, Value: "internship", Source: SourceInferred, Applied: true}) {
 		t.Errorf("read %+v, want only an inferred internship chip", res.Read)
 	}
 
@@ -236,7 +283,7 @@ func TestSearchEvalWithLevelChips(t *testing.T) {
 	if res.Read.City != "" || res.Read.Note != "No ai engineer roles in Paris; showing all places" || len(res.Results) == 0 {
 		t.Errorf("guessed place kept: read %+v results %v", res.Read, ids(res.Results))
 	}
-	if c := res.Read.Chips; len(c) != 1 || c[0] != (Chip{Kind: KindCity, Value: "Paris", Source: SourceInferred}) {
+	if c := noRole(res.Read.Chips); len(c) != 1 || c[0] != (Chip{Kind: KindCity, Value: "Paris", Source: SourceInferred}) {
 		t.Errorf("chips %+v, want paris not applied", c)
 	}
 	for _, q := range []Query{{Text: "ai engineer in paris", RoleTypes: &chips}, {Text: "ai engineer paris", RoleTypes: &chips, Confirm: []string{KindCity}}} {
@@ -244,12 +291,13 @@ func TestSearchEvalWithLevelChips(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Read.City != "Paris" || res.Read.Note != "" || len(res.Results) != 0 || len(res.Read.Chips) != 1 || !res.Read.Chips[0].Applied || res.Read.Chips[0].Source == SourceInferred {
+		c := noRole(res.Read.Chips)
+		if role, _ := split(res); res.Read.City != "Paris" || res.Read.Note != "" || len(role) != 0 || len(c) != 1 || !c[0].Applied || c[0].Source == SourceInferred {
 			t.Errorf("%+v: read %+v results %v", q, res.Read, ids(res.Results))
 		}
 	}
 	res, err = s.Search(ctx, "alice", Query{Text: "ai engineer London", RoleTypes: &chips, Drop: []string{KindCity}})
-	if err != nil || res.Read.City != "" || len(res.Read.Chips) != 0 {
+	if err != nil || res.Read.City != "" || len(noRole(res.Read.Chips)) != 0 {
 		t.Errorf("dropped city: read %+v %v", res.Read, err)
 	}
 }
@@ -283,22 +331,7 @@ func TestSearchEvalLive(t *testing.T) {
 		t.Skip("SEARCH_EVAL_BUCKET not set")
 	}
 	ctx := context.Background()
-	gc, err := storage.NewClient(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := gc.Bucket(bucket)
-	a := &Archive{Blob: blob.GCS{Bucket: b, Name: bucket}, Lister: GCSLister{Bucket: b}, Now: time.Now}
-	all, err := a.Recent(ctx, RecentDays)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var jobs []Job
-	for _, j := range all {
-		if j.Lifecycle != "closed" && len(j.Vector) == vec.Dim && !JunkTitle(j.Title) {
-			jobs = append(jobs, j)
-		}
-	}
+	jobs := liveJobs(t, bucket)
 	qs := loadEval(t)
 	texts := make([]string, len(qs))
 	for i, q := range qs {
@@ -348,26 +381,34 @@ func TestSearchEvalLive(t *testing.T) {
 		}
 		qv, _ := vec.Normalize(vs[0])
 		ids, _ := lx.Hybrid(p, qv)
-		// Search leaves out what Related does not keep.
+		// Search lists what Related does not keep after the rest (the role
+		// chip is a guess until confirmed).
 		if rel := lx.Related(p, qv); rel != nil {
-			kept := ids[:0:0]
+			var role, other []string
 			for _, id := range ids {
 				if _, ok := rel[id]; ok {
-					kept = append(kept, id)
+					role = append(role, id)
+				} else {
+					other = append(other, id)
 				}
 			}
-			ids = kept
+			ids = append(role, other...)
 		}
 		if p.Shown != "" || p.Company != "" || p.Country != "" || p.City != "" || p.Mode != "" {
 			t.Logf("hybrid read %q: terms %v company %q city %q country %q mode %q shown %q", text, p.Terms, p.Company, p.City, p.Country, p.Mode, p.Shown)
+		}
+		if show[text] {
+			t.Logf("hybrid read %q: role %q", text, p.Role)
 		}
 		byID := make(map[string]Job, len(jobs))
 		for _, j := range jobs {
 			byID[j.EventID] = j
 		}
-		out := make([]Job, len(ids))
-		for n, id := range ids {
-			out[n] = byID[id]
+		out := make([]Job, 0, len(ids))
+		for _, id := range ids {
+			if j, ok := byID[id]; ok {
+				out = append(out, j)
+			}
 		}
 		return out
 	}})
@@ -376,14 +417,15 @@ func TestSearchEvalLive(t *testing.T) {
 		byKind := map[string]*agg{}
 		var tot agg
 		for i, q := range qs {
+			corpus := levelCorpus(jobs, q, lx)
 			in := 0
-			for _, j := range jobs {
+			for _, j := range corpus {
 				if q.relevant(j) {
 					in++
 				}
 			}
 			qv, _ := vec.Normalize(vs[i])
-			ranked := r.rank(jobs, q.Q, qv)
+			ranked := r.rank(corpus, q.Q, qv)
 			p, n, m := evalMetrics(q, ranked, in)
 			t.Logf("%-7s %-13s P@10 %.1f nDCG %.2f MRR %.2f rel %4d  %s", r.name, q.Kind, p, n, m, in, q.Q)
 			if byKind[q.Kind] == nil {
@@ -421,6 +463,96 @@ func TestSearchEvalLive(t *testing.T) {
 		}
 		n := float64(len(qs))
 		t.Logf("%-7s ALL P@10 %.2f nDCG %.2f MRR %.2f", r.name, tot.p/n, tot.n/n, tot.m/n)
+	}
+}
+
+// levelCorpus is the jobs q's level chips allow (all of them without
+// chips), with the level the query names allowed too, as Search does.
+func levelCorpus(jobs []Job, q evalQuery, lx *Lexicon) []Job {
+	if len(q.RoleTypes) == 0 {
+		return jobs
+	}
+	r := &store.Rules{RoleTypes: q.RoleTypes}
+	if rt := lx.Read(q.Q).RoleType; rt != "" {
+		r.RoleTypes = append(slices.Clone(r.RoleTypes), rt)
+	}
+	var out []Job
+	for _, j := range jobs {
+		if Removed(r, RetagJob(j)) == "" {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// liveJobs is the live archive's open jobs with vectors, read-only.
+func liveJobs(t *testing.T, bucket string) []Job {
+	t.Helper()
+	ctx := context.Background()
+	gc, err := storage.NewClient(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := gc.Bucket(bucket)
+	a := &Archive{Blob: blob.GCS{Bucket: b, Name: bucket}, Lister: GCSLister{Bucket: b}, Now: time.Now}
+	all, err := a.Recent(ctx, RecentDays)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobs []Job
+	for _, j := range all {
+		if j.Lifecycle != "closed" && len(j.Vector) == vec.Dim && !JunkTitle(j.Title) {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs
+}
+
+// TestSearchFamiliesLive prints, for SEARCH_EVAL_FAMILIES (comma-separated
+// words), each candidate family member with its title count and centroid
+// cosine, and how each eval query is read: the numbers familyCos was set
+// from. SEARCH_EVAL_BUCKET as for TestSearchEvalLive.
+func TestSearchFamiliesLive(t *testing.T) {
+	bucket, ws := os.Getenv("SEARCH_EVAL_BUCKET"), os.Getenv("SEARCH_EVAL_FAMILIES")
+	if bucket == "" || ws == "" {
+		t.Skip("SEARCH_EVAL_BUCKET or SEARCH_EVAL_FAMILIES not set")
+	}
+	jobs := liveJobs(t, bucket)
+	lx := NewLexicon(jobs)
+	for _, w := range strings.Split(ws, ",") {
+		w = stem(strings.TrimSpace(w))
+		cw := lx.centroid(w)
+		for _, c := range lx.familyCandidates(w) {
+			t.Logf("%-14s df %5d ~ %-16s df %5d cos %.3f", w, lx.df[w], c, lx.df[c], cosine(cw, lx.centroid(c)))
+		}
+		t.Logf("%-14s family %v", w, lx.forms(w))
+	}
+	for _, q := range loadEval(t) {
+		p := lx.Read(q.Q)
+		var dfs []string
+		for i, x := range p.Terms {
+			dfs = append(dfs, fmt.Sprintf("%s%v:%d", x, p.termForms(i), lx.family(x).df))
+		}
+		t.Logf("read %-40q role %-12q %s", q.Q, p.Role, strings.Join(dfs, " "))
+	}
+	// Does one company's batch skew the counts? Share of each word's titles
+	// by the company with most of them.
+	for _, w := range []string{"engineering", "engineer", "ai", "support", "associate"} {
+		by := map[string]int{}
+		n := 0
+		for i, d := range lx.docs {
+			if hasWord(d.title, w) {
+				n++
+				by[lx.jobs[i].Company.Name]++
+			}
+		}
+		top, tn := "", 0
+		for c, k := range by {
+			if k > tn {
+				top, tn = c, k
+			}
+		}
+		t.Logf("df %-12s %5d, top company %s %d", w, n, top, tn)
 	}
 }
 
