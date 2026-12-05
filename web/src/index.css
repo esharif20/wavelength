@@ -923,6 +923,10 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
   text-underline-position: under;
 }
 .sp-text::selection { background: var(--hot-wash); color: inherit; }
+/* Cover v7: words a selection's rewrite brought in, while it streams and after (until the next one or Esc). */
+::highlight(sp-new) { background-color: rgb(255 90 31 / 0.14); color: inherit; }
+.sp-sel { margin: 6px 0 0; color: var(--ink-3); display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.sp-sel[data-state="streaming"] { color: var(--ink-2); }
 ::highlight(cover-unsupported) { text-decoration: underline dashed var(--hair) var(--fault-text); text-underline-offset: 4px; }
 /* Cover v2 part 2: the letter's header, greeting and sign-off (made without a model), in the column's type. */
 .sp-frame { width: clamp(30ch, 100% - 2 * 16ch - 32px, 72ch); margin: 0 auto; padding: 12px 0 0; color: var(--ink-2); font: 13px/22px var(--font-data); }

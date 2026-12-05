@@ -433,8 +433,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
      * Cover v6: the whole letter swapped at once (a fan spoke previewed or taken). The text before the knob is the
      * caller's to keep the same; the knob stays on its word, or at the end if it was there, so the new text shows.
      */
-    showText(full: string) {
-      const atEnd = (shownCount ?? 0) >= countWords(stream.text)
+    showText(full: string, toEnd?: boolean) {
+      // Cover v7: a caller that streams a rewrite through several texts says once whether the knob was at the end
+      // (a longer interim text would otherwise leave it mid-letter, hiding the rest).
+      const atEnd = toEnd ?? (shownCount ?? 0) >= countWords(stream.text)
       stream.restore(full)
       isComplete = true
       isFutureStale = false
