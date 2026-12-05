@@ -41,6 +41,6 @@ describe("cover v7: the Requirement map", () => {
     fireEvent.mouseUp(ad);
     expect(onSteer).not.toHaveBeenCalled();
     await act(async () => { await new Promise((x) => setTimeout(x, 300)); });
-    expect(onSteer).toHaveBeenCalledWith("building and running feature stores");
+    expect(onSteer).toHaveBeenCalledWith("building and running feature stores", "I built a feature store in Go.");
   });
 });

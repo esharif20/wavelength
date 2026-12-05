@@ -54,7 +54,8 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
   version: string;
   /** After a rewrite: each theme's measured move (null: none yet). */
   deltas: Record<number, number | null>;
-  onSteer?: (phrase: string) => void;
+  /** A selection in a row's ad words: the phrase, and the sentence that carries the theme now (if any). */
+  onSteer?: (phrase: string, cover?: string) => void;
 }) {
   const rows = rowsOf(data);
   const box = useRef<HTMLDivElement>(null);
@@ -179,7 +180,7 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
                 <p className="rm-ad" onMouseUp={() => {
                   const s = getSelection()?.toString().trim() ?? "";
                   window.clearTimeout(steerTimer.current);
-                  if (s && onSteer) steerTimer.current = window.setTimeout(() => onSteer(s.slice(0, 300)), SETTLE_MS);
+                  if (s && onSteer) steerTimer.current = window.setTimeout(() => onSteer(s.slice(0, 300), r.covers[0]), SETTLE_MS);
                 }}>{r.text}</p>
               ))}
           </div>

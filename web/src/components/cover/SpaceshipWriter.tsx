@@ -60,6 +60,13 @@ export function reformTail(old: string, got: string) {
   const tail = old.match(/\s*$/)![0];
   return (rest ? (/\s$/.test(got) || !got ? "" : " ") + rest : "") + tail;
 }
+/** [start, end) of `sentence` in `text`, whitespace taken loosely (the writer wraps lines); null if absent. */
+function spanOfLoose(text: string, sentence: string): [number, number] | null {
+  const words = sentence.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const m = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).exec(text);
+  return m ? [m.index, m.index + m[0].length] : null;
+}
 /** [start, end) of `range` in `el`'s single text node, or null when it lies outside it. */
 function offsetsIn(el: HTMLElement, range: Range): [number, number] | null {
   const node = el.firstChild;
@@ -422,7 +429,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     if (!w || !select || w.generating()) return;
     const full = w.text();
     let before = full, para = "", after = "";
-    if (source === "letter") {
+    if (a >= 0) {
       const hit = sentenceSpans(full).filter((s) => s.end > a && s.start < b).slice(0, 2);
       if (!hit.length) return;
       const s0 = hit[0].start, s1 = hit[hit.length - 1].end;
@@ -1218,7 +1225,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {axes && !empty && !plan && (
         <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
           version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}
-          onSteer={select ? (phrase) => void steerBySelection(phrase, "ad") : undefined} />
+          onSteer={select ? (phrase, cover) => {
+            // A covered theme rewrites the sentence that carries it (the server need not look for one: live 06:25, 4 s).
+            const full = writer.current?.text() ?? "";
+            const at = cover ? spanOfLoose(full, cover) : null;
+            void steerBySelection(phrase, "ad", at?.[0] ?? -1, at?.[1] ?? -1);
+          } : undefined} />
       )}
       {axes && !empty && plan && (
         <CoverAxes onSwap={aim ? swapPara : undefined} onEmphasise={gist ? (label) => void emphasise(label, "ad") : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
