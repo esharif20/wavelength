@@ -154,9 +154,10 @@ func ids2(rs []Result) string {
 	return s
 }
 
-// Related keeps titles holding the query's head (its role word most titles
-// use) and leaves out ones sharing only a modifier or a level word.
-func TestLexiconRelatedNeedsTheHead(t *testing.T) {
+// Related keeps titles holding the whole role phrase and leaves out ones
+// sharing only one of its words or a level word: "ai engineer" is not a
+// Graduate Software Engineer (search v4, 2026-12-05).
+func TestLexiconRelatedNeedsThePhrase(t *testing.T) {
 	jobs := []Job{
 		{EventID: "eng", Title: "AI Engineer"},
 		{EventID: "swe", Title: "Graduate Software Engineer"},
@@ -180,8 +181,8 @@ func TestLexiconRelatedNeedsTheHead(t *testing.T) {
 			got = append(got, j.EventID)
 		}
 	}
-	if join(got) != "eng swe" {
-		t.Fatalf("related %v, want eng swe", got)
+	if join(got) != "eng" {
+		t.Fatalf("related %v, want eng", got)
 	}
 	if p := lx.Read("ai engineer intern"); p.RoleType != "internship" {
 		t.Fatalf("level read as %q", p.RoleType)
@@ -360,5 +361,63 @@ func TestReadCompletesTheLastWord(t *testing.T) {
 	}
 	if p := lx.Read("machine learn"); p.Text != "machine learning" || p.Shown != "machine learning" {
 		t.Errorf("completion not embedded and shown: text %q shown %q", p.Text, p.Shown)
+	}
+}
+
+// The role is the phrase titles hold together, never the commonest word
+// alone, in any field: "ai engineer" read as "engineer" listed IT, iOS and
+// QA engineers (2026-12-05). With no phrase, the rarest word says which
+// role; level words never do.
+func TestReadRoleIsThePhrase(t *testing.T) {
+	var jobs []Job
+	add := func(title string, n int) {
+		for i := 0; i < n; i++ {
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("%s-%d", title, i), Title: title})
+		}
+	}
+	add("Software Engineer", 40)
+	add("IT Engineer", 10)
+	add("AI Engineer", 3)
+	add("Data Analyst", 4)
+	add("Business Analyst", 20)
+	add("Product Designer", 2)
+	add("Graphic Designer", 9)
+	add("Quantitative Researcher", 2)
+	add("Rust Developer", 1)
+	add("Developer", 30)
+	add("React Engineer", 2)
+	add("Fintech Software Engineer", 1)
+	add("AI Engineer Startup", 1)
+	add("Frontend Engineer", 2)
+	q := testutil.RandUnit(1)
+	for i := range jobs {
+		jobs[i].Vector = testutil.RandUnit(uint64(10 + i))
+	}
+	// The vector's nearest relatedTop are other jobs, so only titles decide.
+	for i := 0; i < relatedTop; i++ {
+		jobs = append(jobs, Job{EventID: fmt.Sprintf("near%d", i), Title: "Courier", Vector: testutil.Toward(q, 0.9, uint64(1000+i))})
+	}
+	lx := NewLexicon(jobs)
+	for q, want := range map[string]string{
+		"ai engineer":               "ai engineer",
+		"graduate ai engineer":      "ai engineer",
+		"junior data analyst":       "data analyst",
+		"product designer":          "product designer",
+		"quantitative researcher":   "quantitative researcher",
+		"rust developer":            "rust developer",
+		"fintech software engineer": "software engineer",
+		"frontend react":            "frontend",
+		"graduate":                  "",
+	} {
+		if got := lx.Read(q).Role; got != want {
+			t.Errorf("%q: role %q, want %q", q, got, want)
+		}
+	}
+	rel := lx.Related(lx.Read("junior data analyst"), q)
+	if _, ok := rel["Business Analyst-0"]; ok {
+		t.Error("business analyst read as a data analyst")
+	}
+	if m, ok := rel["Data Analyst-0"]; !ok || join(m) != "data analyst" {
+		t.Errorf("data analyst matched %v %v", ok, m)
 	}
 }
