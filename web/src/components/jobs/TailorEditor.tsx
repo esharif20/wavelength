@@ -71,13 +71,16 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const waited = useRef(false);
   // The ladder is written in the background after Shortlist; poll until it is ready (each poll fills more rows).
   useEffect(() => {
-    let off = false, timer = 0;
+    let off = false, timer = 0, stale = 0;
     const load = () => api.tailoring(eventId).then((x) => {
       if (off) return;
       if (x.status === "pending") waited.current = true;
       else if (x.status === "ready" && waited.current) { waited.current = false; setJustReady(true); sounds.ladderReady(xOf(root.current)); }
       setT(x); setErr(null);
-      if (x.status === "pending") timer = window.setTimeout(load, 3000);
+      // A ready tailoring with no requirements may be the stale copy a Shortlist is rebuilding right now (live
+      // 2026-12-06: the editor read it once, the rebuild began a second later, and the chips never came): look again
+      // for a few seconds before taking it as final.
+      if (x.status === "pending" || (x.status === "ready" && !x.requirements?.length && ++stale <= 4)) timer = window.setTimeout(load, 3000);
     }, (e: { code?: string; message?: string }) => {
       if (off) return;
       if (e.code === "not_found") { waited.current = true; timer = window.setTimeout(load, 3000); setT(null); }
@@ -130,6 +133,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const inflight = useRef(new Map<string, { key: string; p: Promise<{ draft: string; why: string | null } | null> }>());
   // The chip whose requirement no bullet carries evidence for: it says so and asks the gap question, no model call.
   const [noEvidence, setNoEvidence] = useState<number | null>(null);
+  // The one line a press ends in when no bullet could be rewritten toward it.
+  const [steerNote, setSteerNote] = useState<{ k: number; why: string } | null>(null);
   // A background chip pressed: its met / not met / unclear note (no model call).
   const [infoChip, setInfoChip] = useState<number | null>(null);
   // Cosines the tailor computed for a tailoring made before they were kept (first steer), used for ranking after.
@@ -137,13 +142,13 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const learn = (r: { covers?: Record<string, number[]> }) => { if (r.covers) setCovers((c) => ({ ...c, ...r.covers })); };
   const steerCache = useRef(new Map<string, { draft: string; why: string | null }>());
   const live_ = useRef({ order, cur, steered: false });
-  live_.current = { order, cur, steered: Object.keys(steered).length > 0 };
+  live_.current = { order, cur, steered: Object.keys(steered).length > 0 || steerNote !== null };
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable]")) return;
       // Esc reverts a steered draft first; with none showing it passes on (it closes the panel).
-      if (e.key === "Escape") { if (live_.current.steered) { e.stopPropagation(); steerSeq.current++; want.current = {}; setSteered({}); } return; }
+      if (e.key === "Escape") { if (live_.current.steered) { e.stopPropagation(); steerSeq.current++; want.current = {}; setSteered({}); setSteerNote(null); } return; }
       const k = e.key.toLowerCase();
       const { order: o, cur: c } = live_.current;
       if (k === "j" || k === "k") {
@@ -192,47 +197,63 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const nReq = reqs.length;
   const nowCovered = coveredCount(cov!.before), thenCovered = coveredCount(preview!.now);
   const snd = (play: (x: number) => void) => tailorSound(play, root.current);
-  // The bullets with evidence for requirement k (a shared term, or a cosine at the bar), best first, undecided ones only.
+  // One outcome per press: the best bullet with evidence for requirement k (a shared term or skill) is steered; if it
+  // comes back unchanged or refused, the next best is tried; at most two. The press ends in exactly one visible result,
+  // the rewrite (Keep/Undo) or one line saying why not, and clears the last press's notes.
   const steerToward = (k: number) => {
     const seq = ++steerSeq.current;
-    setInfoChip(null);
+    setInfoChip(null); setSteerNote(null); setNoEvidence(null);
     const skill = kindOf(reqs[k] ?? "") === "skill";
     const near = steerTargets(rows.filter((r) => r.c === undefined && (!skill || namesSkill(r.b.original, reqs[k] ?? ""))).map((r) => ({ id: r.b.bullet_id, text: r.b.original, cos: covers[r.b.bullet_id]?.[k] ?? r.b.ladder[0]?.cover?.[k] })), reqs[k] ?? "");
-    want.current = Object.fromEntries(near.map((id) => [id, `${id}:${k}`]));
-    if (!near.length) { setSteered({}); setNoEvidence(k); snd(sounds.rejected); return; }
-    setNoEvidence(null);
+    want.current = {};
+    setSteered({});
+    if (!near.length) { setNoEvidence(k); snd(sounds.rejected); return; }
     snd(sounds.spawn);
-    setSteered(Object.fromEntries(near.map((id) => [id, { req: k, busy: !steerCache.current.has(`${id}:${k}`) }])));
-    for (const id of near) {
+    const fresh = () => seq === steerSeq.current;
+    const one = (id: string): Promise<{ draft: string; why: string | null } | null> => {
       const key = `${id}:${k}`;
-      const current = () => want.current[id] === key;
-      const settle = (v: { draft: string; why: string | null }) => {
-        if (seq !== steerSeq.current || !current()) return;
-        setSteered((q) => ({ ...q, [id]: { req: k, busy: false, ...(v.why ? { why: v.why } : { draft: v.draft }) } }));
-        snd(v.why ? sounds.rejected : sounds.landed);
-      };
       const hit = steerCache.current.get(key);
-      if (hit) { settle(hit); continue; }
+      if (hit) return Promise.resolve(hit);
+      // The newest press decides: a request a later press of the same chip still wants carries on.
+      const current = () => want.current[id] === key;
       let run = inflight.current.get(id);
       if (run?.key !== key) {
         const p = steerChecked(api, eventId, id, k, (res) => {
           learn(res);
           if (!current()) return;
-          setSteered((q) => ({ ...q, [id]: { req: k, busy: false, draft: res.draft, checking: true } }));
+          setSteered({ [id]: { req: k, busy: false, draft: res.draft, checking: true } });
           snd(sounds.landed);
         }, current).then((res) => {
           if (!res) return null;
           learn(res);
           const v = { draft: res.draft, why: draftBlocked(res.guard) };
-          if (!v.why) steerCache.current.set(key, v);
+          steerCache.current.set(key, v);
           return v;
-        }, (e) => ({ draft: "", why: steerWhy(e instanceof ApiRequestError ? e.code : "") }))
+        }, (e) => ({ draft: "", why: steerWhy(e instanceof ApiRequestError ? e.code : ""), failed: true }))
           .finally(() => { if (inflight.current.get(id)?.p === p) inflight.current.delete(id); });
         run = { key, p };
         inflight.current.set(id, run);
       }
-      void run.p.then((v) => { if (v) settle(v); });
-    }
+      return run.p;
+    };
+    void (async () => {
+      let why: string | null = null;
+      for (const id of near) {
+        if (!fresh()) return;
+        want.current = { [id]: `${id}:${k}` };
+        setSteered({ [id]: { req: k, busy: !steerCache.current.has(`${id}:${k}`) } });
+        const v = await one(id);
+        if (!fresh()) return;
+        if (!v) return;
+        if (!v.why) { setSteered({ [id]: { req: k, busy: false, draft: v.draft } }); snd(sounds.landed); return; }
+        why ??= v.why;
+        if ((v as { failed?: boolean }).failed) break; // the model is out: a second bullet would say the same
+      }
+      want.current = {};
+      setSteered({});
+      setSteerNote({ k, why: why ?? "nothing in your CV could be reworded toward it" });
+      snd(sounds.rejected);
+    })();
   };
   const toggle = (k: keyof typeof fold) => { snd((x) => sounds.sector(["how", "reqs", "tex"].indexOf(k), x)); setFold((f) => ({ ...f, [k]: !f[k] })); };
   return (
@@ -242,7 +263,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
           {justReady && <span className="land">Ready. </span>}
           {nReq > 0
             ? <>Covers {nowCovered} of {nReq} things this job asks for{thenCovered > nowCovered && <> <span aria-hidden="true">→</span> {thenCovered} of {nReq} with {accepted > 0 && !open.length ? "your" : "these"} changes</>}</>
-            : <>{open.length} suggested change{open.length === 1 ? "" : "s"} for this job</>}
+            : <>{open.length} suggested change{open.length === 1 ? "" : "s"} for this job. It lists no requirements Wavelength could read, so there are no chips to rewrite toward.</>}
         </p>
         {nReq > 0 && <span className="t-meta tv3-honest">Counts only requirements a line of your CV supports{nReq - thenCovered > 0 ? `; ${nReq - thenCovered} stay open, with nothing true to add` : ""}.</span>}
         <span className="tv3-ring" role="img" aria-label={`Match ${before} to ${could} out of 100`}>
@@ -272,7 +293,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                 <li key={k}>
                   <button type="button" className="pill t-meta tv3-chip" data-state={state} aria-pressed={lit === k} title={r}
                     data-noev={noEvidence === k ? "" : undefined}
-                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); if (lit === k) { steerSeq.current++; want.current = {}; setSteered({}); setNoEvidence(null); } else steerToward(k); }}>
+                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); if (lit === k) { steerSeq.current++; want.current = {}; setSteered({}); setNoEvidence(null); setSteerNote(null); } else steerToward(k); }}>
                     <span className="sr-only">{state === "covered" ? "Covered: " : state === "soon" ? "Covered with your changes: " : "Not covered: "}</span>{r}
                   </button>
                 </li>
@@ -286,11 +307,14 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         )}
         {noEvidence !== null && reqs[noEvidence] && (
           <div className="tv3-noev" role="status">
-            <p className="t-meta m-0"><span aria-hidden="true">ⓘ </span>{kindOf(reqs[noEvidence]!) === "skill"
-              ? <>Not in your CV: {skillLabels(reqs[noEvidence]!).join(", ")}. No bullet is rewritten toward a skill it does not name.</>
-              : <>No evidence in your CV for “{reqs[noEvidence]}”, so nothing is rewritten.</>}</p>
+            <p className="t-meta m-0"><span aria-hidden="true">ⓘ </span>Your CV has nothing on {kindOf(reqs[noEvidence]!) === "skill"
+              ? skillLabels(reqs[noEvidence]!).join(", ") : <>“{reqs[noEvidence]}”</>} yet, so nothing is rewritten.</p>
             <GapQuestion requirement={reqs[noEvidence]!} api={api} />
           </div>
+        )}
+        {steerNote && reqs[steerNote.k] && (
+          <p className="tv3-steernote t-meta m-0" role="status"><span aria-hidden="true">ⓘ </span>
+            Not rewritten toward “{reqs[steerNote.k]}”: {steerNote.why.replace(/\.$/, "")}. Your wording stays.</p>
         )}
         <div className="tv3-acts">
           <button type="button" className={`btn t-tab${open.length ? " primary" : ""}`} disabled={!open.length}
@@ -345,8 +369,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                       {why && <p className="tv3-src t-meta m-0" title={`From your CV: ${b.original}`}>From your CV: “{b.original}”</p>}
                       {why && <p className="tv3-why t-meta m-0"><span aria-hidden="true">→ </span>{why}{sg?.lifts && c === undefined ? " (not covered by your CV yet)" : ""}</p>}
                       {st?.busy && <p className="tv3-nope t-meta m-0" role="status">Rewriting toward “{reqs[st.req]}”…</p>}
-                      {st?.why && <p className="tv3-nope t-meta m-0" title={`Not used: ${st.why}.`}><span aria-hidden="true">ⓘ </span>Not used: {st.why.replace(/\.$/, "")}. Your wording stays.</p>}
-                      {refused && (
+                      {refused && lit === null && (
                         <p className="tv3-nope t-meta m-0" title={`Not used: ${refusedWhy(refused.guard)}.`}><span aria-hidden="true">ⓘ </span>Not used: {refusedWhy(refused.guard)}.</p>
                       )}
                       {c === undefined && nAlts > 1 && (
@@ -470,6 +493,12 @@ function Pending({ t, root, paper }: { t: Tailoring | null; root: React.RefObjec
           <span style={{ transform: `scaleX(${frac})` }} />
         </div>
         <p className="t-meta m-0">Five versions of each bullet, from your wording to the job's. The controls fill in beside the paper as they are written.</p>
+        {/* The requirements are known before any bullet is written: shown at once, pressable once the bullets land. */}
+        {!!t?.requirements?.length && (
+          <ul className="tv3-chips m-0 list-none p-0" aria-label="What the job asks for (pressable once written)">
+            {t.requirements.map((r, k) => <li key={k}><span className="pill t-meta tv3-chip-wait" title={r}>{r}</span></li>)}
+          </ul>
+        )}
       </header>
       {paper.length > 0 && (
         <div className="tv3-stage">

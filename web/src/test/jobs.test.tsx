@@ -714,7 +714,7 @@ describe("Tailor editor", () => {
     expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(n);
   });
 
-  it("Tailor v4: a chip steers the bullets with evidence; the draft shows before its claim check; one ask per bullet; no evidence asks the gap question", async () => {
+  it("Tailor v4: a chip steers the best bullet with evidence, then the next; one outcome per press; the draft shows before its claim check; no evidence asks the gap question", async () => {
     localStorage.clear();
     const FICTION = "Fluent Mandarin negotiation with zoological suppliers";
     const reqs = ["Kubernetes in production", "Webhook delivery retries", "MSc degree in a STEM field", "Confident in Rust and Terraform", FICTION];
@@ -750,7 +750,7 @@ describe("Tailor editor", () => {
     const chips = () => within(stage).getByRole("list", { name: "What the job asks for" }).querySelectorAll<HTMLButtonElement>("button");
     // A requirement no bullet carries evidence for: said at once, the gap question offered, no model call.
     await u.click(chips()[reqs.length - 1]!);
-    expect(within(stage).getByText(/^No evidence in your CV for “Fluent Mandarin/)).toBeInTheDocument();
+    expect(within(stage).getByText(/Your CV has nothing on “Fluent Mandarin.*” yet/)).toBeInTheDocument();
     expect(within(stage).getByRole("button", { name: /^Answer: Have you done fluent Mandarin/ })).toBeInTheDocument();
     expect(asked).toEqual([]);
     // A background ask is an info chip read against the CV; a skill no bullet names says so; neither calls the model.
@@ -758,14 +758,14 @@ describe("Tailor editor", () => {
     expect(within(stage).getByText(/A background ask: no bullet is rewritten for it/)).toBeInTheDocument();
     expect(chips()[2]!.dataset.kind).toBe("background");
     await u.click(chips()[3]!);
-    expect(within(stage).getByText(/^Not in your CV: Rust, Terraform\./)).toBeInTheDocument();
+    expect(within(stage).getByText(/Your CV has nothing on Rust, Terraform yet/)).toBeInTheDocument();
     expect(within(stage).queryByText(/A background ask/)).toBeNull();
     expect(asked).toEqual([]);
     // The draft shows once the local guard passes; Keep waits for the claim check (the same call, made again).
     let open = () => {};
     hold = new Promise((r) => { open = r; });
     await u.click(chips()[k]!);
-    expect(within(stage).queryByText(/^No evidence in your CV/)).toBeNull();
+    expect(within(stage).queryByText(/Your CV has nothing on/)).toBeNull();
     const first = open;
     hold = new Promise((r) => { open = r; });
     await act(async () => { first(); });
@@ -774,8 +774,10 @@ describe("Tailor editor", () => {
     expect(within(row()).getByRole("button", { name: /^Keep bullet/ })).toBeDisabled();
     await act(async () => { open(); });
     await waitFor(() => expect(within(row()).getByRole("button", { name: /^Keep bullet/ })).toBeEnabled());
-    const ids = targets(k);
+    // The best bullet cleared, so the next one was never asked.
+    const ids = targets(k).slice(0, 1);
     expect(asked.sort()).toEqual(ids.flatMap((b) => [`${b}:${k}:check`, `${b}:${k}:draft`]).sort());
+    expect(sheet.querySelectorAll(".tv3-row ins").length).toBeGreaterThan(0);
     // Esc puts every bullet back as it was.
     await u.keyboard("{Escape}");
     await waitFor(() => expect(sheet.textContent).not.toContain("Steered wording"));
@@ -787,9 +789,10 @@ describe("Tailor editor", () => {
     expect(k2).toBeGreaterThanOrEqual(0);
     await u.click(chips()[k2]!); await u.click(chips()[k2]!); await u.click(chips()[k2]!);
     await act(async () => { open(); });
-    // A claim check that fails after the draft showed puts the bullet back, with the grey reason.
-    expect(await within(sheet).findAllByText(/^Not used: the claim check could not back "same facts"/)).not.toHaveLength(0);
+    // A claim check that fails on every bullet tried puts them back and ends in one line, with no notes on the sheet.
+    expect(await within(stage).findAllByText(/^Not rewritten toward “.*”: the claim check could not back "same facts"/)).toHaveLength(1);
     expect(sheet.textContent).not.toContain("Steered wording");
+    expect(sheet.textContent).not.toContain("Not used:");
     expect(asked.filter((x) => x.endsWith(":draft"))).toHaveLength(targets(k2).length);
     // Keep on a cleared draft keeps it as a live draft (-1); it comes back from the cache, with no new call.
     claimFails = false;
