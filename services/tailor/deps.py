@@ -32,6 +32,7 @@ class Store(Protocol):
     def put_tailoring(self, uid: str, doc_id: str, data: dict) -> bool: ...
     def set_application_state(self, doc_id: str, from_states: set[str], to: str) -> None: ...
     def merge_tailoring(self, uid: str, doc_id: str, fields: dict) -> bool: ...
+    def update_bullets(self, uid: str, doc_id: str, fn) -> list | None: ...
     def claim_tailoring(self, uid: str, doc_id: str, data: dict, now: dt.datetime,
                         lease: dt.timedelta) -> str: ...
     def reserve(self, day_key: str, cap: int, month_key: str, worst: int, ceiling: int,
@@ -382,6 +383,27 @@ class FirestoreStore:
                 return False
             t.set(ref, fields, merge=True)
             return True
+
+        return txn(self.db.transaction())
+
+    def update_bullets(self, uid, doc_id, fn):
+        """The tailoring's bullets array, read and rewritten by fn in one transaction: two steers that each add or
+        update a row (an adopted bullet, backfilled cosines) never drop the other's (review 3777793 #3). Returns the
+        bullets written, or None when the doc or profile is gone."""
+        prof = self.db.collection("profiles").document(uid)
+        ref = self.db.collection("tailorings").document(doc_id)
+
+        @self._fs.transactional
+        def txn(t):
+            s = prof.get(transaction=t)
+            if not s.exists or (s.to_dict() or {}).get("status") == "deleting":
+                return None
+            cur = ref.get(transaction=t)
+            if not cur.exists:
+                return None
+            bullets = fn([dict(b) for b in (cur.to_dict() or {}).get("bullets") or []])
+            t.update(ref, {"bullets": bullets})
+            return bullets
 
         return txn(self.db.transaction())
 

@@ -42,6 +42,14 @@ class MemStore:
             doc[k] = {**doc[k], **v} if isinstance(v, dict) and isinstance(doc.get(k), dict) else v
         return True
 
+    def update_bullets(self, uid, doc_id, fn):
+        p = self.get_profile(uid)
+        doc = self.docs.get("tailorings/" + doc_id)
+        if p is None or p.get("status") == "deleting" or doc is None:
+            return None
+        doc["bullets"] = fn([dict(b) for b in doc.get("bullets") or []])
+        return doc["bullets"]
+
     def claim_tailoring(self, uid, doc_id, data, now, lease):
         from deps import live_lease, next_attempt
         p = self.get_profile(uid)

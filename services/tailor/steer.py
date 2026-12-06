@@ -188,9 +188,12 @@ def _adopt(d: Deps, uid: str, did: str, t: dict, bullet_id: str) -> dict | None:
            "ladder": [{"text": pb["text"], "why": "your original", "adds_facts": False, "addresses": [],
                        "fit": max(cover, default=0.0), "cover": cover,
                        "guard": {"ok": True, "new_tokens": [], "claim_ok": True, "reasons": []}}]}
-    d.store.merge_tailoring(uid, did, {"bullets": [*(t.get("bullets") or []), row]})
-    t["bullets"] = [*(t.get("bullets") or []), row]
-    return row
+    # Appended in a transaction against the doc as it is now, not this call's read: an overlapping adopt keeps its row.
+    got = d.store.update_bullets(uid, did, lambda bs: bs if any(b.get("bullet_id") == bullet_id for b in bs) else [*bs, row])
+    if got is None:
+        return None
+    t["bullets"] = got
+    return next(b for b in got if b.get("bullet_id") == bullet_id)
 
 
 def _claim(d: Deps, original: str, v: Version) -> None:
@@ -251,9 +254,13 @@ def _backfill(d: Deps, uid: str, did: str, t: dict) -> dict[str, list[float]] | 
     qv, out = vecs[:len(reqs)], {}
     for b, v in zip(bullets, vecs[len(reqs):]):
         out[b["bullet_id"]] = [round(tailoring._cos(v, q), 3) for q in qv]
-        if b.get("ladder"):
-            b["ladder"] = [{**b["ladder"][0], "cover": out[b["bullet_id"]]}, *b["ladder"][1:]]
-    d.store.merge_tailoring(uid, did, {"bullets": bullets})
+
+    def put(bs: list[dict]) -> list[dict]:  # in a transaction: rows another steer added meanwhile stay
+        for b in bs:
+            if b.get("bullet_id") in out and b.get("ladder"):
+                b["ladder"] = [{**b["ladder"][0], "cover": out[b["bullet_id"]]}, *b["ladder"][1:]]
+        return bs
+    d.store.update_bullets(uid, did, put)
     return out
 
 

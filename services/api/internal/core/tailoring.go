@@ -93,10 +93,18 @@ func (s *Service) GetTailoring(ctx context.Context, uid, eventID string) (store.
 	// A ready tailoring with no requirements was made before tailor read them from a pasted ad's text (live
 	// 2026-12-06: no chips, ever, since only the first shortlist publishes). Opening it asks tailor to rebuild; tailor
 	// skips the rebuild when the ad still yields none, so a repeat ask costs one message and no model call.
-	if err == nil && t.Status == "ready" && len(t.Requirements) == 0 && s.TailorReq != nil {
-		b, _ := json.Marshal(tailorRequest{UID: uid, EventID: eventID})
-		if perr := s.TailorReq.Publish(ctx, b); perr != nil {
-			slog.WarnContext(ctx, "tailoring rebuild request", "id", t.ID, "err", perr)
+	// Asked once per doc (review 3777793 #2): the mark is claimed in a transaction before the publish, so opens,
+	// polls, renders and steers of a tailoring whose ad yields no requirements publish nothing more.
+	if err == nil && t.Status == "ready" && len(t.Requirements) == 0 && t.HealAttemptedAt == nil && s.TailorReq != nil {
+		won, cerr := s.Store.ClaimTailoringHeal(ctx, t.ID, s.now().UTC())
+		if cerr != nil {
+			slog.WarnContext(ctx, "tailoring heal mark", "id", t.ID, "err", cerr)
+		}
+		if won {
+			b, _ := json.Marshal(tailorRequest{UID: uid, EventID: eventID})
+			if perr := s.TailorReq.Publish(ctx, b); perr != nil {
+				slog.WarnContext(ctx, "tailoring rebuild request", "id", t.ID, "err", perr)
+			}
 		}
 	}
 	return t, err
