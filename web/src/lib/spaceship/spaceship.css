@@ -1,0 +1,22 @@
+/* Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, index.html styles), MIT License, Copyright (c) 2026
+   Sun. See web/NOTICE. The attention, rail, link and pin rules, on the cover's tokens (--ink-N, --hot, --hair,
+   --stroke in index.css) so the letter follows the app's light or dark theme. Upstream's values otherwise. */
+.sp-page {
+  /* Each box covering a word adds one layer, so overlaps read darker. */
+  --attention: color-mix(in srgb, var(--ink-strong, #000) 14%, transparent);
+  --settle: 300ms;
+  --fade: 450ms;
+  --pin: 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --rail-width: 144px;
+  --numeral-size: 9px;
+}
+.sp-text { text-underline-position: under; }
+::highlight(attention-word) { text-decoration: underline var(--stroke, 1.5px) var(--ink-1, currentColor); }
+::highlight(attention-word-active) { text-decoration: underline var(--stroke, 1.5px) var(--hot); }
+::highlight(pinned-sentence) { text-decoration: underline dashed var(--hair, 1px) var(--ink-2); }
+::highlight(attention-shade-1),
+::highlight(attention-shade-2),
+::highlight(attention-shade-3),
+::highlight(attention-shade-4),
+::highlight(attention-shade-5) { background: var(--attention); }
+.sp-links .sp-attention-active-link { stroke: var(--hot); stroke-width: var(--stroke, 1.5px); }

@@ -7,6 +7,7 @@ import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
 import { steerWire, type WireSteering } from "../../lib/spaceship/steerwire";
+import type { ParitySources } from "../../lib/spaceship/parity";
 import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
@@ -105,8 +106,10 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, parity, filename = "cover-note" }: {
   write: Write; base: Dials;
+  /** Spaceship parity's look-ahead, links, relevance and realisation (default: simulated, as in sample mode). */
+  parity?: ParitySources;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
@@ -819,6 +822,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     }, {
       // Cover v4 (owner): no free-floating dial knobs on this surface; tone and length live under Style only.
       dimensions: [],
+      parity,
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
