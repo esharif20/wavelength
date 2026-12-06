@@ -23,6 +23,7 @@ import { addWithin, boxesIn, snapToWords, nextSize, decayed, loadEmphases, saveE
 import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
+import { jobDimsOf } from "../../lib/spaceship/lookahead";
 import type { Span } from "../../lib/spaceship/segments";
 import { startSound } from "../../lib/sound/engine";
 
@@ -864,6 +865,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       // Cover v4 (owner): no free-floating dial knobs on this surface; tone and length live under Style only.
       dimensions: [],
       parity,
+      jobDims: () => jobDimsOf(axesNow.current?.axes ?? []),
       onGutter: setGutter,
       onSelect: select ? offerRewrite : undefined,
       onAdLeads: setAdLeads,

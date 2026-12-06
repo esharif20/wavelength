@@ -39,10 +39,10 @@ const KEY_STEP = 0.05
 const MENU_LOADING_GRACE_MS = 60
 /**
  * Cover feel C (owner 2026-12-06: the fan sat on "Finding spokes…"): a vector knob waits at most this long for its
- * menu, then offers the last menu it had, or says NO_OPTIONS on the fan. A fan never waits on a call.
+ * menu, then offers the last menu it had. Cover feel 3 B: the source always has a menu (the job's axes and the
+ * catalogue), so there is no empty "No options yet" fan; a knob with nothing to offer (every axis taken) goes.
  */
 export const MENU_WAIT_MS = 3000
-export const NO_OPTIONS = "No options yet"
 /** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
 const PINNED_HIGHLIGHT = "pinned-sentence"
 /**
@@ -435,10 +435,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const menu = got !== "late" && got ? got : lastMenu
     if (!menu) {
       sounds.menuFailed(knob.point.x)
-      // Said on the fan, as a status line: choosing it removes the knob.
-      knob.menu = [{ name: NO_OPTIONS, kind: "scale", low: "", high: "" }]
-      updateCandidate(knob)
-      return layout()
+      return remove(knob)
     }
     if (wasLoading) sounds.menuReady(knob.point.x)
     knob.menu = menu

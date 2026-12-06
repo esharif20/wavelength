@@ -159,7 +159,7 @@ describe("W4 job axes first in the fan", () => {
     ] }), () => []);
     const names: string[] = [];
     for await (const d of la.dimensions({ text: "One. Two.", leads: [], taken: [] }, new AbortController().signal)) names.push(d.name);
-    expect(names).toEqual(["emphasis", "tone"]);
+    expect(names.slice(0, 2)).toEqual(["emphasis", "tone"]); // cover feel 3 B: the catalogue fills the rest
     const nodes = hudNodesOf({ center: { x: 0, y: 0 }, rimRadius: 60, axis: 0, view: { phase: "choosing", names, fromAd: [true, false] }, readout: [], knob: { swing: 0, distance: 80, radius: 8 } });
     const tagged = nodes.filter((n) => n.querySelector?.("tspan[data-tag]"));
     expect(tagged).toHaveLength(1);

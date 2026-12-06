@@ -3,7 +3,7 @@
 // hold opens the same knob (the cover's spokes fan is retired), and its menu never waits past MENU_WAIT_MS.
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import { createWriter } from "../lib/spaceship/writer"
-import { MENU_WAIT_MS, NO_OPTIONS } from "../lib/spaceship/futureknobs"
+import { MENU_WAIT_MS } from "../lib/spaceship/futureknobs"
 import { simParity, type ParitySources } from "../lib/spaceship/parity"
 import type { Steering, TextSource } from "../lib/spaceship/textstream"
 
@@ -97,7 +97,7 @@ describe("vectors", () => {
     w.dispose()
   })
 
-  it("cover feel C: a look-ahead that never answers ends in 3 s on a plain 'No options yet', never a stuck fan", async () => {
+  it("cover feel 3 B: a look-ahead that never answers still gives the catalogue menu, never 'No options yet'", async () => {
     const { w, handle, lookahead } = mount(undefined, () => new Promise(() => {}))
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))
@@ -109,7 +109,8 @@ describe("vectors", () => {
     const future = document.querySelector<HTMLElement>(".knob.future")!
     expect(future.hasAttribute("data-loading")).toBe(true)
     await vi.waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false), { timeout: MENU_WAIT_MS + 1000, interval: 100 })
-    expect(document.querySelector(".hud")!.textContent).toContain(NO_OPTIONS)
+    expect(document.querySelector(".hud")!.textContent).not.toContain("No options yet")
+    expect(document.querySelector(".hud")!.textContent).toMatch(/tone|warmth/)
     w.dispose()
   }, 8000)
 

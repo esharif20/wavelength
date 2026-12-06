@@ -15,7 +15,7 @@ import { linkBetween, pathOf } from "./links"
 import { createKeywordRelevance } from "./keywordrelevance"
 import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
-import { createLookahead } from "./lookahead"
+import { createLookahead, type LookaheadDim } from "./lookahead"
 import { simParity, type ParitySources } from "./parity"
 import "./spaceship.css"
 import { onPressAndHold } from "./hold"
@@ -165,6 +165,8 @@ export type WriterOptions = {
   calls?: () => string | undefined
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
+  /** Cover feel 3 B: the job's axes as menu dims (from /cover/axes, no call): the fan offers them without a look-ahead. */
+  jobDims?: () => LookaheadDim[]
   /**
    * Lane clen: the letter's length target and cap in words. At the target the letter has ended: it is not topped up
    * (a drag back, Write on or a steer still rewrites the text past the knob, and the tailor caps that pass).
@@ -311,7 +313,18 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const attentionAutoLinks = pathIn("sp-attention-auto-links")
   const adLeadLinks = pathIn("sp-adlead-links")
   const attentionLinks = pathIn("sp-attention-links")
-  const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name))
+  const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name), {
+    jobDims: opts.jobDims,
+    // Cover feel 3 B: boxes without the look-ahead come from links (bge, unmetered): each phrase scored against the
+    // last sentence, phrases sent as sentences so the server scores one each.
+    links: async (phrases, focus, signal) => {
+      const scores = phrases.map(() => 0)
+      for await (const { index, strength } of parity.influence(phrases.map((p) => `${p}.`), { kind: "next sentence", text: focus }, signal)) {
+        if (index >= 0 && index < scores.length) scores[index] = strength
+      }
+      return scores
+    },
+  })
   const attention = createAttentionKnobs({
     source: lookahead.attention,
     textElement: element,
