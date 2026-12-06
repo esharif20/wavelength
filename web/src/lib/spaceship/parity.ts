@@ -80,7 +80,7 @@ export function liveParity(api: CoverParityApi, eventId: string): ParitySources 
   return {
     evidence,
     onReqs,
-    lookahead: (text, taken) => (count("lookahead"), api.lookahead(eventId, tailOf(text), taken)),
+    lookahead: (text, taken, _signal, reveal) => (count("lookahead"), api.lookahead(eventId, tailOf(text), taken, reveal)),
     // The server splits `text` into complete sentences as ours are split: `i` counts them from the start.
     influence: async function* (sentences, focus) {
       count("links")

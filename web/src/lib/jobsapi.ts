@@ -255,7 +255,8 @@ export type CoverRealized = {
 
 export interface CoverParityApi {
   /** I1: `source` "job" for an axis from the ad's evidenced themes (sent first), "catalogue" for the letter catalogue. */
-  lookahead(eventId: string, text: string, taken: string[]): Promise<{ phrases: string[]; dims: { name: string; options: string[]; source?: "job" | "catalogue" }[] }>;
+  /** `reveal`: a double-click reveal's fresh call (the tailor runs it at live priority, not prefetch). */
+  lookahead(eventId: string, text: string, taken: string[], reveal?: boolean): Promise<{ phrases: string[]; dims: { name: string; options: string[]; source?: "job" | "catalogue" }[] }>;
   links(eventId: string, text: string, focus: { kind: "tip" | "box"; text: string }): Promise<{ i: number; s: number }[]>;
   relevance(eventId: string, text: string, tip: string, leads: string[]): Promise<number[]>;
   realize(eventId: string, controls: WireControl[], sentences: { i: number; text: string }[], reqs?: boolean): Promise<CoverRealized>;
@@ -326,7 +327,7 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     setCoverExample: (file) => call("PUT", `/profile/cover/example?name=${encodeURIComponent(file.name)}`, file),
     deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
     coverParity: {
-      lookahead: (id, text, taken) => call<{ phrases?: string[]; dims?: { name: string; options?: string[]; source?: string }[] }>("POST", `/cover/${enc(id)}/lookahead`, { text, taken })
+      lookahead: (id, text, taken, reveal) => call<{ phrases?: string[]; dims?: { name: string; options?: string[]; source?: string }[] }>("POST", `/cover/${enc(id)}/lookahead`, { text, taken, ...(reveal ? { reveal: true } : {}) })
         .then((r) => ({ phrases: list(r.phrases), dims: list(r.dims).map((d) => ({ name: d.name, options: list(d.options), ...(d.source === "job" || d.source === "catalogue" ? { source: d.source } : {}) })) })),
       links: (id, text, focus) => call<{ scores?: { i: number; s: number }[] }>("POST", `/cover/${enc(id)}/links`, { text, focus }).then((r) => list(r.scores)),
       relevance: (id, text, tip, leads) => call<{ scores?: number[] }>("POST", `/cover/${enc(id)}/relevance`, { text, tip, leads }).then((r) => list(r.scores)),

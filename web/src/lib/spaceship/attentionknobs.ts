@@ -143,7 +143,8 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
   /** Generates boxes, adding each as it arrives. */
   async function expand() {
     if (!words.length) return
-    const generation = takePrefetched() ?? startAttention(source, text)
+    // No prefetch for this text: a fresh call, marked as the owner's reveal (live priority at the tailor).
+    const generation = takePrefetched() ?? startAttention(source, text, { reveal: true })
     shown = generation
     let revealed = 0
     for await (const box of generation) {
