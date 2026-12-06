@@ -499,3 +499,64 @@ def test_another_users_bullet_id_is_not_found_and_nothing_is_taken_in(env, monke
     r = _steer(env, f, bullet_id="feedfacecafe", requirement=0)
     assert r.status_code == 404 and f.prompts == []
     assert len(env.store.get_tailoring(DID)["bullets"]) == n
+
+
+def _old_reqless(env):
+    """A ready tailoring made before requirements were read from the ad's text, with a kept live draft (review #1)."""
+    import json
+    tailoring.handle(env, UID, EID, 1)
+    t = env.store.get_tailoring(DID)
+    b = t["bullets"][0]
+    env.store.merge_tailoring(UID, DID, {"requirements": [], "live": {b["bullet_id"]: {"text": "Kept draft.", "mode": "shorten",
+                                                                                        "requirement": 0}}})
+    job = {**json.loads(env.blob.objs[f"archive/jobs/{EID}.json"]), "requirements": []}
+    job["text"] = "Backend Engineer\nYou will write Go services for card payments and pytest suites."
+    env.blob.objs[f"archive/jobs/{EID}.json"] = json.dumps(job).encode()
+    # As made from this very ad (a heal sees the same CV and job hashes), before the ad's text was read.
+    env.store.merge_tailoring(UID, DID, {"job_hash": tailoring._sha(env.blob.objs[f"archive/jobs/{EID}.json"])})
+    return b
+
+
+def test_a_heal_rebuild_keeps_the_owners_kept_live_drafts_and_their_rows(env):
+    b = _old_reqless(env)
+    # The rebuilt tailoring may choose other bullets: the kept draft's row must stay so it still renders as -1.
+    tailoring.select, real = (lambda bullets, reqs, job_text, embedder: (lambda c, q, v: ([x for x in c if x[0]["id"] != b["bullet_id"]], q, v))(*real(bullets, reqs, job_text, embedder))), tailoring.select
+    try:
+        assert tailoring.handle(env, UID, EID, 1) == "ready"
+    finally:
+        tailoring.select = real
+    t = env.store.get_tailoring(DID)
+    assert t["requirements"] and t["live"][b["bullet_id"]]["text"] == "Kept draft."
+    assert b["bullet_id"] in {x["bullet_id"] for x in t["bullets"]}
+    tailoring.render(env, UID, EID, {b["bullet_id"]: -1})
+
+
+def test_a_heal_rebuild_that_fails_puts_the_ready_tailoring_back(env):
+    from deps import BudgetExceeded
+    b = _old_reqless(env)
+
+    def broke(*a, **k):
+        raise BudgetExceeded()
+    tailoring.build, real = broke, tailoring.build
+    try:
+        assert tailoring.handle(env, UID, EID, 1).startswith("failed")
+    finally:
+        tailoring.build = real
+    t = env.store.get_tailoring(DID)
+    assert t["status"] == "ready" and t["live"][b["bullet_id"]]["text"] == "Kept draft."
+
+
+def test_two_overlapping_adopts_keep_both_rows(env, monkeypatch):
+    # Review #3: each adopt wrote the whole bullets array from its own stale read; the second dropped the first's row.
+    import steer
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    import copy
+    stale = copy.deepcopy(env.store.get_tailoring(DID))  # both adopts read the doc before either wrote
+    inside = {b["bullet_id"] for b in stale["bullets"]}
+    out = [b["id"] for b in env.store.get_profile(UID)["bullets"] if b["id"] not in inside][:2]
+    assert len(out) == 2
+    for bid in out:
+        steer._adopt(env, UID, DID, copy.deepcopy(stale), bid)
+    got = {b["bullet_id"] for b in env.store.get_tailoring(DID)["bullets"]}
+    assert set(out) <= got and inside <= got

@@ -289,6 +289,27 @@ func (f Firestore) GetTailoring(ctx context.Context, id string) (Tailoring, erro
 	return t, err
 }
 
+func (f Firestore) ClaimTailoringHeal(ctx context.Context, id string, at time.Time) (bool, error) {
+	ref := f.C.Collection("tailorings").Doc(id)
+	won := false
+	err := f.C.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		won = false
+		snap, err := tx.Get(ref)
+		if status.Code(err) == codes.NotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if v, err := snap.DataAt("heal_attempted_at"); err == nil && v != nil {
+			return nil
+		}
+		won = true
+		return tx.Update(ref, []firestore.Update{{Path: "heal_attempted_at", Value: at}})
+	})
+	return won, mapErr(err)
+}
+
 func (f Firestore) SetCover(ctx context.Context, uid, eventID string, note CoverNote) error {
 	_, err := f.C.Collection("tailorings").Doc(UserDocID(uid, eventID)).Set(ctx,
 		map[string]any{"uid": uid, "event_id": eventID, "cover": note},

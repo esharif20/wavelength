@@ -625,7 +625,16 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
             "cv_hash": _sha(tex_raw or b""), "job_hash": _sha(job_raw or b""),
             "requirements": [], "bullets": []}
 
+    heal: dict = {}  # set below to the ready tailoring a heal rebuild replaces
+
     def fail(reason):
+        if heal:
+            # A heal that fails leaves the owner where they were: the ready tailoring, kept drafts and all
+            # (review 3777793 #1), not a failed doc.
+            d.store.put_tailoring(uid, did, heal)
+            d.store.set_application_state(did, {"shortlist", "tailoring"}, "ready")
+            log.warning("tailoring %s heal failed: %s; the ready tailoring is back", did, reason)
+            return "failed:" + reason
         d.store.put_tailoring(uid, did, {**base, "status": "failed", "reason": reason})
         d.store.set_application_state(did, {"tailoring"}, "shortlist")
         log.warning("tailoring %s failed: %s", did, reason)
@@ -648,8 +657,14 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
             and prev.get("job_hash") == base["job_hash"] and (prev.get("requirements") or not screen_job(job)[0]):
         d.store.set_application_state(did, {"shortlist", "tailoring"}, "ready")
         return "unchanged"
+    # The owner's kept live drafts are of this CV: a rebuild of the same CV (a heal) carries them and the rows they
+    # sit on, so each still renders as -1 (review 3777793 #1: the claim and the final put replaced the doc).
+    same_cv = bool(prev) and prev.get("cv_hash") == base["cv_hash"]
+    carry = {"live": dict(prev.get("live") or {})} if same_cv and prev.get("live") else {}
+    if same_cv and prev.get("status") == "ready" and prev.get("job_hash") == base["job_hash"]:
+        heal.update({k: v for k, v in prev.items() if k not in ("lease_until", "attempts")})
 
-    claim = d.store.claim_tailoring(uid, did, {**base, "status": "pending"}, d.now(), LEASE)
+    claim = d.store.claim_tailoring(uid, did, {**base, **carry, "status": "pending"}, d.now(), LEASE)
     if claim == "no_profile":
         return "no_profile"
     if claim == "leased":
@@ -676,7 +691,11 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
         log.warning("tailoring %s attempt %d: %s", did, attempt, type(e).__name__)
         d.store.merge_tailoring(uid, did, {"lease_until": d.now()})  # the retry may start at once
         raise
-    if not d.store.put_tailoring(uid, did, {**base, **got, "status": "ready"}):
+    if carry:
+        have = {b["bullet_id"] for b in got["bullets"]}
+        rows = [b for b in prev.get("bullets") or [] if b.get("bullet_id") in carry["live"] and b["bullet_id"] not in have]
+        got = {**got, "bullets": [*got["bullets"], *rows]}
+    if not d.store.put_tailoring(uid, did, {**base, **got, **carry, "status": "ready"}):
         return "no_profile"
     d.store.set_application_state(did, {"shortlist", "tailoring"}, "ready")
     log.info("tailoring %s ready: %d bullets", did, len(got["bullets"]))

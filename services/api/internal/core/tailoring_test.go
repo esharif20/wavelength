@@ -369,3 +369,18 @@ func TestGetTailoringWithNoRequirementsAsksForARebuild(t *testing.T) {
 		t.Fatalf("%v, %d requests", err, len(e.TailorReq.Msgs))
 	}
 }
+
+// Review #2: when the ad yields no requirements the doc stays at 0, so every open would publish again. The api asks
+// for the heal once per doc, marked server-side.
+func TestGetTailoringAsksForTheHealOncePerDoc(t *testing.T) {
+	e := testutil.New()
+	readyTailoring(t, e, "ready")
+	for i := 0; i < 3; i++ {
+		if _, err := e.Core.GetTailoring(ctx, "alice", "ev1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(e.TailorReq.Msgs) != 1 {
+		t.Fatalf("%d heal requests, want 1", len(e.TailorReq.Msgs))
+	}
+}

@@ -412,6 +412,9 @@ type Store interface {
 	// CreateTailoring returns ErrExists if the document is already there.
 	CreateTailoring(ctx context.Context, t Tailoring) error
 	GetTailoring(ctx context.Context, id string) (Tailoring, error)
+	// ClaimTailoringHeal marks the tailoring's heal as asked for, in a transaction: true for the first caller only,
+	// false when it was already marked or the doc is gone.
+	ClaimTailoringHeal(ctx context.Context, id string, at time.Time) (bool, error)
 	DeleteTailorings(ctx context.Context, uid string) error
 	// SetCover writes only uid, event_id and cover, creating the document if
 	// absent, so the tailor service's fields are never overwritten.

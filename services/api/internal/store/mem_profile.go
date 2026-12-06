@@ -255,6 +255,20 @@ func (m *Mem) GetTailoring(_ context.Context, id string) (Tailoring, error) {
 	return t, nil
 }
 
+func (m *Mem) ClaimTailoringHeal(_ context.Context, id string, at time.Time) (bool, error) {
+	defer m.lock()()
+	if m.Fail != nil {
+		return false, m.Fail
+	}
+	t, ok := m.tails[id]
+	if !ok || t.HealAttemptedAt != nil {
+		return false, nil
+	}
+	t.HealAttemptedAt = &at
+	m.tails[id] = t
+	return true, nil
+}
+
 func (m *Mem) SetCover(_ context.Context, uid, eventID string, note CoverNote) error {
 	defer m.lock()()
 	if m.Fail != nil {

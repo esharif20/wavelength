@@ -308,6 +308,9 @@ type Tailoring struct {
 	// Progress is where a pending tailoring is (Tailor v2: honest, live
 	// progress instead of a blind wait). Absent once it is ready.
 	Progress *TailorProgress `firestore:"progress,omitempty" json:"progress,omitempty"`
+	// HealAttemptedAt is when the api asked tailor to rebuild this ready tailoring for having no requirements
+	// (ClaimTailoringHeal): once per doc, so an ad that yields none is not re-asked on every open.
+	HealAttemptedAt *time.Time `firestore:"heal_attempted_at,omitempty" json:"-"`
 }
 
 // TailorProgress is a pending tailoring's stage: writing (Done of Total
