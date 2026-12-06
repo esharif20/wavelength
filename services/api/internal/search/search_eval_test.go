@@ -513,6 +513,13 @@ func TestSearchEvalLive(t *testing.T) {
 					lines = append(lines, fmt.Sprintf("  %s %2d %s | %s", mark, x+1, strings.Join(strings.Fields(ranked[x].Title), " "), strings.Join(strings.Fields(ranked[x].Company.Name), " ")))
 				}
 				t.Logf("%s top 10 for %q:\n%s", r.name, q.Q, strings.Join(lines, "\n"))
+				if in <= 12 {
+					for _, j := range corpus {
+						if q.relevant(j) {
+							t.Logf("%s relevant in the corpus for %q: %s | %s", r.name, q.Q, strings.Join(strings.Fields(j.Title), " "), j.Company.Name)
+						}
+					}
+				}
 			}
 		}
 		kinds := make([]string, 0, len(byKind))

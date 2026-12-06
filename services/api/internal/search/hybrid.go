@@ -841,6 +841,11 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 	if len(cos) > relatedTop {
 		floor = kthLargest(cos, relatedTop)
 	}
+	var head []string
+	if len(terms) > 0 {
+		head = terms[len(terms)-1]
+	}
+	genericHead := head != nil && (slices.Contains(head, "scheme") || slices.Contains(head, "programme") || slices.Contains(head, "program"))
 	out, near := map[string][]string{}, map[string]bool{}
 	for i, j := range lx.jobs {
 		title := lx.docs[i].title
@@ -867,9 +872,25 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 			break
 		}
 		byTitle := !hasRole && tcos != nil && tcos[i] >= titleGate
-		// By vector rank alone a title must still hold the role's head (its last word: "analyst") and one more of its
-		// words, else "Data Engineer" is a data analyst and a ServiceNow Developer a frontend developer (search-health-1206).
-		byRank := cos[i] >= floor && len(terms) >= 2 && holdsHead(title, terms[len(terms)-1]) && holdsOther(title, terms[:len(terms)-1])
+		// A role word does not admit a title whose head noun is a different role: "Embedded Intelligence Analyst" is
+		// not an embedded engineer (search-health-1206).
+		if hasRole && head != nil && otherHeadNoun(title, head) {
+			hasRole = false
+		}
+		// By vector rank alone a title must still hold the role's head (its last word: "analyst") and one more of
+		// its words, else "Data Engineer" is a data analyst and a ServiceNow Developer a frontend developer. A
+		// title near the role in meaning holds the head alone ("Research Scientist" for "applied scientist"). A
+		// scheme or programme is no role head: those queries are not gated by it.
+		byRank := false
+		if cos[i] >= floor {
+			switch {
+			case len(terms) < 2 && !genericHead:
+			case genericHead:
+				byRank = true
+			case holdsHead(title, head):
+				byRank = holdsOther(title, terms[:len(terms)-1]) || (tcos != nil && tcos[i] >= headNear)
+			}
+		}
 		if hasRole || byTitle || byRank {
 			out[j.EventID] = hit
 		}
@@ -878,6 +899,41 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 		}
 	}
 	return out, near
+}
+
+// headNear is how close a title must be to the role, by meaning, to be admitted by vector rank holding only the
+// role's head ("Research Scientist" for "applied scientist"); below titleGate, which makes the title the role.
+const headNear = 0.70
+
+// abbrevHeads are the short forms owners type for a head noun.
+var abbrevHeads = map[string][]string{"dev": {"developer", "engineer"}, "swe": {"engineer", "developer"}, "eng": {"engineer", "developer"}, "engr": {"engineer"}}
+
+// headFamily groups the head nouns that name one kind of role; a title with a noun of another family is another role.
+var headFamily = map[string]string{"engineer": "eng", "developer": "eng", "programmer": "eng", "analyst": "analyst", "scientist": "scientist",
+	"researcher": "researcher", "manager": "manager", "designer": "designer", "consultant": "consultant", "recruiter": "recruiter",
+	"accountant": "accountant", "technician": "technician", "administrator": "admin", "coordinator": "coordinator"}
+
+// otherHeadNoun reports whether title has a head noun of another family than head's, and none of head's own.
+func otherHeadNoun(title, head []string) bool {
+	fam := ""
+	for _, f := range head {
+		if g, ok := headFamily[f]; ok {
+			fam = g
+		}
+	}
+	if fam == "" {
+		return false
+	}
+	other := false
+	for _, w := range title {
+		if g, ok := headFamily[w]; ok {
+			if g == fam {
+				return false
+			}
+			other = true
+		}
+	}
+	return other
 }
 
 // holdsOther reports whether title holds a form of any of the role's other words.
@@ -893,6 +949,21 @@ func holdsOther(title []string, terms [][]string) bool {
 // holdsHead reports whether title holds a form of the head word, or a word it is the start of ("dev" for "developer").
 func holdsHead(title, forms []string) bool {
 	if _, ok := hasAny(title, forms); ok {
+		return true
+	}
+	// The head's own family answers for it: a frontend engineer is a frontend developer.
+	var more []string
+	for _, f := range forms {
+		more = append(more, abbrevHeads[f]...)
+		if g, ok := headFamily[f]; ok {
+			for w, h := range headFamily {
+				if h == g {
+					more = append(more, w)
+				}
+			}
+		}
+	}
+	if _, ok := hasAny(title, more); ok {
 		return true
 	}
 	for _, w := range title {

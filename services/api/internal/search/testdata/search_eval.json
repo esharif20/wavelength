@@ -91,6 +91,7 @@
     {"q": "frontend developer", "never": ["^servicenow developer$", "^android developer$"]},
     {"q": "devops", "never": ["^servicenow developer$", "^cloud support associate$"]},
     {"q": "backend go", "never": ["^frontend engineer$", "^mobile engineer$"]},
-    {"q": "data scientist manchester", "never": ["^data engineer$"]}
+    {"q": "data scientist manchester", "never": ["^data engineer$"]},
+    {"q": "embedded engineer", "never": ["^embedded intelligence analyst$"]}
   ]
 }
