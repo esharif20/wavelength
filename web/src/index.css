@@ -1794,3 +1794,24 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .sp-reqmap .rm-pin { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 2px; }
 .sp-reqmap .rm-pin-k { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
 .sp-reqmap .rm-pin-t { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Cover feel A (owner 2026-12-06: "it should be centred"). The Letter view is one stage centred in the panel, as
+   upstream's page is: the rail left of the text, the pins and the requirement map right of it in a gutter as wide as
+   the room on the left. The head, tip and readings rows take the text's column. The Plan view keeps its side column. */
+@container (min-width: 980px) {
+  .cover-note .sp[data-view="letter"]:not(:popover-open) {
+    display: flex; align-items: stretch; position: relative;
+    /* The text column's width (.sp-text), in the data face's advance (0.6 em) so rows set in another face match it. */
+    --sp-c: calc(0.6 * var(--text-size));
+    --sp-col: clamp(calc(30 * var(--sp-c)), 100% - 32px - 32 * var(--sp-c), calc(72 * var(--sp-c)));
+  }
+  .cover-note .sp[data-view="letter"]:not(:popover-open) > :is(.sp-head, .sp-tip, .sp-sel, .sp-covers, .sp-trimmed, .sp-versions, .sp-flagline, .sp-tray) {
+    box-sizing: border-box; width: var(--sp-col); margin-inline: auto; padding-inline: 0;
+  }
+  .cover-note .sp[data-view="letter"]:not(:popover-open) > .sp-tip { padding-inline: 12px 6px; }
+  .cover-note .sp[data-view="letter"]:not(:popover-open) > .sp-aside,
+  .cover-note .sp[data-view="letter"]:not(:popover-open) > .sp-aside:has(.sp-reqmap) {
+    position: absolute; top: 64px; bottom: 0; right: 16px; width: calc((100% - var(--sp-col)) / 2 - 40px);
+    max-height: none; overflow: visible; padding: 0; border-left: 0;
+  }
+}
