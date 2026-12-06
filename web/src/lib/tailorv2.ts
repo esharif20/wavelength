@@ -116,6 +116,7 @@ export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tok
   // The draft only repeats the bullet: nothing in it bears on this requirement, so there is nothing honest to change.
   if (!g.ok && g.reasons?.includes("unchanged")) return "nothing in this bullet speaks to that requirement, so it stays as written";
   if (!g.ok && g.reasons?.includes("no_evidence")) return "nothing in this bullet is evidence for that requirement";
+  if (!g.ok && g.reasons?.includes("background")) return "that asks about your background (degree, years, location), which no bullet's wording changes";
   if (!g.ok && g.new_tokens?.length) return `adds ${g.new_tokens.slice(0, 3).join(", ")}, which your bullet does not say`;
   // Live 2026-12-04: the tailor marks a failed claim check as ok false with reason "claim_check"; say which check.
   if (!g.ok && (g.claim_ok === false || g.reasons?.includes("claim_check"))) {
@@ -218,4 +219,53 @@ export async function steerChecked(api: Pick<JobsApi, "steer">, eventId: string,
   onDraft(first);
   const done = await api.steer(eventId, bulletId, requirement, "steer");
   return current() ? done : null;
+}
+
+// Requirement kinds: the same rule as services/tailor/steer.py `kind` (keep the two in step). A background ask (degree,
+// years, right to work, location) is an info chip read against the whole CV, never steered. A skill ask steers only
+// bullets that name one of its skills or a synonym; with none it says "Not in your CV", with the gap question.
+export type ReqKind = "background" | "skill" | "other";
+const BACKGROUND = /\b(?:degree|bachelor'?s?|masters?|bsc|msc|beng|meng|phd|doctorate|stem|graduate|graduated|graduating|undergraduate|academic|qualifications?|right to work|visa|sponsorship|citizenship|security clearance|relocat\w*|located|location|based in|on-?site|commut\w*)\b|\b\d+\s*(?:\+|–|-|to)?\s*\d*\s*\+?\s*years?\b|\byears? of (?:\w+ )?experience\b/i;
+const SKILLS: Record<string, { label: string; names: string[] }> = {
+  python: { label: "Python", names: ["python", "pytest", "pandas", "numpy", "django", "flask", "fastapi", "pyspark"] },
+  pytorch: { label: "PyTorch", names: ["pytorch", "torch"] }, tensorflow: { label: "TensorFlow", names: ["tensorflow", "keras"] },
+  ml: { label: "machine learning", names: ["machine learning", "ml", "pytorch", "tensorflow", "scikit-learn", "sklearn", "classifier", "model training"] },
+  java: { label: "Java", names: ["java"] }, javascript: { label: "JavaScript", names: ["javascript", "node.js", "nodejs"] },
+  typescript: { label: "TypeScript", names: ["typescript"] }, go: { label: "Go", names: ["golang"] }, "c++": { label: "C++", names: ["c++", "cpp"] },
+  "c#": { label: "C#", names: ["c#", ".net"] }, rust: { label: "Rust", names: ["rust"] }, scala: { label: "Scala", names: ["scala"] },
+  sql: { label: "SQL", names: ["sql", "postgresql", "postgres", "mysql", "sqlite"] }, aws: { label: "AWS", names: ["aws", "amazon web services"] },
+  gcp: { label: "GCP", names: ["gcp", "google cloud"] }, azure: { label: "Azure", names: ["azure"] },
+  kubernetes: { label: "Kubernetes", names: ["kubernetes", "k8s"] }, docker: { label: "Docker", names: ["docker", "containerised", "containerized", "containers"] },
+  react: { label: "React", names: ["react"] }, spark: { label: "Spark", names: ["spark", "pyspark"] },
+  mapreduce: { label: "MapReduce", names: ["mapreduce", "hadoop", "spark"] }, hpc: { label: "HPC", names: ["hpc", "slurm", "gpu cluster"] },
+  kafka: { label: "Kafka", names: ["kafka"] }, redis: { label: "Redis", names: ["redis"] }, terraform: { label: "Terraform", names: ["terraform"] },
+  linux: { label: "Linux", names: ["linux"] }, grpc: { label: "gRPC", names: ["grpc"] },
+};
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SKILL_RE = Object.fromEntries(Object.entries(SKILLS).map(([k, v]) => [k, new RegExp(v.names.map((n) => `(?<![\\w+#.])${esc(n)}(?![\\w+#])`).join("|"), "i")]));
+const GO = /(?<![\w-])Go(?![\w-])/; // "Go" the language is capitalised; "go" is a verb
+
+export function skillsIn(text: string): Set<string> {
+  const out = new Set(Object.keys(SKILL_RE).filter((k) => SKILL_RE[k]!.test(text)));
+  if (GO.test(text)) out.add("go");
+  return out;
+}
+export const skillLabels = (text: string) => [...skillsIn(text)].map((k) => SKILLS[k]!.label);
+export const kindOf = (requirement: string): ReqKind => (BACKGROUND.test(requirement) ? "background" : skillsIn(requirement).size ? "skill" : "other");
+/** Bullets that may be steered toward a skill ask: they name one of its skills (or a synonym). */
+export const namesSkill = (bullet: string, requirement: string) => { const want = skillsIn(requirement); return [...skillsIn(bullet)].some((k) => want.has(k)); };
+
+const LEVEL = /\b(?:msc|m\.sc|masters?|meng|phd|doctorate|dphil)\b/i;
+const DEGREE = /\b(?:bsc|b\.sc|msc|m\.sc|beng|meng|phd|dphil|bachelor'?s?|masters?|degree|university)\b/i;
+const SUBJECT = /\b(?:computer science|computing|software engineering|engineering|mathematics|maths|math|physics|statistics|data science|electronics|chemistry|economics|stem)\b/i;
+const UNREADABLE = /\b(?:years?|right to work|visa|sponsorship|citizenship|clearance|relocat\w*|located|location|based in|on-?site|commut\w*)\b/i;
+
+/** A background ask read against the whole CV (its source, or the parsed bullets): no model call. */
+export function backgroundOf(requirement: string, cv: string): "met" | "not met" | "unclear" {
+  if (UNREADABLE.test(requirement) && !DEGREE.test(requirement) && !/\b(?:stem|graduate|academic)\b/i.test(requirement)) return "unclear";
+  if (!DEGREE.test(cv)) return "unclear";
+  const level = LEVEL.exec(requirement);
+  if (level) return LEVEL.test(cv) ? "met" : "not met";
+  if (/\b(?:stem|quantitative|computer science|engineering|mathematics|physics|related discipline)\b/i.test(requirement)) return SUBJECT.test(cv) ? "met" : "unclear";
+  return "met";
 }

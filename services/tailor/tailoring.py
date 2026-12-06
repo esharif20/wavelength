@@ -342,9 +342,18 @@ def _shorten_call(llm: LLM, items: dict[str, tuple[str, int]]) -> dict[str, str]
             if isinstance(i, dict) and i.get("key") in items}
 
 
+# A model talking about the bullet instead of writing one ("Nothing in the bullet bears on...", live 2026-12-06):
+# never a CV line, whatever the claim check says.
+META = re.compile(r"\b(?:the|this) (?:bullet|requirement)\b|^\s*(?:nothing (?:in|here)|(?:i|we) (?:cannot|can't|can not)|"
+                  r"no (?:change|rewrite)|unchanged\b)", re.I)
+
+
 def _check(d: Deps, original: str, v: Version, job_text: str) -> None:
     if not v.text:
         v.reasons.append("empty")
+        return
+    if META.search(v.text) and not META.search(original):
+        v.reasons.append("meta")
         return
     try:
         texedit.escape(v.text)
