@@ -408,6 +408,7 @@ class RealizeIn(BaseModel):
     event_id: str
     controls: list[Control] = Field(max_length=3)
     sentences: list[SentenceIn] = Field(max_length=parity.MAX_SENTENCES)
+    reqs: bool = False  # also score the job's top requirements (req_hits), in the same call
 
     @model_validator(mode="after")
     def _distinct(self):
@@ -441,7 +442,7 @@ def cover_relevance(body: RelevanceIn, d: tailoring.Deps = Depends(get_deps)):
 def cover_realize(body: RealizeIn, d: tailoring.Deps = Depends(get_deps)):
     """Spaceship parity: whether each sentence delivers each control, in one batched call."""
     return _parity_with(d, body, lambda n: parity.realize(n, [c.model_dump() for c in body.controls],
-                                                         [s.model_dump() for s in body.sentences]))
+                                                         [s.model_dump() for s in body.sentences], body.reqs))
 
 
 def _parity_with(d, body, fn):

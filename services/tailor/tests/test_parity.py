@@ -282,3 +282,65 @@ def test_realize_refuses_a_repeated_sentence_index_and_long_items(env, monkeypat
     assert d.calls == []
     assert c.post("/cover/lookahead", json={"uid": UID, "event_id": EID, "text": LETTER, "taken": ["x" * 65]}).status_code == 422
     assert c.post("/cover/relevance", json={"uid": UID, "event_id": EID, "tip": "Go.", "leads": ["x" * 201]}).status_code == 422
+
+
+# --- cover improve I1, I2, I4
+
+def themes(*rows):
+    return {"themes": [{"label": lab, "source": src, "evidence": [{"bullet_id": "b1", "text": "x"}] if ev else []}
+                       for lab, src, ev in rows]}
+
+
+def test_job_axes_come_first_and_never_offer_a_gap_theme(env, monkeypatch):
+    with_fast(env, FastLLM(pieces=[LOOK]))
+    ads = {
+        "A": themes(("Go services", "requirement", 1), ("Redis caching", "requirement", 1), ("Japanese", "requirement", 0),
+                    ("Series B", "research", 1), ("Open source", "research", 1)),
+        "B": themes(("Pytest suites", "requirement", 1), ("On-call", "requirement", 1), ("Kubernetes", "requirement", 0)),
+    }
+    seen = {}
+    for name, ax in ads.items():
+        monkeypatch.setattr(parity.axes_mod, "cached", lambda note, ax=ax: ax)
+        out = parity.lookahead(note(env), LETTER + name, [])
+        dims = out["dims"]
+        seen[name] = [d for d in dims if d.get("source") == "job"]
+        assert [d["name"] for d in dims[:len(seen[name])]] == [d["name"] for d in seen[name]]  # first
+        assert len(dims) <= 5 and all(d["source"] in ("job", "catalogue") for d in dims)
+        assert len([d for d in dims if d["name"] == "emphasis"]) == 1  # the catalogue's emphasis yields to the job's
+    assert seen["A"][0]["options"] == ["Go services", "Redis caching"] and seen["A"][1]["name"] == "company"
+    assert [d["name"] for d in seen["B"]] == ["emphasis"] and seen["B"][0]["options"] == ["Pytest suites", "On-call"]
+    assert "Japanese" not in str(seen) and "Kubernetes" not in str(seen)
+    # the job axes are not cached with the model's part: a taken axis drops out on the next request
+    monkeypatch.setattr(parity.axes_mod, "cached", lambda note: ads["A"])
+    out = parity.lookahead(note(env), LETTER + "A", ["emphasis"])
+    assert [d["name"] for d in out["dims"] if d["source"] == "job"] == ["company"]
+
+
+def test_requirement_pins_ride_the_same_decisions_call_and_carry_evidence(env):
+    d = FakeDecisions()
+    with_decisions(env, d)
+    out = parity.realize(note(env), CONTROLS[:1], SENTS, reqs=True)
+    assert len(d.calls) == 1  # one call for controls and requirements
+    assert len(out["reqs"]) == 3 and all(len(r.split()) <= 3 for r in out["reqs"])
+    assert {(h["req"], h["i"]) for h in out["req_hits"]} == {(r, i) for r in range(3) for i in (3, 4)}
+    assert any("meets:" in q["instructions"] for q in d.calls[0][1].values())
+    for h in out["hits"] + out["req_hits"]:
+        assert h["evidence"]["bullet_id"] and 0 < len(h["evidence"]["text"]) <= 160
+    # cached pairs are not asked again; a new sentence asks only its own pairs
+    parity.realize(note(env), CONTROLS[:1], SENTS, reqs=True)
+    assert len(d.calls) == 1
+    parity.realize(note(env), CONTROLS[:1], SENTS + [{"i": 5, "text": "A new one."}], reqs=True)
+    assert len(d.calls) == 2 and len(d.calls[1][1]) == 1 + 3
+    # without reqs the answer has no req fields
+    assert "req_hits" not in parity.realize(note(env), CONTROLS[:1], SENTS)
+
+
+def test_requirement_pins_stay_inside_the_meter(env):
+    store = env.store
+    d = FakeDecisions(tokens=50)
+    env.decisions = decisions.Meter(d, store, monthly_micro_usd=1, user_share=1.0)  # nothing fits
+    try:
+        parity.realize(note(env), [], SENTS, reqs=True)
+    except parity.Unavailable:
+        pass
+    assert d.calls == []  # the cap refused it before any call
