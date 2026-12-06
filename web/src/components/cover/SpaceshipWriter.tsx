@@ -85,8 +85,6 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
-/** Cover v6: the knob counts as resting this long after it last moved; then its spokes are asked for. */
-const SPOKES_REST_MS = 600;
 /** Cover v6 fan status lines (owner 03:50: a hold never does nothing). */
 const FINDING = "Finding spokes…";
 const NOTHING_NEW = "Nothing new to bring in here: add a gap answer";
@@ -933,8 +931,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full, shown) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
-        // Cover v6: the knob rested: its spokes are asked for once (a preview's own text change asks nothing).
-        if (spokes && !fan.current?.previewing) { window.clearTimeout(fanTimer.current); fanTimer.current = window.setTimeout(() => askSpokes(), SPOKES_REST_MS); }
         // Paragraphs shown in full: their ends, by word, against the words shown. Cheap; measured only on a change.
         let n = 0, words = 0, upTo = 0;
         for (const m of full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)) {
@@ -1242,7 +1238,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <div className="sp-scrub" hidden aria-live="polite" />
           {/* Cover v3 C: one visible control per action, under the playhead (the writer shows the ones that apply). */}
           <div className="sp-chips" hidden>
-            <button type="button" className="sp-chip" data-chip="write" hidden aria-label="Write on from here: the text after the playhead is written again">Write on</button>
             <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
             <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
           </div>
@@ -1255,7 +1250,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           )}
           <button type="button" className="knob sp-main" data-fan={fanReady || undefined}
             onKeyDown={(e) => { if (e.key === "l" || e.key === "L") { const i = sentenceAtKnob(); if (i >= 0) { e.preventDefault(); setPicked(i); toggleLock(i); } } }}
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back discards the text past the knob and it is written again when you stop; W writes on from the knob. Double click and hold for dial knobs. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>

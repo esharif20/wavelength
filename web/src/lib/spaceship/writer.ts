@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Sun. See web/NOTICE. Spaceship's page wiring as a function over the cover writer's elements.
 // Changes: everything is created inside `root` and placed relative to it (Spaceship places on the body); the text is
 // a cover letter, so it is finite: a finished generation completes it and the buffer is no longer topped up, rather
-// than kept 300 words ahead; no attention boxes, keyword relevance or left rail yet; the future knobs offer the
-// writer's tone dimensions; claim-check marks are drawn on the shown text; keyboard scrubbing on the main knob; and
-// `dispose`. The rest (rest and dwell timing, the discard on a drag back, top-up retries, pull steering, word ticks)
-// is Spaceship's, line for line where it could be.
+// than kept 300 words ahead; a drag back never discards the first sentence or a locked one (an empty prefix would be
+// a new, metered letter); claim-check marks are drawn on the shown text; keyboard scrubbing on the main knob reads
+// only (W writes on from it); and `dispose`. The rest (rest and dwell timing, the discard on a drag back, top-up
+// retries, pull steering, word ticks) is Spaceship's, line for line where it could be.
 import { caretAt, isAhead, pointAt, type Caret, type TextMetrics } from "./caret"
 import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
@@ -26,8 +26,6 @@ import type { Variant } from "../cover"
 import type { Sound } from "../sound/engine"
 
 const DWELL_MS = 100
-/** Cover v6: the knob rests this long before the endings at it are asked for (once per sentence). */
-const ENDINGS_REST_MS = 1200
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 16000
@@ -75,9 +73,8 @@ export type WriterElements = {
   /** Wavelength's: the variant scrubber's panel, inside the knob layer. */
   scrub?: HTMLElement
   /**
-   * Cover v3 C: the playhead's chips, inside the knob layer: buttons marked data-chip="write" (write on from the knob,
-   * shown when it is behind the end), "endings" (other endings for its sentence) and "clear" (drop the dial knobs).
-   * One gesture per control: dragging the knob only reads, it never discards text.
+   * Cover v3 C: the playhead's chips, inside the knob layer: buttons marked data-chip="endings" (other endings for its
+   * sentence) and "clear" (drop the dial knobs).
    */
   chips?: HTMLElement
 }
@@ -170,6 +167,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let shownText = ""
   let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
   let shownCount: number | undefined
+  /** Words shown where the knob last rested, or where a drag back last discarded the text past it. */
+  let restCount = 0
   let restTimer: number | undefined
   let isRegenerationHeld = false
   let dwellTimer: number | undefined
@@ -186,9 +185,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let disposed = false
   /** Cover v4 E3: today's fast share is spent, so the endings are not offered until the page is opened again. */
   let endingsOff = false
-  /** Cover v6: endings asked for ahead, by the text before the sentence and the sentence (at most 16 kept). */
-  const endings = new Map<string, Promise<{ variants: Variant[]; reason?: string }>>()
-  let endingsTimer = 0
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
@@ -245,6 +241,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       return
     }
     if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
+    if (event.key === "w") { event.preventDefault(); return writeOn() }
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
@@ -268,8 +265,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
       const before = shownCount
-      // Cover v3 C: dragging back only reads. The text ahead stays until the owner presses "write on".
       moveTo(point)
+      discardIfBehindRest()
       soundWordsCrossed(before, point)
     },
     onDrop: () => {
@@ -293,10 +290,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   // Cover v3 C: the playhead's chips, one control per action.
   const chip = (name: string) => el.chips?.querySelector<HTMLButtonElement>(`[data-chip="${name}"]`) ?? null
-  const chipWrite = chip("write"), chipEndings = chip("endings"), chipClear = chip("clear")
+  const chipEndings = chip("endings"), chipClear = chip("clear")
   // The page's drag and pull handlers sit on the root: a press on a chip is the chip's alone.
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.chips?.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
-  chipWrite?.addEventListener("click", () => writeOn(), { signal: listeners.signal })
   chipEndings?.addEventListener("click", () => { if (scrub) return closeScrub(false); openScrub(mainAt.x, true); handle.focus({ preventScroll: true }) }, { signal: listeners.signal })
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.scrub?.addEventListener(t, (e) => { if (scrub?.keyboard) e.stopPropagation() }, { signal: listeners.signal })
   el.scrub?.addEventListener("keydown", (e) => { if (scrub && e.key === "Escape") { e.preventDefault(); closeScrub(false); handle.focus({ preventScroll: true }) } }, { signal: listeners.signal })
@@ -465,7 +461,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
-      for (const t of [restTimer, dwellTimer, topUpTimer, endingsTimer]) clearTimeout(t)
+      for (const t of [restTimer, dwellTimer, topUpTimer]) clearTimeout(t)
     },
   }
 
@@ -497,6 +493,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function restartRest() {
     clearTimeout(restTimer)
     restTimer = window.setTimeout(() => {
+      restCount = shownCount ?? 0
       isRegenerationHeld = false
       boxesHeld = false
       scheduleBoxes()
@@ -505,7 +502,34 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     }, DWELL_MS)
   }
 
-  /** "Write on": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
+  /**
+   * Dragging back far enough to hide the word the knob rested on means the reader wants another continuation, so the
+   * text past the knob is discarded at once. Never below the first sentence or a locked one: a draft from an empty
+   * prefix is a new letter, metered as one.
+   */
+  function discardIfBehindRest() {
+    const count = shownCount ?? 0
+    if (count >= restCount) return
+    restCount = count
+    const from = Math.max(count, lockFloor(), firstSentenceWords())
+    if (from >= countWords(stream.text)) return
+    stream.truncate(from)
+    isRegenerationHeld = true
+    isComplete = false
+    isFutureStale = false
+    failures = 0
+    retryAt = 0
+    retryMs = RETRY_MS
+    steered()
+  }
+
+  /** Words through the end of the letter's first sentence (all of them while it has none). */
+  function firstSentenceWords() {
+    const m = stream.text.match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
+    return countWords(m ? m[0] : stream.text)
+  }
+
+  /** "W": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
   function writeOn() {
     const count = Math.max(shownCount ?? 0, lockFloor())
     if (count >= countWords(stream.text) || stream.activity().isGenerating) return
@@ -553,12 +577,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const c = el.chips
     if (!c) return
     const total = countWords(stream.text)
-    const now = shownCount ?? 0
     const generating = stream.activity().isGenerating
-    if (chipWrite) chipWrite.hidden = !(now < total && now > 0 && !generating)
     if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating && !endingsOff)
     if (chipClear) chipClear.hidden = futureKnobs.count() === 0
-    c.hidden = !!scrub || [chipWrite, chipEndings, chipClear].every((b) => !b || b.hidden)
+    c.hidden = !!scrub || [chipEndings, chipClear].every((b) => !b || b.hidden)
     if (c.hidden) return
     const at = toLayer({ x: mainAt.x, y: mainAt.y })
     c.style.transform = `translate(${Math.round(at.x - KNOB_PX / 2)}px, ${Math.round(at.y + KNOB_PX / 2 + 6)}px)`
@@ -623,11 +645,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (isFutureStale) regenerateFuture()
       else topUp()
     }, DWELL_MS)
-    // Cover v6: endings wait for a real rest, not the 100 ms dwell (live gate 2026-12-05: a fan sweep's previews each
-    // changed the sentence at the knob, and 10 endings calls went out in one session).
-    clearTimeout(endingsTimer)
-    endingsTimer = window.setTimeout(prefetchEndings, ENDINGS_REST_MS)
-    handle.removeAttribute("data-endings")
   }
 
   /** Words up to the end of the last locked sentence: no rewrite starts before it (the bar #1). */
@@ -643,6 +660,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!stream.text && !stream.activity().isGenerating) { isFutureStale = false; return }
     if (isComplete && (shownCount ?? 0) >= countWords(stream.text)) return
     isFutureStale = false
+    restCount = shownCount ?? 0
     const from = Math.max(shownCount ?? 0, lockFloor())
     if (from >= countWords(stream.text) && isComplete) return // everything past the knob is locked
     failures = 0 // a new ask from the owner gets its own try
@@ -1006,39 +1024,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     return { before, lead, ending, after }
   }
 
-  /**
-   * Cover v6: the endings for the sentence at the knob, asked for once when the knob rests on a finished letter (not
-   * while a pass is written), so a press opens the scrubber from the cache. The knob wears a dot while they are ready.
-   */
-  function prefetchEndings() {
-    if (!opts.variants || endingsOff || disposed || stream.activity().isGenerating || !isComplete || futureKnobs.count() > 0) return
-    const at = endingAtKnob()
-    if (!at) return
-    const key = `${at.before + at.lead}|${at.ending}`
-    if (!endings.has(key)) {
-      if (endings.size >= 16) endings.delete(endings.keys().next().value!)
-      const got = opts.variants(at.before + at.lead, at.ending, new AbortController().signal).catch(() => ({ variants: [] as Variant[], reason: "failed" }))
-      endings.set(key, got)
-      got.then((r) => {
-        if (!r.variants.length) endings.delete(key)
-        if (r.reason === "cap") { endingsOff = true; opts.onFastSpent?.(); placeChips() }
-        markEndings()
-      })
-    }
-    markEndings()
-  }
-  /** The ready dot: on while the endings for the sentence at the knob are cached and came back with some. */
-  function markEndings() {
-    const at = endingAtKnob()
-    const key = at && `${at.before + at.lead}|${at.ending}`
-    const p = key ? endings.get(key) : undefined
-    if (!p) { handle.removeAttribute("data-endings"); return }
-    p.then((r) => {
-      const now = endingAtKnob()
-      handle.toggleAttribute("data-endings", !!now && `${now.before + now.lead}|${now.ending}` === key && r.variants.length > 0)
-    })
-  }
-
   function openScrub(x: number, keyboard = false) {
     if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
     const at = endingAtKnob()
@@ -1048,8 +1033,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard, original: stream.text, caret }
     handle.toggleAttribute("data-scrubbing", true)
     drawScrub("asking for endings…")
-    const cached = endings.get(`${scrub.before}|${ending}`)
-    ;(cached ?? opts.variants(scrub.before, ending, ctrl.signal)).then(({ variants, reason }) => {
+    // Cost (spaceship-parity §5): endings are asked for only here, on the chip or V, never on a rest.
+    opts.variants(scrub.before, ending, ctrl.signal).then(({ variants, reason }) => {
       if (!scrub || scrub.ctrl !== ctrl) return
       scrub.list = variants
       if (!variants.length) {

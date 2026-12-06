@@ -1371,7 +1371,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     await new Promise((r) => setTimeout(r, 300));
-    await u.click(stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!);
+    knobOf(stage).focus();
+    await u.keyboard("w");
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     // The first draft asks with no fresh flag (a stored letter would come back); nothing is checked yet.
     expect((coverStreams()[0].body as { fresh?: boolean }).fresh).toBeUndefined();
@@ -1454,14 +1455,11 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(await within(stage).findByText("3 letters left today")).toBeInTheDocument();
   }, 15000);
 
-  it("cover v3 C: dragging back only reads; Write on writes the rest again from the playhead", async () => {
+  it("Spaceship parity: arrow keys only read; W writes the rest again from the playhead", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ").trim();
-    const write = stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
-    expect(write.getAttribute("aria-label")).toMatch(/^Write on from here/);
-    expect(write).not.toBeVisible();
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     await new Promise((r) => setTimeout(r, 600));
@@ -1470,9 +1468,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.keyboard("{End}");
     expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(all);
     knobOf(stage).focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
-    await waitFor(() => expect(write).toBeVisible());
-    await u.click(write);
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}w");
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     const words = all.split(" ");
     expect((coverStreams()[1].body as { from: string }).from.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 3).join(" "));
@@ -1565,12 +1561,12 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
     expect(coverStreams()).toHaveLength(1);
-    // Back five words, then Write on: one call, the kept words as `from` (dragging back alone only reads).
+    // Back five words, then W: one call, the kept words as `from` (arrow keys alone only read).
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(1);
-    await u.click(stage.querySelector<HTMLButtonElement>('[data-chip="write"]')!);
+    await u.keyboard("w");
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     const words = all.trim().split(" ");
     const body = coverStreams()[1].body as { from?: string; length: number };

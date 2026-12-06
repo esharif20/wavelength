@@ -162,9 +162,8 @@ describe("the bar #1: Lock", () => {
     // Further back, into the first sentence: a steer from here would reach the lock.
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     for (let i = 1; i <= 5; i++) {
-      const chip = document.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
-      await waitFor(() => expect(chip.hidden).toBe(false));
-      chip.click();
+      knob.focus();
+      await u.keyboard("w");
       await waitFor(() => expect(prefixes).toHaveLength(i));
       await waitFor(() => expect(seen.at(-1)).toContain(`Take ${i}`), { timeout: 6000 });
       // To the end (18 words), then back into the first sentence again.
@@ -296,17 +295,12 @@ describe("cover v4 Sound: each cover action calls cue()", () => {
     await u.click(within(pick).getByRole("button", { name: "Undo" }));
     await pause();
     // A rewrite past the knob lands; the next one hits the letters limit.
-    const chip = document.querySelector<HTMLButtonElement>('[data-chip="write"]')!;
     knob.focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}");
-    await waitFor(() => expect(chip.hidden).toBe(false));
-    chip.click();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}w");
     await waitFor(() => expect(heard).toContain("rewriteLanded"), { timeout: 4000 });
     await pause();
     knob.focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}");
-    await waitFor(() => expect(chip.hidden).toBe(false));
-    chip.click();
+    await u.keyboard("{ArrowLeft}{ArrowLeft}w");
     await waitFor(() => expect(heard).toContain("limitReached"), { timeout: 4000 });
     const got = heard.filter((n) => n !== "word"); for (const name of ["lock", "unlock", "evidenceSwap", "reject", "claimFlagged", "rewriteLanded", "limitReached"]) expect(got).toContain(name);
   }, 20000);
