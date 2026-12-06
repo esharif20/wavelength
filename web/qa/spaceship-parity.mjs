@@ -128,6 +128,23 @@ await pg.evaluate(() => getSelection().removeAllRanges());
 await pg.mouse.move(5, 5);
 await pg.waitForTimeout(400);
 
+// 3c. A reveal whose own look-ahead call is refused (sim 429) shows the last phrases still in the text (live wl-e2e
+// showed none). The boxes are collapsed first, and the knob goes back past a sentence end, so the reveal asks afresh.
+if (kw.length) { k = await knob(); await pg.mouse.dblclick(k.x, k.y); await pg.waitForTimeout(400); }
+await pg.evaluate(() => { window.__spSim429 = true; });
+await knobEl.focus(); await pg.keyboard.press("End");
+for (let i = 0; i < 20; i++) await pg.keyboard.press("ArrowLeft");
+await pg.waitForTimeout(300);
+k = await knob();
+await pg.mouse.dblclick(k.x, k.y);
+await pg.waitForTimeout(1500);
+const kw429 = await pg.evaluate(() => [...(CSS.highlights.get("attention-word") ?? [])].length);
+log("keywords after a refused reveal", kw429, await st());
+check(kw429 > 0, "3c a refused reveal falls back to earlier phrases");
+await pg.screenshot({ path: `${OUT}/final-3c-refused-reveal.png` });
+if (kw429) { k = await knob(); await pg.mouse.dblclick(k.x, k.y); await pg.waitForTimeout(400); }
+await pg.evaluate(() => { window.__spSim429 = false; });
+
 // 4. Future knobs: double press and hold on the main knob, carry through the gate, tune, drop.
 async function spawnVector(angleDeg, dist, tuneAngle, tuneDist, name) {
   const k = await knob();
