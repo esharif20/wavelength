@@ -7,26 +7,25 @@ import type { SteerResult } from "../lib/jobtypes";
 const res = (over: Partial<SteerResult>): SteerResult => ({ text: "a", draft: "b", mode: "steer", provider: "cerebras", guard: { ok: true, claim_ok: true, reasons: [] }, ...over });
 
 describe("steer evidence", () => {
-  it("matches python's rule: a shared skill or term, or a cosine at the bar", () => {
-    expect(hasEvidence("Deployed Go services on Kubernetes", "Experience deploying to Kubernetes", 0.2)).toBe(true);
-    expect(hasEvidence("Wrote C++ trading engines", "C++ in production", 0.1)).toBe(true);
-    expect(hasEvidence("Ran the chess club", "Strong experience with AWS", 0.4)).toBe(false);
-    expect(hasEvidence("Ran the chess club", "Strong experience with AWS", 0.5)).toBe(true);
-    // A tailoring without cosines: unknown is not "no evidence"; the tailor computes them and decides.
-    expect(hasEvidence("Ran the chess club", "Strong experience with AWS", undefined)).toBe(true);
+  it("matches python's rule: a shared term or skill, never a cosine alone", () => {
+    expect(hasEvidence("Deployed Go services on Kubernetes", "Experience deploying to Kubernetes")).toBe(true);
+    expect(hasEvidence("Wrote C++ trading engines", "C++ in production")).toBe(true);
+    expect(hasEvidence("Wrote pytest suites for the rules engine", "Strong Python testing")).toBe(true); // a synonym
+    expect(hasEvidence("Ran the chess club", "Strong experience with AWS")).toBe(false);
+    expect(hasEvidence("Developed a chess engine", "Developing software for vulnerability management")).toBe(false);
     expect(termsOf("Strong experience with teams").size).toBe(0);
   });
 
-  it("ranks by cosine x shared terms, drops bullets without evidence, keeps the best two", () => {
+  it("ranks by shared terms then cosine, drops bullets that share nothing, keeps the best two", () => {
     const got = steerTargets([
-      { id: "below-floor", text: "Ran the chess club", cos: 0.4 },
+      { id: "high-cos", text: "Ran the chess club", cos: 0.9 },
       { id: "terms", text: "Cut Redis cache latency for the ledger API", cos: 0.5 },
       { id: "one-term", text: "Wrote API docs", cos: 0.55 },
-      { id: "far", text: "Painted the office", cos: 0.1 },
+      { id: "one-term-low", text: "Wrote API tests", cos: 0.2 },
     ], "Redis cache tuning for API latency");
     expect(got).toEqual(["terms", "one-term"]);
-    expect(steerTargets([{ id: "x", text: "Painted the office", cos: 0.3 }], "Kubernetes")).toEqual([]);
-    expect(steerTargets([{ id: "x", text: "Painted the office", cos: undefined }, { id: "y", text: "Ran Kubernetes", cos: undefined }], "Kubernetes")).toEqual(["y", "x"]);
+    expect(steerTargets([{ id: "x", text: "Painted the office", cos: 0.9 }], "Kubernetes")).toEqual([]);
+    expect(steerTargets([{ id: "x", text: "Painted the office", cos: undefined }, { id: "y", text: "Ran Kubernetes", cos: undefined }], "Kubernetes")).toEqual(["y"]);
   });
 });
 

@@ -171,15 +171,15 @@ export const byImpact = (a: Suggestion, b: Suggestion) => Number(b.lifts) - Numb
 export const coveredCount = (cov: number[]) => cov.filter((c) => c >= REQ_BAR).length;
 
 // Evidence for a steer: the same rule as services/tailor/steer.py `evidence` (keep the two in step). A bullet carries
-// evidence for a requirement when they share a content word (cut to five letters, so "deploying" meets "deployed") or
-// a skill token (c++, node.js, s3), or when its cosine is at EVIDENCE_COS. An unknown cosine (a tailoring made before
-// they were kept) counts: the tailor computes it on the first steer and says "no evidence" itself.
-/** Set on the e2e CV, 2026-12-06: each chip's best bullet sat at 0.51 to 0.71; 0.7 left 5 of 6 chips "no evidence". */
-export const EVIDENCE_COS = 0.45;
+// evidence for a requirement when they share a content word (cut to five letters, so "deploying" meets "deployed"), a
+// skill token (c++, node.js, s3) or a skill by any of its names. A cosine alone is not evidence: on bge-small nearly
+// every bullet clears any useful floor (live 2026-12-06), and a bullet with nothing in common comes back unchanged.
 const STOP = new Set(`the and for with from that this into over your our you are was were has have had will can may
 able using use used work worked working team teams across within strong experience skills skill knowledge good great
 excellent ability including such other more most also both each their them they its out not all any per via etc
-role roles years year who what when where which while new build built`.split(/\s+/));
+role roles years year who what when where which while new build built develop developing developed design designed
+deliver delivered help helped make made ensure environment environments solution solutions looking ideally following
+engineer engineers engineering`.split(/\s+/));
 const WORD = /[a-z0-9][a-z0-9+#.]*[a-z0-9+#]|[a-z0-9]/g;
 const TOOLISH = /[+#.]|\d/;
 
@@ -194,16 +194,17 @@ export function termsOf(text: string): Set<string> {
 
 export const sharedTerms = (a: string, b: string) => { const t = termsOf(b); return [...termsOf(a)].filter((w) => t.has(w)).length; };
 
-export const hasEvidence = (bullet: string, requirement: string, cos: number | undefined) => cos === undefined || sharedTerms(bullet, requirement) > 0 || cos >= EVIDENCE_COS;
+export const hasEvidence = (bullet: string, requirement: string) => sharedTerms(bullet, requirement) > 0 || namesSkill(bullet, requirement);
 
 /**
- * The bullets to steer toward a requirement: only those with evidence for it, ranked by cosine x (1 + shared terms),
- * best `n`. Empty when no bullet carries evidence: the chip then says so and asks the gap question, with no model call.
+ * The bullets to steer toward a requirement, at most the best `n`: only those with evidence for it, ranked by shared
+ * terms first, then cosine. Empty when none shares a term: the chip then says so and asks the gap question, with no
+ * model call.
  */
 export function steerTargets(bullets: { id: string; text: string; cos: number | undefined }[], requirement: string, n = 2): string[] {
   return bullets
-    .map((b) => ({ id: b.id, ev: hasEvidence(b.text, requirement, b.cos), s: (Math.max(0, b.cos ?? EVIDENCE_COS) + 0.05) * (1 + sharedTerms(b.text, requirement)) }))
-    .filter((b) => b.ev).sort((a, b) => b.s - a.s).slice(0, n).map((b) => b.id);
+    .map((b) => ({ id: b.id, ev: hasEvidence(b.text, requirement), t: sharedTerms(b.text, requirement) + (namesSkill(b.text, requirement) ? 1 : 0), c: b.cos ?? 0 }))
+    .filter((b) => b.ev).sort((a, b) => b.t - a.t || b.c - a.c).slice(0, n).map((b) => b.id);
 }
 
 /**

@@ -187,6 +187,8 @@ def test_a_claim_check_that_fails_after_the_draft_is_shown_is_reported_and_not_k
         tailoring._claims = real
     assert not got["guard"]["ok"] and got["guard"]["claim_ok"] is False and got["guard"]["unsupported"] == ["shipped"]
     assert got["text"] == b["original"] and "live" not in env.store.get_tailoring(DID)
+    # One repair round, told what not to add, before the refusal stands.
+    assert len(f.prompts) == 2 and "Do not add: shipped. Reframe only facts already in the bullet." in f.prompts[1]
     # The parked draft is spent: the next press writes again.
     assert env.store.get_tailoring(DID)["live_pending"][b["bullet_id"]]["state"] == "checked"
 
@@ -206,13 +208,14 @@ def test_a_bullet_with_no_evidence_for_the_requirement_makes_no_model_call(env, 
     assert f.prompts == [] and got["guard"]["reasons"] == ["no_evidence"] and got["text"] == b["original"]
 
 
-def test_evidence_reads_a_shared_skill_or_a_cosine_at_the_bar():
+def test_evidence_is_a_shared_term_or_skill_never_a_cosine_alone():
     import steer
-    assert steer.evidence("Deployed Go services on Kubernetes", "Experience deploying to Kubernetes", 0.2)
-    assert steer.evidence("Wrote C++ trading engines", "C++ in production", 0.1)
-    assert not steer.evidence("Ran the chess club", "Strong experience with AWS", 0.4)
-    assert steer.evidence("Ran the chess club", "Strong experience with AWS", 0.5)
-    assert steer.evidence("Ran the chess club", "Strong experience with AWS", None)  # unknown is not "none"
+    assert steer.evidence("Deployed Go services on Kubernetes", "Experience deploying to Kubernetes")
+    assert steer.evidence("Wrote C++ trading engines", "C++ in production")
+    assert steer.evidence("Wrote pytest suites for the rules engine", "Strong Python testing")  # a synonym
+    assert not steer.evidence("Ran the chess club", "Strong experience with AWS")
+    # Generic verbs are not evidence: "developed" alone does not tie a bullet to a requirement.
+    assert not steer.evidence("Developed a chess engine", "Developing software for vulnerability management")
 
 
 def test_a_tailoring_without_cosines_gets_them_computed_and_returned_before_the_evidence_check(env, monkeypatch):
@@ -279,7 +282,7 @@ def test_a_refused_steer_is_asked_again_with_what_was_refused_and_the_honest_dra
     r = _steer(env, f, bullet_id=b["bullet_id"], requirement=2)
     got = r.json()
     assert r.status_code == 200 and len(f.prompts) == 2, got
-    assert "refused" in f.prompts[1] and "Kubernetes" in f.prompts[1]
+    assert "Do not add:" in f.prompts[1] and "Kubernetes" in f.prompts[1] and "Reframe only facts" in f.prompts[1]
     assert got["guard"]["ok"] and got["draft"] == honest
     assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == honest
 
@@ -309,10 +312,10 @@ def _fiction(env, monkeypatch, req):
     monkeypatch.setenv("TAILOR_FAST", "1")
     tailoring.handle(env, UID, EID, 1)
     env.guard = deps.truth_guard
-    env.store.merge_tailoring(UID, DID, {"requirements": [req]})
+    env.store.merge_tailoring(UID, DID, {"requirements": [req.replace("dispatch", "fraud rules")]})
     t = env.store.get_tailoring(DID)
     for x in t["bullets"]:
-        x["ladder"][0]["cover"] = [0.8]  # the bullets carry evidence for it, by the embedder
+        x["ladder"][0]["cover"] = [0.8]
     env.store.merge_tailoring(UID, DID, {"bullets": t["bullets"]})
     return t["bullets"][0]
 
@@ -321,9 +324,9 @@ def test_a_draft_that_copies_the_requirements_words_is_asked_again_and_the_hones
     b = _fiction(env, monkeypatch, "Owns dispatch reliability with high accountability and ownership across squads")
     orig = b["original"].rstrip(".")
     honest = orig.replace(orig.split()[0], orig.split()[0] + " and owned", 1)
-    f = SeqLLM(orig + ", with high accountability and ownership across squads", honest)
+    f = SeqLLM(orig + ", with high accountability and ownership across squads", honest)  # the bullet shares "fraud rules"
     got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
-    assert len(f.prompts) == 2 and "copies the requirement" in f.prompts[1], f.prompts
+    assert len(f.prompts) == 2 and "copy the requirement" in f.prompts[1], f.prompts
     assert got["guard"]["ok"] and got["draft"] == honest
     assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == honest
 
@@ -403,3 +406,55 @@ def test_a_draft_that_talks_about_the_bullet_is_unchanged_not_a_rewrite(env, mon
     got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
     assert got["guard"]["reasons"] == ["unchanged"] and got["text"] == b["original"] and len(f.prompts) == 1
     assert "live" not in env.store.get_tailoring(DID)
+
+
+def test_a_claim_check_refusal_gets_one_repair_round_and_the_repaired_draft_is_kept(env, monkeypatch):
+    # Live 2026-12-06: "it adds 'individual coaching', 'technical support'" ended every click; one repair saves it.
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    words = b["original"].split()
+    padded = b["original"].rstrip(".") + " and technical support"
+    reordered = " ".join(words[2:] + words[:2])
+    f = SeqLLM(padded, reordered)
+    checks = iter([{"live": (False, ["technical support"])}, {"live": (True, [])}])
+    tailoring._claims, real = (lambda llm, pairs: next(checks)), tailoring._claims
+    try:
+        got = _steer(env, f, bullet_id=b["bullet_id"], requirement=2).json()
+    finally:
+        tailoring._claims = real
+    assert "Do not add: technical support." in f.prompts[1]
+    assert got["guard"]["ok"] and got["guard"]["claim_ok"] and got["draft"] == reordered and got["text"] == reordered
+    assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == reordered
+
+
+def test_a_pasted_job_with_no_requirement_list_gets_them_from_its_text():
+    lines = ["Machine Learning Engineer",
+             "Lumen Retail personalises shopping for 3 million customers. The ML engineer trains and serves ranking "
+             "models in PyTorch, builds feature pipelines, runs A/B tests and monitors models in production. Python, "
+             "PyTorch and experience deploying models are required."]
+    assert tailoring.requirements_from_text(lines, "Machine Learning Engineer") == [
+        "The ML engineer trains and serves ranking models in PyTorch", "builds feature pipelines",
+        "runs A/B tests and monitors models in production", "Python, PyTorch and experience deploying models are required"]
+    # A list in the ad is taken line by line; a thousands comma does not split a clause.
+    assert tailoring.requirements_from_text(["About us", "- Go and SQL", "* Owning on-call for 50,000 users"]) == [
+        "Go and SQL", "Owning on-call for 50,000 users"]
+    reqs, _, _ = tailoring.screen_job({"title": "Backend Engineer", "requirements": [], "text":
+                                       "Backend Engineer\nYou will design Go services that plan 50,000 deliveries a day, "
+                                       "own a Postgres schema, and improve API latency."})
+    assert reqs == ["You will design Go services that plan 50,000 deliveries a day", "own a Postgres schema",
+                    "improve API latency"]
+
+
+def test_a_ready_tailoring_with_no_requirements_is_rebuilt_not_skipped(env):
+    import json
+    job = {**json.loads(env.blob.objs[f"archive/jobs/{EID}.json"]), "requirements": []}
+    job["text"] = "Backend Engineer\nYou will write pytest suites and own the fraud rules engine."
+    env.blob.objs[f"archive/jobs/{EID}.json"] = json.dumps(job).encode()
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    t = env.store.get_tailoring(DID)
+    assert t["requirements"] == ["You will write pytest suites and own the fraud rules engine"]
+    env.store.merge_tailoring(UID, DID, {"requirements": []})  # as made before requirements were read from the text
+    assert tailoring.handle(env, UID, EID, 1) == "ready"
+    assert env.store.get_tailoring(DID)["requirements"]
+    assert tailoring.handle(env, UID, EID, 1) == "unchanged"

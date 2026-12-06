@@ -10,8 +10,9 @@ as choice -1 without trusting text from the browser.
 A steer is shown fast and checked after (live 2026-12-06: 3 to 7.5 s to a diff with the claim check inline). The first
 call returns the draft once the local guard passes, with claim_ok null and `pending`, and parks it under
 `live_pending`; the web shows the diff with Keep disabled and repeats the same call, which runs the claim check on the
-parked draft instead of writing again. A bullet with no evidence for the requirement (no shared term, cosine under
-EVIDENCE_COS) gets no model call at all; cosines a tailoring lacks are computed first."""
+parked draft instead of writing again. A bullet with no evidence for the requirement (no shared term or skill) gets no
+model call at all; cosines a tailoring lacks are computed first, for the web's ranking. A draft refused for added terms,
+by the local guard or the claim check, gets one repair round that names them; only after that does it stay unchanged."""
 import json
 import logging
 import os
@@ -34,9 +35,9 @@ SYSTEM = ("You rewrite one CV bullet so the part of it that bears on one job req
           "subject, qualification, tool, employer or number the bullet does not contain. If nothing in the bullet bears on "
           "the requirement, output the bullet unchanged. Keep it one line, about the same length, in the bullet's own "
           "voice. Output only the bullet. " + ukenglish.PROMPT_RULE)
-RETRY_NOTE = ("Your last draft was refused because it said something the bullet does not: {why}. Write it again with "
-              "only the bullet's own facts, re-ordered or re-worded; if that leaves nothing to say toward the "
-              "requirement, output the bullet unchanged.")
+# The repair round: one more draft after a refusal for added terms, naming them (live 2026-12-06: 0 of 4 chips kept a
+# rewrite when the refusal ended the click).
+REPAIR_NOTE = "Do not add: {terms}. Reframe only facts already in the bullet."
 SHORTEN_SYSTEM = ("You shorten one CV bullet. Use only the facts already in the bullet: no new tools, employers, numbers "
                   "or claims. Keep it one line, at most the given number of characters, in the bullet's own voice. "
                   "Output only the bullet. " + ukenglish.PROMPT_RULE)
@@ -44,15 +45,13 @@ DROP_NOTE = ("Your last draft only dropped facts from the bullet; that is a shor
              "again keeping every fact, led by the one that best matches the requirement, or output the bullet "
              "unchanged.")
 MODES = ("steer", "shorten")
-# The cosine from which a bullet counts as evidence (web/src/lib/tailorv2.ts EVIDENCE_COS). Set on the e2e CV on
-# 2026-12-06: each chip's best bullet sat at 0.51 to 0.71 on bge-small, and 0.7 (the coverage bar) left 5 of 6 chips
-# "no evidence". The model's "unchanged" path is what keeps a weak match honest.
-EVIDENCE_COS = 0.45
 TOOLISH = re.compile(r"[+#.]|\d")  # c++, c#, node.js, s3: short tokens that are still skills
 STOP = frozenset("""the and for with from that this into over your our you are was were has have had will can may
 able using use used work worked working team teams across within strong experience skills skill knowledge good great
 excellent ability including such other more most also both each their them they its out not all any per via etc
-role roles years year who what when where which while new build built""".split())
+role roles years year who what when where which while new build built develop developing developed design designed
+deliver delivered help helped make made ensure environment environments solution solutions looking ideally following
+engineer engineers engineering""".split())
 
 
 def _words(text: str) -> set[str]:
@@ -96,9 +95,6 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         limit = max(40, int(len(base) * 0.85))
         prompt, system = ("Bullet and character limit (JSON):\n"
                           + json.dumps({"bullet": base, "max_chars": limit}, ensure_ascii=False)), SHORTEN_SYSTEM
-    pend = (t.get("live_pending") or {}).get(bullet_id) or {}
-    if mode == "steer" and pend.get("state") == "drafted" and pend.get("requirement") == requirement and pend.get("text"):
-        return _settle(d, uid, did, bullet_id, original, requirement, str(pend["text"]))
     covers = _backfill(d, uid, did, t) if mode == "steer" else None
     if covers and bullet_id in covers:
         b = {**b, "ladder": [{**((b.get("ladder") or [{}])[0] or {}), "cover": covers[bullet_id]}]}
@@ -109,7 +105,7 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
     if k == "skill" and not skills_in(original) & skills_in(reqs[requirement]):
         # A skill the bullet never names: never re-word a C++ bullet toward Python.
         return _result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"])
-    if mode == "steer" and not evidence(original, reqs[requirement], _cover(b, requirement)):
+    if mode == "steer" and not evidence(original, reqs[requirement]):
         # Nothing in the bullet bears on the requirement: no model call, and the web asks the gap question instead.
         return {**_result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"]),
                 **({"covers": covers} if covers else {})}
@@ -127,6 +123,10 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
             _claim(d, original, v)
         return v
 
+    pend = (t.get("live_pending") or {}).get(bullet_id) or {}
+    if mode == "steer" and pend.get("state") == "drafted" and pend.get("requirement") == requirement and pend.get("text"):
+        return _settle(d, uid, did, bullet_id, original, requirement, str(pend["text"]), draft)
+
     def echoed(x: Version) -> list[str]:
         return [r.split(":", 1)[1] for r in x.reasons if r.startswith("echo:")]
 
@@ -137,9 +137,10 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
     if mode == "steer":
         note = ""
         if not v.ok and v.new_tokens:
-            note = RETRY_NOTE.format(why=", ".join(v.new_tokens[:3]))
+            note = REPAIR_NOTE.format(terms=", ".join(v.new_tokens[:4]))
         elif not v.ok and echoed(v):
-            note = RETRY_NOTE.format(why="it copies the requirement's own words (" + "; ".join(echoed(v)[:2]) + ")")
+            note = ("Do not copy the requirement's words (" + "; ".join(echoed(v)[:2]) + "). "
+                    "Reframe only facts already in the bullet.")
         elif v.ok and drops_only(original, v.text):
             note = DROP_NOTE
         if note:
@@ -168,11 +169,22 @@ def _claim(d: Deps, original: str, v: Version) -> None:
         v.reasons.append("claim_check")
 
 
-def _settle(d: Deps, uid: str, did: str, bullet_id: str, original: str, requirement: int, text: str) -> dict:
-    """The second call for a shown steer draft: the claim check on Gemini. A pass is kept for /render; a fail is
-    reported so the web puts the bullet back with the reason. Either way the pending draft is spent."""
+def _settle(d: Deps, uid: str, did: str, bullet_id: str, original: str, requirement: int, text: str, draft) -> dict:
+    """The second call for a shown steer draft: the claim check on Gemini. A pass is kept for /render. A fail gets one
+    repair round (a new draft told what not to add, the local guard, the claim check again); the web swaps the shown
+    draft for the repaired one, or puts the bullet back with the first refusal's reason. Either way the pending draft is
+    spent."""
     v = Version(text=text, why="live", adds_facts=False, addresses=[requirement])
     _claim(d, original, v)
+    if not v.ok:
+        terms = ", ".join(v.unsupported[:4]) or "anything the bullet does not say"
+        r = draft(REPAIR_NOTE.format(terms=terms))
+        honest = r.ok and "meta" not in r.reasons and not drops_only(original, r.text) \
+            and tailoring._one_line(r.text).casefold() != tailoring._one_line(original).casefold()
+        if honest:
+            _claim(d, original, r)
+            if r.ok:
+                v, text = r, r.text
     d.store.merge_tailoring(uid, did, {"live_pending": {bullet_id: {"text": text, "requirement": requirement,
                                                                     "state": "checked"}}})
     if v.ok:
@@ -191,11 +203,6 @@ def _result(original: str, draft: str, mode: str, ok: bool, claim_ok, reasons, n
 def _terms(text: str) -> set[str]:
     """Content words, cut to a five-letter stem so "deploying" meets "deployed"; stop words and short words go."""
     return {w[:5] for w in _words(text) if len(w) >= 3 and w not in STOP} | {w for w in _words(text) if TOOLISH.search(w)}
-
-
-def _cover(b: dict, requirement: int) -> float | None:
-    c = ((b.get("ladder") or [{}])[0] or {}).get("cover") or []
-    return float(c[requirement]) if requirement < len(c) else None
 
 
 def _backfill(d: Deps, uid: str, did: str, t: dict) -> dict[str, list[float]] | None:
@@ -219,10 +226,11 @@ def _backfill(d: Deps, uid: str, did: str, t: dict) -> dict[str, list[float]] | 
     return out
 
 
-def evidence(bullet: str, requirement: str, cover: float | None) -> bool:
-    """True when the bullet carries evidence for the requirement: a shared skill or term, or an embedder cosine at
-    EVIDENCE_COS. An unknown cosine counts as evidence: missing data is never "no evidence"."""
-    return cover is None or bool(_terms(bullet) & _terms(requirement)) or cover >= EVIDENCE_COS
+def evidence(bullet: str, requirement: str) -> bool:
+    """True when the bullet shares a content term or a skill (or a synonym) with the requirement. A cosine alone is not
+    evidence: on bge-small nearly every bullet clears any useful floor (live 2026-12-06, 0.45 let all through), and a
+    bullet with nothing in common only comes back unchanged or padded."""
+    return bool(_terms(bullet) & _terms(requirement)) or bool(skills_in(bullet) & skills_in(requirement))
 
 
 # Requirement kinds (web/src/lib/tailorv2.ts kindOf: keep the two in step). A background ask (degree, years, right to
