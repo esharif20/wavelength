@@ -320,6 +320,14 @@ type CoverFake struct {
 	Last *CoverReader
 	// AxesAsked is each text CoverAxes measured.
 	AxesAsked []string
+	// ParityCalls is each Spaceship-parity call relayed: its route and the body tailor was sent.
+	ParityCalls []ParityCall
+}
+
+// ParityCall is one lookahead, links, relevance or realize call.
+type ParityCall struct {
+	Route string
+	Body  map[string]any
 }
 
 // CoverReader is a response body that records Close.
@@ -389,4 +397,15 @@ func (c *CoverFake) CoverCheck(_ context.Context, uid, eventID, text string) ([]
 		out = append(out, ch)
 	}
 	return out, nil
+}
+
+// CoverParity records the call and answers `{"ok":true}`; Err, if set, is returned instead.
+func (c *CoverFake) CoverParity(_ context.Context, route string, body map[string]any) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Err != nil {
+		return nil, c.Err
+	}
+	c.ParityCalls = append(c.ParityCalls, ParityCall{Route: route, Body: body})
+	return json.RawMessage(`{"ok":true}`), nil
 }

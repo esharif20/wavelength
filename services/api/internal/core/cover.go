@@ -60,6 +60,9 @@ type CoverEdit struct {
 	Fast bool
 	// Locked (cover v7 select): sentences the owner locked; a selection never rewrites them.
 	Locked []string
+	// Leads and Controls (Spaceship parity): key phrases and controls steering a note continuation.
+	Leads    []tailor.Lead
+	Controls []tailor.Control
 }
 
 // Theme is one emphasis: the span, its gist, where it came from (cv, letter, ad, research: the licence), its weight
@@ -157,6 +160,9 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 			return errf("invalid", "a theme is a span of at most 300 bytes, a gist of at most 200, a source and a weight")
 		}
 	}
+	if err := checkSteering(ed); err != nil {
+		return err
+	}
 	if len(ed.Plan) > 4 {
 		return errf("invalid", "the outline has at most 4 paragraphs")
 	}
@@ -188,7 +194,7 @@ func (s *Service) StreamCoverEdit(ctx context.Context, uid, eventID string, dial
 	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
 	defer cancel()
 	body, err := s.Cover.CoverStream(ctx, tailor.CoverRequest{UID: uid, EventID: eventID, Dials: dials, Prefix: prefix, Mode: ed.Mode, After: ed.After, Fresh: ed.Fresh,
-		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes), Fast: ed.Fast, Locked: ed.Locked})
+		Para: ed.Para, Axis: ed.Axis, Pull: ed.Pull, Evidence: ed.Evidence, Prefer: ed.Prefer, Plan: planOf(ed.Plan), Themes: themesOf(ed.Themes), Fast: ed.Fast, Locked: ed.Locked, Leads: ed.Leads, Controls: ed.Controls})
 	switch {
 	case errors.Is(err, tailor.ErrNotFound):
 		return errf("not_found", "no tailoring for job %s", eventID)
@@ -343,4 +349,29 @@ func themesOf(ts []Theme) []tailor.Theme {
 		out[i] = tailor.Theme(t)
 	}
 	return out
+}
+
+// checkSteering bounds the leads and controls of a note continuation (tailor checks them again).
+func checkSteering(ed CoverEdit) error {
+	if len(ed.Leads) == 0 && len(ed.Controls) == 0 {
+		return nil
+	}
+	if ed.Mode != "" && ed.Mode != "note" {
+		return errf("invalid", "leads and controls steer a note continuation (mode note)")
+	}
+	if len(ed.Leads) > 5 || len(ed.Controls) > 3 {
+		return errf("invalid", "at most 5 leads and 3 controls")
+	}
+	for _, l := range ed.Leads {
+		if strings.TrimSpace(l.Phrase) == "" || len(l.Phrase) > 200 || strings.TrimSpace(l.Keyword) == "" || len(l.Keyword) > 40 {
+			return errf("invalid", "a lead is a phrase of at most 200 bytes and a keyword of at most 40")
+		}
+	}
+	for _, c := range ed.Controls {
+		if c.Dimension == "" || len(c.Dimension) > 32 || c.Value == "" || len(c.Value) > 32 ||
+			!(c.Strength == "slight" || c.Strength == "moderate" || c.Strength == "strong") {
+			return errf("invalid", "a control is a dimension and a value of at most 32 bytes and a strength: slight, moderate or strong")
+		}
+	}
+	return nil
 }

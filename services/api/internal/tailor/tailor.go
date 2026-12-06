@@ -84,6 +84,22 @@ type CoverRequest struct {
 	Fast bool `json:"fast,omitempty"`
 	// Locked (cover v7 select): sentences a selection never rewrites.
 	Locked []string `json:"locked,omitempty"`
+	// Spaceship parity: key phrases (the keyword in [brackets]) and controls a note continuation is steered with.
+	Leads    []Lead    `json:"leads,omitempty"`
+	Controls []Control `json:"controls,omitempty"`
+}
+
+// Lead is a key phrase the next words depend on, with its keyword.
+type Lead struct {
+	Phrase  string `json:"phrase"`
+	Keyword string `json:"keyword"`
+}
+
+// Control is one steering knob: a dimension, its value and a strength (slight, moderate or strong).
+type Control struct {
+	Dimension string `json:"dimension"`
+	Value     string `json:"value"`
+	Strength  string `json:"strength"`
 }
 
 // CoverStream starts a cover note generation and returns the SSE body. The
@@ -460,4 +476,37 @@ func (c *Client) Steer(ctx context.Context, uid, eventID, bulletID string, requi
 		return nil, fmt.Errorf("%w: bad steer request", ErrInvalid)
 	}
 	return nil, fmt.Errorf("tailor /tailor/steer: HTTP %d", resp.StatusCode)
+}
+
+// CoverParity relays one of tailor's Spaceship-parity calls (lookahead, links, relevance, realize): the body as built
+// by the caller (uid and event_id included), tailor's JSON back as it is.
+func (c *Client) CoverParity(ctx context.Context, route string, body map[string]any) (json.RawMessage, error) {
+	b, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL+"/cover/"+route, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 200:
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil || !json.Valid(raw) {
+			return nil, fmt.Errorf("tailor /cover/%s: bad body", route)
+		}
+		return raw, nil
+	case 404:
+		return nil, ErrNotFound
+	case 429:
+		return nil, ErrFastSpent
+	case 502, 503:
+		return nil, ErrUnavailable
+	case 400, 422:
+		return nil, fmt.Errorf("%w: tailor refused the request", ErrInvalid)
+	}
+	return nil, fmt.Errorf("tailor /cover/%s: HTTP %d", route, resp.StatusCode)
 }
