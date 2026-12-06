@@ -68,3 +68,11 @@ Every cover-feel-2 shot reads "Sample note, no model", so nothing tested the fai
 3. The rail box ledger: a bracket for each box, then rank and relevance (`1 .36`), with ".." pulsing while it measures.
 4. Parked labels sit by the knob, then glide to the realising line over 600 ms (upstream `margin-pins.ts`).
 5. Orange discipline: one accent (orange) for the active element and ink greys for the rest. No red or blue sentence tints, and no native selection blue.
+
+## Owner override (2026-12-06 ~18:00Z): the controls are exactly Spaceship's
+- **Every gesture on the letter, knob, boxes and fan matches upstream:** the same gesture, thresholds, timings and order. The source is `/private/tmp/claude-501/-Users-eshansharif-dev-projects-proximity-sensor/01d1f548-abd3-45b1-879b-530d023a4fde/scratchpad/spaceship-src/src/text/` (`main.ts`, `hold.ts`, `drag.ts`, `attention-knobs.ts`, `future-knobs.ts`).
+  - Vectors: double press within 400 ms and 8 px, then hold (100 ms + 400 ms sweep).
+  - Fan: 24 px dead zone, 96 px gate, ±60° sets the value, 0–200 px sets the strength.
+  - Boxes, knob drag, and double click on the knob: exactly as upstream.
+- **This replaces A's `+ vector` chip,** which is dropped. Any knob or letter control we added that upstream lacks is removed, unless it is the only way to reach a Cover-only feature. In that case it moves to the toolbar, off the letter.
+- **Add a test** that asserts each upstream constant equals ours.
