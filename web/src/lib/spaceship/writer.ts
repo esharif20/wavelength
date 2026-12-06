@@ -36,6 +36,8 @@ const DWELL_MS = 100
 /** Cost (spaceship-parity §5 step 3): the look-ahead (boxes and menu) is asked once the knob has rested this long in a
  *  new sentence, not on every dwell; its cache is keyed by the complete sentences before the knob and the axes taken. */
 const LOOKAHEAD_REST_MS = 600
+/** The writer's model calls (passes, prewrites, look-ahead prefetches) in any second, at most (cost tally peak cap). */
+const CALLS_PER_SECOND = 3
 /** Between the rail and the text column. */
 const RAIL_GAP_PX = 12
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
@@ -120,7 +122,8 @@ export type WriterOptions = {
    * The steering moved (a future knob's setting changed): `kept` is the text the regeneration on rest will keep, so a
    * caller can pre-write that stop, and the next one along, before the knob rests (cover budget).
    */
-  onSteer?: (kept: () => string, controls: Control[]) => void
+  /** `take(n)` grants up to n prewrite calls now (fewer, or none, while the writer's calls fill the second). */
+  onSteer?: (kept: () => string, controls: Control[], take: (n: number) => number) => void
   /** The writer stopped asking after MAX_FAILURES failed passes in a row: show the failure, wait for the owner. */
   onGiveUp?: (error: unknown) => void
   /**
@@ -219,7 +222,29 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const hadMarks = { unsupported: true, focus: true }
   /** Set while showText swaps the text in: the move that follows draws it once. */
   let quiet = false
-  const stream = createTextStream(opts.source, render)
+  /** When the writer's own model calls started in the last second: passes wait for room, optional calls take what is spare. */
+  let callStarts: number[] = []
+  function callsInSecond(now = performance.now()) {
+    callStarts = callStarts.filter((t) => now - t < 1000)
+    return callStarts.length
+  }
+  /** Grants up to `n` optional calls, keeping one slot of the second for the next pass. */
+  function take(n: number) {
+    const granted = Math.max(0, Math.min(n, CALLS_PER_SECOND - 1 - callsInSecond()))
+    for (let k = 0; k < granted; k++) callStarts.push(performance.now())
+    return granted
+  }
+  const stream = createTextStream({ ...(opts.source.expand ? { expand: (text: string) => opts.source.expand!(text) } : {}), complete: paced }, render)
+  /** A pass waits while the second is full; one replaced while waiting sends nothing. */
+  async function* paced(prefix: string, steering: Steering, signal: AbortSignal) {
+    while (callsInSecond() >= CALLS_PER_SECOND) {
+      const wait = callStarts[0] + 1000 - performance.now() + 1
+      await new Promise<void>((done) => { const t = window.setTimeout(done, wait); signal.addEventListener("abort", () => { clearTimeout(t); done() }, { once: true }) })
+      if (signal.aborted) return
+    }
+    callStarts.push(performance.now())
+    yield* opts.source.complete(prefix, steering, signal)
+  }
   const parity = opts.parity ?? simParity
   const svg = el.futureLinks.ownerSVGElement
   /** Upstream's #attention-links and #attention-active-link, made in the writer's links layer. */
@@ -710,14 +735,20 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     })
   }
 
-  /** After a rest of LOOKAHEAD_REST_MS, once the continuation is streaming (it is what the reader waits for). */
+  /**
+   * After a rest of LOOKAHEAD_REST_MS, once the continuation is streaming (it is what the reader waits for), and when
+   * the second has a slot spare beside the next pass: a prefetch in a busy second made the fourth call in it (cost
+   * tally, peak cap 3/s). A double click or a vector asks at once all the same.
+   */
   function restartLookahead() {
     clearTimeout(lookaheadTimer)
-    lookaheadTimer = window.setTimeout(() => stream.streaming().then(() => {
+    const fire = () => {
       if (disposed) return
+      if (!take(1)) { lookaheadTimer = window.setTimeout(fire, callStarts[0] + 1000 - performance.now() + 1); return }
       attention.prefetch()
       futureKnobs.preload()
-    }), LOOKAHEAD_REST_MS)
+    }
+    lookaheadTimer = window.setTimeout(() => stream.streaming().then(fire), LOOKAHEAD_REST_MS)
   }
 
   function render() {
@@ -763,7 +794,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     // Not at the end of a finished letter: there the steering waits for a drag back, and nothing is regenerated.
     const atEnd = isComplete && (shownCount ?? 0) >= countWords(stream.text)
     // The kept text is made only when asked: the caller asks once per new stop, not on every pointer move.
-    if (stream.text && !atEnd) opts.onSteer?.(() => firstWords(stream.text, shownCount ?? 0), futureKnobs.controls())
+    if (stream.text && !atEnd) opts.onSteer?.(() => firstWords(stream.text, shownCount ?? 0), futureKnobs.controls(), take)
     restartDwell()
     report()
   }

@@ -1,5 +1,6 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/connections.ts), MIT License,
-// Copyright (c) 2026 Sun. See web/NOTICE. Changes: no console logging; timers on window.
+// Copyright (c) 2026 Sun. See web/NOTICE. Changes: no console logging; timers on window; a waiting score is not
+// restarted while its sentences hold.
 import type { Focus, InfluenceSource } from "./influence"
 import type { Span } from "./segments"
 import { endOf, isComplete, sentenceAt, type StoryLayout } from "./storylayout"
@@ -39,6 +40,7 @@ export function createConnections({ source, onChange }: ConnectionsOptions) {
   let shown: Connection | undefined
   let pending: { key: string; controller: AbortController } | undefined
   let timer: number | undefined
+  let scheduledKey: string | undefined
 
   return { update, focusPhrase, current: () => shown }
 
@@ -68,10 +70,15 @@ export function createConnections({ source, onChange }: ConnectionsOptions) {
   }
 
   function schedule() {
+    // The same sentences as the timer already waits on: they hold, so a streamed token elsewhere does not restart it
+    // (a long pass streamed for tens of seconds and the rail never asked).
+    if (target && timer !== undefined && scheduledKey === target.key) return
     clearTimeout(timer)
+    timer = undefined
     if (!target || cache.has(target.key) || pending?.key === target.key) return
     const scheduled = target
-    timer = window.setTimeout(() => score(scheduled), scheduled.kind === "box" ? BOX_DELAY_MS : TIP_DELAY_MS)
+    scheduledKey = scheduled.key
+    timer = window.setTimeout(() => { timer = undefined; score(scheduled) }, scheduled.kind === "box" ? BOX_DELAY_MS : TIP_DELAY_MS)
   }
 
   async function score({ key, kind, focus, spans, sentences, question }: Target) {
