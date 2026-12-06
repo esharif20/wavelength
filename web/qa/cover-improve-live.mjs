@@ -123,6 +123,34 @@ await pg.locator('[data-testid="cover-covers"]').evaluate((e) => e.scrollIntoVie
 await pg.mouse.move(5, 5); await pg.waitForTimeout(300);
 await pg.screenshot({ path: `${OUT}/1-requirement-pins.png` });
 
+// Upstream main.ts:210: a quick double click on the knob reveals the look-ahead's phrases as attention boxes, each
+// with the boxRevealed sound (counted as audio sources started).
+{
+  await pg.evaluate(() => {
+    window.__sounds = 0;
+    const start = AudioScheduledSourceNode.prototype.start;
+    AudioScheduledSourceNode.prototype.start = function (...a) { window.__sounds += 1; return start.apply(this, a); };
+  });
+  const before = await boxes();
+  const k = await knob();
+  await pg.mouse.dblclick(k.x, k.y);
+  let after = before;
+  for (let i = 0; i < 40 && after === before; i++) { await pg.waitForTimeout(250); after = await boxes(); }
+  await pg.waitForTimeout(800);
+  after = await boxes();
+  const sounded = await pg.evaluate(() => window.__sounds);
+  const shown = await pg.evaluate(() => [...document.querySelectorAll(".attention-knob, .sp-box, [data-box]")].length);
+  const phrases = seen.lookahead.map((l) => l.phrases?.length ?? 0);
+  log("double click", { before, after, sounded, shown, phrases });
+  notes.push(`double click: boxes ${before} -> ${after}, sounds started ${sounded}, phrases per lookahead ${JSON.stringify(phrases)}`);
+  check(after > before, "a double click on the knob reveals the look-ahead's phrases as boxes");
+  check(sounded >= after - before, "each revealed box sounds");
+  await pg.screenshot({ path: `${OUT}/0-double-click-boxes.png` });
+  // Collapse again so the steps below start as before.
+  await pg.mouse.dblclick(k.x, k.y);
+  await pg.waitForTimeout(600);
+}
+
 // W2
 if (pins.length) {
   await pg.locator(".req-pin").first().scrollIntoViewIfNeeded();

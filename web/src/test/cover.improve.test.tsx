@@ -107,6 +107,25 @@ describe("a letter past the tailor's text cap", () => {
   });
 });
 
+describe("a double click reveals boxes", () => {
+  it("from the last phrases that came back when its own look-ahead call is refused (live: 429 while a pass streamed)", async () => {
+    let n = 0;
+    const fetch = vi.fn(async () => {
+      if (n++ === 0) return { phrases: ["built a [feature] store"], dims: [] };
+      throw Object.assign(new Error("fast_unavailable"), { status: 429 });
+    });
+    const la = createLookahead(fetch, () => []);
+    const reveal = async (text: string) => { const got = []; for await (const b of la.attention(text, new AbortController().signal)) got.push(b); return got; };
+    expect(await reveal("I built a feature store in Go.")).toHaveLength(1);
+    // The text grew (a new key), the call is refused: the prefetched phrase is still in the text, so it shows.
+    const boxes = await reveal("I built a feature store in Go. It serves models.");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(boxes).toEqual([{ keyword: 3, before: 2, after: 1 }]);
+    // A phrase no longer in the text is not shown.
+    expect(await reveal("I wrote a scheduler in Rust. It is fast.")).toEqual([]);
+  });
+});
+
 describe("W4 job axes first in the fan", () => {
   it("keeps a job axis a choice, puts job axes first, and tags them in the fan", async () => {
     expect(dimensionOf({ name: "warmth", options: ["Feature stores", "Kubernetes"], source: "job" })).toEqual({ name: "warmth", source: "job", kind: "choice", options: ["Feature stores", "Kubernetes"] });
