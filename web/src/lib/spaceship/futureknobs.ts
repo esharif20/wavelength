@@ -44,6 +44,11 @@ export const MENU_WAIT_MS = 3000
 export const NO_OPTIONS = "No options yet"
 /** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
 const PINNED_HIGHLIGHT = "pinned-sentence"
+/**
+ * Cover feel 2 B: each realised vector tints its sentence softly in its own colour, the one its pin wears
+ * (`vector-tint-N` in spaceship.css). Up to three are parked at once upstream, so three colours.
+ */
+export const VECTOR_TINTS = 3
 
 type FutureKnobsOptions = {
   template: HTMLTemplateElement
@@ -132,6 +137,8 @@ type FutureKnob = {
   pinned?: Span
   /** The label's width, measured once per label text (a layout read per knob per frame would cost the scrub). */
   labelWidth?: { text: string; width: number }
+  /** Cover feel 2 B: the colour slot its sentence is tinted in once pinned. */
+  tint?: number
   /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
   parkedAt?: number
 }
@@ -163,6 +170,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
   const tracker = realization ? createRealizationTracker(realization, () => follow(story)) : undefined
   let hadPinned = false
+  let hadTints = false
 
   return {
     spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
@@ -212,6 +220,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     }
     tracker.score(knobs.flatMap((knob) => (knob.tracking ? [knob.tracking] : [])), story)
     if (changed || hasPinned) layout()
+    else paintTints()
     for (const knob of newlyPinned) sounds.pin(knob.point.x)
     if (hasPinned) onChange()
   }
@@ -241,6 +250,24 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     knob.confidence = confidence
     knob.pinned = sentence
     knob.element.toggleAttribute("data-pinned", true)
+    const used = new Set(knobs.map((k) => k.tint))
+    knob.tint = Array.from({ length: VECTOR_TINTS }, (_, i) => i).find((i) => !used.has(i)) ?? knobs.filter((k) => k.pinned).length % VECTOR_TINTS
+    knob.element.dataset.tint = String(knob.tint)
+  }
+
+  /**
+   * Tints each pinned knob's sentence in its colour. Ranges die when the text is written again, so this is set again
+   * on each follow and layout while any knob is pinned (and once more to clear).
+   */
+  function paintTints() {
+    if (!textElement || typeof CSS === "undefined" || !("highlights" in CSS) || typeof Range.prototype.getClientRects !== "function") return
+    const pinned = knobs.filter((knob) => knob.pinned && knob.tint !== undefined)
+    if (!pinned.length && !hadTints) return
+    for (let i = 0; i < VECTOR_TINTS; i++) {
+      const ranges = pinned.filter((knob) => knob.tint === i && knob.pinned!.start < story.text.length).map((knob) => rangeOf(knob.pinned!))
+      CSS.highlights.set(`vector-tint-${i}`, new Highlight(...ranges))
+    }
+    hadTints = pinned.length > 0
   }
 
   /** A dropped knob the text has grown over moves out of the way, into the right gutter, so it never hides the words; it keeps steering until it pins. */
@@ -523,6 +550,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       placeInGutter(edges)
     }
     for (const knob of knobs) placeOnPage(knob, main.center, edges)
+    paintTints()
     const hoveredPins = knobs.flatMap((knob) => (knob.pinned && knob.isHovered && textElement ? [rangeOf(knob.pinned)] : []))
     if (hoveredPins.length || hadPinned) {
       if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.set(PINNED_HIGHLIGHT, new Highlight(...hoveredPins))

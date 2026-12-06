@@ -209,6 +209,105 @@ for (const width of [1512, 1280]) {
   await p2.close();
 }
 
+// Cover feel 2 B: at rest the look-ahead's phrases are boxed on their own (light shade, keyword underlined, links to
+// the knob); a steered pass underlines the words it changed (fading), and a realised vector tints its sentence.
+{
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  for (let last = -1, i = 0; i < 60; i++) {
+    const n = await shownWords(pg);
+    const busy = await knob.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
+    if (n === last && !busy && n > 0) break;
+    last = n; await pg.waitForTimeout(1000);
+  }
+  await knob.focus();
+  await pg.keyboard.press("End");
+  const total = await shownWords(pg);
+  for (let i = 0; i < Math.floor(total * 0.7); i++) await pg.keyboard.press("ArrowLeft");
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  const hl = (name) => pg.evaluate((n) => CSS.highlights.get(n)?.size ?? 0, name);
+  let auto = 0;
+  for (let i = 0; i < 20 && !auto; i++) { await pg.waitForTimeout(500); auto = await hl("attention-auto"); }
+  const autoWords = await hl("attention-word-auto");
+  const autoLinks = await pg.evaluate(() => document.querySelector(".sp-attention-auto-links")?.getAttribute("d") ?? "");
+  const own = await hl("attention-shade-1");
+  console.log(`     B auto boxes: ${auto} shaded, ${autoWords} keywords, own boxes ${own}`);
+  await pg.screenshot({ path: join(OUT, "b-auto-boxes.png") });
+  check(auto > 0 && autoWords > 0, "B the knob at rest boxes the look-ahead's phrases on its own");
+  check(autoLinks.length > 0, "B lines run from the automatic boxes to the knob");
+  check(own === 0, "B automatic boxes are not the owner's (they do not steer)");
+
+  await pg.close();
+}
+
+/** Opens the first letter at 1512, puts the knob `frac` of the way in, and steers: a held vector carried out and let go. */
+async function steered(frac) {
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  for (let last = -1, i = 0; i < 60; i++) {
+    const n = await shownWords(pg);
+    const busy = await knob.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
+    if (n === last && !busy && n > 0) break;
+    last = n; await pg.waitForTimeout(1000);
+  }
+  await knob.focus();
+  await pg.keyboard.press("End");
+  const total = await shownWords(pg);
+  for (let i = 0; i < Math.floor(total * (1 - frac)); i++) await pg.keyboard.press("ArrowLeft");
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(700);
+  const kb = await knob.boundingBox();
+  const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
+  await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 }); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 120, cy + 190, { steps: 8 }); await pg.waitForTimeout(300);
+  await pg.mouse.up();
+  await pg.mouse.move(5, 5);
+  for (let i = 0; i < 40; i++) {
+    await pg.waitForTimeout(500);
+    if (i > 3 && !(await knob.evaluate((k) => k.hasAttribute("data-generating")))) break;
+  }
+  await knob.focus();
+  return pg;
+}
+const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlights.get(`steer-ghost-${l}`)?.size ?? 0));
+{
+  // The steered pass shown at once: the words it changed are underlined, then fade (a pin would rewrite the rest
+  // unsteered, so the pass is read before any sentence is scored).
+  const pg = await steered(0.4);
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(250);
+  const ghost = await ghostNow(pg);
+  await pg.screenshot({ path: join(OUT, "b-post-steer.png") });
+  console.log(`     B after the steer: changed runs by fade step ${ghost.join("/")}`);
+  check(ghost.reduce((a, b) => a + b, 0) > 0, "B the steered pass's changed words are underlined");
+  await pg.waitForTimeout(4600);
+  const left = (await ghostNow(pg)).reduce((a, b) => a + b, 0);
+  check(left === 0, `B the changed-word underline fades within about 4 s (${left} left)`);
+  await pg.close();
+}
+{
+  // Read on a few words at a time: the realisation scores the sentence under the knob and pins a vector beside one,
+  // tinting it (the sample's confidences are random).
+  const pg = await steered(0.3);
+  const tintCount = () => pg.evaluate(() => [0, 1, 2].reduce((n, i) => n + (CSS.highlights.get(`vector-tint-${i}`)?.size ?? 0), 0));
+  let tint = 0;
+  for (let step = 0; step < 30 && !tint; step++) {
+    for (let i = 0; i < 6; i++) await pg.keyboard.press("ArrowRight");
+    await pg.waitForTimeout(700);
+    tint = await tintCount();
+  }
+  const pinTint = await pg.evaluate(() => document.querySelector(".future[data-pinned]")?.dataset.tint);
+  await pg.screenshot({ path: join(OUT, "b-vector-tint.png") });
+  console.log(`     B tinted sentences ${tint}, pin colour slot ${pinTint}`);
+  check(tint > 0 && pinTint !== undefined, "B a realised vector tints its sentence, in its pin's colour slot");
+  await pg.close();
+}
+
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);
 await ph.screenshot({ path: join(OUT, "a-phone-390.png") });

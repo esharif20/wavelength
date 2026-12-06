@@ -17,6 +17,13 @@ const KEYWORD_HIGHLIGHT = "attention-word"
 const ACTIVE_KEYWORD_HIGHLIGHT = "attention-word-active"
 /** Must match the `::highlight(attention-shade-N)` rules in spaceship.css. */
 const SHADE_LEVELS = 5
+/**
+ * Cover feel 2 B (owner: "it doesn't do the highlighting like Spaceship"): the look-ahead's phrases, shown on their own
+ * once the prefetch made at rest comes back, lighter than boxes the owner made. They do not steer until taken (a
+ * double click takes them, as it takes the prefetch).
+ */
+const AUTO_SHADE = "attention-auto"
+const AUTO_KEYWORD = "attention-word-auto"
 
 type Circle = { center: Point; radius: number }
 
@@ -38,6 +45,8 @@ type AttentionKnobsOptions = {
   onHover: (phrase: Span | undefined) => void
   /** Called after the boxes are repainted, including while `expand` adds them. */
   onPaint?: () => void
+  /** Cover feel 2 B: draws the automatic boxes' links to the knob, fainter than `linkPath`. */
+  autoLinkPath?: SVGPathElement
 }
 
 const hasHighlights = () => typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight === "function"
@@ -47,7 +56,7 @@ const hasHighlights = () => typeof CSS !== "undefined" && "highlights" in CSS &&
  * Dragging a box moves its keyword to the word under the pointer; double clicking a box deletes it.
  * `text` must equal the element's text with line breaks as spaces, so offsets match the DOM text, which may be split across child elements.
  */
-export function createAttentionKnobs({ source, textElement, mainCircle, toLayer, linkPath, activeLinkPath, isPastEnd, onChange, onHover, onPaint }: AttentionKnobsOptions) {
+export function createAttentionKnobs({ source, textElement, mainCircle, toLayer, linkPath, activeLinkPath, isPastEnd, onChange, onHover, onPaint, autoLinkPath }: AttentionKnobsOptions) {
   let lineHeight = 0
   let strokeWidth = -1
   /** Later boxes are on top, so they are grabbed first. */
@@ -60,6 +69,10 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
   let wordRects: DOMRect[] | undefined
   let prefetched: AttentionGeneration | undefined
   let shown: AttentionGeneration | undefined
+  /** Cover feel 2 B: the prefetch's boxes, shown lightly while the text they were made for is the text. */
+  let auto: AttentionBox[] = []
+  /** The text a collapse cleared the automatic boxes on: they stay off until the text changes. */
+  let autoOff: string | undefined
   /** The pointer's latest page x over the text, where box sounds come from. */
   let pointerX = 0
   const listeners = new AbortController()
@@ -91,6 +104,8 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
     /** Repaints the links only (the knob moved, the text did not). */
     relink: paintFocus,
     isExpanded: () => boxes.length > 0 || shown !== undefined,
+    /** Cover feel 2 B: how many automatic boxes are shown. */
+    autoCount: () => auto.length,
     isDragging: () => grabbed !== undefined,
     /** Whether the page point is on a box, which a press there would drag. */
     isOverBox: (point: Point) => boxAt(point) !== -1,
@@ -110,6 +125,7 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
       const kept = boxes.filter(({ keyword }) => keyword < words.length)
       const isDropped = kept.length < boxes.length
       boxes = kept
+      auto = []
       discardPrefetched()
       if (isDropped) onChange()
     }
@@ -137,7 +153,21 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
   }
 
   function prefetch() {
-    if (words.length && prefetched?.text !== text) prefetched = startAttention(source, text)
+    if (words.length && prefetched?.text !== text) {
+      prefetched = startAttention(source, text)
+      void showAuto(prefetched)
+    }
+  }
+
+  /** Shades the prefetch's boxes as they come back (it buffers, so a later expand replays the same ones). */
+  async function showAuto(generation: AttentionGeneration) {
+    if (autoOff === generation.text) return
+    for await (const box of generation) {
+      if (prefetched !== generation || generation.text !== text) return
+      if (box.keyword >= words.length || boxes.some((b) => b.keyword === box.keyword)) continue
+      auto = [...auto.filter((b) => b.keyword !== box.keyword), { ...box }]
+      paint()
+    }
   }
 
   /** Generates boxes, adding each as it arrives. */
@@ -146,6 +176,7 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
     // No prefetch for this text: a fresh call, marked as the owner's reveal (live priority at the tailor).
     const generation = takePrefetched() ?? startAttention(source, text, { reveal: true })
     shown = generation
+    auto = []
     let revealed = 0
     for await (const box of generation) {
       if (shown !== generation) return
@@ -162,6 +193,9 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
     shown = undefined
     const hadBoxes = boxes.length > 0
     boxes = []
+    auto = []
+    autoOff = text
+    discardPrefetched()
     paint()
     if (hadBoxes) onChange()
   }
@@ -202,6 +236,7 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
   /** Adds `box` on top, replacing boxes on the same keyword. */
   function addBox(box: AttentionBox) {
     boxes = [...boxes.filter((other) => other !== box && other.keyword !== box.keyword), box]
+    auto = auto.filter((other) => other.keyword !== box.keyword)
     paint()
   }
 
@@ -272,6 +307,13 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
       const ranges = runsAtLeast(coverage, level).map(([first, last]) => rangeOf(first, last))
       CSS.highlights.set(`attention-shade-${level}`, new Highlight(...ranges))
     }
+    // Automatic boxes are one light shade under the owner's (no stacking), never over a word an owner's box covers.
+    const own = new Set(boxes.flatMap((box) => { const [a, b] = spanOf(box, words.length); return Array.from({ length: b - a + 1 }, (_, i) => a + i) }))
+    const autoRanges = auto.flatMap((box) => {
+      const [a, b] = spanOf(box, words.length)
+      return Array.from({ length: b - a + 1 }, (_, i) => a + i).some((w) => own.has(w)) ? [] : [rangeOf(a, b)]
+    })
+    CSS.highlights.set(AUTO_SHADE, new Highlight(...autoRanges))
     paintFocus()
     onPaint?.()
   }
@@ -285,6 +327,9 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
     const focused = boxes.filter(isActive)
     CSS.highlights.set(KEYWORD_HIGHLIGHT, keywords(others))
     CSS.highlights.set(ACTIVE_KEYWORD_HIGHLIGHT, keywords(focused))
+    const autoShown = auto.filter((box) => !boxes.some((b) => b.keyword === box.keyword))
+    CSS.highlights.set(AUTO_KEYWORD, keywords(autoShown))
+    autoLinkPath?.setAttribute("d", linksOf(autoShown))
     linkPath.setAttribute("d", linksOf(others))
     activeLinkPath.setAttribute("d", linksOf(focused))
   }

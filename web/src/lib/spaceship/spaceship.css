@@ -20,6 +20,24 @@
 ::highlight(attention-shade-4),
 ::highlight(attention-shade-5) { background: var(--attention); }
 .sp-links .sp-attention-active-link { stroke: var(--hot); stroke-width: var(--stroke, 1.5px); }
+/* Cover feel 2 B: the look-ahead's phrases shown on their own at rest, lighter than the owner's boxes (which stack). */
+::highlight(attention-auto) { background: color-mix(in srgb, var(--ink-strong, #000) 7%, transparent); }
+::highlight(attention-word-auto) { text-decoration: underline var(--hair, 1px) var(--ink-3, currentColor); }
+.sp-links .sp-attention-auto-links { stroke: var(--ink-4, currentColor); stroke-width: var(--hair, 1px); fill: none; }
+/* The words a steered pass changed: the scrubber's ghost underline, a step fainter each second for four. */
+::highlight(steer-ghost-4) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 100%, transparent); }
+::highlight(steer-ghost-3) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 70%, transparent); }
+::highlight(steer-ghost-2) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 42%, transparent); }
+::highlight(steer-ghost-1) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 18%, transparent); }
+/* Each realised vector tints its sentence in the colour its pin wears. */
+.sp-page { --tint-0: var(--hot); --tint-1: #3b82f6; --tint-2: #a855f7; }
+::highlight(vector-tint-0) { background: color-mix(in srgb, var(--hot) 12%, transparent); }
+::highlight(vector-tint-1) { background: color-mix(in srgb, #3b82f6 12%, transparent); }
+::highlight(vector-tint-2) { background: color-mix(in srgb, #a855f7 12%, transparent); }
+.sp .future[data-pinned][data-tint="1"] { --fill-color: var(--tint-1); border-color: var(--tint-1); }
+.sp .future[data-pinned][data-tint="2"] { --fill-color: var(--tint-2); border-color: var(--tint-2); }
+.sp .future[data-pinned][data-tint="1"] > span b { color: var(--tint-1); }
+.sp .future[data-pinned][data-tint="2"] > span b { color: var(--tint-2); }
 
 /* Left rail: a ruler row per line with each box's bracket, its keyword's rank and relevance to the tip, and a meter of the line's connection to the focus. */
 .sp-rail {

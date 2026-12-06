@@ -29,6 +29,7 @@ import { createReqPins, leadOfLine } from "./reqpins"
 import type { Lead } from "./attention"
 import { controlLine, steerWire } from "./steerwire"
 import { domPointAt, textOffsetOf } from "./textoffsets"
+import { changedSpans } from "./worddiff"
 import { createTextStream, type GenerationOutcome, type Steering, type TextSource } from "./textstream"
 import { countWords, firstWords } from "./words"
 import { sounds } from "./sounds"
@@ -70,6 +71,8 @@ export const AUTOPLAY_WPS = 7
  * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
  */
 export const REVEAL_WPS = 50
+/** Cover feel 2 B: seconds a steered pass's changed words stay underlined, fading a step a second. */
+export const GHOST_STEPS = 4
 /** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
 export const FAN_ROOM_PX = 300
 /** Set once the knob has nudged (localStorage). */
@@ -242,6 +245,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** The scrubber, while open: the letter around the sentence at the knob, the endings, the chosen slot (0 = as is). */
   let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean; original: string; caret: typeof caret } | null = null
 
+  /** Cover feel 2 B: the text a steered pass replaces (from `words` on), and the runs it changed, with when each was first shown. */
+  let ghostBase: { words: number; tail: string } | undefined
+  let ghost: { start: number; end: number; seenAt?: number }[] = []
+  let hadGhost = false
+  let ghostTimer = 0
   /** Whether each claim highlight was last set with any ranges. */
   const hadMarks = { unsupported: true, focus: true }
   /** Set while showText swaps the text in: the move that follows draws it once. */
@@ -279,6 +287,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     return p
   }
   const attentionActiveLink = pathIn("sp-attention-active-link")
+  const attentionAutoLinks = pathIn("sp-attention-auto-links")
   const attentionLinks = pathIn("sp-attention-links")
   const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name))
   const attention = createAttentionKnobs({
@@ -295,6 +304,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       refreshRail()
     },
     onPaint: () => refreshRail(),
+    autoLinkPath: attentionAutoLinks,
   })
   /** Upstream's #rail: a ruler row per line beside the column, drawn once per frame (refreshRail). */
   const railElement = Object.assign(document.createElement("div"), { className: "sp-rail" })
@@ -678,6 +688,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       railElement.remove()
       attentionLinks.remove()
       attentionActiveLink.remove()
+      attentionAutoLinks.remove()
+      clearTimeout(ghostTimer)
       cancelAnimationFrame(boxFrame)
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
@@ -756,6 +768,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const count = Math.max(shownCount ?? 0, lockFloor())
     if (count >= countWords(stream.text) || stream.activity().isGenerating) return
     steered()
+    ghostFrom(count)
     stream.truncate(count)
     isComplete = false
     isStored = false
@@ -953,6 +966,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     failures = 0 // a new ask from the owner gets its own try
     isComplete = false
     isStored = false
+    ghostFrom(from)
     settle(stream.regenerate(from, "steering changed", steering()))
   }
 
@@ -1030,6 +1044,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           failures = 0
           isComplete = true
           if (rollBack()) opts.onStopped?.("ended")
+          ghostPass()
           // W3: the pass is kept as a version, with what steered it.
           const { leads, controls } = steering()
           opts.onPass?.({ text: stream.text, leads: leads.map((l) => l.keyword), controls: steerWire({ leads: [], controls }).controls.map(controlLine) })
@@ -1268,7 +1283,62 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     })
     if (locks.length || hadMarks.focus) CSS.highlights.set("cover-focus", new Highlight(...locks))
     hadMarks.focus = locks.length > 0
+    paintGhost()
     scheduleBoxes()
+  }
+
+  /** Cover feel 2 B: a steered pass is about to write again from `words`: the text it replaces is kept to diff. */
+  function ghostFrom(words: number) {
+    const { leads, controls } = steering()
+    const at = firstWords(stream.text, words).length
+    // Runs before the knob keep fading; those past it are written again.
+    ghost = ghost.filter((g) => g.end <= at)
+    ghostBase = leads.length || controls.length ? { words, tail: stream.text.slice(at) } : undefined
+    paintGhost()
+  }
+
+  /** The steered pass ended: the words it changed against the text it replaced are underlined as they are shown. */
+  function ghostPass() {
+    const base = ghostBase
+    ghostBase = undefined
+    if (!base) return
+    const at = firstWords(stream.text, base.words).length
+    ghost = changedSpans(base.tail, stream.text.slice(at), at).map((span) => ({ ...span }))
+    paintGhost()
+  }
+
+  /**
+   * The word-diff ghost (as the scrubber's), on the letter: each changed run fades over GHOST_STEPS seconds from when
+   * it is first shown, one highlight per step (CSS highlights take no transition), so no React render and no frame
+   * loop: at most one timer a second while any are left.
+   */
+  function paintGhost() {
+    clearTimeout(ghostTimer)
+    if (typeof CSS === "undefined" || !("highlights" in CSS)) return
+    if (!ghost.length && !hadGhost) return
+    const content = element.textContent ?? ""
+    const map = offsetMap(stream.text, content)
+    const now = performance.now()
+    const levels: Range[][] = Array.from({ length: GHOST_STEPS }, () => [])
+    ghost = ghost.filter((g) => {
+      const a = map(g.start)
+      if (a === undefined) return true
+      g.seenAt ??= now
+      const step = GHOST_STEPS - Math.floor((now - g.seenAt) / 1000)
+      if (step <= 0) return false
+      const b = map(g.end) ?? content.length
+      if (b > a) {
+        const range = document.createRange()
+        range.setStart(...domPointAt(element, a))
+        range.setEnd(...domPointAt(element, b))
+        levels[step - 1].push(range)
+      }
+      return true
+    })
+    levels.forEach((ranges, i) => CSS.highlights.set(`steer-ghost-${i + 1}`, new Highlight(...ranges)))
+    hadGhost = levels.some((l) => l.length)
+    root.dataset.ghost = String(levels.flat().length)
+    if (ghost.some((g) => g.seenAt !== undefined)) ghostTimer = window.setTimeout(paintGhost, 1000)
   }
 
   /**
