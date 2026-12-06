@@ -17,6 +17,12 @@ describe("tidyLetter", () => {
     const clean = `${FIRST}\n\nOpening a new depot in Leeds was my first project.\n\nI would welcome a conversation.`;
     expect(tidyLetter(clean)).toBe(clean);
   });
+  it("drops a near repeat anywhere in the letter, a new lead-in or not", () => {
+    const first = "In my last role I built a self-hosted shipment tracker for Larkspur Freight that cut late deliveries by 12%.";
+    const later = "Earlier on, I built a self-hosted shipment tracker for Larkspur Freight that cut late deliveries by 12%.";
+    expect(tidyLetter(`${first} I led the routing team.\n\nI wrote the depot scheduler in Go.\n\n${later} I would welcome a conversation.`))
+      .toBe(`${first} I led the routing team.\n\nI wrote the depot scheduler in Go.\n\nI would welcome a conversation.`);
+  });
   it("judges only sentences long enough", () => {
     expect(near(norm(FIRST), norm(FIRST.replace("developed", "built")))).toBe(true);
     expect(near(norm("Thank you."), norm("Thank you all."))).toBe(false);

@@ -528,6 +528,10 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     linkPath.toggleAttribute("data-dimmed", tuned !== undefined)
     tunedLinkPath.setAttribute("d", linksOf(tuned ? [tuned] : []))
     tunedLinkPath.toggleAttribute("data-choosing", tuned !== undefined && !tuned.dimension)
+    // Cover feel C: while a fan is choosing, the requirement pins (and the map beside the letter, by CSS) step aside: they
+    // sat under the fan's labels in the same gutter.
+    layer.toggleAttribute("data-choosing", knobs.some((knob) => !knob.dimension))
+    const fit = edges && { left: at({ x: edges.left + 8, y: 0 }).x, right: at({ x: edges.right - 8, y: 0 }).x }
     patchChildren(hud,
       (shown
         ? hudNodesOf({
@@ -537,6 +541,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
             view: viewOf(shown),
             readout,
             knob: { ...shown.place, radius: shown.size / 2 },
+            ...(fit ? { bounds: fit } : {}),
           })
         : []),
     )

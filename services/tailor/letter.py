@@ -339,6 +339,10 @@ REPEAT_RATIO = 0.9
 REPEAT_MIN_WORDS = 12
 REPEAT_INSIDE_MIN_WORDS = 6
 REPEAT_INSIDE_SHARE = 0.6
+# The same sentence with another lead-in ("In my last role I built X" and "Earlier on, I built X"): a run of words in
+# common at least this long and at least this share of the shorter sentence.
+REPEAT_RUN_WORDS = 10
+REPEAT_RUN_SHARE = 0.7
 
 
 def near(a: str, b: str) -> bool:
@@ -350,9 +354,13 @@ def near(a: str, b: str) -> bool:
     if len(short) >= REPEAT_INSIDE_MIN_WORDS and len(short) >= REPEAT_INSIDE_SHARE * len(long) \
             and f" {' '.join(short)} " in f" {' '.join(long)} ":
         return True
+    m = SequenceMatcher(None, wa, wb, autojunk=False)
+    run = m.find_longest_match(0, len(wa), 0, len(wb)).size
+    if run >= REPEAT_RUN_WORDS and run >= REPEAT_RUN_SHARE * len(short):
+        return True
     if len(short) < REPEAT_MIN_WORDS:
         return False
-    return SequenceMatcher(None, wa, wb, autojunk=False).ratio() >= REPEAT_RATIO
+    return m.ratio() >= REPEAT_RATIO
 
 
 def ended(sentence: str) -> bool:

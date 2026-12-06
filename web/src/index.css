@@ -1815,3 +1815,10 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
     max-height: none; overflow: visible; padding: 0; border-left: 0;
   }
 }
+
+/* Cover feel C (lead review): while a fan is choosing, the requirement pins and the map beside the letter step aside
+   (they sat under the fan's labels), and the rows under the letter stay above the fan's page-coloured backdrop (it
+   faded the claims line). */
+.sp-layer[data-choosing] .req-pin { visibility: hidden; }
+.sp:has(.sp-layer[data-choosing]) > .sp-aside { visibility: hidden; }
+.sp > :is(.sp-signoff, .sp-trimmed, .sp-versions, .sp-flagline, .sp-tray) { position: relative; z-index: 1; }
