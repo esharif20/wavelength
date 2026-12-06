@@ -9,8 +9,11 @@ const REQUEST_DELAY_MS = 300
 /** Only this many sentences after a tracking's origin are scored, to keep requests small. */
 const MAX_SENTENCES = 20
 const MAX_CACHED = 1000
-/** A sentence delivers a control at this confidence or more (a knob pins). */
-export const REALIZED_CONFIDENCE = 0.8
+/**
+ * A sentence delivers a control at this confidence or more (a knob pins). Upstream's 0.8 is for a story's vectors; a
+ * letter's are subtler, and live they never reached it (max 0.79, 0.75, 0.60), so a cover knob never pinned.
+ */
+export const REALIZED_CONFIDENCE = 0.7
 
 /** One answer of /cover/realize: how sure the scorer is (0 to 1) that sentence `i` delivers control `control`. */
 export type RealizeHit = { control: number; i: number; p: number }
@@ -56,13 +59,23 @@ export function createRealizationTracker(source: RealizeSource, onScore: () => v
     return confidences.get(keyOf(control, sentence))
   }
 
-  /** The sentence the main knob is in and the confidence it delivers the control, once it is scored. */
-  function realizedUnderKnob({ control, origin }: Tracking, story: StoryLayout): { sentence: Span; confidence: number } | undefined {
+  /**
+   * The sentence the main knob is in and the confidence it delivers the control, once it is scored; `best` when it is
+   * at REALIZED_CONFIDENCE or more and no other scored sentence since the tracking's origin scores higher (a knob
+   * pins at most there: one pin per pass).
+   */
+  function realizedUnderKnob({ control, origin }: Tracking, story: StoryLayout): { sentence: Span; confidence: number; best: boolean } | undefined {
     const index = sentenceUnderKnob(story)
     const sentence = story.sentences[index]
     if (!sentence || sentence.start < origin || !isComplete(story, index)) return
     const confidence = confidences.get(keyOf(control, sentenceAt(story.combined, sentence)))
-    return confidence === undefined ? undefined : { sentence, confidence }
+    if (confidence === undefined) return
+    // Read every follow (each scrub frame): the scan is only needed where the knob could pin.
+    if (confidence < REALIZED_CONFIDENCE) return { sentence, confidence, best: false }
+    const first = story.sentences.findIndex(({ start }) => start >= origin)
+    const best = story.sentences.slice(first, first + MAX_SENTENCES).every((other, n) =>
+      !isComplete(story, first + n) || (confidences.get(keyOf(control, sentenceAt(story.combined, other))) ?? -1) <= confidence)
+    return { sentence, confidence, best }
   }
 
   async function request(trackings: Tracking[], story: StoryLayout) {

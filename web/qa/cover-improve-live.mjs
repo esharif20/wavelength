@@ -76,10 +76,13 @@ await pg.evaluate(({ tok, apiKey, email }) => new Promise((ok, bad) => {
     tx.oncomplete = () => ok(); tx.onerror = () => bad(tx.error);
   };
 }), { tok, apiKey, email });
-await pg.addInitScript(() => {
+// Set in the page, then reloaded: an init script added here never ran, as going on to /#/jobs only changes the
+// hash (no new document), so the tours' keys were never set and the cover tour opened on every run.
+await pg.evaluate(() => {
   for (const [k, v] of [["wl.jobs.tour", "done"], ["wl.cover.demo", "seen"], ["wl.cover.nudged", "1"], ["wl.sp.nudged", "1"], ["wl.cover.tour", "done"]]) localStorage.setItem(k, v);
 });
 await pg.goto(site + "/#/jobs");
+await pg.reload();
 await pg.getByRole("button", { name: "Write note" }).first().waitFor({ timeout: 60000 });
 await pg.waitForTimeout(1500);
 if (await pg.getByRole("button", { name: "Sign in with Google" }).isVisible().catch(() => false)) { await b.close(); throw new Error("not signed in: the page shows the sample"); }
@@ -100,8 +103,8 @@ async function settle(max = 120) {
   }
 }
 await settle();
-// The cover's tour opens on the first written letter even with its key set on live (not traced yet): skipped here.
-const skipTour = async () => { const t = pg.getByRole("button", { name: "Skip tour" }); if (await t.isVisible().catch(() => false)) { await t.click(); notes.push("the cover tour opened and was skipped"); await pg.waitForTimeout(300); } };
+// With wl.cover.tour set the tour must stay closed: shown, it is a failure (and is skipped so the run goes on).
+const skipTour = async () => { const t = pg.getByRole("button", { name: "Skip tour" }); if (await t.isVisible().catch(() => false)) { check(false, "the cover tour stays closed with wl.cover.tour=done"); await t.click(); await pg.waitForTimeout(300); } };
 await skipTour();
 log("first pass", await pg.evaluate(() => document.querySelector(".sp-text").textContent.split(/\s+/).length), "words");
 const knob = async () => { await knobEl.evaluate((k) => k.scrollIntoView({ block: "center" })); await pg.waitForTimeout(50); const r = await knobEl.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };

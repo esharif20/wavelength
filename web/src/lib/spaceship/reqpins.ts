@@ -1,15 +1,19 @@
 // Wavelength's (cover release 2 W1): requirement pins. The job's top requirements are scored against the letter's
 // sentences (the tailor's realize route with `reqs`, one Decisions call per pass end); each requirement a shown
-// sentence shows at REALIZED_CONFIDENCE or more is pinned in the right margin beside its best sentence, under the
+// sentence shows at REQ_CONFIDENCE or more is pinned in the right margin beside its best sentence, under the
 // vector pins (futureknobs places both, so none overlap). Scores are kept by sentence text: a sentence scored once is
 // never asked again, and scores that ride on a control's realize call count too.
 import type { ReqScores, ReqSource, Sentence } from "./parity"
-import { REALIZED_CONFIDENCE } from "./realization"
 import type { Span } from "./segments"
 import { isComplete, sentenceAt, type StoryLayout } from "./storylayout"
 
 /** After a pass ends (the text holds this long), its new sentences are scored. */
 const SCORE_DELAY_MS = 700
+/**
+ * A requirement is shown at this score or more. Its own threshold, not the vector knobs' REALIZED_CONFIDENCE: the
+ * Decisions scores are on another scale, and "covers N of M" should not change with the knobs' threshold.
+ */
+export const REQ_CONFIDENCE = 0.8
 /** The server's batch (parity.MAX_SENTENCES). */
 const MAX_SENTENCES = 20
 const MAX_SCORED = 400
@@ -83,14 +87,14 @@ export function createReqPins({ source, listen, layer, onChange, onHover, onPick
     }
   }
 
-  /** Each requirement's best shown sentence at REALIZED_CONFIDENCE or more. */
+  /** Each requirement's best shown sentence at REQ_CONFIDENCE or more. */
   function refresh() {
     const best = new Map<number, { span: Span; text: string; p: number }>()
     for (const { text, span } of shownSentences()) {
       const scores = scored.get(text)
       if (!scores) continue
       scores.forEach((p, req) => {
-        if (p === undefined || p < REALIZED_CONFIDENCE || req >= labels.length) return
+        if (p === undefined || p < REQ_CONFIDENCE || req >= labels.length) return
         const had = best.get(req)
         if (!had || p > had.p) best.set(req, { span, text, p })
       })
