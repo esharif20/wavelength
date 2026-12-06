@@ -8,7 +8,7 @@ import { patchChildren } from "./patch"
 // keyboard handler added.
 import type { Point } from "./point"
 import type { Lead } from "./attention"
-import { strengthLevelOf, optionIndexAt, valueOf, type Control, type Dimension, type DimensionSource } from "./dimension"
+import { strengthLevelOf, optionIndexAt, poleOf, NEUTRAL, valueOf, type Control, type Dimension, type DimensionSource } from "./dimension"
 import { makeDraggable } from "./drag"
 import { axisFor, visibleViewport } from "./fanaxis"
 import { GRADUATIONS, hudNodesOf, NUMBERED_EVERY, RULER_STEPS, STRENGTH_RANGE_PX, SWING_RADIANS, type ReadoutPart } from "./futurehud"
@@ -86,6 +86,12 @@ type FutureKnobsOptions = {
   onChoose?: (dimension: Dimension) => boolean
   /** Called when what the knobs steer changes: a knob's setting (its value in words and strength level). */
   onChange: () => void
+  /**
+   * Cover feel 2 A (owner: the fan opened over the letter): the fan always opens straight down into the room under the
+   * knob's line, with no page-coloured backdrop, and `onFan` says when one opens or closes so the page can make room.
+   */
+  below?: boolean
+  onFan?: (open: boolean) => void
   /** Page point to page-layer point (the layer may not sit at the page's origin). */
   toLayer: (p: Point) => Point
   /** The main knob's circle in page coordinates, known without a layout read. */
@@ -146,8 +152,9 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan }: FutureKnobsOptions) {
   let knobSize = 0
+  let fanOpen = false
   let knobs: FutureKnob[] = []
   let axis = 0
   let preloaded: Menu | undefined
@@ -531,6 +538,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     // Cover feel C: while a fan is choosing, the requirement pins (and the map beside the letter, by CSS) step aside: they
     // sat under the fan's labels in the same gutter.
     layer.toggleAttribute("data-choosing", knobs.some((knob) => !knob.dimension))
+    if (!!shown !== fanOpen) { fanOpen = !!shown; onFan?.(fanOpen) }
     const fit = edges && { left: at({ x: edges.left + 8, y: 0 }).x, right: at({ x: edges.right - 8, y: 0 }).x }
     patchChildren(hud,
       (shown
@@ -540,7 +548,9 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
             axis,
             view: viewOf(shown),
             readout,
-            knob: { ...shown.place, radius: shown.size / 2 },
+            // Below the letter the ruler follows the clamped direction: a knob dragged up must not draw over the lines read.
+            knob: { ...shown.place, ...(below ? { swing: clampedSwingOf(shown) } : {}), radius: shown.size / 2 },
+            ...(below ? { backdrop: false } : {}),
             ...(fit ? { bounds: fit } : {}),
           })
         : []),
@@ -558,6 +568,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function updateAxis() {
     const first = knobs.find((knob) => !knob.pinned)
     if (!first) return
+    if (below) { axis = 0; return }
     const main = mainCircle()
     axis = axisFor(main.center, rimRadiusOf(first, main.radius), visibleViewport())
   }
@@ -750,6 +761,9 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     }
     const strength = strengthOf(knob)
     const value = valueOf({ dimension, position: positionOf(knob) })
+    // Cover feel 2 A: the readout names the pole and the strength in words; the middle of a scale is neutral, with no
+    // strength ("midway between modest and assured 100%" read as a contradiction).
+    const pole = poleOf({ dimension, position: positionOf(knob) })
     const percent = `${Math.round(strength * 100)}%`
     const realized = knob.confidence === undefined ? "" : `${Math.round(knob.confidence * 100)}%${knob.pinned ? "" : " realized"}`
     const isRealizing = knob.tracking !== undefined || knob.pinned !== undefined
@@ -757,10 +771,12 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     element.toggleAttribute("data-tracking", knob.tracking !== undefined)
     if (dimension.source === "job") element.dataset.source = "job"
     else delete element.dataset.source
-    labelWith(knob.label, `${dimension.name}: ${value}`, realized)
+    labelWith(knob.label, `${dimension.name}: ${pole ?? NEUTRAL}`, realized)
     const state = knob.pinned ? "realized and pinned beside its sentence" : `${strengthLevelOf(strength)} influence${realized && `, ${realized}`}`
     element.setAttribute("aria-label", `future knob, ${dimension.name}: ${value}, ${state}. Left and right arrows change the value, up and down the strength, Delete removes it`)
-    return [{ text: `${dimension.name}:`, tone: "dim" }, { text: value, tone: "live" }, { text: realized ? `${percent} · ${realized}` : percent }]
+    if (pole === undefined) return [{ text: `${dimension.name}:`, tone: "dim" }, { text: NEUTRAL, tone: "live" }, ...(realized ? [{ text: `· ${realized}` }] : [])]
+    const level = `${percent} · ${strengthLevelOf(strength)}`
+    return [{ text: `${dimension.name}:`, tone: "dim" }, { text: pole, tone: "live" }, { text: realized ? `${level} · ${realized}` : level }]
   }
 
   function viewOf(knob: FutureKnob) {

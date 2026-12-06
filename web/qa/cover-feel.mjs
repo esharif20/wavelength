@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 
 const site = process.env.SITE ?? "http://localhost:5173";
 const root = dirname(execSync("git rev-parse --path-format=absolute --git-common-dir").toString().trim());
-const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-feel");
+const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-feel-2");
 mkdirSync(OUT, { recursive: true });
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); console.log(ok ? "ok  " : "FAIL", what); };
@@ -126,6 +126,88 @@ check(fan.knob, "C a hold opens a vector knob");
 check(!/Finding spokes/.test(fan.page), "C no \"Finding spokes…\"");
 console.log("     fan hud:", fan.hud.slice(0, 160));
 await pg.close();
+
+// Cover feel 2 A: a hold opens the fan below the knob's line. With the knob mid-letter and at the end, at 1512 and
+// 1280 px: no fan element over a letter line above the knob or the header, the sign-off moved down to make room
+// while it is open and back on close, and the readout never says a percentage beside "neutral".
+async function fanBelow(pg, where, width) {
+  const knob = pg.locator(".sp-main").first();
+  // A steer from the run before may still be writing: the knob would move under the held pointer.
+  for (let i = 0; i < 30 && (await knob.evaluate((k) => k.hasAttribute("data-generating"))); i++) await pg.waitForTimeout(500);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  if (where === "mid") { const n = await shownWords(pg); for (let i = 0; i < Math.floor(n / 2); i++) await pg.keyboard.press("ArrowLeft"); }
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(700);
+  const signBefore = await box(pg, ".sp-signoff");
+  const kb = await knob.boundingBox();
+  const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
+  await pg.mouse.move(cx, cy);
+  await pg.mouse.down();
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
+  await pg.waitForTimeout(1200);
+  const measure = () => pg.evaluate((cy) => {
+    const text = document.querySelector(".sp-text");
+    const lh = parseFloat(getComputedStyle(text).lineHeight) || 24;
+    const lineTop = cy - lh / 2;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lines = [...range.getClientRects()].filter((r) => r.width && r.bottom <= lineTop + 1);
+    const head = document.querySelector('[data-testid="cover-header"]');
+    if (head) lines.push(head.getBoundingClientRect());
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const fan = [...document.querySelectorAll(".sp-hud > *")].map((e) => ({ e, r: e.getBoundingClientRect() })).filter(({ r }) => r.width || r.height);
+    const over = fan.filter(({ r }) => lines.some((l) => hit(r, l))).map(({ e }) => e.dataset.role ?? e.tagName + ":" + (e.textContent ?? "").slice(0, 24));
+    return { over, parts: fan.length, backdrop: !!document.querySelector('.sp-hud [data-role="backdrop"]'), readout: document.querySelector(".sp-hud [data-readout]")?.textContent ?? "", lines: lines.length };
+  }, cy);
+  const choosing = await measure();
+  const signOpen = await box(pg, ".sp-signoff");
+  // Let go back on the knob: nothing chosen, the fan closes and the page returns (a steer would rewrite the letter).
+  await pg.mouse.move(cx, cy, { steps: 4 });
+  await pg.mouse.up();
+  await pg.waitForTimeout(600);
+  const signAfter = await box(pg, ".sp-signoff");
+  const left = await pg.evaluate(() => [...document.querySelectorAll(".sp-layer > .knob.future")].filter((k) => !k.hasAttribute("data-tuned")).length);
+  check(!left, `${where} ${width}: a hold let go on the knob leaves no choosing knob behind (${left})`);
+  if (process.env.DEBUG) console.log("     after close:", await pg.evaluate(() => ({ fan: document.querySelector(".sp-page")?.hasAttribute("data-fan"), knobs: [...document.querySelectorAll(".sp-layer > .knob.future")].map((k) => [k.textContent, k.hasAttribute("data-tuned"), k.hasAttribute("data-dragging"), k.style.translate, k.matches(":hover")]), hud: document.querySelectorAll(".sp-hud > *").length, h: document.querySelector(".sp-page")?.style.height })));
+  // Held again and carried through the gate: a dimension is chosen and tuned straight down (its middle reads neutral).
+  await pg.mouse.down();
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx, cy + 170, { steps: 8 });
+  await pg.waitForTimeout(400);
+  const tuning = await measure();
+  await pg.screenshot({ path: join(OUT, `a-fan-${where}-${width}.png`) });
+  await pg.mouse.up();
+  await pg.waitForTimeout(600);
+  await pg.mouse.move(5, 5);
+  const got = { ...tuning, over: [...choosing.over, ...tuning.over], parts: Math.min(choosing.parts, tuning.parts), backdrop: choosing.backdrop || tuning.backdrop };
+  const tag = `A ${where} ${width}`;
+  console.log(`     ${tag}: ${got.parts} fan parts, ${got.lines} lines above, readout "${got.readout}", sign-off ${signBefore?.t | 0} → ${signOpen?.t | 0} → ${signAfter?.t | 0}`);
+  check(got.parts > 0, `${tag}: the hold opened a fan`);
+  check(!got.over.length, `${tag}: no fan element over a line above the knob${got.over.length ? `: ${got.over.join(", ")}` : ""}`);
+  check(!got.backdrop, `${tag}: no backdrop blocks`);
+  check(!/neutral\s*\d/.test(got.readout) && !/midway/.test(got.readout), `${tag}: no percentage beside neutral`);
+  if (signBefore && signOpen && signAfter) {
+    check(signOpen.t >= signBefore.t, `${tag}: the sign-off makes room (not pulled up)`);
+    check(Math.abs(signAfter.t - signBefore.t) <= 2, `${tag}: the sign-off returns on close`);
+  }
+}
+for (const width of [1512, 1280]) {
+  const p2 = await openPage(width);
+  await p2.getByRole("button", { name: "Write note" }).first().click();
+  await p2.locator(".sp-main").first().waitFor({ timeout: 15000 });
+  for (let last = -1, i = 0; i < 60; i++) {
+    const n = await shownWords(p2);
+    const busy = await p2.locator(".sp-main").first().evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
+    if (n === last && !busy && n > 0) break;
+    last = n; await p2.waitForTimeout(1000);
+  }
+  for (const where of ["mid", "end"]) await fanBelow(p2, where, width);
+  await p2.close();
+}
 
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);

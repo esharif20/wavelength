@@ -70,6 +70,8 @@ export const AUTOPLAY_WPS = 7
  * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
  */
 export const REVEAL_WPS = 50
+/** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
+export const FAN_ROOM_PX = 300
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
 /** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
@@ -226,6 +228,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
+  /** The page's height for the letter (sizePage), and how far down an open fan needs it (makeFanRoom), px. */
+  let pageHeight = 0
+  let fanFloor = 0
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
   /** The fact-check reader's pending frame (drawBoxes). */
@@ -328,6 +333,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       // The rows under the letter, by what they show (a row is as wide as the column; its words are not).
       avoid: () => rowsUnderLetter(),
       isScrubbing: () => handle.hasAttribute("data-dragging"),
+      below: true,
+      onFan: makeFanRoom,
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
       onPinPick: (sentence: Span) => leadWithEvidence(sentenceAt(story.combined, sentence)),
     }),
@@ -1076,7 +1083,19 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     // every word generated past the knob, so no more room is needed; the page grows a line as the stream does.
     // (final-5 R3: a 300 px floor and three spare lines left ~160 px of blank before "Kind regards" at every size.)
     // Owner 10:40: the chips (28 px, 6 px under the knob) hung past that spare line onto the rule below the letter.
-    root.style.height = `${cssOf().padT * 2 + (lines + 1) * lineHeightOf() + CHIP_ROOM_PX}px`
+    pageHeight = cssOf().padT * 2 + (lines + 1) * lineHeightOf() + CHIP_ROOM_PX
+    root.style.height = `${Math.max(pageHeight, fanFloor)}px`
+  }
+
+  /**
+   * Cover feel 2 A: a fan opens in the room under the knob's line. The page grows to hold it, so the sign-off and the
+   * rows under the letter move down while it is open and come back on close; nothing above the knob moves. One
+   * layout read per open, none per frame.
+   */
+  function makeFanRoom(open: boolean) {
+    fanFloor = open ? mainAt.y - (root.getBoundingClientRect().top + pageScroll().y) + FAN_ROOM_PX : 0
+    root.toggleAttribute("data-fan", open)
+    if (pageHeight) root.style.height = `${Math.max(pageHeight, fanFloor)}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */

@@ -57,6 +57,8 @@ type HudOptions = {
   knob: { swing: number; distance: number; radius: number }
   /** Cover feel C: the panel's left and right edges in the HUD's space; labels and the readout are kept inside them. */
   bounds?: { left: number; right: number }
+  /** Cover feel 2 A: false draws no backdrop (it cut holes in the letter's words). */
+  backdrop?: boolean
 }
 
 /**
@@ -96,7 +98,12 @@ function fitInside(nodes: SVGElement[], { left, right }: { left: number; right: 
   })
 }
 
-function buildHud({ center, rimRadius, axis, view, readout, knob }: HudOptions): SVGElement[] {
+function buildHud(options: HudOptions): SVGElement[] {
+  const nodes = buildAll(options)
+  return options.backdrop === false ? nodes.filter((node) => node.dataset.role !== "backdrop") : nodes
+}
+
+function buildAll({ center, rimRadius, axis, view, readout, knob }: HudOptions): SVGElement[] {
   const onFan = (swing: number, radius = rimRadius): Point => ({
     x: center.x + Math.sin(axis + swing) * radius,
     y: center.y + Math.cos(axis + swing) * radius,
