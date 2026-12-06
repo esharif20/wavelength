@@ -149,7 +149,7 @@ var parityFields = map[string][]string{
 	"lookahead": {"text", "taken"},
 	"links":     {"text", "focus"},
 	"relevance": {"text", "tip", "leads"},
-	"realize":   {"controls", "sentences"},
+	"realize":   {"controls", "sentences", "reqs"},
 }
 
 // CoverParity relays lookahead, links, relevance or realize to tailor with the owner's uid and the job's event_id
