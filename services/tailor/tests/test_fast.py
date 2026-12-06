@@ -279,3 +279,37 @@ def test_a_spent_cap_is_remembered_so_the_next_refusal_costs_no_store_call():
     with pytest.raises(fast.Fallback) as e:
         list(g.stream("p" * 1000, "s", 1024, uid="u1", priority="pre"))
     assert e.value.reason == "cap" and calls == []
+
+
+def test_a_live_call_waits_its_turn_for_a_per_second_slot_instead_of_failing(env):
+    clock = Clock()
+    f = FastLLM()
+    with_fast(env, f, rpm=60, per_second=2, clock=clock)
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        clock.t += s
+    env.fast.sleep = sleep
+    for _ in range(3):
+        list(env.fast.stream("p", "s", 10, uid="u", wait=True))
+    assert len(f.prompts) == 3 and slept and sum(slept) <= 1.1  # the third waited about a second, then ran
+    # Without wait (speculative calls) the same burst still refuses at once.
+    with pytest.raises(fast.Fallback):
+        for _ in range(3):
+            list(env.fast.stream("p", "s", 10, uid="u"))
+
+
+def test_a_long_retry_after_is_not_waited_out_inside_a_request(env):
+    f = FastLLM(status=429)
+    orig = f.stream
+
+    def stream(*a, **k):
+        f.prompts.append(a[0])
+        raise fast.RateLimited("cerebras 429 retry-after=30")
+    f.stream = stream
+    with_fast(env, f, rpm=60)
+    env.fast.sleep = lambda s: (_ for _ in ()).throw(AssertionError("slept"))
+    with pytest.raises(fast.Fallback) as e:
+        env.fast.stream("p", "s", 10, uid="u", wait=True)
+    assert e.value.reason == "rate_limited" and len(f.prompts) == 1

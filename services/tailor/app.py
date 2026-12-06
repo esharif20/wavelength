@@ -341,8 +341,12 @@ def tailor_steer(body: SteerIn, d: tailoring.Deps = Depends(get_deps)):
         return error(404, "off", "live bullet steering is off")
     except LookupError:
         return error(404, "not_found", "no such bullet or requirement")
-    except fastmod.Fallback:
-        return error(429, "fast_unavailable", "the fast model is busy or its share is spent")
+    except fastmod.Fallback as e:
+        # Busy is not failure: only a spent share is a 429 the web reports as "spent for today"; a provider still
+        # busy after the in-call retry is a 503 the owner can try again shortly.
+        if e.reason == "cap":
+            return error(429, "fast_unavailable", "the fast model's share for today is spent")
+        return error(503, "model_unavailable", "the fast model is busy; try again in a moment")
     except deps.BudgetExceeded:
         return error(429, "budget", "the daily budget for checks is spent")
     except deps.LLMError:

@@ -4,9 +4,14 @@ TAILOR_FAST.
 Off by default (TAILOR_FAST=0); the owner said yes to Cerebras for tailoring on 2026-12-04 and deploy sets it. The bullet goes
 through fast.Gate with the same redaction as cover rewrites and inside the same money share; the local guard runs on
 the draft at once, and the claim check runs on Gemini (the fast model never marks its own work). A Cerebras rewrite
-never takes a letter. The editor shows it as a draft row and Accept is blocked until both checks pass. Only a draft that
-passed both is kept, under the tailoring's `live` map, so /render can print it as choice -1 without trusting text
-from the browser."""
+never takes a letter. Only a draft that passed both is kept, under the tailoring's `live` map, so /render can print it
+as choice -1 without trusting text from the browser.
+
+A steer is shown fast and checked after (live 2026-12-06: 3 to 7.5 s to a diff with the claim check inline). The first
+call returns the draft once the local guard passes, with claim_ok null and `pending`, and parks it under
+`live_pending`; the web shows the diff with Keep disabled and repeats the same call, which runs the claim check on the
+parked draft instead of writing again. A bullet with no evidence for the requirement (no shared term, cosine under the
+bar) gets no model call at all."""
 import json
 import logging
 import os
@@ -39,6 +44,12 @@ DROP_NOTE = ("Your last draft only dropped facts from the bullet; that is a shor
              "again keeping every fact, led by the one that best matches the requirement, or output the bullet "
              "unchanged.")
 MODES = ("steer", "shorten")
+REQ_BAR = 0.7  # web/src/lib/tailorv2.ts REQ_BAR: the cosine from which a line of the CV covers a requirement
+TOOLISH = re.compile(r"[+#.]|\d")  # c++, c#, node.js, s3: short tokens that are still skills
+STOP = frozenset("""the and for with from that this into over your our you are was were has have had will can may
+able using use used work worked working team teams across within strong experience skills skill knowledge good great
+excellent ability including such other more most also both each their them they its out not all any per via etc
+role roles years year who what when where which while new build built""".split())
 
 
 def _words(text: str) -> set[str]:
@@ -82,17 +93,24 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         limit = max(40, int(len(base) * 0.85))
         prompt, system = ("Bullet and character limit (JSON):\n"
                           + json.dumps({"bullet": base, "max_chars": limit}, ensure_ascii=False)), SHORTEN_SYSTEM
+    pend = (t.get("live_pending") or {}).get(bullet_id) or {}
+    if mode == "steer" and pend.get("state") == "drafted" and pend.get("requirement") == requirement and pend.get("text"):
+        return _settle(d, uid, did, bullet_id, original, requirement, str(pend["text"]))
+    if mode == "steer" and not evidence(original, reqs[requirement], _cover(b, requirement)):
+        # Nothing in the bullet bears on the requirement: no model call, and the web asks the gap question instead.
+        return _result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"])
+
     def draft(extra: str = "") -> Version:
         p = prompt if not extra else prompt + "\n" + extra
         text = ukenglish.uk(tailoring._one_line("".join(d.fast.stream(fastmod.redact(p, c), fastmod.redact(system, c),
-                                                                      STEER_TOKENS, uid=uid, priority="live"))))
+                                                                      STEER_TOKENS, uid=uid, priority="live",
+                                                                      wait=True))))
         v = Version(text=text, why="live", adds_facts=False, addresses=[requirement] if mode == "steer" else [])
         tailoring._check(d, original, v, "\n".join(reqs))
-        if v.ok:
-            ok, unsupported = tailoring._claims(d.llm, {"live": (original, v.text)}).get("live", (False, []))
-            v.claim_ok, v.unsupported = ok, unsupported
-            if not ok:
-                v.reasons.append("claim_check")
+        # A steer shows after the local guard and is claim-checked by the next call (show fast, check after);
+        # a shorten has no second call, so it is checked here.
+        if v.ok and mode == "shorten":
+            _claim(d, original, v)
         return v
 
     def echoed(x: Version) -> list[str]:
@@ -104,8 +122,8 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
     # again the same way (live 2026-12-05: every chip came back refused, then "rewrites" that only truncated).
     if mode == "steer":
         note = ""
-        if not v.ok and (v.new_tokens or v.unsupported):
-            note = RETRY_NOTE.format(why=", ".join((v.unsupported or v.new_tokens)[:3]))
+        if not v.ok and v.new_tokens:
+            note = RETRY_NOTE.format(why=", ".join(v.new_tokens[:3]))
         elif not v.ok and echoed(v):
             note = RETRY_NOTE.format(why="it copies the requirement's own words (" + "; ".join(echoed(v)[:2]) + ")")
         elif v.ok and drops_only(original, v.text):
@@ -116,8 +134,54 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         if v.ok and (tailoring._one_line(v.text).casefold() == tailoring._one_line(original).casefold()
                      or drops_only(original, v.text)):
             v.reasons.append("unchanged")
-    if v.ok and "unchanged" not in v.reasons:
+        if v.ok:
+            d.store.merge_tailoring(uid, did, {"live_pending": {bullet_id: {"text": v.text, "requirement": requirement,
+                                                                            "state": "drafted"}}})
+            return _result(original, v.text, mode, ok=True, claim_ok=None, reasons=[], pending=True)
+    if v.ok:
         d.store.merge_tailoring(uid, did, {"live": {bullet_id: {"text": v.text, "mode": mode, "requirement": requirement}}})
-    return {"text": v.text if v.ok else original, "mode": mode, "draft": v.text, "provider": "cerebras",
-            "guard": {"ok": v.ok, "new_tokens": v.new_tokens, "claim_ok": v.claim_ok,
-                      "reasons": list(dict.fromkeys(v.reasons)), **({"unsupported": v.unsupported} if v.unsupported else {})}}
+    return _result(original, v.text, mode, ok=v.ok, claim_ok=v.claim_ok, reasons=v.reasons, new_tokens=v.new_tokens,
+                   unsupported=v.unsupported)
+
+
+def _claim(d: Deps, original: str, v: Version) -> None:
+    ok, unsupported = tailoring._claims(d.llm, {"live": (original, v.text)}).get("live", (False, []))
+    v.claim_ok, v.unsupported = ok, unsupported
+    if not ok:
+        v.reasons.append("claim_check")
+
+
+def _settle(d: Deps, uid: str, did: str, bullet_id: str, original: str, requirement: int, text: str) -> dict:
+    """The second call for a shown steer draft: the claim check on Gemini. A pass is kept for /render; a fail is
+    reported so the web puts the bullet back with the reason. Either way the pending draft is spent."""
+    v = Version(text=text, why="live", adds_facts=False, addresses=[requirement])
+    _claim(d, original, v)
+    d.store.merge_tailoring(uid, did, {"live_pending": {bullet_id: {"text": text, "requirement": requirement,
+                                                                    "state": "checked"}}})
+    if v.ok:
+        d.store.merge_tailoring(uid, did, {"live": {bullet_id: {"text": text, "mode": "steer", "requirement": requirement}}})
+    return _result(original, text, "steer", ok=v.ok, claim_ok=v.claim_ok, reasons=v.reasons, unsupported=v.unsupported)
+
+
+def _result(original: str, draft: str, mode: str, ok: bool, claim_ok, reasons, new_tokens=(), unsupported=(),
+            pending: bool = False) -> dict:
+    return {"text": draft if ok and claim_ok else original, "mode": mode, "draft": draft, "provider": "cerebras",
+            **({"pending": True} if pending else {}),
+            "guard": {"ok": ok, "new_tokens": list(new_tokens), "claim_ok": claim_ok,
+                      "reasons": list(dict.fromkeys(reasons)), **({"unsupported": list(unsupported)} if unsupported else {})}}
+
+
+def _terms(text: str) -> set[str]:
+    """Content words, cut to a five-letter stem so "deploying" meets "deployed"; stop words and short words go."""
+    return {w[:5] for w in _words(text) if len(w) >= 3 and w not in STOP} | {w for w in _words(text) if TOOLISH.search(w)}
+
+
+def _cover(b: dict, requirement: int) -> float:
+    c = ((b.get("ladder") or [{}])[0] or {}).get("cover") or []
+    return float(c[requirement]) if requirement < len(c) else -1.0
+
+
+def evidence(bullet: str, requirement: str, cover: float) -> bool:
+    """True when the bullet carries evidence for the requirement: a shared skill or term, or an embedder cosine at
+    the coverage bar (0.7, the web's REQ_BAR). Without either, a rewrite can only restate the requirement."""
+    return bool(_terms(bullet) & _terms(requirement)) or cover >= REQ_BAR
