@@ -1155,6 +1155,9 @@ pre.sp-frame { white-space: pre-wrap; }
 /* Owner 03:50 and 10:40: the edge-to-edge crosshair read as stray guide lines through the letter. It shows only while
    the knob is held or dragged (or pulls); otherwise the dot marks the hand where no I-beam or bracket does. */
 .sp-cursor:not([data-held]) .hairline { display: none; }
+/* Cover feel 3 D: the crosshair only while a fan is open, and only below the knob's line: never across the letter. */
+.sp-cursor:not([data-fan]) .hairline { display: none; }
+.sp-cursor[data-fan] .vertical { background: linear-gradient(to bottom, transparent var(--fan-top, 0px), var(--line) var(--fan-top, 0px) calc(var(--y) - 6px), transparent 0 calc(var(--y) + 6px), var(--line) 0); }
 .sp-cursor[data-zone="other"]:not([data-live]) .dot { display: block; }
 .sp-cursor .vertical { bottom: 0; width: 1px; translate: var(--x) 0; background: linear-gradient(to bottom, var(--line) calc(var(--y) - 6px), transparent 0 calc(var(--y) + 6px), var(--line) 0); }
 .sp-cursor .horizontal { right: 0; height: 1px; translate: 0 var(--y); background: linear-gradient(to right, var(--line) calc(var(--x) - 6px), transparent 0 calc(var(--x) + 6px), var(--line) 0); }

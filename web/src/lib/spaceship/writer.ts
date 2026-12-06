@@ -84,6 +84,8 @@ export const WRITE_HINT = "Drag ⊙ to write · double-press and hold for a vect
 export const GHOST_STEPS = 4
 /** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
 export const FAN_ROOM_PX = 300
+/** Cover feel 3 D: a released knob closer than this to the bottom of the view is scrolled up into it. */
+export const KEEP_IN_VIEW_PX = 280
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
 /** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
@@ -257,6 +259,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** The page's height for the letter (sizePage), and how far down an open fan needs it (makeFanRoom), px. */
   let pageHeight = 0
   let fanFloor = 0
+  /** Cover feel 3 D: room kept under a knob let go near the bottom of the view, so it can be scrolled up with its fan's room. */
+  let viewFloor = 0
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
   /** The fact-check reader's pending frame (drawBoxes). */
@@ -546,6 +550,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       lastDrag = undefined
       // What waited for the release: parking, the gutter, label sides.
       if (wasScrubbing) futureKnobs.layout()
+      if (wasScrubbing) keepInView()
     },
   })
 
@@ -1276,9 +1281,38 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
    * rows under the letter move down while it is open and come back on close; nothing above the knob moves. One
    * layout read per open, none per frame.
    */
+  /**
+   * Cover feel 3 D: a knob released within KEEP_IN_VIEW_PX of the bottom of its scroller is scrolled up, smoothly, so
+   * it and the fan below it (FAN_ROOM_PX) are in view (the owner's fan was cut off by the screen at 26 s). Once per
+   * release, never while pressed: the knob would slide out from under the hand.
+   */
+  function keepInView() {
+    if (knobDown || disposed) return
+    let scroller: HTMLElement | null = root.parentElement
+    while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement
+    const r = handle.getBoundingClientRect()
+    const bottom = scroller ? Math.min(innerHeight, scroller.getBoundingClientRect().bottom) : innerHeight
+    const room = bottom - (r.top + r.height / 2)
+    // The fan's room under the knob, kept while the knob stays there (the letter's end may be the page's end).
+    const floor = mainAt.y - (root.getBoundingClientRect().top + pageScroll().y) + FAN_ROOM_PX + 40
+    if (floor !== viewFloor) {
+      viewFloor = floor
+      // A min-height, apart from the letter's own height (sizePage), so it holds before the page is first sized.
+      root.style.minHeight = `${Math.round(viewFloor)}px`
+    }
+    if (room >= KEEP_IN_VIEW_PX) return
+    const by = KEEP_IN_VIEW_PX + 20 - room
+    if (scroller) scroller.scrollBy({ top: by, behavior: "smooth" })
+    else scrollBy({ top: by, behavior: "smooth" })
+  }
+
   function makeFanRoom(open: boolean) {
     fanFloor = open ? mainAt.y - (root.getBoundingClientRect().top + pageScroll().y) + FAN_ROOM_PX : 0
     root.toggleAttribute("data-fan", open)
+    // Cover feel 3 D: the crosshair shows only while a fan is open, and only below the knob's line (the fan's room),
+    // so it never runs through the letter (the owner's recording: a red rule through every line).
+    el.cursor.toggleAttribute("data-fan", open)
+    if (open) el.cursor.style.setProperty("--fan-top", `${Math.round(mainAt.y - pageScroll().y + lineHeightOf() / 2)}px`)
     if (pageHeight) root.style.height = `${Math.max(pageHeight, fanFloor)}px`
   }
 

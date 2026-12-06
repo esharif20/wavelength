@@ -23,8 +23,8 @@ const check = (ok, what) => { if (!ok) fails.push(what); console.log(ok ? "ok  "
 const b = await chromium.launch({ channel: "chrome" });
 const seeded = () => { for (const [k, v] of [["wl.cover.demo", "seen"], ["wl.cover.nudged", "1"], ["wl.sp.nudged", "1"], ["wl.cover.tour", "done"]]) localStorage.setItem(k, v); };
 
-async function openPage(width) {
-  const pg = await b.newPage({ viewport: { width, height: width < 700 ? 844 : 982 } });
+async function openPage(width, height) {
+  const pg = await b.newPage({ viewport: { width, height: height ?? (width < 700 ? 844 : 982) } });
   pg.on("pageerror", (e) => fails.push(`page error: ${e.message.slice(0, 80)}`));
   await pg.addInitScript(seeded);
   // Refused: the live parity path (not sample mode, which simulates it) over the mock api, the look-ahead refused.
@@ -47,6 +47,15 @@ async function wholeLetter(pg) {
     if (!busy && i > 0 && (n === 0 || n === last)) { if (n > 0) return; await knob.focus(); await pg.keyboard.press("End"); }
     last = n; await pg.waitForTimeout(n ? 1000 : 400);
   }
+}
+
+// ONLY=3d: just the cover feel 3 layout checks (D), for a quick loop.
+if (process.env.ONLY === "3d") {
+  await layoutCheck(1280, 720);
+  await layoutCheck(1512, 900);
+  await b.close();
+  console.log(fails.length ? `\n${fails.length} failed` : "\nall passed");
+  process.exit(fails.length ? 1 : 0);
 }
 
 // A: the centred stage, on the first letter once written.
@@ -418,8 +427,13 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   const mapAd = pg.locator(".sp-aside .rm-row .rm-ad").first();
   const mapShown = await mapAd.count() && await mapAd.isVisible();
   if (mapShown) await dragOver(mapAd);
-  const hookSel = await dragOver(pg.locator(".sp-aside .rm-pin-t").first());
-  check(!hookSel, `D the research hook is not selectable ("${hookSel}")`);
+  // The research hook comes with company research; the mock's live path (REFUSE=1) has none, so it is only checked
+  // where it shows.
+  const hook = pg.locator(".sp-aside .rm-pin-t").first();
+  if (await hook.count()) {
+    const hookSel = await dragOver(hook);
+    check(!hookSel, `D the research hook is not selectable ("${hookSel}")`);
+  } else console.log("     D no research hook on this page: its check skipped");
   const afterAd = await chips();
   console.log(`     D map ad words (${mapShown ? "shown" : "hidden"}): ${JSON.stringify(afterAd)}`);
   check(mapShown && afterAd.length === 1 && afterAd[0][0] === "ad" && afterAd[0][1] === "from the ad", "D ad words in the requirement map are a chip from the ad");
@@ -459,6 +473,95 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   check(railOn.lit > 0, "D the rail's meters show the vector's realisation of the lines");
   await pg.close();
 }
+
+// Cover feel 3 D: nothing floats or crosses the text. The knob dragged to the last visible line and let go, then a
+// vector opened (double press, hold) and dropped: the fan inside the view, no parked label over a text line, and no
+// crosshair rule over text while the fan is closed.
+async function layoutCheck(width, height) {
+  const pg = await openPage(width, height);
+  if (process.env.DEBUG) pg.on("console", (m) => { if (/keepInView/.test(m.text())) console.log("     " + m.text()); });
+  const tag = `3D ${width}x${height}`;
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(300);
+  const textLines = () => pg.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(".sp-text"));
+    return [...range.getClientRects()].filter((r) => r.width > 2).map((r) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom }));
+  });
+  // Scroll the knob (at the letter's end) onto the last visible line, then drag it a little along that line.
+  await knob.evaluate((k, height) => {
+    const r = k.getBoundingClientRect();
+    let s = k.parentElement;
+    while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement;
+    // The view's bottom is the scroller's (the job panel), not the window's.
+    const bottom = Math.min(height, s ? s.getBoundingClientRect().bottom : height);
+    const by = r.top + r.height / 2 - (bottom - 24);
+    if (s) s.scrollBy(0, by); else window.scrollBy(0, by);
+  }, height);
+  await pg.waitForTimeout(400);
+  const kb = await knob.boundingBox();
+  if (process.env.DEBUG) console.log("     on top of the knob:", await pg.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.className}`; }, [kb.x + kb.width / 2, kb.y + kb.height / 2]));
+  await pg.screenshot({ path: join(OUT, `3d-last-line-${width}x${height}.png`) });
+  await pg.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+  await pg.mouse.down();
+  await pg.mouse.move(kb.x + kb.width / 2 - 40, kb.y + kb.height / 2, { steps: 8 });
+  await pg.waitForTimeout(150);
+  const crossing = (ls) => pg.evaluate((ls) => {
+    const hit = (a, b) => a.left < b.r && b.l < a.right && a.top < b.b && b.t < a.bottom;
+    return [...document.querySelectorAll(".sp-cursor .hairline")].filter((h) => getComputedStyle(h).display !== "none").some((h) => ls.some((l) => hit(h.getBoundingClientRect(), l)));
+  }, ls);
+  const ruleWhileDragging = await crossing(await textLines());
+  await pg.mouse.up();
+  await pg.waitForTimeout(1800); // the smooth scroll that keeps the knob in view
+  check(!ruleWhileDragging, `${tag}: no crosshair rule over text while the fan is closed`);
+  const k2 = await knob.boundingBox();
+  if (process.env.DEBUG) console.log("     after:", JSON.stringify(k2), await knob.evaluate((k) => { let s = k.parentElement; while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement; return [s?.className?.slice(0, 40), s?.scrollTop, s?.scrollHeight]; }));
+  const viewBottom = await knob.evaluate((k, height) => {
+    let s = k.parentElement;
+    while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement;
+    return Math.min(height, s ? s.getBoundingClientRect().bottom : height);
+  }, height);
+  check(viewBottom - (k2.y + k2.height / 2) >= 270, `${tag}: the knob let go near the bottom is scrolled up into view (centre ${Math.round(viewBottom - k2.y - k2.height / 2)} px from the bottom)`);
+  const cx = k2.x + k2.width / 2, cy = k2.y + k2.height / 2;
+  await pg.mouse.move(cx, cy);
+  await pg.mouse.down(); await pg.mouse.up(); await pg.waitForTimeout(80); await pg.mouse.down();
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
+  await pg.waitForTimeout(900);
+  const fan = await pg.evaluate(() => {
+    const parts = [...document.querySelectorAll(".sp-hud text, .sp-layer > .knob.future")].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+    let s = document.querySelector(".sp-main")?.parentElement ?? null;
+    while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement;
+    const v = s ? s.getBoundingClientRect() : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
+    return { n: parts.length, out: parts.filter((r) => r.top < Math.max(0, v.top) || r.bottom > Math.min(innerHeight, v.bottom) || r.left < 0 || r.right > innerWidth).length };
+  });
+  await pg.screenshot({ path: join(OUT, `3d-fan-${width}x${height}.png`) });
+  check(fan.n > 0 && fan.out === 0, `${tag}: the fan is inside the viewport (${fan.out} of ${fan.n} parts outside)`);
+  // Through the gate and on for strength, then let go: the vector is dropped and its label parks by the knob.
+  await pg.mouse.move(cx + 60, cy + 160, { steps: 8 });
+  await pg.waitForTimeout(300);
+  await pg.mouse.up();
+  await pg.mouse.move(5, 5);
+  await pg.waitForTimeout(2500);
+  const ls = await textLines();
+  const labels = await pg.evaluate((ls) => {
+    const hit = (a, b) => a.left < b.r - 1 && b.l + 1 < a.right && a.top < b.b - 1 && b.t + 1 < a.bottom;
+    const rects = [...document.querySelectorAll(".sp-layer > .knob.future")].flatMap((k) => [k, ...k.querySelectorAll("span")]).filter((e) => getComputedStyle(e).visibility !== "hidden" && !e.hidden).map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() })).filter(({ r }) => r.width);
+    return { n: rects.length, over: rects.filter(({ r }) => ls.some((l) => hit(r, l))).map(({ t }) => t) };
+  }, ls);
+  const ruleAfter = await crossing(ls);
+  await pg.screenshot({ path: join(OUT, `3d-parked-${width}x${height}.png`) });
+  check(labels.n > 0 && !labels.over.length, `${tag}: no vector label over a text line (${labels.n} parts${labels.over.length ? `; over: ${labels.over.join(" | ")}` : ""})`);
+  check(!ruleAfter, `${tag}: no rule crosses text after the fan closes`);
+  await pg.close();
+}
+await layoutCheck(1280, 720);
+await layoutCheck(1512, 900);
 
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);

@@ -307,12 +307,15 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       if (!knob.dimension || knob.pinned || knob.isDragging || knob.parkedAt !== undefined) continue
       const radius = knob.size / 2
       const { x, y } = knob.point
-      // The knob with its label, on the side it shows: it must not lie over the notice or the versions strip either.
-      const reach = rows.length ? labelWidthOf(knob) + 8 : 0
+      // The knob with its label, on the side it shows: it must not lie over the letter, the notice or the versions
+      // strip. Cover feel 3 D: the label counts against the letter too (at 13 s in the owner's recording a label
+      // masked words in line 1 while its knob sat beside them).
+      const reach = labelWidthOf(knob) + 8
       const left = knob.element.dataset.side === "left" ? x - radius - reach : x - radius
       const right = knob.element.dataset.side === "left" ? x + radius : x + radius + reach
       const overRow = rows.some((r) => right > r.left && left < r.right && y + Math.max(radius, 9) > r.top && y - Math.max(radius, 9) < r.bottom)
-      if (overRow || (x + radius > text.left && x - radius < text.right && y + radius > text.top && y - radius < text.bottom)) {
+      const half = Math.max(radius, 9)
+      if (overRow || (right > text.left && left < text.right && y + half > text.top && y - half < text.bottom)) {
         knob.parkedAt = y
         knob.element.toggleAttribute("data-parked", true)
       }
@@ -343,7 +346,9 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     type Item = { anchor: Point; element: HTMLElement; label: HTMLElement; size: number; rank: number; set: (point: Point) => void; point: Point }
     const items: Item[] = [
       ...placed.map((knob): Item => ({
-        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: knob.parkedAt! }, element: knob.element, label: knob.label, size: knob.size, rank: 0,
+        // Cover feel 3 D: a parked knob is stacked beside the main knob (upstream's labels sit by the knob), never
+        // left level with where it was dropped, far from the text it steers.
+        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: mainCircle().center.y }, element: knob.element, label: knob.label, size: knob.size, rank: 0,
         set: (point) => { knob.point = point; knob.element.dataset.side = "right" }, point: knob.point,
       })),
       ...extra.map((pin): Item => ({
