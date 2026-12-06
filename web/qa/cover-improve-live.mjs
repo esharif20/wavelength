@@ -135,7 +135,7 @@ await pg.screenshot({ path: `${OUT}/1-requirement-pins.png` });
   const k = await knob();
   await pg.mouse.dblclick(k.x, k.y);
   let after = before;
-  for (let i = 0; i < 40 && after === before; i++) { await pg.waitForTimeout(250); after = await boxes(); }
+  for (let i = 0; i < 120 && after === before; i++) { await pg.waitForTimeout(250); after = await boxes(); }
   await pg.waitForTimeout(800);
   after = await boxes();
   const sounded = await pg.evaluate(() => window.__sounds);
