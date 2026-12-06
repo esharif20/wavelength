@@ -7,7 +7,7 @@ import time
 import threading
 import re
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 import base64
 import json
@@ -15,7 +15,7 @@ import logging
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 import axes as axes_mod
 import steer as steer_mod
@@ -375,7 +375,7 @@ class LookaheadIn(BaseModel):
     uid: str
     event_id: str
     text: str = Field(max_length=cover.MAX_PREFIX)
-    taken: list[str] = Field(default=[], max_length=9)
+    taken: list[Annotated[str, StringConstraints(max_length=64)]] = Field(default=[], max_length=9)
 
 
 class FocusIn(BaseModel):
@@ -395,7 +395,7 @@ class RelevanceIn(BaseModel):
     event_id: str
     text: str = Field(default="", max_length=cover.MAX_PREFIX)
     tip: str = Field(max_length=300)
-    leads: list[str] = Field(max_length=5)
+    leads: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=5)
 
 
 class SentenceIn(BaseModel):
@@ -408,6 +408,13 @@ class RealizeIn(BaseModel):
     event_id: str
     controls: list[Control] = Field(max_length=3)
     sentences: list[SentenceIn] = Field(max_length=parity.MAX_SENTENCES)
+
+    @model_validator(mode="after")
+    def _distinct(self):
+        # Answers are keyed by sentence: a repeated i would collapse them and be paid for twice (both models).
+        if len({s.i for s in self.sentences}) != len(self.sentences):
+            raise ValueError("each sentence needs its own i")
+        return self
 
 
 @app.post("/cover/lookahead")

@@ -28,8 +28,15 @@ MODEL = "gemini-decision-1"
 OUT_TOKENS_PER_QUESTION = 40  # an answer carries probabilities and a legend: an upper bound for the reservation
 
 
+class Refused(LLMError):
+    """The API answered with an error status: it did not run the questions, so nothing is billed. Any other failure (a
+    timeout, a dropped connection, an unreadable 200) may have been billed, and the meter charges the reserved worst
+    case for it."""
+
+
 class Decisions:
-    """The Decisions API over httpx. ask() returns (answers, total_tokens)."""
+    """The Decisions API over httpx. ask() returns (answers, total_tokens); total_tokens is None when the reply carries
+    no usage."""
 
     def __init__(self, key: str, url: str = URL, timeout: float = 6.0):
         self.key, self.url, self.timeout = key, url, timeout
@@ -41,17 +48,18 @@ class Decisions:
             self._client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=2.0))
         return self._client
 
-    def ask(self, text: str, questions: dict) -> tuple[dict, int]:
+    def ask(self, text: str, questions: dict) -> tuple[dict, int | None]:
         try:
             r = self._http().post(self.url, headers={"x-goog-api-key": self.key},
                                   json={"model": MODEL, "input": text, "questions": questions})
         except Exception as e:
             raise LLMError(f"decisions request failed: {type(e).__name__}") from None
         if r.status_code != 200:
-            raise LLMError(f"decisions {r.status_code}")  # never the body: it may echo the input
+            raise Refused(f"decisions {r.status_code}")  # never the body: it may echo the input
         try:
             body = r.json()
-            return dict(body.get("answers") or {}), int((body.get("usage") or {}).get("total_tokens") or 0)
+            tokens = (body.get("usage") or {}).get("total_tokens")
+            return dict(body.get("answers") or {}), int(tokens) if tokens else None
         except (ValueError, TypeError):
             raise LLMError("decisions answer unreadable") from None
 
@@ -97,19 +105,20 @@ class Meter:
             log.warning("decisions reserve: %s", type(e).__name__)
             self._settle(held, call_id, 0)
             raise Fallback("error") from None
-        tokens = 0
         try:
             answers, tokens = self.client.ask(text, questions)
-        except LLMError as e:
+        except Refused as e:  # an error status: the questions did not run
             log.warning("cover decisions: %s", e)
             self._settle(held, call_id, 0)
             raise Fallback("error") from None
-        except Exception as e:
+        except Exception as e:  # a timeout or an unreadable answer may still be billed: keep the worst case charged
             log.warning("cover decisions: %s", type(e).__name__)
-            self._settle(held, call_id, 0)
+            self._settle(held, call_id, worst)
             raise Fallback("error") from None
-        self._settle(held, call_id, self._micro(tokens))
-        log.info("cover decisions questions=%d total_tokens=%d micro_usd=%d", len(questions), tokens, self._micro(tokens))
+        # No usage in the reply: charge the worst case, never 0 (a missing count must not make calls free).
+        actual = worst if tokens is None else self._micro(tokens)
+        self._settle(held, call_id, actual)
+        log.info("cover decisions questions=%d total_tokens=%s micro_usd=%d", len(questions), tokens, actual)
         return answers
 
     def _mark(self, scope):
