@@ -228,6 +228,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** Words shown where the knob last rested, or where a drag back last discarded the text past it. */
   let restCount = 0
   let restTimer: number | undefined
+  /** The knob was dragged by the owner since it last rested (its rest is then a new ask). */
+  let movedByOwner = false
   let isRegenerationHeld = false
   let dwellTimer: number | undefined
   let topUpTimer: number | undefined
@@ -530,6 +532,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     onDrag: (point) => {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
+      movedByOwner = true
       const before = shownCount
       endWriteHint()
       moveTo(point)
@@ -870,6 +873,15 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       boxesHeld = false
       scheduleBoxes()
       if (isFutureStale) return regenerateFuture()
+      // Cover feel 3 C (owner's recording: 25 s of forward drags sent no /stream): the knob dragged by the owner rests
+      // with nothing written past it, so it is a new ask, as upstream's rest always is: a writer that gave up after
+      // empty passes (the repeat guard trimmed them) or a refused source tries again, from the knob.
+      if (movedByOwner && !isComplete && !isStored && (shownCount ?? 0) >= countWords(stream.text)) {
+        failures = 0
+        retryAt = 0
+        retryMs = RETRY_MS
+      }
+      movedByOwner = false
       topUp()
     }, DWELL_MS)
   }
