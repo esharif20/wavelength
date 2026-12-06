@@ -1591,6 +1591,11 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-chip[data-state="soon"] { border-style: dashed; border-color: var(--active); color: var(--ink); }
 .tv3-chip[data-state="covered"] { background: var(--match-tint); border-color: transparent; color: var(--match-text); }
 .tv3-chip[aria-pressed="true"] { outline: 2px solid var(--active); outline-offset: 1px; }
+.tv3-chip[data-noev] { border-style: dotted; }
+.tv3-noev { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); color: var(--ink-soft); }
+.tv3-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: tv3-spin .8s linear infinite; vertical-align: -1px; }
+@keyframes tv3-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tv3-spin { animation: none; } }
 .tv3-meters { display: none; flex-direction: column; gap: var(--s2); }
 .tv3-stage[data-reqs] .tv3-meters { display: flex; grid-row: 1; }
 .tv3-meters ul { display: flex; flex-direction: column; gap: var(--s1); }

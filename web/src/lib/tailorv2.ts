@@ -1,6 +1,7 @@
 // Tailor v2: the numbers behind "Match 62 → 81" and the requirement meters, and the choices kept per job. Pure, so
 // the editor's drag path only reads them.
-import type { TailoredBullet, Tailoring } from "./jobtypes";
+import type { SteerResult, TailoredBullet, Tailoring } from "./jobtypes";
+import type { JobsApi } from "./jobsapi";
 import { rungAt, shownRung, type Alts } from "./spider";
 import { fitScore } from "./fit";
 
@@ -104,6 +105,7 @@ export function steerWhy(code: string): string {
     case "steer_off": return "Live rewrites are off here. The written versions still work.";
     case "budget_exhausted": return "Today's claim checks are spent, so a live rewrite cannot be checked. Back at 00:00.";
     case "rate_limited": return "At most 30 live rewrites a minute. Try again shortly.";
+    case "model_unavailable": return "The fast model is busy. Try again in a moment.";
     case "not_found": return "This bullet is no longer in the tailoring. Tailor again.";
     default: return "The fast model did not answer. Try again in a minute.";
   }
@@ -113,6 +115,7 @@ export function steerWhy(code: string): string {
 export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; unsupported?: string[]; reasons?: string[] }): string | null {
   // The draft only repeats the bullet: nothing in it bears on this requirement, so there is nothing honest to change.
   if (!g.ok && g.reasons?.includes("unchanged")) return "nothing in this bullet speaks to that requirement, so it stays as written";
+  if (!g.ok && g.reasons?.includes("no_evidence")) return "nothing in this bullet is evidence for that requirement";
   if (!g.ok && g.new_tokens?.length) return `adds ${g.new_tokens.slice(0, 3).join(", ")}, which your bullet does not say`;
   // Live 2026-12-04: the tailor marks a failed claim check as ok false with reason "claim_check"; say which check.
   if (!g.ok && (g.claim_ok === false || g.reasons?.includes("claim_check"))) {
@@ -165,3 +168,51 @@ export const byImpact = (a: Suggestion, b: Suggestion) => Number(b.lifts) - Numb
 
 /** How many requirements a coverage list clears (the same bar the meters use). */
 export const coveredCount = (cov: number[]) => cov.filter((c) => c >= REQ_BAR).length;
+
+// Evidence for a steer: the same rule as services/tailor/steer.py `evidence` (keep the two in step). A bullet carries
+// evidence for a requirement when they share a content word (cut to five letters, so "deploying" meets "deployed") or
+// a skill token (c++, node.js, s3), or when the embedder already puts the bullet at the coverage bar.
+const STOP = new Set(`the and for with from that this into over your our you are was were has have had will can may
+able using use used work worked working team teams across within strong experience skills skill knowledge good great
+excellent ability including such other more most also both each their them they its out not all any per via etc
+role roles years year who what when where which while new build built`.split(/\s+/));
+const WORD = /[a-z0-9][a-z0-9+#.]*[a-z0-9+#]|[a-z0-9]/g;
+const TOOLISH = /[+#.]|\d/;
+
+export function termsOf(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of text.toLowerCase().match(WORD) ?? []) {
+    if (w.length >= 3 && !STOP.has(w)) out.add(w.slice(0, 5));
+    if (TOOLISH.test(w)) out.add(w);
+  }
+  return out;
+}
+
+export const sharedTerms = (a: string, b: string) => { const t = termsOf(b); return [...termsOf(a)].filter((w) => t.has(w)).length; };
+
+export const hasEvidence = (bullet: string, requirement: string, cos: number) => sharedTerms(bullet, requirement) > 0 || cos >= REQ_BAR;
+
+/**
+ * The bullets to steer toward a requirement: only those with evidence for it, ranked by cosine x (1 + shared terms),
+ * best `n`. Empty when no bullet carries evidence: the chip then says so and asks the gap question, with no model call.
+ */
+export function steerTargets(bullets: { id: string; text: string; cos: number }[], requirement: string, n = 2): string[] {
+  return bullets
+    .map((b) => ({ id: b.id, ev: hasEvidence(b.text, requirement, b.cos), s: (Math.max(0, b.cos) + 0.05) * (1 + sharedTerms(b.text, requirement)) }))
+    .filter((b) => b.ev).sort((a, b) => b.s - a.s).slice(0, n).map((b) => b.id);
+}
+
+/**
+ * A steer in its two calls: the draft (shown at once via `onDraft`, Keep disabled) once the local guard passes, then
+ * the same call again for the claim check. `current()` false means a newer ask replaced this one: the check is
+ * skipped (the draft stays parked server-side and the next press of this chip checks it) and null comes back.
+ */
+export async function steerChecked(api: Pick<JobsApi, "steer">, eventId: string, bulletId: string, requirement: number,
+  onDraft: (r: SteerResult) => void, current: () => boolean = () => true): Promise<SteerResult | null> {
+  const first = await api.steer(eventId, bulletId, requirement, "steer");
+  if (!first.pending) return current() ? first : null;
+  if (!current()) return null;
+  onDraft(first);
+  const done = await api.steer(eventId, bulletId, requirement, "steer");
+  return current() ? done : null;
+}

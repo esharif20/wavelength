@@ -55,7 +55,7 @@ def test_live_steer_is_off_by_default_and_calls_nothing(env, monkeypatch):
     with_fast(env, f)
     bid = env.store.get_tailoring(DID)["bullets"][0]["bullet_id"]
     try:
-        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": bid, "requirement": 0})
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": bid, "requirement": 2})
     finally:
         appmod.app.dependency_overrides.clear()
     assert r.status_code == 404 and r.json()["code"] == "off"
@@ -70,13 +70,21 @@ def test_live_steer_on_goes_fast_redacted_then_guard_and_a_gemini_claim_check(en
     f = FastLLM([b["original"].rstrip(".") + "."])
     with_fast(env, f)
     gemini_before = len(env.fake.calls)
+    body = {"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 2}
     try:
-        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 0})
+        first = _client(env).post("/tailor/steer", json=body)
+        # Shown fast: the local guard only, no Gemini call yet, nothing kept, Keep waits for the claim check.
+        assert first.status_code == 200, first.text
+        shown = first.json()
+        assert shown["pending"] and shown["guard"]["ok"] and shown["guard"]["claim_ok"] is None
+        assert len(env.fake.calls) == gemini_before and "live" not in env.store.get_tailoring(DID)
+        r = _client(env).post("/tailor/steer", json=body)
     finally:
         appmod.app.dependency_overrides.clear()
     assert r.status_code == 200, r.text
     got = r.json()
-    assert got["provider"] == "cerebras" and len(f.prompts) == 1
+    assert got["provider"] == "cerebras" and len(f.prompts) == 1  # the second call checks, it does not write again
+    assert got["draft"] == shown["draft"] and "pending" not in got
     assert "jake" not in f.prompts[0].lower()  # the CV header's name is redacted before it leaves
     assert len(env.fake.calls) == gemini_before + 1  # the claim check, on Gemini; the fast model never marks its own work
     assert set(got["guard"]) >= {"ok", "claim_ok", "reasons"}
@@ -86,9 +94,13 @@ def test_live_steer_on_goes_fast_redacted_then_guard_and_a_gemini_claim_check(en
 
 
 def _steer(env, f, **body):
+    """The web's two calls: the draft, then (when it is shown pending) the same call again for its claim check."""
     with_fast(env, f)
     try:
-        return _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, **body})
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, **body})
+        if r.status_code == 200 and r.json().get("pending"):
+            r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, **body})
+        return r
     finally:
         appmod.app.dependency_overrides.clear()
 
@@ -121,8 +133,85 @@ def test_live_steer_says_plainly_when_the_fast_share_is_spent(env, monkeypatch):
     monkeypatch.setenv("TAILOR_FAST", "1")
     tailoring.handle(env, UID, EID, 1)
     b = env.store.get_tailoring(DID)["bullets"][0]
-    r = _steer(env, FastLLM([], status=429), bullet_id=b["bullet_id"], requirement=0)
+    with_fast(env, FastLLM([b["original"] + " x"]), monthly=1)  # a share too small for one call
+    try:
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 2})
+    finally:
+        appmod.app.dependency_overrides.clear()
     assert r.status_code == 429 and r.json()["code"] == "fast_unavailable"
+
+
+def test_a_busy_fast_model_is_retried_once_and_never_a_429_to_the_web(env, monkeypatch):
+    import fast
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    orig = b["original"].rstrip(".")
+    f = SeqLLM(orig.replace(orig.split()[0], orig.split()[0] + " and shipped", 1))
+    busy = {"n": 1}
+    real = f.stream
+
+    def stream(*a, **k):
+        if busy["n"]:
+            busy["n"] -= 1
+            f.prompts.append(a[0])
+            raise fast.RateLimited("cerebras 429 retry-after=0.5")
+        return real(*a, **k)
+    f.stream = stream
+    slept = []
+    with_fast(env, f)
+    env.fast.sleep = slept.append
+    try:
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 2})
+        assert r.status_code == 200 and r.json()["pending"], r.text
+        assert slept == [0.5]  # waited the provider's Retry-After, then the one retry answered
+        busy["n"] = 5  # busy past the retry: a 503 to try again, not "spent for today"
+        env.fast._blocked_until = -1e9
+        env.store.merge_tailoring(UID, DID, {"live_pending": {b["bullet_id"]: {"state": "checked"}}})
+        r = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 2})
+    finally:
+        appmod.app.dependency_overrides.clear()
+    assert r.status_code == 503 and r.json()["code"] == "model_unavailable"
+
+
+def test_a_claim_check_that_fails_after_the_draft_is_shown_is_reported_and_not_kept(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]
+    orig = b["original"].rstrip(".")
+    f = SeqLLM(orig.replace(orig.split()[0], orig.split()[0] + " and shipped", 1))
+    tailoring._claims, real = (lambda llm, pairs: {"live": (False, ["shipped"])}), tailoring._claims
+    try:
+        got = _steer(env, f, bullet_id=b["bullet_id"], requirement=2).json()
+    finally:
+        tailoring._claims = real
+    assert not got["guard"]["ok"] and got["guard"]["claim_ok"] is False and got["guard"]["unsupported"] == ["shipped"]
+    assert got["text"] == b["original"] and "live" not in env.store.get_tailoring(DID)
+    # The parked draft is spent: the next press writes again.
+    assert env.store.get_tailoring(DID)["live_pending"][b["bullet_id"]]["state"] == "checked"
+
+
+def test_a_bullet_with_no_evidence_for_the_requirement_makes_no_model_call(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    t = env.store.get_tailoring(DID)
+    b = t["bullets"][0]
+    env.store.merge_tailoring(UID, DID, {"requirements": ["Fluent Mandarin negotiation with zoological suppliers"]})
+    for x in t["bullets"]:
+        for rung in x["ladder"]:
+            rung["cover"] = [0.3]
+    env.store.merge_tailoring(UID, DID, {"bullets": t["bullets"]})
+    f = FastLLM(["anything"])
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert f.prompts == [] and got["guard"]["reasons"] == ["no_evidence"] and got["text"] == b["original"]
+
+
+def test_evidence_reads_a_shared_skill_or_a_cosine_at_the_bar():
+    import steer
+    assert steer.evidence("Deployed Go services on Kubernetes", "Experience deploying to Kubernetes", 0.2)
+    assert steer.evidence("Wrote C++ trading engines", "C++ in production", 0.1)
+    assert not steer.evidence("Ran the chess club", "Strong experience with AWS", 0.55)
+    assert steer.evidence("Ran the chess club", "Strong experience with AWS", 0.72)
 
 
 def test_unknown_mode_is_refused(env, monkeypatch):
@@ -138,7 +227,7 @@ def test_a_steer_that_adds_a_tool_is_shown_but_not_kept(env, monkeypatch):
     tailoring.handle(env, UID, EID, 1)
     b = env.store.get_tailoring(DID)["bullets"][0]
     r = _steer(env, FastLLM([b["original"].rstrip(".") + " on Kubernetes and Terraform at Zorblax."]),
-               bullet_id=b["bullet_id"], requirement=0)
+               bullet_id=b["bullet_id"], requirement=2)
     got = r.json()
     assert r.status_code == 200 and not got["guard"]["ok"] and got["text"] == b["original"]
     assert "live" not in env.store.get_tailoring(DID)
@@ -164,7 +253,7 @@ def test_a_refused_steer_is_asked_again_with_what_was_refused_and_the_honest_dra
     orig = b["original"].rstrip(".")
     honest = orig.replace(orig.split()[0], orig.split()[0] + " and shipped", 1)
     f = SeqLLM(orig + " on Kubernetes at Zorblax", honest)
-    r = _steer(env, f, bullet_id=b["bullet_id"], requirement=0)
+    r = _steer(env, f, bullet_id=b["bullet_id"], requirement=2)
     got = r.json()
     assert r.status_code == 200 and len(f.prompts) == 2, got
     assert "refused" in f.prompts[1] and "Kubernetes" in f.prompts[1]
@@ -177,7 +266,7 @@ def test_a_steer_that_still_invents_after_the_retry_stays_refused_and_unkept(env
     tailoring.handle(env, UID, EID, 1)
     b = env.store.get_tailoring(DID)["bullets"][0]
     f = SeqLLM(b["original"].rstrip(".") + " on Kubernetes at Zorblax", b["original"].rstrip(".") + " using Terraform at Zorblax")
-    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=2).json()
     assert len(f.prompts) == 2 and not got["guard"]["ok"] and got["text"] == b["original"]
     assert "live" not in env.store.get_tailoring(DID)
 
@@ -186,7 +275,7 @@ def test_a_steer_that_only_repeats_the_bullet_says_so_and_keeps_nothing(env, mon
     monkeypatch.setenv("TAILOR_FAST", "1")
     tailoring.handle(env, UID, EID, 1)
     b = env.store.get_tailoring(DID)["bullets"][0]
-    got = _steer(env, SeqLLM(b["original"]), bullet_id=b["bullet_id"], requirement=0).json()
+    got = _steer(env, SeqLLM(b["original"]), bullet_id=b["bullet_id"], requirement=2).json()
     assert not got["guard"]["ok"] and got["guard"]["reasons"] == ["unchanged"]
     assert "live" not in env.store.get_tailoring(DID)
 
@@ -198,7 +287,10 @@ def _fiction(env, monkeypatch, req):
     tailoring.handle(env, UID, EID, 1)
     env.guard = deps.truth_guard
     env.store.merge_tailoring(UID, DID, {"requirements": [req]})
-    return env.store.get_tailoring(DID)["bullets"][0]
+    t = env.store.get_tailoring(DID)
+    t["bullets"][0]["ladder"][0]["cover"] = [0.8]  # the bullet carries evidence for it, by the embedder
+    env.store.merge_tailoring(UID, DID, {"bullets": t["bullets"]})
+    return t["bullets"][0]
 
 
 def test_a_draft_that_copies_the_requirements_words_is_asked_again_and_the_honest_one_kept(env, monkeypatch):

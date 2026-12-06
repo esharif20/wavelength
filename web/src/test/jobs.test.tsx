@@ -16,6 +16,7 @@ import type { JobsApi } from "../lib/jobsapi";
 import { jobHandlers } from "../mock/jobs";
 import { parseBullets, substitute } from "../lib/tex";
 import { SAMPLE_TAILORINGS, SAMPLE_TEX } from "../lib/jobsample";
+import { steerTargets } from "../lib/tailorv2";
 import { openMore } from "./more";
 import { browserPush, fakePush, setPushPlatform } from "../lib/push";
 import { clearCached } from "../lib/searchcache";
@@ -713,40 +714,80 @@ describe("Tailor editor", () => {
     expect(sheet.querySelectorAll('.tv3-row[data-state="open"]')).toHaveLength(n);
   });
 
-  it("Tailor v4: a requirement chip re-forms the nearest bullets in place; Esc reverts; a blocked draft reverts itself; Keep prints it as -1", async () => {
+  it("Tailor v4: a chip steers the bullets with evidence; the draft shows before its claim check; one ask per bullet; no evidence asks the gap question", async () => {
     localStorage.clear();
+    const FICTION = "Fluent Mandarin negotiation with zoological suppliers";
+    const reqs = ["Kubernetes in production", "Webhook delivery retries", FICTION];
+    const targets = (k: number) => steerTargets(t.bullets.map((b) => ({ id: b.bullet_id, text: b.original, cos: b.ladder[0]?.cover?.[k] ?? -1 })), reqs[k]!);
+    const k = reqs.findIndex((_, i) => targets(i).length > 0);
+    expect(k).toBeGreaterThanOrEqual(0);
     const asked: string[] = [];
-    let blocked = false;
+    let claimFails = false;
+    let hold: Promise<void> = Promise.resolve();
+    const seen = new Map<string, number>();
     await at(`#/tailor/${id}`, async (s) => {
+      const get = s.tailoring.bind(s);
+      s.tailoring = async (x) => { const r = await get(x); return x !== id ? r : { ...r, requirements: reqs }; };
       s.steer = async (_e, bid, r, mode) => {
-        asked.push(`${bid}:${r}:${mode}`);
-        return { text: "x", draft: blocked ? "Ran Kubernetes everywhere." : "Steered wording, same facts.", mode, provider: "cerebras",
-          guard: { ok: !blocked, claim_ok: blocked ? null : true, new_tokens: blocked ? ["kubernetes"] : [], reasons: blocked ? ["new_tokens"] : [] } };
+        const key = `${bid}:${r}`;
+        const n = (seen.get(key) ?? 0) + 1;
+        seen.set(key, n);
+        asked.push(`${key}:${n === 1 ? "draft" : "check"}`);
+        await hold;
+        if (n === 1) return { text: "x", draft: "Steered wording, same facts.", mode, provider: "cerebras", pending: true, guard: { ok: true, claim_ok: null, reasons: [] } };
+        seen.delete(key);
+        return claimFails
+          ? { text: "x", draft: "Steered wording, same facts.", mode, provider: "cerebras", guard: { ok: false, claim_ok: false, unsupported: ["same facts"], reasons: ["claim_check"] } }
+          : { text: "x", draft: "Steered wording, same facts.", mode, provider: "cerebras", guard: { ok: true, claim_ok: true, reasons: [] } };
       };
     });
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
     const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
-    const chips = within(stage).getByRole("list", { name: "What the job asks for" }).querySelectorAll<HTMLButtonElement>("button");
-    await u.click(chips[0]!);
+    const chips = () => within(stage).getByRole("list", { name: "What the job asks for" }).querySelectorAll<HTMLButtonElement>("button");
+    // A requirement no bullet carries evidence for: said at once, the gap question offered, no model call.
+    await u.click(chips()[reqs.length - 1]!);
+    expect(within(stage).getByText(/^No evidence in your CV for “Fluent Mandarin/)).toBeInTheDocument();
+    expect(within(stage).getByRole("button", { name: /^Answer: Have you done fluent Mandarin/ })).toBeInTheDocument();
+    expect(asked).toEqual([]);
+    // The draft shows once the local guard passes; Keep waits for the claim check (the same call, made again).
+    let open = () => {};
+    hold = new Promise((r) => { open = r; });
+    await u.click(chips()[k]!);
+    expect(within(stage).queryByText(/^No evidence in your CV/)).toBeNull();
+    const first = open;
+    hold = new Promise((r) => { open = r; });
+    await act(async () => { first(); });
     await waitFor(() => expect(sheet.querySelectorAll(".tv3-row ins").length).toBeGreaterThan(0));
-    expect(asked.length).toBeLessThanOrEqual(2);
-    expect(asked.every((x) => x.endsWith(`:0:steer`))).toBe(true);
+    const row = () => [...sheet.querySelectorAll<HTMLElement>(".tv3-row")].find((r) => r.textContent!.includes("Steered wording"))!;
+    expect(within(row()).getByRole("button", { name: /^Keep bullet/ })).toBeDisabled();
+    await act(async () => { open(); });
+    await waitFor(() => expect(within(row()).getByRole("button", { name: /^Keep bullet/ })).toBeEnabled());
+    const ids = targets(k);
+    expect(asked.sort()).toEqual(ids.flatMap((b) => [`${b}:${k}:check`, `${b}:${k}:draft`]).sort());
     // Esc puts every bullet back as it was.
     await u.keyboard("{Escape}");
-    await waitFor(() => expect(sheet.textContent).not.toContain("Steered wording"),);
-    // A draft that fails the check reverts itself with a grey one-line reason.
-    blocked = true;
-    await u.click(chips[1]!);
-    expect(await within(sheet).findAllByText(/^Not used: adds kubernetes/)).not.toHaveLength(0);
-    expect(sheet.textContent).not.toContain("Ran Kubernetes");
-    // Keep on a passing draft keeps it as a live draft (-1).
-    blocked = false;
-    await u.click(chips[1]!); await u.click(chips[1]!);
+    await waitFor(() => expect(sheet.textContent).not.toContain("Steered wording"));
+    // One ask per bullet: pressing the chip off and on while its draft is still being written starts nothing new.
+    asked.length = 0;
+    claimFails = true;
+    hold = new Promise((r) => { open = r; });
+    const k2 = reqs.findIndex((_, i) => i !== k && targets(i).length > 0);
+    expect(k2).toBeGreaterThanOrEqual(0);
+    await u.click(chips()[k2]!); await u.click(chips()[k2]!); await u.click(chips()[k2]!);
+    await act(async () => { open(); });
+    // A claim check that fails after the draft showed puts the bullet back, with the grey reason.
+    expect(await within(sheet).findAllByText(/^Not used: the claim check could not back "same facts"/)).not.toHaveLength(0);
+    expect(sheet.textContent).not.toContain("Steered wording");
+    expect(asked.filter((x) => x.endsWith(":draft"))).toHaveLength(targets(k2).length);
+    // Keep on a cleared draft keeps it as a live draft (-1); it comes back from the cache, with no new call.
+    claimFails = false;
+    const before = asked.length;
+    await u.click(chips()[k]!);
     await waitFor(() => expect(sheet.textContent).toContain("Steered wording"));
-    const row = [...sheet.querySelectorAll<HTMLElement>(".tv3-row")].find((r) => r.textContent!.includes("Steered wording"))!;
-    await u.click(within(row).getByRole("button", { name: /^Keep bullet/ }));
+    expect(asked).toHaveLength(before);
+    await u.click(within(row()).getByRole("button", { name: /^Keep bullet/ }));
     expect(Object.values(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice)).toContain(-1);
   });
 
