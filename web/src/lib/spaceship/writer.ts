@@ -257,6 +257,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let railFrame = 0
   /** Whether future knobs are tracked, parked or pinned in the right gutter (the caller's aside yields it). */
   let inGutter = false
+  /** How many sentences the realisation last saw, so a streamed pass is followed once per new sentence. */
+  let followedSentences = 0
   let railWidth = 0
   let lookaheadTimer = 0
   /** Whether the current press opened the fan menu, so its double click does not also expand or collapse. */
@@ -737,9 +739,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     connections.update(story)
     shownText = text
     attention.update(text)
-    // Cost (spaceship-parity §5 step 2): realisation is scored when a pass ends or the knob moves, never mid-stream;
-    // the tracker batches every tracked knob's new sentences into one call.
-    if (!stream.activity().isGenerating) futureKnobs.follow(story)
+    // Cost (spaceship-parity §5 step 2): realisation is scored when nothing streams (a pass end, a knob move) or when a
+    // streamed sentence is new, never per token; the tracker batches every tracked knob's new sentences into one call.
+    if (!stream.activity().isGenerating || story.sentences.length !== followedSentences) {
+      followedSentences = story.sentences.length
+      futureKnobs.follow(story)
+    }
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
     if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
       laidAt = { ...mainAt }

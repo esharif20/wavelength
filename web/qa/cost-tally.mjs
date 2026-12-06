@@ -87,27 +87,33 @@ const session0 = Date.now() - t0;
 
 const text = await pg.locator(".sp-text").first().boundingBox();
 const LH = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".sp-text")).lineHeight) || 24);
-const knob = async () => { const r = await knobEl.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+// heavy=1 makes the letter taller than the viewport: bring the knob into view before each gesture, and aim drags
+// relative to it, or the mouse lands off-screen and the gesture sends nothing.
+const knob = async () => { await knobEl.evaluate((k) => k.scrollIntoView({ block: "center" })); await pg.waitForTimeout(50); const r = await knobEl.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+const textNow = () => pg.locator(".sp-text").first().boundingBox();
 async function drag(to, steps = 20) { const k = await knob(); await pg.mouse.move(k.x, k.y); await pg.mouse.down(); await pg.mouse.move(to.x, to.y, { steps }); await pg.mouse.up(); }
 
 // 1. Ten scrubs: back, rest (100 ms dwell plus a beat), forward, rest. Five out-and-back pairs.
 for (let i = 0; i < 5; i++) {
-  await drag({ x: text.x + 200 + i * 20, y: text.y + LH * (3.5 + i % 2) });
+  let k = await knob(), t = await textNow();
+  await drag({ x: t.x + 200 + i * 20, y: k.y - LH * (5 + i % 2) });
   await pg.waitForTimeout(900);
-  await drag({ x: text.x + 300, y: text.y + LH * (8.5 + i % 2) });
+  k = await knob(); t = await textNow();
+  await drag({ x: t.x + 300, y: k.y + LH * (4 + i % 2) });
   await pg.waitForTimeout(900);
 }
 log("scrubs done", summary());
 
-// 2. Three attention boxes: a double click on the knob reveals, then three selections make boxes (a selection over a few words).
+// 2. Attention boxes: a double click on the knob reveals the look-ahead's, then three selections make boxes.
 { const k = await knob(); await pg.mouse.dblclick(k.x, k.y); await pg.waitForTimeout(1200); }
 for (let n = 0; n < 3; n++) {
   await pg.evaluate((n) => {
     const el = document.querySelector(".sp-text"); const t = el.firstChild; const s = t.textContent;
-    const m = /\b[a-z]{6,}\b/g; m.lastIndex = 300 + n * 500; const w = m.exec(s);
+    const m = /\b[a-z]{6,}\b/g; m.lastIndex = Math.floor((s.length * (n + 1)) / 4); const w = m.exec(s) ?? (m.lastIndex = 0, m.exec(s));
     const r = document.createRange(); r.setStart(t, w.index); r.setEnd(t, w.index + w[0].length);
     getSelection().removeAllRanges(); getSelection().addRange(r);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    // A plain selection boxes on pointerup (upstream's attention-knobs); Alt+select is the cover's emphasis.
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
   }, n);
   await pg.waitForTimeout(1500);
   await pg.evaluate(() => getSelection().removeAllRanges());
@@ -132,12 +138,12 @@ await spawnVector(40, 160, 50, 110);
 await spawnVector(-40, 160, -50, 230);
 await pg.mouse.move(5, 5);
 await pg.waitForTimeout(1500);
-log("vectors done", summary());
+log("vectors done", summary(), JSON.stringify(await pg.evaluate(() => [...document.querySelectorAll(".future")].map((f) => (f.textContent || "").trim() + ["tuned", "tracking", "parked", "pinned", "loading"].filter((a) => f.hasAttribute("data-" + a)).map((a) => ` [${a}]`).join("")))));
 
 // 4. Realisation passes: move the knob on, six steps, a pause each for the scan.
 for (let i = 1; i <= 6; i++) {
-  const k = await knob();
-  await drag({ x: text.x + 380, y: Math.min(k.y + LH * 2, text.y + text.height - 4) }, 15);
+  const k = await knob(), t = await textNow();
+  await drag({ x: t.x + 380, y: Math.min(k.y + LH * 2, t.y + t.height - 4) }, 15);
   await pg.waitForTimeout(1200);
 }
 await pg.waitForTimeout(2000);

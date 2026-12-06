@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { ApiRequestError } from "../lib/api";
 import type { JobsApi } from "../lib/jobsapi";
 import { sentences } from "../lib/cover";
+import { simParity } from "../lib/spaceship/parity";
 
 /** The api sends a preview's titles as `top` (spokes.Preview); the mock answers as the api does. */
 const apiPreview = (p: { count: number; titles: string[] }) => ({ count: p.count, top: p.titles });
@@ -143,6 +144,22 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       return run("PUT", "/profile/cover/example", { name, size: file.size }, () => store().setCoverExample(file));
     }),
     http.delete(`${base}/profile/cover/example`, () => run("DELETE", "/profile/cover/example", undefined, () => store().deleteCoverExample())),
+    // Spaceship parity: the four look-ahead and scoring routes, answered at random like upstream's simulated-*.ts.
+    http.post(`${base}/cover/:id/lookahead`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/lookahead`, b, () => simParity.lookahead(String(b?.text ?? ""), b?.taken ?? [], new AbortController().signal)); }),
+    http.post(`${base}/cover/:id/links`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/links`, b, async () => {
+      const got = [];
+      for await (const x of simParity.influence(sentences(String(b?.text ?? "")), { kind: "next sentence", text: String(b?.focus?.text ?? "") }, new AbortController().signal)) got.push({ i: x.index, s: x.strength });
+      return { scores: got };
+    }); }),
+    http.post(`${base}/cover/:id/relevance`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/relevance`, b, async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      return { scores: (b?.leads ?? []).map(() => Math.random()) };
+    }); }),
+    http.post(`${base}/cover/:id/realize`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/realize`, b, async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      const sents: { i: number }[] = b?.sentences ?? [];
+      return { hits: (b?.controls ?? []).flatMap((_: unknown, control: number) => sents.map(({ i }) => ({ control, i, p: Math.random() }))) };
+    }); }),
     http.post(`${base}/cover/:id/axes`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/axes`, b, () => store().coverAxes(String(params.id), b.text)); }),
     http.post(`${base}/cover/:id/check`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/check`, b, () => store().checkCover(String(params.id), b.text)); }),
     http.post(`${base}/jobs/capture`, async ({ request }) => { const b = await json(request); return run("POST", "/jobs/capture", b, () => store().captureJob(b)); }),
