@@ -30,6 +30,7 @@ MAX_PHRASES, MENU_SIZE, MAX_LABEL_WORDS = 3, 5, 3
 LOOKAHEAD_TOKENS = 300
 REALIZE_TOKENS = 400
 LEVELS = 4  # Decisions score 0..3
+PIN_P = 0.8  # the web's REALIZED_CONFIDENCE: a sentence this likely to deliver a control pins it
 
 # --- the letter's dimension catalogue (replaces upstream's 9 story axes). scale: two labels; choice: 2 to 5 options.
 # focus and emphasis have no generic options: the model fills them from the CV (employers, projects) and the job's themes.
@@ -50,7 +51,7 @@ LOOKAHEAD_SYSTEM = (
     "The user message has the start of a cover letter, cut off where the reader is, and a list of axes. Do two things.\n"
     "1. Pick 1 to 3 key phrases already in the letter that the very next words depend on most. Each is an exact, unbroken "
     "copy of 2 to 8 consecutive words from the letter; wrap the single word that matters most in [brackets]. Output each "
-    "as a line starting with 'P: '.\n"
+    "as a line starting with 'P: ', like 'P: I built a [Go] service that'.\n"
     "2. Each axis is one way the next 100 words could vary, written as 'name: option | option'. Pick the axes that matter "
     "most at this point, as many as asked, most important first, and output them unchanged as lines starting with 'D: '. "
     "The exceptions are focus and emphasis: replace their slot with 2 to 5 options of at most 3 words each, taken only "
@@ -113,11 +114,33 @@ def _words(text: str) -> list[str]:
 
 
 def _phrase_ok(line: str, text_words: list[str]) -> dict | None:
-    """'locked the [kitchen] an hour' -> {phrase, keyword} when the words are in the text, in order and unchanged."""
+    """'locked the [kitchen] an hour' -> {phrase, keyword} when the words are in the text, in order and unchanged.
+    The live model (2026-12-06) often left the brackets off ('platform team') or bracketed the keyword alone ('[care]'):
+    the first takes its longest word as the keyword, the second the two words before it in the text."""
     m = re.search(r"\[([^\[\]]+)\]", line)
+    line = _flat(line)
     if not m:
-        return None
+        ws = line.split()
+        if not 2 <= len(ws) <= 8:
+            return None
+        kw = max(reversed(ws), key=len)
+        line = line.replace(kw, f"[{kw}]", 1)
+        m = re.search(r"\[([^\[\]]+)\]", line)
+    elif _flat(line.replace("[" + m.group(1) + "]", "")) == "":
+        kw = _flat(m.group(1))
+        at = next((i for i, w in enumerate(text_words) if w == kw.lower()), None)
+        if at is None or at == 0:
+            return None
+        before = text_words[max(0, at - 2):at]
+        line = " ".join([*before, f"[{kw}]"])
+        m = re.search(r"\[([^\[\]]+)\]", line)
     phrase = _flat(line)
+    ws = phrase.split()
+    if len(ws) > 8:  # too long: the 8 words around the keyword
+        at = next((i for i, w in enumerate(ws) if "[" in w), 0)
+        lo = max(0, min(at - 4, len(ws) - 8))
+        phrase = " ".join(ws[lo:lo + 8])
+        m = re.search(r"\[([^\[\]]+)\]", phrase) or m
     plain = _words(phrase.replace("[", " ").replace("]", " "))
     if not 2 <= len(plain) <= 8 or len(phrase) > 200:
         return None
@@ -137,6 +160,10 @@ def _dim_ok(line: str, free: set[str]) -> dict | None:
     name = name.strip().lower()
     c = _BY_NAME.get(name)
     opts = [_label(o) for o in rest.split("|")]
+    if c and not c["options"]:  # focus and emphasis come from CV lines and job themes, which run long: first three words
+        opts = [" ".join(o.split()[:MAX_LABEL_WORDS]) for o in opts]
+    if c and c["options"] and len(opts) == 1:  # the model named the axis and one option: its own options are the menu
+        opts = list(c["options"])
     if not c or name not in free or not all(o and len(o.split()) <= MAX_LABEL_WORDS and not o.startswith("<") for o in opts):
         return None
     ok = len(opts) == 2 if len(c["options"]) == 2 else 2 <= len(opts) <= 5
@@ -437,6 +464,11 @@ def realize(note: cover.Note, controls: list[dict], sentences: list[dict], reqs:
         for pair, p in rfresh.items():
             rgot[pair] = p
             _REAL.put(rkey[pair], p)
+    for c in range(len(controls)):  # the p values against the pin line, no text (live pins need >= 0.8)
+        ps = [got[(c, i)] for i, _ in rows if (c, i) in got]
+        if ps:
+            log.info("cover realize controls=%d rows=%d c%d n=%d max=%s min=%s pins=%d", len(controls), len(rows), c + 1, len(ps),
+                     max(ps), min(ps), sum(p >= PIN_P for p in ps))
     ev = _evidence(note, rows)
     out = {"hits": [{"control": c, "i": i, "p": got[(c, i)], "evidence": ev.get(i)}
                     for c in range(len(controls)) for i, _ in rows if (c, i) in got]}
