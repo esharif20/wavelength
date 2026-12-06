@@ -1,5 +1,6 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/hold.ts), MIT License,
-// Copyright (c) 2026 Sun. See web/NOTICE. Unchanged but for import paths.
+// Copyright (c) 2026 Sun. See web/NOTICE. Changes: `notSecondPressWithin`, so a single hold (the cover's spokes fan) and
+// upstream's double press-hold (future knobs) can share one knob.
 import { circleOf, distance } from "./links"
 
 const STILL_TOLERANCE_PX = 4
@@ -15,6 +16,8 @@ type HoldOptions = {
   onSweepEnd?: (completed: boolean) => void
   /** If set, only the second press of a double press can hold: one starting within this many ms of the previous press, near the same spot. */
   secondPressWithin?: number
+  /** If set, the second press of a double press (within this many ms, near the same spot) never holds. */
+  notSecondPressWithin?: number
 }
 
 /**
@@ -26,7 +29,7 @@ export function onPressAndHold(
   element: HTMLElement,
   ms: number,
   onHold: (press: PointerEvent) => void,
-  { onSweep, onSweepEnd, secondPressWithin }: HoldOptions = {},
+  { onSweep, onSweepEnd, secondPressWithin, notSecondPressWithin }: HoldOptions = {},
 ) {
   let press: { start: PointerEvent; latest: PointerEvent; controller: AbortController; isSweeping: boolean } | undefined
   let lastPress: { at: number; x: number; y: number } | undefined
@@ -35,9 +38,10 @@ export function onPressAndHold(
     release()
     const previous = lastPress
     lastPress = { at: event.timeStamp, x: event.pageX, y: event.pageY }
-    const isSecondPress =
-      previous !== undefined && event.timeStamp - previous.at <= (secondPressWithin ?? 0) && distance(previous, lastPress) <= DOUBLE_PRESS_PX
+    const within = secondPressWithin ?? notSecondPressWithin ?? 0
+    const isSecondPress = previous !== undefined && event.timeStamp - previous.at <= within && distance(previous, lastPress) <= DOUBLE_PRESS_PX
     if (secondPressWithin !== undefined && !isSecondPress) return
+    if (notSecondPressWithin !== undefined && isSecondPress) return
     press = { start: event, latest: event, controller: new AbortController(), isSweeping: false }
     sweep(press)
   })

@@ -1,16 +1,18 @@
 import { patchChildren } from "./patch"
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/future-knobs.ts), MIT License,
-// Copyright (c) 2026 Sun. See web/NOTICE. Changes: boxes from known points rather than layout reads (mainCircle, size); the menu is the cover writer's own tone dimensions, offered at
-// once (no model call, so no loading sound); a dropped knob keeps steering until it is deleted (Spaceship's
-// realization score and margin pinning need a scoring model the writer does not have, so parking, tracking and
-// pinning are left out); knobs live in `layer`, not the body; `dispose`, `setPlace` and a keyboard handler added.
+// Copyright (c) 2026 Sun. See web/NOTICE. Changes: boxes from known points rather than layout reads (mainCircle, size);
+// two kinds of knob share the fan: a "vector" knob is upstream's (its menu comes from `source`, preloaded, with the
+// loading and ready sounds), a "spoke" knob offers the cover's own spokes at once and a choice is applied by
+// `onChoose` (the knob goes); knobs live in `layer`, not the body; `dispose`, `addTuned` and a keyboard handler added.
 import type { Point } from "./point"
-import { strengthLevelOf, optionIndexAt, valueOf, type Control, type Dimension } from "./dimension"
+import type { Lead } from "./attention"
+import { strengthLevelOf, optionIndexAt, valueOf, type Control, type Dimension, type DimensionSource } from "./dimension"
 import { makeDraggable } from "./drag"
 import { axisFor, visibleViewport } from "./fanaxis"
 import { GRADUATIONS, hudNodesOf, NUMBERED_EVERY, RULER_STEPS, STRENGTH_RANGE_PX, SWING_RADIANS, type ReadoutPart } from "./futurehud"
 import { linkBetween, pathOf } from "./links"
 import { sounds, type DragBed } from "./sounds"
+import type { Sound } from "../sound/engine"
 import { pageScroll } from "./boxes"
 
 const PENDING_VALUE = "…"
@@ -25,6 +27,8 @@ const MAX_TICKS_PER_MOVE = 4
 const DOUBLE_CLICK_MS = 500
 /** Keyboard tuning: one arrow press moves the value or the strength this far. */
 const KEY_STEP = 0.05
+/** A menu that arrives sooner than this was already on its way, so the knob neither sounds loading nor ready. */
+const MENU_LOADING_GRACE_MS = 60
 
 type FutureKnobsOptions = {
   template: HTMLTemplateElement
@@ -37,8 +41,12 @@ type FutureKnobsOptions = {
   tunedLinkPath: SVGPathElement
   /** Holds the rim and labels of the one knob being dragged or hovered. */
   hud: SVGGElement
-  /** The dimensions a new knob may take, in fan order (cover v6: read at each spawn, as the spokes follow the knob). */
+  /** The spokes a new "spoke" knob may take, in fan order (cover v6: read at each spawn, as the spokes follow the knob). */
   dimensions: Dimension[] | (() => Dimension[])
+  /** Upstream's menu for a "vector" knob: the dimensions offered for the text at the knob, most relevant first. */
+  source?: DimensionSource
+  /** What `source` is asked about (the text shown and the boxes' leads). */
+  context?: () => { text: string; leads: Lead[] }
   /** Cover v6: the fan's spoke to mark as the one to try first (an index into the menu), if any. */
   best?: () => number | undefined
   /** Cover v6: the candidate under the pointer while choosing changed (undefined: none), for a live preview. */
@@ -56,13 +64,20 @@ type FutureKnobsOptions = {
 /** Where a knob was last dragged to relative to the fan: `swing` is its angle from the axis and sets the value, `distance` from the main knob sets the strength. */
 type Place = { swing: number; distance: number }
 
+type Menu = { key: string; controller: AbortController; dimensions: Promise<Dimension[] | undefined> }
+
+type Kind = "vector" | "spoke"
+
 type FutureKnob = {
+  kind: Kind
   element: HTMLElement
   label: HTMLElement
   /** Where the knob stays on the page, whatever the main knob does afterwards. */
   point: Point
   place: Place
-  menu: Dimension[]
+  /** Offered while choosing; undefined until loaded. */
+  menu?: Dimension[]
+  controller: AbortController
   candidate?: number
   progress: number
   dimension?: Dimension
@@ -75,6 +90,9 @@ type FutureKnob = {
 }
 
 type KnobSound = {
+  /** Starts the loading sound unless the menu arrives first. */
+  loadingTimer?: number
+  loading?: Sound
   bed?: DragBed
   hasMoved: boolean
   lastDrag?: { point: Point; at: number }
@@ -87,38 +105,112 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
   let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
+  let preloaded: Menu | undefined
 
   return {
-    spawn, addTuned, clear, count: () => knobs.length, controls, layout, dispose: () => knobs.forEach(dispose),
-    /** Cover v6: the menu changed (spokes arrived for an open fan): a knob still choosing offers the new one. */
+    spawn, addTuned, clear, preload, count: () => knobs.length, controls, layout,
+    dispose: () => { knobs.forEach(dispose); preloaded?.controller.abort() },
+    /** Cover v6: the menu changed (spokes arrived for an open fan): a spoke knob still choosing offers the new one. */
     refresh() {
       const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
-      for (const k of knobs) if (!k.dimension) { k.menu = all; k.candidate = undefined; updateCandidate(k) }
+      for (const k of knobs) if (!k.dimension && k.kind === "spoke") { k.menu = all; k.candidate = undefined; updateCandidate(k) }
       layout()
     },
     /** Each knob's viewport box, from where it was put (no layout read). */
     rects: () => knobs.map(({ point, size }) => new DOMRect(point.x - pageScroll().x - size / 2, point.y - pageScroll().y - size / 2, size, size)),
   }
 
-  /** Adds a knob at `point` and hands it the pressed pointer, so it follows the pointer until release drops it. */
-  function spawn(point: Point, pointerId?: number): HTMLElement | undefined {
-    const taken = new Set(takenOf().map(({ name }) => name))
-    const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
-    const menu = all.filter(({ name }) => !taken.has(name))
-    if (!menu.length) { sounds.menuFailed(point.x); return }
+  /** Starts fetching the menu a new vector knob would get, unless one for the current context is already on its way. */
+  function preload() {
+    if (!source) return
+    const key = keyOf()
+    if (preloaded?.key === key) return
+    preloaded?.controller.abort()
+    const menu = fetchMenu(key)
+    preloaded = menu
+    menu.dimensions.then((dimensions) => {
+      if (!dimensions && preloaded === menu) preloaded = undefined
+    })
+  }
+
+  function keyOf() {
+    return JSON.stringify([context?.(), takenOf().map(({ name }) => name)])
+  }
+
+  function fetchMenu(key: string): Menu {
+    const controller = new AbortController()
+    return { key, controller, dimensions: loadMenu(controller.signal) }
+  }
+
+  /** Undefined when the source fails or offers nothing; nobody has to handle a rejection. */
+  async function loadMenu(signal: AbortSignal) {
+    if (!source) return
+    try {
+      const got: Dimension[] = []
+      for await (const d of source({ text: "", leads: [], ...context?.(), taken: takenOf() }, signal)) got.push(d)
+      if (signal.aborted || !got.length) return
+      return got
+    } catch {
+      return
+    }
+  }
+
+  async function receiveMenu(knob: FutureKnob, { dimensions }: Menu) {
+    const menu = await dimensions
+    if (knob.controller.signal.aborted) return
+    const wasLoading = stopLoadingSound(knob)
+    if (!menu) {
+      sounds.menuFailed(knob.point.x)
+      return remove(knob, { silent: true })
+    }
+    if (wasLoading) sounds.menuReady(knob.point.x)
+    knob.menu = menu
+    updateCandidate(knob)
+    layout()
+  }
+
+  /** Returns whether the loading sound had started. */
+  function stopLoadingSound({ sound }: FutureKnob) {
+    clearTimeout(sound.loadingTimer)
+    const { loading } = sound
+    loading?.stop()
+    sound.loading = sound.loadingTimer = undefined
+    return loading !== undefined
+  }
+
+  /**
+   * Adds a knob at `point` and hands it the pressed pointer, so it follows the pointer until release drops it. A
+   * "vector" knob (the default with a `source`) waits for its menu; a "spoke" knob offers the cover's spokes at once.
+   */
+  function spawn(point: Point, pointerId?: number, kind: Kind = source ? "vector" : "spoke"): HTMLElement | undefined {
+    let menu: Dimension[] | undefined
+    let pending: Menu | undefined
+    if (kind === "spoke") {
+      const taken = new Set(takenOf().map(({ name }) => name))
+      const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
+      menu = all.filter(({ name }) => !taken.has(name))
+      if (!menu.length) { sounds.menuFailed(point.x); return }
+    } else {
+      const key = keyOf()
+      if (preloaded?.key !== key) preloaded?.controller.abort()
+      pending = preloaded?.key === key ? preloaded : fetchMenu(key)
+      preloaded = undefined
+    }
 
     // React renders a template's children into the element itself, not its content fragment.
     const element = (template.content.firstElementChild ?? template.firstElementChild)!.cloneNode(true) as HTMLElement
     const knob: FutureKnob = {
+      kind,
       element,
       label: element.querySelector("span")!,
       point,
       place: { swing: 0, distance: 0 },
       menu,
+      controller: pending?.controller ?? new AbortController(),
       progress: 0,
       isDragging: pointerId !== undefined,
       isHovered: false,
@@ -157,8 +249,11 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     drag(knob, point)
     if (pointerId !== undefined) element.setPointerCapture(pointerId)
     sounds.spawn(point.x)
-    // The menu is local, so it is ready at once: no loading sound, no ready sound.
     startBed(knob)
+    if (pending) {
+      knob.sound.loadingTimer = window.setTimeout(() => (knob.sound.loading = sounds.menuLoading(knob.point.x)), MENU_LOADING_GRACE_MS)
+      void receiveMenu(knob, pending)
+    }
     return knob.element
   }
 
@@ -166,7 +261,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function addTuned(dimension: Dimension): HTMLElement | undefined {
     if (takenOf().some(({ name }) => name === dimension.name)) return
     const main = mainCircle()
-    const element = spawn({ x: main.center.x, y: main.center.y })
+    const element = spawn({ x: main.center.x, y: main.center.y }, undefined, "spoke")
     const knob = knobs.find((k) => k.element === element)
     if (!knob) return
     choose(knob, dimension)
@@ -244,6 +339,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   function dispose(knob: FutureKnob) {
     knob.element.remove()
+    knob.controller.abort()
+    stopLoadingSound(knob)
     knob.sound.bed?.stop()
   }
 
@@ -330,7 +427,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     knob.sound.bed = undefined
     if (!knobs.includes(knob)) return
     // Cover v6: a release on a previewed spoke takes it (the preview was already its text); a release on none restores.
-    if (!knob.dimension && onChoose) {
+    if (!knob.dimension && onChoose && knob.kind === "spoke" && knob.menu) {
       if (knob.candidate !== undefined) return choose(knob, knob.menu[knob.candidate])
       onCandidate?.(undefined)
       return remove(knob)
@@ -345,14 +442,15 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     if (knob.dimension) return
     const beyondTouching = knob.place.distance - minDistanceOf(knob, mainCircle().radius)
     const was = knob.candidate
-    knob.candidate = beyondTouching >= MENU_DEAD_ZONE_PX ? optionIndexAt(knob.menu.length, positionOf(knob)) : undefined
+    const menu = knob.menu
+    knob.candidate = menu && beyondTouching >= MENU_DEAD_ZONE_PX ? optionIndexAt(menu.length, positionOf(knob)) : undefined
     knob.progress = clamp01(beyondTouching / MENU_GATE_PX)
-    if (knob.candidate !== was) onCandidate?.(knob.candidate === undefined ? undefined : knob.menu[knob.candidate])
-    if (knob.candidate !== undefined && beyondTouching >= MENU_GATE_PX) choose(knob, knob.menu[knob.candidate])
+    if (knob.candidate !== was && knob.kind === "spoke") onCandidate?.(knob.candidate === undefined || !menu ? undefined : menu[knob.candidate])
+    if (menu && knob.candidate !== undefined && beyondTouching >= MENU_GATE_PX) choose(knob, menu[knob.candidate])
   }
 
   function choose(knob: FutureKnob, dimension: Dimension) {
-    if (onChoose?.(dimension)) {
+    if (knob.kind === "spoke" && onChoose?.(dimension)) {
       sounds.take(knob.point.x)
       remove(knob, { silent: true })
       return
@@ -387,11 +485,13 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const { dimension, element } = knob
     element.toggleAttribute("data-dragging", knob.isDragging)
     element.toggleAttribute("data-tuned", dimension !== undefined)
+    element.toggleAttribute("data-loading", !dimension && !knob.menu)
     if (!dimension) {
       element.style.setProperty("--fill", `${knob.progress}`)
       labelWith(knob.label, PENDING_VALUE)
       element.setAttribute("aria-label", `future knob, choosing a dimension, double click to delete`)
       // A status line ("Finding spokes…") is said once, by its label on the fan: no readout repeating it.
+      if (!knob.menu) return [{ text: PENDING_VALUE, tone: "live" }]
       return knob.candidate === undefined || isStatus(knob.menu[knob.candidate]) ? [] : [{ text: previewOf(knob.menu[knob.candidate]) }]
     }
     const strength = strengthOf(knob)
@@ -405,9 +505,10 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   function viewOf(knob: FutureKnob) {
     if (knob.dimension) return { phase: "tuning" as const, dimension: knob.dimension, swing: clampedSwingOf(knob) }
-    const top = best?.()
-    const candidate = knob.candidate !== undefined && !isStatus(knob.menu[knob.candidate]) ? knob.candidate : undefined
-    return { phase: "choosing" as const, names: knob.menu.map(({ name }) => name), candidate, ...(top !== undefined ? { best: top } : {}) }
+    const top = knob.kind === "spoke" ? best?.() : undefined
+    const menu = knob.menu ?? []
+    const candidate = knob.candidate !== undefined && !isStatus(menu[knob.candidate]) ? knob.candidate : undefined
+    return { phase: "choosing" as const, names: menu.map(({ name }) => name), candidate, ...(top !== undefined ? { best: top } : {}) }
   }
 
   function positionOf(knob: FutureKnob) {

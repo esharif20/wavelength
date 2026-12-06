@@ -1255,7 +1255,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           )}
           <button type="button" className="knob sp-main" data-fan={fanReady || undefined}
             onKeyDown={(e) => { if (e.key === "l" || e.key === "L") { const i = sentenceAtKnob(); if (i >= 0) { e.preventDefault(); setPicked(i); toggleLock(i); } } }}
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back discards the text past the knob and it is written again when you stop; W writes on from the knob. Double click and hold for dial knobs. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back discards the text past the knob and it is written again when you stop; W writes on from the knob. Hold for spokes; double click to show the key phrases; double click and hold for a future knob. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>

@@ -266,6 +266,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     hud: el.hud,
     dimensions: opts.fan ? () => opts.fan!.dimensions() : opts.dimensions,
     ...(opts.fan ? { best: () => opts.fan!.best(), onCandidate: (d: Dimension | undefined) => opts.fan!.preview(d), onChoose: (d: Dimension) => opts.fan!.choose(d) } : {}),
+    // Upstream's vectors: the menu is the look-ahead's dimensions for the text at the knob and the boxes' leads.
+    ...(opts.dimensions.length ? {} : { source: lookahead.dimensions, context: () => ({ text: shownText, leads: attention.leads() }) }),
     onChange: invalidateFuture,
     toLayer,
     mainCircle,
@@ -300,20 +302,30 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
-  if (opts.dimensions.length || opts.fan) onPressAndHold(
+  const holdSweep = {
+    onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
+    onSweepEnd: (completed: boolean) => completed || holdSound?.stop(),
+  }
+  // Upstream: double press and hold opens a future knob (a vector: dimension, direction and strength).
+  onPressAndHold(
     handle,
     HOLD_MS,
     ({ pageX, pageY, pointerId }) => {
       didHold = true
-      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId)
+      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, opts.dimensions.length ? "spoke" : "vector")
     },
-    {
-      onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
-      onSweepEnd: (completed) => completed || holdSound?.stop(),
-      // Owner 03:50: on the cover a single press held still opens the fan (the double press-and-hold read as "hold
-      // does nothing"). The dial-knob writer keeps the double press.
-      ...(opts.fan ? {} : { secondPressWithin: DOUBLE_PRESS_MS }),
+    { ...holdSweep, secondPressWithin: DOUBLE_PRESS_MS },
+  )
+  // Cover v6 spokes (owner 03:50: a single press held still opens the fan), re-homed beside upstream's gesture: a
+  // single hold, never the second press of a double one.
+  if (opts.fan) onPressAndHold(
+    handle,
+    HOLD_MS,
+    ({ pageX, pageY, pointerId }) => {
+      didHold = true
+      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, "spoke")
     },
+    { ...holdSweep, notSecondPressWithin: DOUBLE_PRESS_MS },
   )
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
@@ -665,6 +677,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     await attention.expand()
     if (disposed) return
     regenerateFuture()
+    stream.streaming().then(() => { if (!disposed) futureKnobs.preload() })
   }
 
   /** Redraws the rail beside the text once per frame, however many changes ask for it. */
@@ -689,7 +702,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** After a rest of LOOKAHEAD_REST_MS, once the continuation is streaming (it is what the reader waits for). */
   function restartLookahead() {
     clearTimeout(lookaheadTimer)
-    lookaheadTimer = window.setTimeout(() => stream.streaming().then(() => { if (!disposed) attention.prefetch() }), LOOKAHEAD_REST_MS)
+    lookaheadTimer = window.setTimeout(() => stream.streaming().then(() => {
+      if (disposed) return
+      attention.prefetch()
+      futureKnobs.preload()
+    }), LOOKAHEAD_REST_MS)
   }
 
   function render() {
