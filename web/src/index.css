@@ -927,7 +927,8 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 ::highlight(sp-new) { background-color: rgb(255 90 31 / 0.14); color: inherit; }
 .sp-sel { margin: 6px 0 0; color: var(--ink-3); display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
 .sp-sel[data-state="streaming"] { color: var(--ink-2); }
-::highlight(cover-unsupported) { text-decoration: underline dashed var(--hair) var(--fault-text); text-underline-offset: 4px; }
+/* Cover feel 3 G5: an unsupported claim keeps its quiet dashed underline, in ink rather than red. */
+::highlight(cover-unsupported) { text-decoration: underline dashed var(--hair) var(--ink-2); text-underline-offset: 4px; }
 /* Cover v2 part 2: the letter's header, greeting and sign-off (made without a model), in the column's type. */
 .sp-frame { width: clamp(30ch, 100% - 2 * 16ch - 32px, 72ch); margin: 0 auto; padding: 12px 0 0; color: var(--ink-2); font: 13px/22px var(--font-data); }
 .sp-frame pre, .sp-frame p { margin: 0; white-space: pre-wrap; font: inherit; }
@@ -948,7 +949,7 @@ pre.sp-frame { white-space: pre-wrap; }
 /* The fact-check reader (Spaceship's focus boxes): a hairline box per line of a checked sentence. */
 .sp-boxes { position: absolute; inset: 0; pointer-events: none; contain: strict; }
 .sp-boxes > i { position: absolute; left: 0; top: 0; border: var(--hair) solid; border-radius: 2px; will-change: transform; }
-.sp-boxes > i[data-kind="backed"] { border-color: color-mix(in srgb, #2ea043 55%, transparent); background: color-mix(in srgb, #2ea043 6%, transparent); }
+.sp-boxes > i[data-kind="backed"] { border-color: var(--ink-4); background: color-mix(in srgb, var(--ink-strong) 4%, transparent); }
 .sp-boxes > i[data-kind="unbacked"] { border-color: color-mix(in srgb, #e5484d 80%, transparent); background: color-mix(in srgb, #e5484d 8%, transparent); }
 .sp-boxes > i[hidden] { display: none; }
 /* Owner 10:40: the tour. A card beside the element it explains and a ring around that element; the page stays usable. */
@@ -1096,8 +1097,8 @@ pre.sp-frame { white-space: pre-wrap; }
 /* Cover budget: where the arriving words come from, on the playhead only (no words). A pre-written stop lands at once
    in green; the fast model is the usual orange; the Gemini fallback spins slower in amber, so a slower stream reads
    as expected, not stuck. Colour and speed only: no layout, so no cost per frame. */
-.sp .sp-main[data-source="cache"] { --arc: #2ea043; }
-.sp .sp-main[data-generating][data-source="cache"]::after { border-top-color: #2ea043; animation-duration: 0.45s; }
+.sp .sp-main[data-source="cache"] { --arc: var(--ink-2); }
+.sp .sp-main[data-generating][data-source="cache"]::after { border-top-color: var(--ink-2); animation-duration: 0.45s; }
 .sp .sp-main[data-generating][data-source="gemini"]::after { border-top-color: #d29922; animation-duration: 1.6s; }
 .sp .sp-main[data-holding] { border-color: var(--hot); background: conic-gradient(var(--hot) calc(var(--fill, 0) * 1turn), transparent 0); transition: none; }
 .sp .sp-main[data-dragging] { border-color: var(--hot); cursor: grabbing; transition: none; }
@@ -1150,7 +1151,7 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-page[data-cursor="custom"], .sp-page[data-cursor="custom"] * { cursor: none !important; }
 .sp-cursor { --x: -1000px; --y: -1000px; --line: var(--ink-5); position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 30; overflow: hidden; pointer-events: none; }
 .sp-page:not([data-cursor="custom"]) .sp-cursor { display: none; }
-.sp-cursor[data-live] { --line: rgb(255 90 31 / 0.3); }
+.sp-cursor[data-live] { --line: var(--ink-4); }
 .sp-cursor .hairline { position: absolute; top: 0; left: 0; }
 /* Owner 03:50 and 10:40: the edge-to-edge crosshair read as stray guide lines through the letter. It shows only while
    the knob is held or dragged (or pulls); otherwise the dot marks the hand where no I-beam or bracket does. */
@@ -1379,11 +1380,11 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .sp-thumb:focus-visible, .sp-pad:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 .sp-ghost { position: absolute; left: 0; top: 0; z-index: 3; padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
   font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: auto; max-height: 40vh; overflow: auto; }
-.sp-ghost ins { color: #2ea043; text-decoration: underline; }
+.sp-ghost ins { color: var(--hot); text-decoration: underline; }
 .sp-ghost del { color: #e5484d; }
 .sp-ghost-diff, .sp-ghost-msg { margin: 0; }
 .sp-ghost-acts { display: flex; gap: 8px; align-items: center; margin: 6px 0 0; }
-.sp-ghost[data-state="applied"] { border-color: #2ea043; }
+.sp-ghost[data-state="applied"] { border-color: var(--ink-2); }
 
 /* ---- Design language scaffold (2026-12-04; .tsf/research/protocol-explorer.md). Shared by Jobs, Cover and Tailor:
    build views from these, not one-off styles. Patterns only: no code or art copied. ---- */

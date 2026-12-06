@@ -367,6 +367,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const rail = createLeftRail(railElement, () => lineHeightOf())
   const connections = createConnections({ source: parity.influence, onChange: () => refreshRail() })
   const relevance = createKeywordRelevance(parity.relevance, () => refreshRail())
+  // Cover feel 3 G3: the automatic boxes are ranked and scored on the rail too, as upstream's (where every box is the
+  // look-ahead's). Theirs are measured by links (bge, no model call) of the box phrase to the tip, so resting adds no
+  // metered call; the owner's boxes keep the relevance call.
+  const autoRelevance = createKeywordRelevance(async function* ({ tip, leads }, signal) {
+    const phrases = leads.map((l) => `${[l.before, l.keyword, l.after].join("").replace(/[[\]]/g, "").trim().replace(/[.!?]+$/, "")}.`)
+    for await (const { index, strength } of parity.influence(phrases, { kind: "next sentence", text: tip }, signal)) yield { index, relevance: strength }
+  }, () => refreshRail())
   let railFrame = 0
   /** Whether future knobs are tracked, parked or pinned in the right gutter (the caller's aside yields it). */
   let inGutter = false
@@ -1160,12 +1167,17 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (disposed) return
       const leads = attention.leads()
       relevance.update(story, leads)
+      const autoLeads = attention.autoLeads()
+      autoRelevance.update(story, autoLeads)
       railWidth ||= railElement.offsetWidth || 144
       const at = toLayer({ x: metricsOf().left, y: metricsOf().top })
       railElement.style.translate = `${Math.round(at.x - railWidth - RAIL_GAP_PX)}px ${Math.round(at.y)}px`
       rail.show({
         lines: lineSpansOf(story.content),
-        boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
+        boxes: [
+          ...attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
+          ...attention.autoSpans().map((spans, i) => ({ ...spans, ...autoRelevance.relevanceOf(autoLeads[i]) })),
+        ],
         connection: vectorFocus ?? traceFocus ?? connections.current(),
       })
     })

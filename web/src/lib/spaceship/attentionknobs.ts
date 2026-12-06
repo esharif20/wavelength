@@ -103,6 +103,8 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
     collapse,
     leads,
     spans,
+    autoLeads,
+    autoSpans,
     /** Repaints the links only (the knob moved, the text did not). */
     relink: paintFocus,
     isExpanded: () => boxes.length > 0 || shown !== undefined,
@@ -135,7 +137,24 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
   }
 
   function leads(): Lead[] {
-    return boxes.map((box) => {
+    return leadsOf(boxes)
+  }
+
+  /** The automatic boxes shown (not under an owner's box), as leads: the rail ranks and scores them too (G3). */
+  function autoLeads(): Lead[] {
+    return leadsOf(autoShownBoxes())
+  }
+
+  function autoSpans(): BoxSpans[] {
+    return spansOf(autoShownBoxes())
+  }
+
+  function autoShownBoxes() {
+    return auto.filter((box) => box.keyword < words.length && !boxes.some((b) => b.keyword === box.keyword))
+  }
+
+  function leadsOf(list: AttentionBox[]): Lead[] {
+    return list.map((box) => {
       const [first, last] = spanOf(box, words.length)
       const keyword = words[box.keyword]
       return {
@@ -148,7 +167,11 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
 
   /** Each box's phrase and keyword as spans of the text, and whether it is under the pointer or dragged; in the order of `leads`. */
   function spans(): BoxSpans[] {
-    return boxes.map((box) => {
+    return spansOf(boxes)
+  }
+
+  function spansOf(list: AttentionBox[]): BoxSpans[] {
+    return list.map((box) => {
       const [first, last] = spanOf(box, words.length)
       return { phrase: { start: words[first].start, end: words[last].end }, keyword: words[box.keyword], isActive: box === active }
     })

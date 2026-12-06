@@ -49,9 +49,62 @@ async function wholeLetter(pg) {
   }
 }
 
-// ONLY=3d or 3e: just the cover feel 3 layout (D) or trace (E) checks, for a quick loop.
-if (process.env.ONLY === "3d" || process.env.ONLY === "3e") {
+// Cover feel 3 G (premium polish): box lines in ink-2, the rail flashing the segments a pass changes, the rail's box
+// ledger (bracket, rank and relevance) for the automatic boxes, the pins' 600 ms glide, and one accent.
+async function polishCheck() {
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  await pg.evaluate(() => {
+    window.__flash = 0;
+    new MutationObserver((ms) => { for (const m of ms) if (m.target.hasAttribute(m.attributeName)) window.__flash++; })
+      .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-gained", "data-lost"] });
+  });
+  await wholeLetter(pg);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  const total = await shownWords(pg);
+  for (let i = 0; i < Math.floor(total * 0.6); i++) await pg.keyboard.press("ArrowLeft");
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  let g = {};
+  for (let i = 0; i < 20; i++) {
+    await pg.waitForTimeout(500);
+    g = await pg.evaluate(() => {
+      const probe = (v) => { const p = document.createElement("i"); p.style.color = v; document.querySelector(".sp").append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+      const rail = document.querySelector(".sp-rail");
+      const auto = document.querySelector(".sp-attention-auto-links");
+      return {
+        flash: window.__flash,
+        brackets: rail?.querySelectorAll(".bracket").length ?? 0,
+        ledger: [...(rail?.querySelectorAll(".kw") ?? [])].map((e) => e.textContent.trim()).filter(Boolean),
+        lineInk: !!auto?.getAttribute("d") && getComputedStyle(auto).stroke === probe("var(--ink-2)"),
+        hotFlash: (() => { const c = rail?.querySelector(".meter i"); if (!c) return false; c.setAttribute("data-gained", ""); const bg = getComputedStyle(c).backgroundColor; c.removeAttribute("data-gained"); return bg === probe("var(--hot)"); })(),
+      };
+    });
+    if (g.brackets && g.lineInk && g.ledger.some((t) => /^\d\s*\.\d\d$/.test(t))) break;
+  }
+  const glide = await pg.evaluate(() => {
+    const k = document.createElement("button"); k.className = "knob future"; k.setAttribute("data-parked", "");
+    document.querySelector(".sp-layer").append(k);
+    const t = getComputedStyle(k); const out = `${t.transitionProperty}|${t.transitionDuration}`; k.remove(); return out;
+  });
+  const sel = await pg.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector(".sp-text")); getSelection().addRange(r); return getComputedStyle(document.querySelector(".sp-text"), "::selection").backgroundColor; });
+  await pg.evaluate(() => getSelection().removeAllRanges());
+  await pg.screenshot({ path: join(OUT, "g-polish.png") });
+  console.log(`     G flashes ${g.flash}, brackets ${g.brackets}, ledger ${g.ledger.join(" ")}, glide ${glide}, selection ${sel}`);
+  check(g.lineInk, "G1 every box's keyword links to the knob in ink-2");
+  check(g.flash > 0 && g.hotFlash, "G2 the rail flashes the segments a pass gains or loses, in the accent");
+  check(g.brackets > 0 && g.ledger.some((t) => /^\d\s*(\.\d\d|··|\.\.)$/.test(t)), "G3 the rail shows each box's bracket, rank and relevance");
+  check(/translate/.test(glide) && /0\.6s/.test(glide), "G4 a parked label glides to its line over 600 ms");
+  check(!/59, 130, 246|0, 120, 215|181, 195, 222/.test(sel), "G5 no native selection blue on the letter");
+  await pg.close();
+}
+
+// ONLY=3d, 3e or 3g: just the cover feel 3 layout (D), trace (E) or polish (G) checks, for a quick loop.
+if (process.env.ONLY === "3d" || process.env.ONLY === "3e" || process.env.ONLY === "3g") {
   if (process.env.ONLY === "3d") { await layoutCheck(1280, 720); await layoutCheck(1512, 900); }
+  else if (process.env.ONLY === "3g") await polishCheck();
   else await traceCheck();
   await b.close();
   console.log(fails.length ? `\n${fails.length} failed` : "\nall passed");
@@ -625,6 +678,7 @@ async function layoutCheck(width, height) {
 await layoutCheck(1280, 720);
 await layoutCheck(1512, 900);
 await traceCheck();
+await polishCheck();
 
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);
