@@ -220,3 +220,9 @@
 /* The requirement map's links run to its rows in the aside: drawn to nothing while the aside yields to pins. An
    attribute on the frame, not :has(): a :has() rule was matched again on every change inside the cover while scrubbing. */
 .sp[data-gutter] .rm-links { visibility: hidden; }
+
+/* Cover feel 3 A: no page text is selected while the main knob is pressed or dragged. */
+.sp[data-knob-down], .sp[data-knob-down] * { user-select: none; -webkit-user-select: none; }
+/* Cover feel 3 A: the "+ vector" chip, in the right gutter on the knob's line. */
+.sp-vectorchip { position: absolute; left: 0; top: 0; z-index: 3; min-height: 20px; height: 20px; line-height: 16px; padding: 1px 7px; color: var(--ink-2); will-change: translate; }
+.sp-vectorchip[hidden] { display: none; }

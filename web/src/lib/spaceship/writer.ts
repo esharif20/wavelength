@@ -53,8 +53,10 @@ const MAX_RETRY_MS = 16000
 /** Failed passes in a row (not a 429: those are final at once) before the writer stops asking: each pass may have
  *  spent model calls (cover-spend: an endless 1 to 16 s loop). A new ask (a steer, a release) starts again. */
 const MAX_FAILURES = 2
-/** Press and hold: a press held still opens the fan menu after 100 ms plus this sweep (500 ms in all). */
+/** Double press and hold: the second press, held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
+/** The second press counts as a double press only within this long of the first (upstream main.ts). */
+export const DOUBLE_PRESS_MS = 400
 /** Room below the letter's last line for the playhead's chips (28 px tall, 6 px under the knob), past the spare line. */
 const CHIP_ROOM_PX = 16
 /** Horizontal travel per scrubber slot. */
@@ -77,7 +79,7 @@ export const REVEAL_WPS = 50
 export const MAX_LEADS = 5
 /** Cover feel 2 C: set once the owner has written a stored letter on (a drag forward or ▶ Write): no more hint. */
 export const WRITE_HINT_KEY = "wl.cover.writehint"
-export const WRITE_HINT = "Drag ⊙ forward to write"
+export const WRITE_HINT = "Drag ⊙ to write · double-press and hold for a vector"
 /** Cover feel 2 B: seconds a steered pass's changed words stay underlined, fading a step a second. */
 export const GHOST_STEPS = 4
 /** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
@@ -365,7 +367,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       avoid: () => rowsUnderLetter(),
       isScrubbing: () => handle.hasAttribute("data-dragging"),
       below: true,
-      onFan: makeFanRoom,
+      onFan: (open: boolean) => { makeFanRoom(open); placeVectorChip() },
       onVectorHover: (connection: Connection | undefined) => { vectorFocus = connection; refreshRail() },
       onPinned: () => { refreshRail(); report(); placeChips() },
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
@@ -479,9 +481,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
     onSweepEnd: (completed: boolean) => completed || holdSound?.stop(),
   }
-  // Upstream: press and hold opens a future knob (a vector: dimension, direction and strength). Cover feel C (owner
-  // 2026-12-06: "it's not using the vector stuff"): a single hold opens it too, as the double one does; the cover's
-  // spokes fan, which a single hold used to open, is retired.
+  // Upstream: a double press, the second one held, opens a future knob (a vector: dimension, direction and strength).
+  // Cover feel 3 A (owner 2026-12-06: "you naturally hold down… pressing it without meaning to"): a single press is a
+  // drag, so a single press and pause must never open the fan. The "+ vector" chip opens it without the gesture.
   onPressAndHold(
     handle,
     HOLD_MS,
@@ -489,8 +491,53 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       didHold = true
       futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, opts.dimensions.length ? "spoke" : "vector")
     },
-    holdSweep,
+    { ...holdSweep, secondPressWithin: DOUBLE_PRESS_MS },
   )
+  // Cover feel 3 A: pressing or dragging the knob never selects page text (the owner's drag up selected the header
+  // for 15 s, and a selection on the letter is an attention box). The stage takes no selection while the knob is down.
+  const stage = (root.closest(".sp") ?? root) as HTMLElement
+  let knobDown = false
+  const knobUp = () => {
+    if (!knobDown) return
+    knobDown = false
+    stage.removeAttribute("data-knob-down")
+    // A selection that started from the knob anyway (a browser that ignores the guard) is dropped, never boxed.
+    const sel = getSelection()
+    if (sel && !sel.isCollapsed && (handle.contains(sel.anchorNode) || stage.contains(sel.anchorNode))) sel.removeAllRanges()
+  }
+  on(handle, "pointerdown", () => {
+    knobDown = true
+    stage.setAttribute("data-knob-down", "")
+    getSelection()?.removeAllRanges()
+  })
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) on(handle, t, knobUp)
+  document.addEventListener("selectstart", (e) => { if (knobDown) e.preventDefault() }, { signal: listeners.signal })
+  // Cover feel 3 A: the vector fan without the gesture. Pressing the chip spawns a vector on the main knob and hands it
+  // the pointer, offset so it starts on the knob rather than jumping to the chip.
+  const vectorChip = opts.dimensions.length ? undefined : Object.assign(document.createElement("button"), {
+    type: "button", className: "sp-chip sp-vectorchip", textContent: "+ vector", title: "Add a vector: drag out from the knob, swing to pick a value",
+  })
+  if (vectorChip) {
+    vectorChip.setAttribute("aria-label", "Add a vector to steer the text past the knob")
+    vectorChip.setAttribute("data-chip", "vector")
+    el.knobLayer.append(vectorChip)
+    vectorChip.addEventListener("pointerdown", (e) => {
+      e.stopPropagation()
+      e.preventDefault()
+      const main = mainCircle().center
+      futureKnobs.spawn({ ...main }, e.pointerId, "vector", { x: main.x - e.pageX, y: main.y - e.pageY })
+    }, { signal: listeners.signal })
+    for (const t of ["pointermove", "pointerup"] as const) vectorChip.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
+  }
+  /** The chip sits in the right gutter on the knob's line: beside the knob, never over the letter. */
+  function placeVectorChip() {
+    if (!vectorChip) return
+    const hide = handle.hasAttribute("data-dragging") || futureKnobs.isChoosing() || shownCount === undefined
+    if (vectorChip.hidden !== hide) vectorChip.hidden = hide
+    if (hide) return
+    const p = toLayer({ x: metricsOf().left + columnWidth() + 10, y: mainAt.y })
+    vectorChip.style.translate = `${Math.round(p.x)}px ${Math.round(p.y - 10)}px`
+  }
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
     onDrag: (point) => {
@@ -507,6 +554,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       const wasScrubbing = handle.hasAttribute("data-dragging")
       handle.removeAttribute("data-dragging")
       lastDrag = undefined
+      placeVectorChip()
       // What waited for the release: parking, the gutter, label sides.
       if (wasScrubbing) futureKnobs.layout()
     },
@@ -825,6 +873,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!boxesHeld && el.boxes) { boxesHeld = true; el.boxes.style.visibility = "hidden" }
     render()
     restartRest()
+    if (!handle.hasAttribute("data-dragging")) placeVectorChip()
   }
 
   /** The knob rests once it has not moved for `DWELL_MS`; the text past it is then generated again if a drag back discarded it. */

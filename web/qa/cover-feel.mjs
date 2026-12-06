@@ -59,7 +59,7 @@ check(rail.r <= text.l && aside.l >= text.r, "A rail left of the text, map right
 await pg.screenshot({ path: join(OUT, "a-stage-1512.png") });
 
 // C (cover feel 2): close and open again with the seen flag and the hint cleared. The stored letter waits: the header
-// shows, the knob sits at the body's start with nothing past it, and the knob pulses with "Drag ⊙ forward to write".
+// shows, the knob sits at the body's start with nothing past it, and the knob pulses with "Drag ⊙ to write · double-press and hold for a vector".
 // ▶ Write plays it on at stream pace (three frames); pressing again pauses; the hint is gone after the first play.
 await pg.getByRole("button", { name: "Close and show the list" }).click();
 await pg.waitForTimeout(800);
@@ -73,7 +73,7 @@ const header = await pg.locator('[data-testid="cover-header"]').textContent();
 await pg.screenshot({ path: join(OUT, "c-first-open-hint.png") });
 check(/Dear/.test(header ?? ""), "C the header and greeting show at once");
 check(waiting === 0 && !hint.autoplay, `C nothing writes by itself (${waiting} words after 1.5 s)`);
-check(hint.text === "Drag ⊙ forward to write" && hint.pulse, "C the knob pulses with the first-time hint");
+check(hint.text === "Drag ⊙ to write · double-press and hold for a vector" && hint.pulse, "C the knob pulses with the first-time hint");
 check(hint.chip, "C a ▶ Write chip is offered");
 // Lead review: on the empty body the map's "Why here" pin and its rows do not overlap, nor do the rows each other.
 const mapOverlap = await pg.evaluate(() => {

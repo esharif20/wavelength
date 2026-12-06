@@ -68,15 +68,45 @@ describe("vectors", () => {
     w.dispose()
   })
 
-  it("cover feel C: a single press held still opens a vector knob from the look-ahead, as the double one does", async () => {
+  it("cover feel 3 A: a single press held still never opens the fan (a single press is a drag); a double press held does", async () => {
     const { w, handle, lookahead } = mount()
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))
     ev(handle, "pointerdown", 0, 0, 5000)
+    await wait(900)
+    expect(document.querySelector(".knob.future")).toBeNull()
+    ev(handle, "pointerup", 0, 0, 5900)
+    ev(handle, "pointerdown", 0, 0, 7000)
+    ev(handle, "pointerup", 0, 0, 7080)
+    ev(handle, "pointerdown", 0, 0, 7200)
     await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
     expect(lookahead).toHaveBeenCalled()
-    const future = document.querySelector<HTMLElement>(".knob.future")!
-    await vi.waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false))
+    w.dispose()
+  })
+
+  it("cover feel 3 A: the + vector chip opens the same fan without the gesture", async () => {
+    const { w, lookahead } = mount()
+    w.start()
+    await vi.waitFor(() => expect(w.text()).toBe(LETTER))
+    const chip = document.querySelector<HTMLButtonElement>(".sp-vectorchip")!
+    expect(chip.textContent).toBe("+ vector")
+    expect(chip.hidden).toBe(false)
+    ev(chip, "pointerdown", 700, 0)
+    await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
+    expect(lookahead).toHaveBeenCalled()
+    w.dispose()
+  })
+
+  it("cover feel 3 A: pressing the knob blocks page selection until release", () => {
+    const { w, handle } = mount()
+    const stage = document.querySelector(".sp-root")!
+    ev(handle, "pointerdown", 0, 0, 100)
+    expect(stage.hasAttribute("data-knob-down")).toBe(true)
+    const start = new Event("selectstart", { bubbles: true, cancelable: true })
+    document.querySelector(".sp-text")!.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(true)
+    ev(handle, "pointerup", 0, 0, 200)
+    expect(stage.hasAttribute("data-knob-down")).toBe(false)
     w.dispose()
   })
 
@@ -85,6 +115,8 @@ describe("vectors", () => {
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))
     ev(handle, "pointerdown", 0, 0, 5000)
+    ev(handle, "pointerup", 0, 0, 5080)
+    ev(handle, "pointerdown", 0, 0, 5200)
     await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
     expect(lookahead).toHaveBeenCalled()
     const future = document.querySelector<HTMLElement>(".knob.future")!
