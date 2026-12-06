@@ -45,6 +45,11 @@ SHORTEN_SYSTEM = ("You shorten one CV bullet. Use only the facts already in the 
 DROP_NOTE = ("Your last draft only dropped facts from the bullet; that is a shorter bullet, not a rewrite. Write it "
              "again keeping every fact, led by the one that best matches the requirement, or output the bullet "
              "unchanged.")
+# The retry for a draft that came back as the bullet as written although the bullet shares terms with the requirement
+# (live 2026-12-06: 4 of 15 chips): the model had judged "nothing bears" when the matching fact sat late in the bullet.
+LEAD_NOTE = ("The bullet does speak to the requirement, through: {terms}. Reword it so the part about {terms} comes "
+             "first, using only the bullet's own facts.")
+LEADS_WITHIN = 5  # words: half or more of the shared terms this early already lead the bullet
 MODES = ("steer", "shorten")
 TOOLISH = re.compile(r"[+#.]|\d")  # c++, c#, node.js, s3: short tokens that are still skills
 STOP = frozenset("""the and for with from that this into over your our you are was were has have had will can may
@@ -152,6 +157,18 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
             v = draft(note)
         if "meta" in v.reasons:  # the model talked about the bullet instead of writing it: it found nothing to change
             v.reasons = ["unchanged"]
+        # Returned as written although the bullet shares terms with the requirement: if a shared term already leads,
+        # the honest answer is that it already covers it (no call); else one retry names the terms to lead with. Not
+        # after a repair round: a click costs two model calls at most.
+        if not note and _idle(original, v):
+            shared = shared_terms(original, reqs[requirement])
+            if shared and _leads(original, shared):
+                v.reasons = ["already_covers"]
+            elif shared:
+                late = [w for w in shared if not _leads(original, [w])] or shared  # name what sits late in the bullet
+                v = draft(LEAD_NOTE.format(terms=", ".join(late[:4])))
+                if "meta" in v.reasons:
+                    v.reasons = ["unchanged"]
         # Nothing honest to change: the bullet repeated, or only cut. Say so; keep nothing.
         if v.ok and (tailoring._one_line(v.text).casefold() == tailoring._one_line(original).casefold()
                      or drops_only(original, v.text)):
@@ -165,6 +182,30 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         d.store.merge_tailoring(uid, did, {"live": {bullet_id: {"text": v.text, "mode": mode, "requirement": requirement}}})
     return _result(original, v.text, mode, ok=v.ok, claim_ok=v.claim_ok, reasons=v.reasons, new_tokens=v.new_tokens,
                    unsupported=v.unsupported)
+
+
+def _idle(original: str, v: Version) -> bool:
+    """The draft is the bullet as written (or the model's refusal to change it)."""
+    return "unchanged" in v.reasons or (v.ok and tailoring._one_line(v.text).casefold()
+                                         == tailoring._one_line(original).casefold())
+
+
+def shared_terms(bullet: str, requirement: str) -> list[str]:
+    """The bullet's own words (in its order) that the requirement also names, by skill or content stem."""
+    rq, rs = _terms(requirement), skills_in(requirement)
+    out: list[str] = []
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9+#.\-]*[A-Za-z0-9+#]|[A-Za-z0-9]", bullet):
+        lw = w.casefold()
+        if lw in STOP or len(lw) < 3 and not TOOLISH.search(lw):
+            continue
+        if (lw[:5] in rq or lw in rq or skills_in(w) & rs) and w not in out:
+            out.append(w)
+    return out
+
+
+def _leads(bullet: str, shared: list[str]) -> bool:
+    head = {w.casefold() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9+#.\-]*[A-Za-z0-9+#]|[A-Za-z0-9]", bullet)[:LEADS_WITHIN]}
+    return 2 * sum(w.casefold() in head for w in shared) >= len(shared)
 
 
 def _adopt(d: Deps, uid: str, did: str, t: dict, bullet_id: str) -> dict | None:

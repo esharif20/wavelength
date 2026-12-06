@@ -115,6 +115,8 @@ export function steerWhy(code: string): string {
 export function draftBlocked(g: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; unsupported?: string[]; reasons?: string[] }): string | null {
   // The draft only repeats the bullet: nothing in it bears on this requirement, so there is nothing honest to change.
   if (!g.ok && g.reasons?.includes("unchanged")) return "nothing in this bullet speaks to that requirement, so it stays as written";
+  // The bullet already opens with what the requirement asks for (TK-1): no rewrite needed, and not a refusal.
+  if (!g.ok && g.reasons?.includes("already_covers")) return "this bullet already leads with what that requirement asks for, so it stays as written";
   if (!g.ok && g.reasons?.includes("no_evidence")) return "nothing in this bullet is evidence for that requirement";
   if (!g.ok && g.reasons?.includes("background")) return "that asks about your background (degree, years, location), which no bullet's wording changes";
   if (!g.ok && g.new_tokens?.length) return `adds ${g.new_tokens.slice(0, 3).join(", ")}, which your bullet does not say`;
