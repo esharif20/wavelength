@@ -83,5 +83,14 @@
     {"q": "analytics engineer", "kind": "unseen", "title": ["\\banalytics engineer\\b"]},
     {"q": "developer advocate", "kind": "unseen", "title": ["\\b(developer (advocate|relations|evangelist)|devrel|developer experience)\\b"]},
     {"q": "solutions architect graduate", "kind": "unseen", "title": ["\\bsolutions? architect\\b"]}
+  ],
+  "never_doc": "Titles that must not be among a query's role jobs (the role gate, search-health-1206: wrong-role jobs seen live). Case-insensitive patterns over the title.",
+  "never": [
+    {"q": "data analyst", "never": ["^data engineer$", "^platform engineer$"]},
+    {"q": "quant developer", "never": ["^data engineer$", "^backend developer$"]},
+    {"q": "frontend developer", "never": ["^servicenow developer$", "^android developer$"]},
+    {"q": "devops", "never": ["^servicenow developer$", "^cloud support associate$"]},
+    {"q": "backend go", "never": ["^frontend engineer$", "^mobile engineer$"]},
+    {"q": "data scientist manchester", "never": ["^data engineer$"]}
   ]
 }

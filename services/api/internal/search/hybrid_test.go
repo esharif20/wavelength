@@ -488,3 +488,75 @@ func TestRoleSynonyms(t *testing.T) {
 		t.Errorf("bm25 ai %.2f ml %.2f it %.2f", ai, ml, it)
 	}
 }
+
+// search-health-1206: a job whose vector is near the query but whose title is another role (Data Engineer for "data
+// analyst", a ServiceNow Developer for "frontend developer", a Frontend Engineer for "backend go") was listed among the
+// role's jobs. Admission by vector rank alone now needs the title to hold the role's head word and another of its words.
+func TestRelatedVectorRankAloneDoesNotAdmitAnotherRole(t *testing.T) {
+	cases := []struct {
+		query string
+		wrong []string
+		right []string
+	}{
+		{"data analyst", []string{"Data Engineer", "Platform Engineer"}, []string{"Data Analyst", "Graduate Data Analyst"}},
+		{"quant developer", []string{"Data Engineer", "Backend Developer"}, []string{"Quant Developer"}},
+		{"frontend developer", []string{"ServiceNow Developer", "Android Developer"}, []string{"Frontend Developer"}},
+		{"devops", []string{"ServiceNow Developer", "Cloud Support Associate"}, []string{"DevOps Engineer"}},
+		{"backend go", []string{"Frontend Engineer", "Mobile Engineer"}, []string{"Backend Engineer (Go)"}},
+		{"embedded engineer", []string{"Network Engineer", "Firmware Tester"}, []string{"Embedded Engineer", "Embedded Software Engineer"}},
+	}
+	for _, c := range cases {
+		q := testutil.RandUnit(1)
+		var jobs []Job
+		for i, ti := range append(append([]string{}, c.wrong...), c.right...) {
+			// Every title's vector sits among the query's nearest: the vector cannot tell them apart.
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("j%d", i), Title: ti, Vector: testutil.Toward(q, 0.95, uint64(40+i))})
+		}
+		for i := 0; i < 20; i++ {
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("far%d", i), Title: "Office Manager", Vector: testutil.RandUnit(uint64(500 + i))})
+		}
+		lx := NewLexicon(jobs)
+		rel := lx.Related(lx.Read(c.query), q)
+		if rel == nil {
+			t.Fatalf("%q: no gate", c.query)
+		}
+		for i, ti := range c.wrong {
+			if _, ok := rel[fmt.Sprintf("j%d", i)]; ok {
+				t.Errorf("%q admitted %q by vector rank", c.query, ti)
+			}
+		}
+		for i, ti := range c.right {
+			if _, ok := rel[fmt.Sprintf("j%d", len(c.wrong)+i)]; !ok {
+				t.Errorf("%q dropped %q", c.query, ti)
+			}
+		}
+	}
+}
+
+// Each testdata "never" title, as a job whose vector is among the query's nearest, is not a related job of that query.
+func TestEvalNeverShownTitlesAreNotRelated(t *testing.T) {
+	never := loadNever(t)
+	if len(never) < 6 {
+		t.Fatalf("%d never entries", len(never))
+	}
+	for _, n := range never {
+		q := testutil.RandUnit(2)
+		var jobs []Job
+		for i, pat := range n.Never {
+			title := strings.NewReplacer("^", "", "$", "").Replace(pat)
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("n%d", i), Title: title, Vector: testutil.Toward(q, 0.95, uint64(70+i))})
+		}
+		// The archive holds the role itself, so the query reads as a role phrase.
+		jobs = append(jobs, Job{EventID: "role", Title: strings.Join(strings.Fields(strings.Title(n.Q)), " "), Vector: testutil.Toward(q, 0.95, 99)})
+		for i := 0; i < 20; i++ {
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("far%d", i), Title: "Office Manager", Vector: testutil.RandUnit(uint64(900 + i))})
+		}
+		lx := NewLexicon(jobs)
+		rel := lx.Related(lx.Read(n.Q), q)
+		for i := range n.Never {
+			if _, ok := rel[fmt.Sprintf("n%d", i)]; ok {
+				t.Errorf("%q lists %q", n.Q, jobs[i].Title)
+			}
+		}
+	}
+}

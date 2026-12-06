@@ -867,7 +867,10 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 			break
 		}
 		byTitle := !hasRole && tcos != nil && tcos[i] >= titleGate
-		if hasRole || byTitle || cos[i] >= floor {
+		// By vector rank alone a title must still hold the role's head (its last word: "analyst") and one more of its
+		// words, else "Data Engineer" is a data analyst and a ServiceNow Developer a frontend developer (search-health-1206).
+		byRank := cos[i] >= floor && len(terms) >= 2 && holdsHead(title, terms[len(terms)-1]) && holdsOther(title, terms[:len(terms)-1])
+		if hasRole || byTitle || byRank {
 			out[j.EventID] = hit
 		}
 		if byTitle {
@@ -875,6 +878,31 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 		}
 	}
 	return out, near
+}
+
+// holdsOther reports whether title holds a form of any of the role's other words.
+func holdsOther(title []string, terms [][]string) bool {
+	for _, f := range terms {
+		if _, ok := hasAny(title, f); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsHead reports whether title holds a form of the head word, or a word it is the start of ("dev" for "developer").
+func holdsHead(title, forms []string) bool {
+	if _, ok := hasAny(title, forms); ok {
+		return true
+	}
+	for _, w := range title {
+		for _, f := range forms {
+			if len(f) >= 3 && strings.HasPrefix(w, f) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // holdsAll reports whether title holds a form of each word of v.

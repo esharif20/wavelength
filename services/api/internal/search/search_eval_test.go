@@ -43,6 +43,25 @@ type evalQuery struct {
 	title     []*regexp.Regexp
 }
 
+// neverShown are titles a query's role jobs must not hold (search-health-1206: a Data Engineer listed for "data analyst").
+type neverShown struct {
+	Q     string   `json:"q"`
+	Never []string `json:"never"`
+}
+
+func loadNever(t *testing.T) []neverShown {
+	t.Helper()
+	b, err := os.ReadFile("testdata/search_eval.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct{ Never []neverShown }
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f.Never
+}
+
 func loadEval(t *testing.T) []evalQuery {
 	t.Helper()
 	b, err := os.ReadFile("testdata/search_eval.json")
