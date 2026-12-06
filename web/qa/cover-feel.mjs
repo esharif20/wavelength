@@ -331,6 +331,69 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   await pg.close();
 }
 
+// Cover feel 2 D: a selection in the letter is an emphasis box (shaded, keyword underlined, a line to the knob) with
+// Rewrite offered beside it and nothing rewritten; a selection in the ad's words is a chip "from the ad" with a line
+// to the knob; hovering a dropped vector turns the rail to it.
+{
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  const before = await pg.evaluate(() => document.querySelector(".sp-text")?.textContent ?? "");
+  const r = await pg.evaluate(() => {
+    const n = document.querySelector(".sp-text").firstChild, t = n.textContent, w = t.match(/\b(\w{5,} \w{4,} \w{3,})\b/);
+    const range = document.createRange(); range.setStart(n, w.index); range.setEnd(n, w.index + w[0].length);
+    const b = range.getClientRects()[0]; return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2, words: w[0] };
+  });
+  await pg.mouse.move(r.x1, r.y); await pg.mouse.down(); await pg.mouse.move(r.x2, r.y, { steps: 6 }); await pg.mouse.up();
+  await pg.waitForTimeout(800);
+  const sel = await pg.evaluate(() => ({ shade: CSS.highlights.get("attention-shade-1")?.size ?? 0, kw: CSS.highlights.get("attention-word")?.size ?? 0,
+    link: document.querySelector(".sp-attention-links")?.getAttribute("d") ?? "", rewrite: !!document.querySelector(".sp-rewrite"), text: document.querySelector(".sp-text")?.textContent ?? "" }));
+  await pg.screenshot({ path: join(OUT, "d-select-letter.png") });
+  console.log(`     D letter selection "${r.words}": shade ${sel.shade}, keyword ${sel.kw}, Rewrite ${sel.rewrite}`);
+  check(sel.shade > 0 && sel.kw > 0 && sel.link.length > 0, "D a selection in the letter is a box with its keyword underlined and a line to the knob");
+  check(sel.rewrite, "D Rewrite is offered beside the selection");
+  check(sel.text === before, "D the selection rewrites nothing by itself");
+
+  // The ad: select in the job panel's words (its reasons, from the ad), beside the letter.
+  await pg.getByRole("button", { name: /Reasons and evidence/ }).click();
+  await pg.waitForTimeout(400);
+  const ad = pg.locator("[data-ad-text] li").first();
+  await ad.evaluate((p) => p.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(300);
+  const ab = await ad.evaluate((p) => { const n = [...p.childNodes].filter((x) => x.nodeType === 3).at(-1), t = n.textContent, k = Math.min(t.length, 24); const range = document.createRange(); range.setStart(n, 0); range.setEnd(n, k); const b = range.getClientRects()[0]; return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2, text: t.slice(0, k) }; });
+  await pg.mouse.move(ab.x1, ab.y); await pg.mouse.down(); await pg.mouse.move(ab.x2, ab.y, { steps: 6 }); await pg.mouse.up();
+  await pg.waitForTimeout(800);
+  const chip = await pg.evaluate(() => ({ chips: [...document.querySelectorAll(".sp-adlead")].map((c) => c.textContent), d: document.querySelector(".sp-adlead-links")?.getAttribute("d") ?? "" }));
+  await pg.screenshot({ path: join(OUT, "d-select-ad.png") });
+  console.log(`     D ad selection: chips ${JSON.stringify(chip.chips)}`);
+  check(chip.chips.length === 1 && /from the ad/.test(chip.chips[0]), "D a selection in the ad is a chip tagged from the ad");
+  check(chip.d.length > 0, "D a line runs from the ad chip to the knob");
+
+  await pg.close();
+}
+{
+  // Hover the dropped vector (tracking, parked or pinned): the rail turns to it.
+  const pg = await steered(0.5);
+  // Read on to the end first: the scores are for the sentences written past the knob.
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(1500);
+  const fk = pg.locator(".sp-layer > .knob.future[data-tuned]").first();
+  await fk.scrollIntoViewIfNeeded();
+  const railBefore = await pg.evaluate(() => document.querySelector(".sp-rail")?.dataset.focus ?? "");
+  await fk.hover();
+  await pg.waitForTimeout(400);
+  const railOn = await pg.evaluate(() => ({ focus: document.querySelector(".sp-rail")?.dataset.focus ?? "", lit: document.querySelectorAll(".sp-rail .meter i[data-on]").length }));
+  await pg.screenshot({ path: join(OUT, "d-rail-vector.png") });
+  await pg.mouse.move(5, 5);
+  await pg.waitForTimeout(400);
+  const railAfter = await pg.evaluate(() => document.querySelector(".sp-rail")?.dataset.focus ?? "");
+  console.log(`     D rail focus: ${railBefore || "none"} → ${railOn.focus} (${railOn.lit} lit) → ${railAfter || "none"}`);
+  check(railOn.focus === "vector" && railBefore !== "vector" && railAfter !== "vector", "D hovering a vector turns the rail to it, and back");
+  check(railOn.lit > 0, "D the rail's meters show the vector's realisation of the lines");
+  await pg.close();
+}
+
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);
 await ph.screenshot({ path: join(OUT, "a-phone-390.png") });

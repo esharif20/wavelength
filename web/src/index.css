@@ -1833,3 +1833,12 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .sp-layer[data-choosing] .req-pin { visibility: hidden; }
 .sp:has(.sp-layer[data-choosing]) > .sp-aside { visibility: hidden; }
 .sp > :is(.sp-signoff, .sp-trimmed, .sp-versions, .sp-flagline, .sp-tray) { position: relative; z-index: 1; }
+/* Cover feel 2 D: phrases selected in the job ad, as chips over the letter's column (a line runs from each to the
+   knob), and Rewrite offered beside a selection in the letter (a selection never rewrites by itself). */
+.sp-adleads { width: clamp(30ch, 100% - 2 * 16ch - 32px, 72ch); margin: 8px auto 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; position: relative; z-index: 2; }
+.sp-adlead { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 4px 1px 8px; border: var(--hair) solid var(--ink-3); border-radius: 12px; background: var(--bg); font: var(--hud-size)/1.6 var(--font-data); color: var(--ink-1); }
+.sp-adlead > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.sp-adlead > small { color: var(--ink-3); font-size: 0.85em; }
+.sp-adlead > button { padding: 0 4px; color: var(--ink-3); }
+.sp-links .sp-adlead-links { stroke: var(--ink-3); stroke-width: var(--hair, 1px); fill: none; stroke-dasharray: var(--dash); }
+.sp-rewrite { position: absolute; z-index: 4; }

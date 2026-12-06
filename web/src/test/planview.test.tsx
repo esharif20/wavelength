@@ -28,7 +28,7 @@ describe("cover v6 Letter and Plan", () => {
     await waitFor(() => expect(screen.getByTestId("cover-text").textContent).toMatch(/Go services/));
     expect(screen.getByRole("tab", { name: "Letter" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("region", { name: "Steer this letter" })).toBeNull();
-    expect(screen.getByRole("note")).toHaveTextContent("Select words or an ad phrase to rewrite · hold the circle for directions · Esc undoes");
+    expect(screen.getByRole("note")).toHaveTextContent("Select words or an ad phrase to emphasise it (Rewrite sits beside a selection) · hold the circle for directions · Esc undoes");
     await u.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await screen.findByRole("region", { name: "Steer this letter" })).toBeInTheDocument();
     expect(localStorage.getItem("wl.cover.view")).toBe("plan");

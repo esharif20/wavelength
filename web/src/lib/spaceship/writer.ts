@@ -10,7 +10,8 @@ import { caretAt, isAhead, pointAt, type Caret, type TextMetrics } from "./caret
 import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
 import { createAttentionKnobs } from "./attentionknobs"
-import { createConnections } from "./connections"
+import { createConnections, type Connection } from "./connections"
+import { linkBetween, pathOf } from "./links"
 import { createKeywordRelevance } from "./keywordrelevance"
 import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
@@ -71,6 +72,8 @@ export const AUTOPLAY_WPS = 7
  * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
  */
 export const REVEAL_WPS = 50
+/** The contract's limit on key phrases a pass carries (letter boxes, CV lines and ad phrases together). */
+export const MAX_LEADS = 5
 /** Cover feel 2 C: set once the owner has written a stored letter on (a drag forward or ▶ Write): no more hint. */
 export const WRITE_HINT_KEY = "wl.cover.writehint"
 export const WRITE_HINT = "Drag ⊙ forward to write"
@@ -168,6 +171,13 @@ export type WriterOptions = {
   onCovers?: (covers: { covered: number; total: number; labels: string[] }) => void
   /** W3: a pass ended with new words: the letter it left, the boxes' keywords and the controls that led it. */
   onPass?: (pass: { text: string; leads: string[]; controls: string[] }) => void
+  /**
+   * Cover feel 2 D: a selection in the letter made an emphasis box: its words (`start`, `end` in the letter as shown)
+   * and where it was on screen, so the caller can offer Rewrite beside it. A selection never rewrites by itself.
+   */
+  onSelect?: (selection: { text: string; start: number; end: number; rect: DOMRect }) => void
+  /** Cover feel 2 D: the phrases from the job ad steering the letter changed (the caller shows them as chips). */
+  onAdLeads?: (phrases: string[]) => void
   /** Future knobs started or stopped using the right gutter (tracking, parked or pinned): an aside there yields it. */
   onGutter?: (busy: boolean) => void
 }
@@ -296,6 +306,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
   const attentionActiveLink = pathIn("sp-attention-active-link")
   const attentionAutoLinks = pathIn("sp-attention-auto-links")
+  const adLeadLinks = pathIn("sp-adlead-links")
   const attentionLinks = pathIn("sp-attention-links")
   const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name))
   const attention = createAttentionKnobs({
@@ -313,6 +324,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     },
     onPaint: () => refreshRail(),
     autoLinkPath: attentionAutoLinks,
+    onSelectBox: (phrase, rect) => opts.onSelect?.({ text: shownText.slice(phrase.start, phrase.end), start: phrase.start, end: phrase.end, rect }),
   })
   /** Upstream's #rail: a ruler row per line beside the column, drawn once per frame (refreshRail). */
   const railElement = Object.assign(document.createElement("div"), { className: "sp-rail" })
@@ -353,6 +365,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       isScrubbing: () => handle.hasAttribute("data-dragging"),
       below: true,
       onFan: makeFanRoom,
+      onVectorHover: (connection: Connection | undefined) => { vectorFocus = connection; refreshRail() },
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
       onPinPick: (sentence: Span) => leadWithEvidence(sentenceAt(story.combined, sentence)),
     }),
@@ -394,6 +407,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   el.knobLayer.append(evidenceTip)
   /** W2: CV lines picked from pins, leading the next pass as attention boxes (after the boxes in the text). */
   let evidenceLeads: Lead[] = []
+  /** Cover feel 2 D: phrases the owner selected in the job ad, leading the next pass as "emphasise" (newest last). */
+  let adLeads: Lead[] = []
+  /** Their chips' page points (read once per change, not per frame) for the lines to the knob. */
+  let adChipAt: Point[] = []
+  /** Cover feel 2 D: the hovered vector the rail shows instead of the next sentence's connection. */
+  let vectorFocus: Connection | undefined
 
   function evidenceOf(sentence: string | undefined) {
     return sentence ? parity.evidence?.get(sentence.trim()) : undefined
@@ -664,6 +683,37 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
     /** Cover feel 2 C: ▶ Write (plays the letter on from the knob, or pauses it). */
     play: () => togglePlay(),
+    /**
+     * Cover feel 2 D: a phrase selected in the job ad leads the next text ("emphasise", source ad). At most MAX_LEADS
+     * leads in all: the oldest ad phrase makes room. Returns whether it was added.
+     */
+    addAdLead(phrase: string) {
+      const p = phrase.replace(/\s+/g, " ").trim().slice(0, 200)
+      if (!p || adLeads.some((l) => l.keyword === p)) return false
+      const others = attention.leads().length + evidenceLeads.length
+      if (others >= MAX_LEADS) return false
+      adLeads = [...adLeads, { before: "", keyword: p, after: "", source: "ad" as const }].slice(-(MAX_LEADS - others))
+      sounds.boxCreate(mainAt.x)
+      opts.onAdLeads?.(adLeads.map((l) => l.keyword))
+      invalidateFuture()
+      return true
+    },
+    removeAdLead(phrase: string) {
+      if (!adLeads.some((l) => l.keyword === phrase)) return
+      adLeads = adLeads.filter((l) => l.keyword !== phrase)
+      sounds.remove(mainAt.x)
+      opts.onAdLeads?.(adLeads.map((l) => l.keyword))
+      invalidateFuture()
+    },
+    /** The ad chips were laid out (or moved): their lines to the knob are measured again. */
+    placeAdChips() {
+      const s = pageScroll()
+      adChipAt = [...(root.closest(".sp") ?? root.parentElement ?? root).querySelectorAll(".sp-adlead")].map((c) => {
+        const r = c.getBoundingClientRect()
+        return { x: r.left + r.width / 2 + s.x, y: r.bottom + s.y }
+      })
+      drawAdLinks()
+    },
     /** Starts the first draft. */
     start: () => topUp(),
     /**
@@ -914,7 +964,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       rail.show({
         lines: lineSpansOf(story.content),
         boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
-        connection: connections.current(),
+        connection: vectorFocus ?? connections.current(),
       })
     })
   }
@@ -965,6 +1015,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
       laidAt = { ...mainAt }
       futureKnobs.layout()
+      drawAdLinks()
     }
     report()
     placeChips()
@@ -1029,8 +1080,15 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     settle(stream.regenerate(from, "steering changed", steering()))
   }
 
+  /** A line from each ad chip to the knob (cached points: no read per frame). */
+  function drawAdLinks() {
+    const knob = { center: toLayer(mainAt), radius: KNOB_PX / 2 }
+    adLeadLinks.setAttribute("d", adLeads.length ? pathOf(adChipAt.slice(0, adLeads.length).map((p) => linkBetween({ center: toLayer(p), radius: 0 }, knob))) : "")
+  }
+
   function steering(): Steering {
-    return { leads: [...attention.leads(), ...evidenceLeads], controls: futureKnobs.controls() }
+    // At most MAX_LEADS (the contract's 5): the ad's phrases come last and are the first left out.
+    return { leads: [...attention.leads(), ...evidenceLeads, ...adLeads].slice(0, MAX_LEADS), controls: futureKnobs.controls() }
   }
 
   function scheduleTopUp() {

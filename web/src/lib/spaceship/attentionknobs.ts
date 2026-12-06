@@ -45,6 +45,8 @@ type AttentionKnobsOptions = {
   onHover: (phrase: Span | undefined) => void
   /** Called after the boxes are repainted, including while `expand` adds them. */
   onPaint?: () => void
+  /** Cover feel 2 D: a selection made a box: its phrase's span in the text and the selection's viewport box. */
+  onSelectBox?: (phrase: Span, rect: DOMRect) => void
   /** Cover feel 2 B: draws the automatic boxes' links to the knob, fainter than `linkPath`. */
   autoLinkPath?: SVGPathElement
 }
@@ -56,7 +58,7 @@ const hasHighlights = () => typeof CSS !== "undefined" && "highlights" in CSS &&
  * Dragging a box moves its keyword to the word under the pointer; double clicking a box deletes it.
  * `text` must equal the element's text with line breaks as spaces, so offsets match the DOM text, which may be split across child elements.
  */
-export function createAttentionKnobs({ source, textElement, mainCircle, toLayer, linkPath, activeLinkPath, isPastEnd, onChange, onHover, onPaint, autoLinkPath }: AttentionKnobsOptions) {
+export function createAttentionKnobs({ source, textElement, mainCircle, toLayer, linkPath, activeLinkPath, isPastEnd, onChange, onHover, onPaint, autoLinkPath, onSelectBox }: AttentionKnobsOptions) {
   let lineHeight = 0
   let strokeWidth = -1
   /** Later boxes are on top, so they are grabbed first. */
@@ -227,10 +229,12 @@ export function createAttentionKnobs({ source, textElement, mainCircle, toLayer,
     if (first === -1 || last < first) return
 
     const keyword = Math.floor((first + last) / 2)
+    const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : new DOMRect()
     selection.removeAllRanges()
     addBox({ keyword, before: keyword - first, after: last - keyword })
     sounds.boxCreate(pageX)
     onChange()
+    onSelectBox?.({ start: words[first].start, end: words[last].end }, rect)
   }
 
   /** Adds `box` on top, replacing boxes on the same keyword. */

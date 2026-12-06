@@ -1,5 +1,6 @@
-// Cover v7: select to steer. A selection in a finished letter, once settled, re-writes the sentence at it in place as
-// tokens stream; Esc puts the letter back; an ad phrase with no evidence asks the gap question; no press involved.
+// Cover v7: select to steer, and cover feel 2 D: a selection offers Rewrite and never rewrites by itself. Pressed, it
+// re-writes the sentence at the selection in place as tokens stream; Esc puts the letter back; a phrase with no
+// evidence asks the gap question.
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { reformTail, SpaceshipWriter, SELECT_SETTLE_MS, type SelectEdit } from "../components/cover/SpaceshipWriter";
@@ -28,26 +29,28 @@ describe("cover v7: select to steer", () => {
       for (const t of ["I built ", "a Redis read-through cache ", "that cut ledger latency."]) yield { type: "token", text: t };
       yield { type: "done", text: "I built a Redis read-through cache that cut ledger latency.", micro_usd: 900 };
     });
-    const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} select={select} />);
+    const { container, getByRole } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} select={select} />);
     const el = await waitFor(() => container.querySelector<HTMLElement>(".sp-text")!);
     await waitFor(() => expect(flat(el.textContent)).toBe(flat(LETTER)));
     selectWords(el, "Redis cache");
     await act(async () => { await new Promise((r) => setTimeout(r, SELECT_SETTLE_MS + 50)); });
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(getByRole("button", { name: /^Rewrite the sentence at “Redis cache”/ }));
     await waitFor(() => expect(flat(el.textContent)).toContain("Redis read-through cache that cut ledger latency."));
     expect(calls[0].para.trim()).toBe("I built a Redis cache for the ledger.");
     expect(calls[0].themes).toEqual([{ span: "Redis cache", source: "letter" }]);
     expect(flat(el.textContent)).toContain("I ran Go services at scale.");
-    expect(container.querySelector(".sp-sel")?.textContent).toMatch(/Rewritten around “Redis cache”/);
+    await waitFor(() => expect(container.querySelector(".sp-sel")?.textContent).toMatch(/Rewritten around “Redis cache”/));
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(flat(el.textContent)).toBe(flat(LETTER)));
   });
 
   it("an ad phrase with no evidence shows the gap line, and the letter is unchanged", async () => {
     const select = vi.fn(async function* (): AsyncGenerator<CoverEvent> { yield { type: "done", gap: { requirement: "Kotlin apps" } }; });
-    const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} select={select} />);
+    const { container, getByRole } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} select={select} />);
     const el = await waitFor(() => container.querySelector<HTMLElement>(".sp-text")!);
     selectWords(el, "Go services");
-    await act(async () => { await new Promise((r) => setTimeout(r, SELECT_SETTLE_MS + 50)); });
+    fireEvent.click(getByRole("button", { name: /^Rewrite the sentence at “Go services”/ }));
     await waitFor(() => expect(container.querySelector(".sp-sel")?.textContent).toMatch(/doesn't show “Kotlin apps” yet/));
     expect(flat(el.textContent)).toBe(flat(LETTER));
   });

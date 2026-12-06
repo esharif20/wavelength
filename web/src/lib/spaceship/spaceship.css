@@ -113,6 +113,10 @@
   &[data-focus="box"] .meter i[data-on]:not([data-gained], [data-lost]) {
     background: var(--ink-2);
   }
+  /* Cover feel 2 D: a hovered vector: each line's meter is its sentence's realisation of that control. */
+  &[data-focus="vector"] .meter i[data-on]:not([data-gained], [data-lost]) {
+    background: var(--hot);
+  }
   /* One unit per line against the text, every fifth longer; the spine thickens beside the focus. */
   .tick {
     position: relative;

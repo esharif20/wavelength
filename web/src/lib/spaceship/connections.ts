@@ -16,7 +16,8 @@ const MAX_CACHED = 50
  * How strongly each scored sentence connects to the focus: the sentence under the main knob (`tip`), or a hovered attention box's phrase (`box`).
  * Strengths are raw scores from 0 to 1, each with its sentence's span of the combined text; showing them (contrast, mapping onto lines) is up to the reader.
  */
-export type Connection = { kind: "tip" | "box"; focus: Span; strengths: { span: Span; strength: number }[] }
+/** `vector` (cover feel 2 D): a hovered dropped vector; each strength is the realisation `p` of a sentence for its control. */
+export type Connection = { kind: "tip" | "box" | "vector"; focus: Span; strengths: { span: Span; strength: number }[] }
 
 type ConnectionsOptions = {
   source: InfluenceSource

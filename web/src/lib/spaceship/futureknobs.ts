@@ -19,7 +19,8 @@ import { pageScroll } from "./boxes"
 import { placeInRightMargin } from "./marginpins"
 import { createRealizationTracker, REALIZED_CONFIDENCE, type RealizeSource, type Tracking } from "./realization"
 import type { Span } from "./segments"
-import type { StoryLayout } from "./storylayout"
+import { sentenceAt, type StoryLayout } from "./storylayout"
+import type { Connection } from "./connections"
 import { domPointAt } from "./textoffsets"
 
 const PENDING_VALUE = "…"
@@ -96,6 +97,11 @@ type FutureKnobsOptions = {
    * knob's line, with no page-coloured backdrop, and `onFan` says when one opens or closes so the page can make room.
    */
   below?: boolean
+  /**
+   * Cover feel 2 D: a dropped vector is pointed at or focused (its realisation per shown sentence, from the scores
+   * already made: no call), or left (undefined). The rail shows it in place of the next sentence's connection.
+   */
+  onVectorHover?: (connection: Connection | undefined) => void
   onFan?: (open: boolean) => void
   /** Page point to page-layer point (the layer may not sit at the page's origin). */
   toLayer: (p: Point) => Point
@@ -137,6 +143,8 @@ type FutureKnob = {
   pinned?: Span
   /** The label's width, measured once per label text (a layout read per knob per frame would cost the scrub). */
   labelWidth?: { text: string; width: number }
+  /** The control as last tracked: the key its realisation scores are kept under. */
+  control?: string
   /** Cover feel 2 B: the colour slot its sentence is tinted in once pinned. */
   tint?: number
   /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
@@ -159,7 +167,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan, onVectorHover }: FutureKnobsOptions) {
   let knobSize = 0
   let fanOpen = false
   let knobs: FutureKnob[] = []
@@ -227,7 +235,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   function startTracking(knob: FutureKnob) {
     stopTracking(knob)
-    knob.tracking = { control: controlOf(knob), origin: story.text.length, controller: new AbortController() }
+    knob.control = controlOf(knob)
+    knob.tracking = { control: knob.control, origin: story.text.length, controller: new AbortController() }
     follow(story)
     layout()
   }
@@ -268,6 +277,18 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       CSS.highlights.set(`vector-tint-${i}`, new Highlight(...ranges))
     }
     hadTints = pinned.length > 0
+  }
+
+  /** Cover feel 2 D: the rail on a dropped vector: each shown sentence's realisation `p` for its control, as scored. */
+  function focusRail(knob?: FutureKnob) {
+    if (!onVectorHover) return
+    if (!knob || !knob.control || !tracker || knob.isDragging) return onVectorHover(undefined)
+    const shown = story.text.length
+    const strengths = story.sentences.filter(({ start }) => start < shown).flatMap((span) => {
+      const p = tracker.confidenceOf(knob.control!, sentenceAt(story.combined, span))
+      return p === undefined ? [] : [{ span: { start: span.start, end: Math.min(span.end, shown) }, strength: p }]
+    })
+    onVectorHover({ kind: "vector", focus: knob.pinned ?? { start: 0, end: 0 }, strengths })
   }
 
   /** A dropped knob the text has grown over moves out of the way, into the right gutter, so it never hides the words; it keeps steering until it pins. */
@@ -489,8 +510,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       onDrop: () => drop(knob),
     })
     onDoubleClick(element, () => remove(knob))
-    element.addEventListener("pointerenter", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), layout()))
-    element.addEventListener("pointerleave", () => ((knob.isHovered = false), knob.pinned && onPinHover?.(undefined, element), layout()))
+    element.addEventListener("pointerenter", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), focusRail(knob), layout()))
+    element.addEventListener("pointerleave", () => ((knob.isHovered = false), knob.pinned && onPinHover?.(undefined, element), focusRail(), layout()))
     element.addEventListener("click", () => { if (knob.pinned) onPinPick?.(knob.pinned) })
     element.addEventListener("keydown", (event) => key(knob, event))
     element.addEventListener("focus", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), layout()))
@@ -604,6 +625,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function remove(knob: FutureKnob, { silent = false } = {}) {
     if (!knobs.includes(knob)) return
     if (!silent) sounds.remove(knob.point.x)
+    if (knob.isHovered) onVectorHover?.(undefined)
     dispose(knob)
     knobs = knobs.filter((other) => other !== knob)
     layout()
