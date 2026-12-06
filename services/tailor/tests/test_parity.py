@@ -26,13 +26,13 @@ def _clear():
 class FakeDecisions:
     """Decisions stand-in: scores by a function of the question key, counts tokens."""
 
-    def __init__(self, fail=False, tokens=500):
-        self.fail, self.tokens, self.calls = fail, tokens, []
+    def __init__(self, fail=False, tokens=500, error=None):
+        self.fail, self.tokens, self.calls, self.error = fail, tokens, [], error or decisions.Refused("decisions 500")
 
     def ask(self, text, questions):
         self.calls.append((text, questions))
         if self.fail:
-            raise LLMError("decisions 500")
+            raise self.error
         out = {}
         for k, q in questions.items():
             out[k] = {"type": "score", "score": 3, "probabilities": {}, "legend": {}, "confidence": 1} \
@@ -247,3 +247,38 @@ def test_routes_map_refusals_and_missing_notes(env, monkeypatch):
     assert r.status_code == 404
     r = c.post("/cover/links", json={"uid": UID, "event_id": EID, "text": LETTER, "focus": {"kind": "nope", "text": "x"}})
     assert r.status_code == 422
+
+
+def test_meter_charges_the_worst_case_when_billing_is_unknown():
+    q = {"s1": {"type": "score", "instructions": "x", "criteria": ["a"]}}
+    # No usage in the reply, a timeout, an unreadable answer: each may have been billed, so none settles at 0.
+    for client in (FakeDecisions(tokens=None), FakeDecisions(fail=True, error=LLMError("decisions request failed: ReadTimeout")),
+                   FakeDecisions(fail=True, error=LLMError("decisions answer unreadable"))):
+        store = MemStore()
+        m = decisions.Meter(client, store, monthly_micro_usd=10_000, user_share=1.0)
+        try:
+            m.ask("u1", "hello", q)
+        except fast.Fallback:
+            pass
+        spent = next(v["micro_usd"] for k, v in store.months.items() if k.startswith("decisions_month_"))
+        assert spent > 0
+        for _ in range(5000):  # the probe: the cap must stop it
+            try:
+                m.ask("u1", "hello", q)
+            except fast.Fallback as e:
+                if e.reason == "cap":
+                    break
+        else:
+            pytest.fail("never capped")
+
+
+def test_realize_refuses_a_repeated_sentence_index_and_long_items(env, monkeypatch):
+    monkeypatch.setitem(appmod.app.dependency_overrides, appmod.get_deps, lambda: env)
+    d = FakeDecisions()
+    with_decisions(env, d)
+    c = TestClient(appmod.app)
+    two = [{"i": 0, "text": "One."}, {"i": 0, "text": "Two."}]
+    assert c.post("/cover/realize", json={"uid": UID, "event_id": EID, "controls": CONTROLS, "sentences": two}).status_code == 422
+    assert d.calls == []
+    assert c.post("/cover/lookahead", json={"uid": UID, "event_id": EID, "text": LETTER, "taken": ["x" * 65]}).status_code == 422
+    assert c.post("/cover/relevance", json={"uid": UID, "event_id": EID, "tip": "Go.", "leads": ["x" * 201]}).status_code == 422
