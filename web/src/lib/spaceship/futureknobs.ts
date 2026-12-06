@@ -187,9 +187,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   let hadTints = false
 
   return {
-    spawn, addTuned, clear,
-    /** A knob is choosing its dimension (the fan is open). */
-    isChoosing: () => knobs.some((knob) => !knob.dimension && !knob.pinned), preload, follow, count: () => knobs.length, controls, layout,
+    spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
     /** The page under the knobs scrolled by (dx, dy) (a scrolling ancestor, not the window): their points follow. */
     shift(dx: number, dy: number) {
       for (const knob of knobs) {
@@ -461,7 +459,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
    * Adds a knob at `point` and hands it the pressed pointer, so it follows the pointer until release drops it. A
    * "vector" knob (the default with a `source`) waits for its menu; a "spoke" knob offers the cover's spokes at once.
    */
-  function spawn(point: Point, pointerId?: number, kind: Kind = source ? "vector" : "spoke", grab: Point = { x: 0, y: 0 }): HTMLElement | undefined {
+  function spawn(point: Point, pointerId?: number, kind: Kind = source ? "vector" : "spoke"): HTMLElement | undefined {
     let menu: Dimension[] | undefined
     let pending: Menu | undefined
     if (kind === "spoke") {
@@ -509,13 +507,11 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
         knob.sound.hasMoved = false
         stopTracking(knob)
         startBed(knob)
-        grab = { x: 0, y: 0 }
         return true
       },
       onDrag: (point) => {
         knob.sound.hasMoved = true
-        // A knob spawned from the "+ vector" chip keeps the chip's offset, so it moves from the main knob, not the chip.
-        drag(knob, { x: point.x + grab.x, y: point.y + grab.y })
+        drag(knob, point)
       },
       onDrop: () => drop(knob),
     })

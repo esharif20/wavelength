@@ -1,8 +1,10 @@
-// Cover feel gate (.tsf/briefs/cover-feel-1206.md): in sample mode on the mock site, shots under .tsf/review/cover-feel/
+// Cover feel gate (.tsf/briefs/cover-feel-1206.md, cover-feel-3.md: vectors open on a double press, then hold): in sample mode on the mock site, shots under .tsf/review/cover-feel/
 // with checks: A the centred stage (1512 px; the 390 px phone view, where the writer is not offered), B a stored letter
 // written on from the knob (three frames), C a hold opening the vector fan.
 //
 //   SITE=http://localhost:5173 node qa/cover-feel.mjs     # a running dev or preview server of web/ (mock.html)
+//   REFUSE=1 SITE=... node qa/cover-feel.mjs               # cover feel 3: the owner's live conditions, every
+//                                                          # /cover/lookahead refused with 429 fast_unavailable
 //
 // Exit code 1 when a check fails.
 import { chromium } from "playwright-core";
@@ -12,7 +14,8 @@ import { dirname, join } from "node:path";
 
 const site = process.env.SITE ?? "http://localhost:5173";
 const root = dirname(execSync("git rev-parse --path-format=absolute --git-common-dir").toString().trim());
-const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-feel-2");
+const REFUSE = process.env.REFUSE === "1";
+const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-feel-3", REFUSE ? "refused" : "normal");
 mkdirSync(OUT, { recursive: true });
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); console.log(ok ? "ok  " : "FAIL", what); };
@@ -24,7 +27,8 @@ async function openPage(width) {
   const pg = await b.newPage({ viewport: { width, height: width < 700 ? 844 : 982 } });
   pg.on("pageerror", (e) => fails.push(`page error: ${e.message.slice(0, 80)}`));
   await pg.addInitScript(seeded);
-  await pg.goto(`${site}/mock.html?jobs=sample&full=1&theme=light#/jobs`);
+  // Refused: the live parity path (not sample mode, which simulates it) over the mock api, the look-ahead refused.
+  await pg.goto(`${site}/mock.html?${REFUSE ? "lookahead=refused" : "jobs=sample"}&full=1&theme=light#/jobs`);
   await pg.waitForTimeout(2500);
   return pg;
 }
@@ -123,11 +127,38 @@ const again = await shownWords(pg);
 console.log("     reopened:", again, "of", settled, await pg.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("wl.cover.seen.")).map((e) => e.join("=")).join(" ")));
 check(again === settled, "C seen today: shown whole at once, the knob at the end");
 
-// C: a press held still on the knob opens the vector fan.
+// Cover feel 3 A: a single press and a pause, then a drag, scrubs the letter: no fan, no page text selected. A double
+// press, the second held, opens the vector fan (upstream's gesture).
 await pg.locator(".sp-main").first().evaluate((k) => k.scrollIntoView({ block: "center" }));
 await pg.waitForTimeout(300);
+{
+  const k0 = await pg.locator(".sp-main").first().boundingBox();
+  const cx = k0.x + k0.width / 2, cy = k0.y + k0.height / 2;
+  const before = await shownWords(pg);
+  await pg.mouse.move(cx, cy);
+  await pg.mouse.down();
+  await pg.waitForTimeout(600);
+  // A choosing knob (no data-tuned) is an open fan; knobs already tuned on this letter are not.
+  const choosing = () => pg.locator(".sp-layer > .knob.future:not([data-tuned])").count();
+  const fanAfterPause = await choosing();
+  await pg.mouse.move(cx - 200, cy - 60, { steps: 10 });
+  const scrubbed = await shownWords(pg);
+  const selected = await pg.evaluate(() => getSelection()?.toString() ?? "");
+  await pg.screenshot({ path: join(OUT, "a-press-pause-drag.png") });
+  await pg.mouse.up();
+  check(!fanAfterPause && !(await choosing()), "A press, pause 600 ms, drag: the fan stays closed");
+  check(scrubbed < before, `A the drag scrubs the letter (${before} → ${scrubbed} words)`);
+  check(!selected, `A no page text is selected by the knob drag${selected ? `: "${selected.slice(0, 40)}"` : ""}`);
+  // Back to the end for the fan checks.
+  await pg.locator(".sp-main").first().focus();
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(400);
+}
 const kb = await pg.locator(".sp-main").first().boundingBox();
 await pg.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+await pg.mouse.down();
+await pg.mouse.up();
+await pg.waitForTimeout(80);
 await pg.mouse.down();
 await pg.waitForTimeout(900);
 await pg.mouse.move(kb.x + kb.width / 2 + 30, kb.y + kb.height / 2 + 40, { steps: 6 });
@@ -166,7 +197,7 @@ check(!overlap.off.length, `C fan labels and readout inside the panel${overlap.o
 check(!overlap.pinsShown && !overlap.pinsUnder.length && !overlap.asideShown, `C no requirement pin or map row while the fan chooses (${overlap.pinsShown} pins, map ${overlap.asideShown ? "shown" : "hidden"})`);
 check(!overlap.covered.length, `C rows under the letter not covered by the fan${overlap.covered.length ? `: ${overlap.covered.join(", ")}` : ""}`);
 await pg.mouse.up();
-check(fan.knob, "C a hold opens a vector knob");
+check(fan.knob, "A a double press, then hold, opens a vector knob");
 check(!/Finding spokes/.test(fan.page), "C no \"Finding spokes…\"");
 console.log("     fan hud:", fan.hud.slice(0, 160));
 await pg.close();
@@ -187,7 +218,7 @@ async function fanBelow(pg, where, width) {
   const kb = await knob.boundingBox();
   const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
   await pg.mouse.move(cx, cy);
-  await pg.mouse.down();
+  await pg.mouse.down(); await pg.mouse.up(); await pg.waitForTimeout(80); await pg.mouse.down();
   await pg.waitForTimeout(900);
   await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
   await pg.waitForTimeout(1200);
@@ -216,7 +247,7 @@ async function fanBelow(pg, where, width) {
   check(!left, `${where} ${width}: a hold let go on the knob leaves no choosing knob behind (${left})`);
   if (process.env.DEBUG) console.log("     after close:", await pg.evaluate(() => ({ fan: document.querySelector(".sp-page")?.hasAttribute("data-fan"), knobs: [...document.querySelectorAll(".sp-layer > .knob.future")].map((k) => [k.textContent, k.hasAttribute("data-tuned"), k.hasAttribute("data-dragging"), k.style.translate, k.matches(":hover")]), hud: document.querySelectorAll(".sp-hud > *").length, h: document.querySelector(".sp-page")?.style.height })));
   // Held again and carried through the gate: a dimension is chosen and tuned straight down (its middle reads neutral).
-  await pg.mouse.down();
+  await pg.mouse.down(); await pg.mouse.up(); await pg.waitForTimeout(80); await pg.mouse.down();
   await pg.waitForTimeout(900);
   await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
   await pg.waitForTimeout(900);
@@ -291,7 +322,7 @@ async function steered(frac) {
   await pg.waitForTimeout(700);
   const kb = await knob.boundingBox();
   const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
-  await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.mouse.up(); await pg.waitForTimeout(80); await pg.mouse.down(); await pg.waitForTimeout(900);
   await pg.mouse.move(cx + 20, cy + 45, { steps: 6 }); await pg.waitForTimeout(900);
   await pg.mouse.move(cx + 120, cy + 190, { steps: 8 }); await pg.waitForTimeout(300);
   await pg.mouse.up();

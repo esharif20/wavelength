@@ -7,6 +7,9 @@ import { sentences } from "../lib/cover";
 import { simParity } from "../lib/spaceship/parity";
 
 /** The api sends a preview's titles as `top` (spokes.Preview); the mock answers as the api does. */
+/** mock.html?lookahead=refused: the look-ahead is refused, as on the owner's account on 2026-12-06. */
+const refused = () => typeof location !== "undefined" && new URLSearchParams(location.search).get("lookahead") === "refused";
+
 const apiPreview = (p: { count: number; titles: string[] }) => ({ count: p.count, top: p.titles });
 
 export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string, path: string, body?: unknown) => void) {
@@ -145,7 +148,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     }),
     http.delete(`${base}/profile/cover/example`, () => run("DELETE", "/profile/cover/example", undefined, () => store().deleteCoverExample())),
     // Spaceship parity: the four look-ahead and scoring routes, answered at random like upstream's simulated-*.ts.
-    http.post(`${base}/cover/:id/lookahead`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/lookahead`, b, () => simParity.lookahead(String(b?.text ?? ""), b?.taken ?? [], new AbortController().signal)); }),
+    // Cover feel 3: mock.html?lookahead=refused answers every look-ahead as the owner's live account did (429: the tailor's fast_unavailable, fast_spent from the api).
+    http.post(`${base}/cover/:id/lookahead`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/lookahead`, b, () => refused() ? Promise.reject(new ApiRequestError(429, "fast_spent", "fast share spent")) : simParity.lookahead(String(b?.text ?? ""), b?.taken ?? [], new AbortController().signal)); }),
     http.post(`${base}/cover/:id/links`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/links`, b, async () => {
       const got = [];
       for await (const x of simParity.influence(sentences(String(b?.text ?? "")), { kind: "next sentence", text: String(b?.focus?.text ?? "") }, new AbortController().signal)) got.push({ i: x.index, s: x.strength });

@@ -84,19 +84,6 @@ describe("vectors", () => {
     w.dispose()
   })
 
-  it("cover feel 3 A: the + vector chip opens the same fan without the gesture", async () => {
-    const { w, lookahead } = mount()
-    w.start()
-    await vi.waitFor(() => expect(w.text()).toBe(LETTER))
-    const chip = document.querySelector<HTMLButtonElement>(".sp-vectorchip")!
-    expect(chip.textContent).toBe("+ vector")
-    expect(chip.hidden).toBe(false)
-    ev(chip, "pointerdown", 700, 0)
-    await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
-    expect(lookahead).toHaveBeenCalled()
-    w.dispose()
-  })
-
   it("cover feel 3 A: pressing the knob blocks page selection until release", () => {
     const { w, handle } = mount()
     const stage = document.querySelector(".sp-root")!

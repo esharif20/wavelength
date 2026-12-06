@@ -367,7 +367,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       avoid: () => rowsUnderLetter(),
       isScrubbing: () => handle.hasAttribute("data-dragging"),
       below: true,
-      onFan: (open: boolean) => { makeFanRoom(open); placeVectorChip() },
+      onFan: makeFanRoom,
       onVectorHover: (connection: Connection | undefined) => { vectorFocus = connection; refreshRail() },
       onPinned: () => { refreshRail(); report(); placeChips() },
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
@@ -483,7 +483,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
   // Upstream: a double press, the second one held, opens a future knob (a vector: dimension, direction and strength).
   // Cover feel 3 A (owner 2026-12-06: "you naturally hold down… pressing it without meaning to"): a single press is a
-  // drag, so a single press and pause must never open the fan. The "+ vector" chip opens it without the gesture.
+  // drag, so a single press and pause must never open the fan (owner override: the gestures are upstream's exactly).
   onPressAndHold(
     handle,
     HOLD_MS,
@@ -512,32 +512,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   })
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) on(handle, t, knobUp)
   document.addEventListener("selectstart", (e) => { if (knobDown) e.preventDefault() }, { signal: listeners.signal })
-  // Cover feel 3 A: the vector fan without the gesture. Pressing the chip spawns a vector on the main knob and hands it
-  // the pointer, offset so it starts on the knob rather than jumping to the chip.
-  const vectorChip = opts.dimensions.length ? undefined : Object.assign(document.createElement("button"), {
-    type: "button", className: "sp-chip sp-vectorchip", textContent: "+ vector", title: "Add a vector: drag out from the knob, swing to pick a value",
-  })
-  if (vectorChip) {
-    vectorChip.setAttribute("aria-label", "Add a vector to steer the text past the knob")
-    vectorChip.setAttribute("data-chip", "vector")
-    el.knobLayer.append(vectorChip)
-    vectorChip.addEventListener("pointerdown", (e) => {
-      e.stopPropagation()
-      e.preventDefault()
-      const main = mainCircle().center
-      futureKnobs.spawn({ ...main }, e.pointerId, "vector", { x: main.x - e.pageX, y: main.y - e.pageY })
-    }, { signal: listeners.signal })
-    for (const t of ["pointermove", "pointerup"] as const) vectorChip.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
-  }
-  /** The chip sits in the right gutter on the knob's line: beside the knob, never over the letter. */
-  function placeVectorChip() {
-    if (!vectorChip) return
-    const hide = handle.hasAttribute("data-dragging") || futureKnobs.isChoosing() || shownCount === undefined
-    if (vectorChip.hidden !== hide) vectorChip.hidden = hide
-    if (hide) return
-    const p = toLayer({ x: metricsOf().left + columnWidth() + 10, y: mainAt.y })
-    vectorChip.style.translate = `${Math.round(p.x)}px ${Math.round(p.y - 10)}px`
-  }
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
     onDrag: (point) => {
@@ -554,7 +528,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       const wasScrubbing = handle.hasAttribute("data-dragging")
       handle.removeAttribute("data-dragging")
       lastDrag = undefined
-      placeVectorChip()
       // What waited for the release: parking, the gutter, label sides.
       if (wasScrubbing) futureKnobs.layout()
     },
@@ -873,7 +846,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!boxesHeld && el.boxes) { boxesHeld = true; el.boxes.style.visibility = "hidden" }
     render()
     restartRest()
-    if (!handle.hasAttribute("data-dragging")) placeVectorChip()
   }
 
   /** The knob rests once it has not moved for `DWELL_MS`; the text past it is then generated again if a drag back discarded it. */
