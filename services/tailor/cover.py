@@ -583,6 +583,19 @@ class Note:
             p += (f"\n\nThe letter's body is about {self.target} words and the note so far has {n}. Write at most "
                   f"{max(0, self.target - n)} more words, and end the letter there with its closing paragraph (the "
                   "greeting and sign-off are added for the applicant).")
+            # Cover feel 3 F: the claims already made, so a continuation adds new evidence rather than restating the
+            # letter (the letter-wide repeat guard cut 6 to 8 sentences of each steered pass), and the CV bullets not
+            # yet used, to take next. After the prefix, as it changes with it.
+            # A compact (rewrite) prompt keeps the claims short: the prefix itself is in it already (E1 bytes).
+            said = already_said(self.prefix, 6, 60) if compact else already_said(self.prefix)
+            if said:
+                p += ("\n\nALREADY SAID (do not restate these claims or their numbers; each new sentence says something "
+                      "new):\n" + "\n".join(f"- {x}" for x in said))
+            fresh = unused_evidence(self.bullets, self.prefix)[:2 if compact else UNUSED_EVIDENCE_MAX]
+            if fresh:
+                p += ("\n\nCV evidence the letter has not used yet (JSON; take the next of these that fits rather than "
+                      "returning to a point already made):\n" + json.dumps(fresh, ensure_ascii=False))
+            p += f"\n\nKeep each paragraph to about {PARA_MAX_WORDS} words; start a new one where the topic changes."
         return p
 
     def check(self, para: list[str], strict: bool = False) -> list[dict]:
@@ -972,6 +985,66 @@ def _unslop(note: Note, s: str) -> str:
 
 
 AD_FIXES = 4  # per stream: sentences that restate the ad are rewritten this many times; past it they are dropped
+
+# Cover feel 3 F (owner's recording 2026-12-06): steered passes restated the letter (the repeat guard cut 6 to 8
+# sentences a pass), seams joined mid-sentence read "This I ..." and paragraph 1 ran to about 200 words.
+ALREADY_SAID_MAX = 12  # the letter's sentences listed as already said, the most recent
+ALREADY_SAID_CHARS = 140
+UNUSED_EVIDENCE_MAX = 4  # CV bullets the letter has not used yet, offered first to a continuation
+USED_SHARE = 0.5  # a bullet whose content words are at least this share in the letter is used
+PARA_MAX_WORDS = 90  # a paragraph is closed before a sentence that would take it past this
+PARA_TOPIC_WORDS = 45  # past this, a sentence that opens a new topic starts a new paragraph
+TOPIC_OPENERS = re.compile(r"^(?:before that|earlier|outside (?:of )?(?:the day job|work)|more recently|most recently|separately|"
+                           r"in my (?:last|current|previous) role|at [A-Z]|during|beyond|alongside|finally|i would (?:welcome|love|enjoy|be glad))\b", re.I)
+# A continuation that joins a sentence mid-way and opens with one of these, capitalised, is lowercased into it.
+SEAM_STARTERS = {"this", "that", "these", "those", "the", "a", "an", "and", "but", "so", "or", "with", "which", "where",
+                 "when", "while", "to", "for", "in", "on", "at", "of", "by", "as", "from", "it", "its", "my", "our", "we"}
+_WORD = re.compile(r"[a-z0-9][a-z0-9'%.-]*")
+_SMALL = {"the", "and", "with", "for", "that", "this", "from", "into", "over", "across", "using", "used", "built", "which"}
+
+
+def already_said(prefix: str, most: int = ALREADY_SAID_MAX, chars: int = ALREADY_SAID_CHARS) -> list[str]:
+    """The letter's sentences so far, shortened, the most recent `most`: a continuation is told not to restate them."""
+    out = []
+    for p in sentences(prefix):
+        for x in p:
+            t = re.sub(r"\s+", " ", letter.unlabel(x)).strip()
+            if t and letter.ended(t):
+                out.append(t if len(t) <= chars else t[:chars].rsplit(" ", 1)[0] + "...")
+    return out[-most:]
+
+
+def unused_evidence(bullets: list[str], prefix: str) -> list[str]:
+    """CV bullets whose content words the letter so far mostly lacks, in CV order: the next distinct evidence."""
+    have = set(_WORD.findall(prefix.lower()))
+    out = []
+    for b in bullets:
+        content = {w for w in _WORD.findall(b.lower()) if (len(w) >= 4 or any(c.isdigit() for c in w)) and w not in _SMALL}
+        if content and len(content & have) / len(content) < USED_SHARE:
+            out.append(b)
+        if len(out) >= UNUSED_EVIDENCE_MAX:
+            break
+    return out
+
+
+def seam(prefix: str, s: str) -> str:
+    """The first sentence of a pass that joins `prefix` mid-sentence, joined cleanly: a capitalised common opener is
+    lowercased into the sentence it continues (the recording's "... and This setup ..."). "I" and names stay."""
+    tail = prefix.rstrip()
+    if not tail or re.search(r"[.!?:]['\")\]]*$", tail) or tail.endswith("\n"):
+        return s
+    m = re.match(r"([A-Z][a-z']*)\b", s)
+    if m and m.group(1).lower() in SEAM_STARTERS:
+        return m.group(1).lower() + s[m.end():]
+    return s
+
+
+def breaks_para(current: list[str], s: str) -> bool:
+    """Whether `s` starts a new paragraph after `current`: past PARA_MAX_WORDS, or a new topic past PARA_TOPIC_WORDS."""
+    n = sum(letter.words(x) for x in current)
+    if not current:
+        return False
+    return n + letter.words(s) > PARA_MAX_WORDS or (n >= PARA_TOPIC_WORDS and bool(TOPIC_OPENERS.match(s)))
 
 
 def _ad_grams(note: Note) -> set:
@@ -1580,11 +1653,34 @@ def stream(note: Note) -> Iterator[str]:
         total = letter.words(note.prefix)
         over: list[bool] = []
 
+        joined = [False]  # the first kept sentence of a pass that continues one mid-way is seamed (cover feel 3 F)
+
         def emit(ready):
             nonlocal para, current, lead, total
             batch: list[str] = []
             for n, (s, end) in enumerate(ready):
                 s = None if trimmed or over else _guard(note, letter.clean(s), seen)
+                mid = False  # `s` completes a sentence the prefix left open: never a paragraph start
+                if s is not None and not joined[0]:
+                    joined[0] = True
+                    mid = continuing and not re.search(r"[.!?:]['\")\]]*$", note.prefix.rstrip())
+                    s2 = seam(note.prefix, s) if continuing else s
+                    if s2 != s:
+                        note.guard["seam"] = note.guard.get("seam", 0) + 1
+                    s = s2
+                # Cover feel 3 F: a paragraph past about PARA_MAX_WORDS, or one that changes topic, ends before `s`.
+                if s is not None and not mid and breaks_para(current, s):
+                    note.guard["split"] = note.guard.get("split", 0) + 1
+                    text = lead + " ".join(batch) + "\n\n"
+                    lead = ""
+                    written.append(text)
+                    yield _sse("chunk", {"text": text, "para": para})
+                    if batch:
+                        pending.append((para, len(current) - len(batch), pool.submit(note.draws_on, batch)))
+                    batch = []
+                    if inline_checks:
+                        checking.append((para, checker.submit(note.check, list(current))))
+                    para, current = para + 1, []
                 if s is not None and total + letter.words(s) > note.cap:
                     over.append(True)
                     note.guard["over"] = note.guard.get("over", 0) + 1

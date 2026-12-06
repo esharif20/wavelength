@@ -39,10 +39,10 @@ const KEY_STEP = 0.05
 const MENU_LOADING_GRACE_MS = 60
 /**
  * Cover feel C (owner 2026-12-06: the fan sat on "Finding spokes…"): a vector knob waits at most this long for its
- * menu, then offers the last menu it had, or says NO_OPTIONS on the fan. A fan never waits on a call.
+ * menu, then offers the last menu it had. Cover feel 3 B: the source always has a menu (the job's axes and the
+ * catalogue), so there is no empty "No options yet" fan; a knob with nothing to offer (every axis taken) goes.
  */
 export const MENU_WAIT_MS = 3000
-export const NO_OPTIONS = "No options yet"
 /** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
 const PINNED_HIGHLIGHT = "pinned-sentence"
 /**
@@ -151,6 +151,8 @@ type FutureKnob = {
   labelWidth?: { text: string; width: number }
   /** The control as last tracked: the key its realisation scores are kept under. */
   control?: string
+  /** The realisation last shown on the label, in percent (cover feel 3 E: it ticks when it rises). */
+  tickedAt?: number
   /** Cover feel 2 B: the colour slot its sentence is tinted in once pinned. */
   tint?: number
   /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
@@ -188,6 +190,13 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   return {
     spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
+    /**
+     * Cover feel 3 E: each tuned knob's realisation `p` for `sentence`, undefined until scored. A pinned knob counts
+     * too: it pinned because it was realised. Same order as tunedElements().
+     */
+    confidencesFor: (sentence: string) => knobs.flatMap((knob) => (knob.dimension ? [knob.control && tracker ? tracker.confidenceOf(knob.control, sentence) : undefined] : [])),
+    /** Cover feel 3 E: the tuned knobs' elements, in confidencesFor() order. */
+    tunedElements: () => knobs.flatMap((knob) => (knob.dimension ? [knob.element] : [])),
     /** The page under the knobs scrolled by (dx, dy) (a scrolling ancestor, not the window): their points follow. */
     shift(dx: number, dy: number) {
       for (const knob of knobs) {
@@ -307,12 +316,15 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       if (!knob.dimension || knob.pinned || knob.isDragging || knob.parkedAt !== undefined) continue
       const radius = knob.size / 2
       const { x, y } = knob.point
-      // The knob with its label, on the side it shows: it must not lie over the notice or the versions strip either.
-      const reach = rows.length ? labelWidthOf(knob) + 8 : 0
+      // The knob with its label, on the side it shows: it must not lie over the letter, the notice or the versions
+      // strip. Cover feel 3 D: the label counts against the letter too (at 13 s in the owner's recording a label
+      // masked words in line 1 while its knob sat beside them).
+      const reach = labelWidthOf(knob) + 8
       const left = knob.element.dataset.side === "left" ? x - radius - reach : x - radius
       const right = knob.element.dataset.side === "left" ? x + radius : x + radius + reach
       const overRow = rows.some((r) => right > r.left && left < r.right && y + Math.max(radius, 9) > r.top && y - Math.max(radius, 9) < r.bottom)
-      if (overRow || (x + radius > text.left && x - radius < text.right && y + radius > text.top && y - radius < text.bottom)) {
+      const half = Math.max(radius, 9)
+      if (overRow || (right > text.left && left < text.right && y + half > text.top && y - half < text.bottom)) {
         knob.parkedAt = y
         knob.element.toggleAttribute("data-parked", true)
       }
@@ -343,7 +355,9 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     type Item = { anchor: Point; element: HTMLElement; label: HTMLElement; size: number; rank: number; set: (point: Point) => void; point: Point }
     const items: Item[] = [
       ...placed.map((knob): Item => ({
-        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: knob.parkedAt! }, element: knob.element, label: knob.label, size: knob.size, rank: 0,
+        // Cover feel 3 D: a parked knob is stacked beside the main knob (upstream's labels sit by the knob), never
+        // left level with where it was dropped, far from the text it steers.
+        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: mainCircle().center.y }, element: knob.element, label: knob.label, size: knob.size, rank: 0,
         set: (point) => { knob.point = point; knob.element.dataset.side = "right" }, point: knob.point,
       })),
       ...extra.map((pin): Item => ({
@@ -435,10 +449,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const menu = got !== "late" && got ? got : lastMenu
     if (!menu) {
       sounds.menuFailed(knob.point.x)
-      // Said on the fan, as a status line: choosing it removes the knob.
-      knob.menu = [{ name: NO_OPTIONS, kind: "scale", low: "", high: "" }]
-      updateCandidate(knob)
-      return layout()
+      return remove(knob)
     }
     if (wasLoading) sounds.menuReady(knob.point.x)
     knob.menu = menu
@@ -822,6 +833,14 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const pole = poleOf({ dimension, position: positionOf(knob) })
     const percent = `${Math.round(strength * 100)}%`
     const realized = knob.confidence === undefined ? "" : `${Math.round(knob.confidence * 100)}%${knob.pinned ? "" : " realized"}`
+    // Cover feel 3 E: the label ticks as a pass's realisation comes in (a brief accent on the number that rose).
+    const shownP = Math.round((knob.confidence ?? 0) * 100)
+    if (shownP > (knob.tickedAt ?? 0)) {
+      element.removeAttribute("data-tick")
+      void element.offsetWidth
+      element.toggleAttribute("data-tick", knob.tickedAt !== undefined)
+    }
+    knob.tickedAt = shownP
     const isRealizing = knob.tracking !== undefined || knob.pinned !== undefined
     element.style.setProperty("--fill", `${isRealizing ? (knob.confidence ?? 0) : strength}`)
     element.toggleAttribute("data-tracking", knob.tracking !== undefined)

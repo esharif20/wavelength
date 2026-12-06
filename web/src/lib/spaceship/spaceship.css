@@ -23,17 +23,21 @@
 /* Cover feel 2 B: the look-ahead's phrases shown on their own at rest, lighter than the owner's boxes (which stack). */
 ::highlight(attention-auto) { background: color-mix(in srgb, var(--ink-strong, #000) 7%, transparent); }
 ::highlight(attention-word-auto) { text-decoration: underline var(--hair, 1px) var(--ink-3, currentColor); }
-.sp-links .sp-attention-auto-links { stroke: var(--ink-4, currentColor); stroke-width: var(--hair, 1px); fill: none; }
+/* Cover feel 3 G1: every box links its keyword to the knob in ink-2, as upstream (the automatic boxes too: they are
+   usually the only boxes on the page); the box under the hand is the active link, in the accent. */
+.sp-links .sp-attention-auto-links { stroke: var(--ink-2, currentColor); stroke-width: var(--hair, 1px); fill: none; }
 /* The words a steered pass changed: the scrubber's ghost underline, a step fainter each second for four. */
-::highlight(steer-ghost-4) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 100%, transparent); }
-::highlight(steer-ghost-3) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 70%, transparent); }
-::highlight(steer-ghost-2) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 42%, transparent); }
-::highlight(steer-ghost-1) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, #2ea043 18%, transparent); }
+::highlight(steer-ghost-4) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, var(--hot) 100%, transparent); }
+::highlight(steer-ghost-3) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, var(--hot) 70%, transparent); }
+::highlight(steer-ghost-2) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, var(--hot) 42%, transparent); }
+::highlight(steer-ghost-1) { text-decoration: underline var(--stroke, 1.5px) color-mix(in srgb, var(--hot) 18%, transparent); }
 /* Each realised vector tints its sentence in the colour its pin wears. */
-.sp-page { --tint-0: var(--hot); --tint-1: #3b82f6; --tint-2: #a855f7; }
-::highlight(vector-tint-0) { background: color-mix(in srgb, var(--hot) 12%, transparent); }
-::highlight(vector-tint-1) { background: color-mix(in srgb, #3b82f6 12%, transparent); }
-::highlight(vector-tint-2) { background: color-mix(in srgb, #a855f7 12%, transparent); }
+/* Cover feel 3 G5: one accent, orange, for what is changing now (the ghost above); realised vectors and their
+   sentences are told apart by ink steps, never by blue or purple. */
+.sp-page { --tint-0: var(--ink-1); --tint-1: var(--ink-2); --tint-2: var(--ink-3); }
+::highlight(vector-tint-0) { background: color-mix(in srgb, var(--ink-strong, #000) 10%, transparent); }
+::highlight(vector-tint-1) { background: color-mix(in srgb, var(--ink-strong, #000) 7%, transparent); }
+::highlight(vector-tint-2) { background: color-mix(in srgb, var(--ink-strong, #000) 5%, transparent); }
 .sp .future[data-pinned][data-tint="1"] { --fill-color: var(--tint-1); border-color: var(--tint-1); }
 .sp .future[data-pinned][data-tint="2"] { --fill-color: var(--tint-2); border-color: var(--tint-2); }
 .sp .future[data-pinned][data-tint="1"] > span b { color: var(--tint-1); }
@@ -220,3 +224,25 @@
 /* The requirement map's links run to its rows in the aside: drawn to nothing while the aside yields to pins. An
    attribute on the frame, not :has(): a :has() rule was matched again on every change inside the cover while scrubbing. */
 .sp[data-gutter] .rm-links { visibility: hidden; }
+
+/* Cover feel 3 A: no page text is selected while the main knob is pressed or dragged. */
+.sp[data-knob-down], .sp[data-knob-down] * { user-select: none; -webkit-user-select: none; }
+
+/* Cover feel 3 E: what a new sentence answers to. While a pass streams, its sources pulse once and their lines to the
+   knob light in the accent; after the pass, pointing at a sentence lights them steadily. */
+.sp-links .sp-trace-links { stroke: var(--hot); stroke-width: var(--stroke, 1.5px); fill: none; opacity: 0; transition: opacity 0.45s ease-out; }
+.sp-links .sp-trace-links[data-on] { opacity: 0.9; transition-duration: 0.12s; }
+.sp-links .sp-trace-links[data-on]:not([data-steady]) { animation: sp-trace-fade 1.4s ease-out forwards; }
+@keyframes sp-trace-fade { 0% { opacity: 1; } 60% { opacity: 0.8; } 100% { opacity: 0; } }
+.sp-adlead[data-pulse], .knob.future[data-pulse] { animation: sp-trace-pulse 0.9s ease-out 1; }
+.sp-adlead[data-traced], .knob.future[data-traced] { box-shadow: 0 0 0 2px var(--hot); }
+@keyframes sp-trace-pulse { 0% { box-shadow: 0 0 0 0 var(--hot); } 40% { box-shadow: 0 0 0 4px var(--hot); } 100% { box-shadow: 0 0 0 8px transparent; } }
+/* The realisation number on a vector's label ticks when it rises. */
+.knob.future[data-tick] > span { animation: sp-trace-tick 0.6s ease-out 1; }
+@keyframes sp-trace-tick { 0% { color: var(--hot); } 100% { color: inherit; } }
+@media (prefers-reduced-motion: reduce) {
+  .sp-adlead[data-pulse], .knob.future[data-pulse], .knob.future[data-tick] > span, .sp-links .sp-trace-links[data-on]:not([data-steady]) { animation: none; }
+}
+
+/* Cover feel 3 G5: no native selection blue anywhere on the cover stage (the crosshair's ink is in index.css). */
+.sp ::selection { background: var(--hot-wash); color: inherit; }

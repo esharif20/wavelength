@@ -41,7 +41,9 @@ describe("lookahead", () => {
     const dims = []
     for await (const d of la.dimensions({ text: TEXT + " cut settlement", leads: [], taken: [] }, new AbortController().signal)) dims.push(d)
     expect(fetch).toHaveBeenCalledTimes(1)
-    expect(dims).toEqual([{ name: "warmth", kind: "scale", low: "reserved", high: "warm" }, { name: "tone", kind: "choice", options: ["formal", "plain"] }])
+    // Cover feel 3 B: the look-ahead's dims lead; the catalogue fills the menu to 5.
+    expect(dims.slice(0, 2)).toEqual([{ name: "warmth", kind: "scale", low: "reserved", high: "warm" }, { name: "tone", kind: "choice", options: ["formal", "plain"] }])
+    expect(dims).toHaveLength(5)
     await boxes(TEXT + " cut settlement time. And")
     expect(fetch).toHaveBeenCalledTimes(2) // a new sentence
     taken = ["Warmth"]

@@ -20,17 +20,19 @@ beforeAll(() => {
 });
 
 describe("cover feel C: hold opens the vector fan", () => {
-  it("one press held still opens a vector knob from the look-ahead, job axes first, and never says Finding spokes", async () => {
+  it("a double press, the second held still, opens a vector knob from the look-ahead, job axes first, and never says Finding spokes", async () => {
     const lookahead = vi.fn(async () => ({ phrases: [], dims: [{ name: "Kubernetes in production", options: ["light", "deep"], source: "job" as const }, { name: "warmth", options: ["reserved", "warm"], source: "catalogue" as const }] }));
     const parity: ParitySources = { ...simParity, lookahead };
     const { container } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} parity={parity} />);
     const knob = await waitFor(() => container.querySelector<HTMLButtonElement>(".sp-main")!);
+    fireEvent.pointerDown(knob, { pointerId: 1, clientX: 10, clientY: 10, pageX: 10, pageY: 10 });
+    fireEvent.pointerUp(knob, { pointerId: 1, clientX: 10, clientY: 10, pageX: 10, pageY: 10 });
     fireEvent.pointerDown(knob, { pointerId: 1, clientX: 10, clientY: 10, pageX: 10, pageY: 10 });
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); }); // 100 ms still + 400 ms sweep
     const future = await waitFor(() => container.querySelector<HTMLElement>(".knob.future")!);
     expect(lookahead).toHaveBeenCalled();
     await waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false));
     expect(container.textContent).not.toMatch(/Finding spokes/);
-    expect(container.querySelector(".sp-main")!.getAttribute("aria-label")).toMatch(/Hold for a future knob/);
+    expect(container.querySelector(".sp-main")!.getAttribute("aria-label")).toMatch(/Double-press and hold for a vector/);
   });
 });

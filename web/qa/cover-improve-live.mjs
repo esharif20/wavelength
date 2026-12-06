@@ -194,8 +194,8 @@ for (let i = 0; i < 12 && !started; i++) {
   await pg.waitForTimeout(250);
   started = await pg.evaluate((n) => document.querySelector(".sp-main")?.hasAttribute("data-generating") || document.querySelector(".sp-text").textContent.length > n, lenAt);
 }
-notes.push(`the vector drop ${started ? "started a pass" : "started no pass in 3 s; w pressed"}`);
-if (!started) { await knobEl.focus(); await pg.keyboard.press("w"); }
+// W is not a key since cover feel 3 (the controls are Spaceship's): no fallback, a drop that starts nothing is a finding.
+notes.push(`the vector drop ${started ? "started a pass" : "started no pass in 3 s"}`);
 await pg.waitForTimeout(1500);
 await settle();
 await skipTour();

@@ -7,6 +7,9 @@ import { sentences } from "../lib/cover";
 import { simParity } from "../lib/spaceship/parity";
 
 /** The api sends a preview's titles as `top` (spokes.Preview); the mock answers as the api does. */
+/** mock.html?lookahead=refused: the look-ahead is refused, as on the owner's account on 2026-12-06. */
+const refused = () => typeof location !== "undefined" && new URLSearchParams(location.search).get("lookahead") === "refused";
+
 const apiPreview = (p: { count: number; titles: string[] }) => ({ count: p.count, top: p.titles });
 
 export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string, path: string, body?: unknown) => void) {
@@ -51,9 +54,14 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
     // POST with the dials and from in the body, as the api takes it (e2e-live #9).
     http.post(`${base}/cover/:id/stream`, async ({ request, params }) => {
-      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number; fresh?: boolean; fast?: boolean };
+      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number; fresh?: boolean; fast?: boolean; leads?: unknown[]; controls?: unknown[] };
       log?.("POST", `/cover/${params.id}/stream`, b);
-      const dials = { warmth: b.warmth ?? 0.5, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
+      // The sample writer reads only the three dials: a continuation led by key phrases or vectors (a job axis has no
+      // dial) is written with warmth (the one the sample note varies by) at its far side, so it reads differently, as
+      // the tailor's would.
+      const steered = !!(b.leads?.length || b.controls?.length);
+      const warm = b.warmth ?? 0.5;
+      const dials = { warmth: steered ? (warm >= 0.5 ? 0 : 1) : warm, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
       const kept = b.from ?? "";
       const from = sentences(kept).length;
       const enc = new TextEncoder();
@@ -145,7 +153,8 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     }),
     http.delete(`${base}/profile/cover/example`, () => run("DELETE", "/profile/cover/example", undefined, () => store().deleteCoverExample())),
     // Spaceship parity: the four look-ahead and scoring routes, answered at random like upstream's simulated-*.ts.
-    http.post(`${base}/cover/:id/lookahead`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/lookahead`, b, () => simParity.lookahead(String(b?.text ?? ""), b?.taken ?? [], new AbortController().signal)); }),
+    // Cover feel 3: mock.html?lookahead=refused answers every look-ahead as the owner's live account did (429: the tailor's fast_unavailable, fast_spent from the api).
+    http.post(`${base}/cover/:id/lookahead`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/lookahead`, b, () => refused() ? Promise.reject(new ApiRequestError(429, "fast_spent", "fast share spent")) : simParity.lookahead(String(b?.text ?? ""), b?.taken ?? [], new AbortController().signal)); }),
     http.post(`${base}/cover/:id/links`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/links`, b, async () => {
       const got = [];
       for await (const x of simParity.influence(sentences(String(b?.text ?? "")), { kind: "next sentence", text: String(b?.focus?.text ?? "") }, new AbortController().signal)) got.push({ i: x.index, s: x.strength });

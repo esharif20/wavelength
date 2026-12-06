@@ -25,6 +25,13 @@ import { askHref } from "../components/jobs/RoleFamilies";
 import { heard, setSoundOn } from "../lib/sound/engine";
 import { resetTailorSoundGate } from "../components/jobs/TailorEditor";
 import { resetCoverage } from "../components/jobs/CoverageLine";
+import { steerByAdPhrase } from "./knobgesture";
+
+/** Cover feel 3: V is not a key; the tray's Endings chip opens the endings for the sentence at the knob. */
+const openEndings = async (stage: HTMLElement) => {
+  await waitFor(() => expect(stage.querySelector<HTMLButtonElement>('[data-chip="endings"]')?.hidden).toBe(false));
+  await act(async () => { stage.querySelector<HTMLButtonElement>('[data-chip="endings"]')!.click(); });
+};
 
 const live: LiveSource = { deliveries: () => () => {}, runs: () => () => {} };
 let store: JobsApi;
@@ -1393,8 +1400,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     await new Promise((r) => setTimeout(r, 300));
-    knobOf(stage).focus();
-    await u.keyboard("w");
+    await steerByAdPhrase("on-call");
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     // The first draft asks with no fresh flag (a stored letter would come back); nothing is checked yet.
     expect((coverStreams()[0].body as { fresh?: boolean }).fresh).toBeUndefined();
@@ -1477,7 +1483,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(await within(stage).findByText("3 letters left today")).toBeInTheDocument();
   }, 15000);
 
-  it("Spaceship parity: arrow keys only read; W writes the rest again from the playhead", async () => {
+  it("Spaceship parity: arrow keys only read (W is not a key); a steer writes the rest again from the playhead", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
@@ -1491,6 +1497,11 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(all);
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}w");
+    // W is not a key (cover feel 3: the controls are Spaceship's). The letter here is stored, so a drag back only
+    // reads it; a phrase taken from the ad steers it and writes on from the knob.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(coverStreams()).toHaveLength(1);
+    await steerByAdPhrase("on-call");
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     const words = all.split(" ");
     expect((coverStreams()[1].body as { from: string }).from.replace(/\s+/g, " ").trim()).toBe(words.slice(0, words.length - 3).join(" "));
@@ -1577,18 +1588,18 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(chip).toHaveAttribute("rel", "noopener noreferrer");
   }, 15000);
 
-  it("Spaceship: moving the knob back and resting writes everything past it again, once, from exactly the words kept", async () => {
+  it("Spaceship: a steer with the knob moved back writes everything past it again, once, from exactly the words kept", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
     const all = (await writeNote(stage, u)).textContent!.replace(/\s+/g, " ");
     expect(coverStreams()).toHaveLength(1);
-    // Back five words, then W: one call, the kept words as `from` (arrow keys alone only read).
+    // Back five words, then a steer (a phrase from the ad): one call, the kept words as `from` (keys alone only read).
     knobOf(stage).focus();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     await new Promise((r) => setTimeout(r, 300));
     expect(coverStreams()).toHaveLength(1);
-    await u.keyboard("w");
+    await steerByAdPhrase("on-call");
     await waitFor(() => expect(coverStreams()).toHaveLength(2));
     const words = all.trim().split(" ");
     const body = coverStreams()[1].body as { from?: string; length: number };
@@ -1635,7 +1646,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     expect(coverStreams()).toHaveLength(2);
   }, 20000);
 
-  it("Cover v2 scrubber: V on the knob offers checked endings for its sentence, diffed; Enter takes one in place", async () => {
+  it("Cover v2 scrubber: the Endings chip offers checked endings for its sentence, diffed; Enter takes one in place", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
@@ -1646,7 +1657,7 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     const all = () => within(stage).getByTestId("cover-text").textContent!.replace(/\s+/g, " ");
     knobOf(stage).focus();
-    await u.keyboard("v");
+    await openEndings(stage);
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
     await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4));
     const req = log.find((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants")!;
@@ -1661,15 +1672,16 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.keyboard("{End}");
     expect(all()).toMatch(/^ran in production for two years with no data loss\. In my last role/);
     // Escape keeps the text as it is.
-    await u.keyboard("{Home}v");
+    await u.keyboard("{Home}");
+    await openEndings(stage);
     await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4));
     await u.keyboard("{ArrowRight}{Escape}{End}");
     expect(all()).toMatch(/^ran in production for two years/);
   }, 20000);
 
-  // final-5 R1: autoplay leaves the knob at the letter's end, where V and hold used to do nothing and Esc then closed
+  // final-5 R1: autoplay leaves the knob at the letter's end, where Endings and hold used to do nothing and Esc then closed
   // the writer. There they scrub the last sentence, and Esc leaves only the scrubber.
-  it("Cover v2 scrubber at the letter's end: V offers endings for the last sentence; Esc keeps the writer open", async () => {
+  it("Cover v2 scrubber at the letter's end: the Endings chip offers endings for the last sentence; Esc keeps the writer open", async () => {
     await at("#/jobs");
     const u = userEvent.setup();
     const stage = await screen.findByRole("region", { name: "Job stage" });
@@ -1678,7 +1690,8 @@ describe("Mounted panels (JR-25, JR-28)", () => {
     await u.keyboard("{Shift}");
     await waitFor(() => expect(within(within(stage).getByRole("region", { name: "Checks" })).getByText(/^(All claims backed by your CV|\d+ claims? to check|No claims flagged)$/)).toBeInTheDocument(), { timeout: 6000 });
     knobOf(stage).focus();
-    await u.keyboard("{End}v");
+    await u.keyboard("{End}");
+    await openEndings(stage);
     const panel = stage.querySelector(".sp-scrub") as HTMLElement;
     await waitFor(() => expect(panel.querySelectorAll(".sp-scrub-item")).toHaveLength(4));
     const req = log.filter((c) => c.path.endsWith("/stream") && (c.body as { mode?: string }).mode === "variants").at(-1)!;

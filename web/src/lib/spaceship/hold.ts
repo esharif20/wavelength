@@ -81,7 +81,10 @@ async function* fillProgress(ms: number, signal: AbortSignal, delayMs = 0) {
   const start = performance.now() + delayMs
   let fill = 0
   while (fill < 1) {
-    const now = await new Promise<number>((resolve) => requestAnimationFrame(resolve))
+    // Upstream reads the frame's timestamp; performance.now() is the same clock in a browser, and jsdom's frame clock
+    // has another origin, so a test's sweep never filled.
+    await new Promise<number>((resolve) => requestAnimationFrame(resolve))
+    const now = performance.now()
     if (signal.aborted) return
     fill = Math.min(1, Math.max(0, (now - start) / ms))
     yield fill

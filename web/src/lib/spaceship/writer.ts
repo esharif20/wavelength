@@ -15,7 +15,7 @@ import { linkBetween, pathOf } from "./links"
 import { createKeywordRelevance } from "./keywordrelevance"
 import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
-import { createLookahead } from "./lookahead"
+import { createLookahead, type LookaheadDim } from "./lookahead"
 import { simParity, type ParitySources } from "./parity"
 import "./spaceship.css"
 import { onPressAndHold } from "./hold"
@@ -29,6 +29,7 @@ import { sentenceAt, storyLayoutOf, type StoryLayout } from "./storylayout"
 import { createReqPins, leadOfLine } from "./reqpins"
 import type { Lead } from "./attention"
 import { controlLine, steerWire } from "./steerwire"
+import { sourcesOf, type TraceSource } from "./trace"
 import { domPointAt, textOffsetOf } from "./textoffsets"
 import type { LeadSource } from "./attention"
 import { changedSpans } from "./worddiff"
@@ -53,8 +54,10 @@ const MAX_RETRY_MS = 16000
 /** Failed passes in a row (not a 429: those are final at once) before the writer stops asking: each pass may have
  *  spent model calls (cover-spend: an endless 1 to 16 s loop). A new ask (a steer, a release) starts again. */
 const MAX_FAILURES = 2
-/** Press and hold: a press held still opens the fan menu after 100 ms plus this sweep (500 ms in all). */
+/** Double press and hold: the second press, held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
+/** The second press counts as a double press only within this long of the first (upstream main.ts). */
+export const DOUBLE_PRESS_MS = 400
 /** Room below the letter's last line for the playhead's chips (28 px tall, 6 px under the knob), past the spare line. */
 const CHIP_ROOM_PX = 16
 /** Horizontal travel per scrubber slot. */
@@ -77,11 +80,18 @@ export const REVEAL_WPS = 50
 export const MAX_LEADS = 5
 /** Cover feel 2 C: set once the owner has written a stored letter on (a drag forward or ▶ Write): no more hint. */
 export const WRITE_HINT_KEY = "wl.cover.writehint"
-export const WRITE_HINT = "Drag ⊙ forward to write"
+export const WRITE_HINT = "Drag ⊙ to write · double-press and hold for a vector"
 /** Cover feel 2 B: seconds a steered pass's changed words stay underlined, fading a step a second. */
 export const GHOST_STEPS = 4
+/** Cover feel 3 E: how long a new sentence's sources stay lit while a pass streams. */
+export const TRACE_SHOW_MS = 1400
+/** A vector's realisation for a new sentence is waited for this many times, this long each (the tracker batches at 300 ms). */
+const TRACE_P_TRIES = 6
+const TRACE_P_WAIT_MS = 250
 /** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
 export const FAN_ROOM_PX = 300
+/** Cover feel 3 D: a released knob closer than this to the bottom of the view is scrolled up into it. */
+export const KEEP_IN_VIEW_PX = 280
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
 /** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
@@ -163,6 +173,10 @@ export type WriterOptions = {
   calls?: () => string | undefined
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
+  /** Cover feel 3 E: a sentence finished while a pass streamed, and the leads and vectors it answers to (best first). */
+  onTrace?: (trace: { sentence: string; sources: TraceSource[] }) => void
+  /** Cover feel 3 B: the job's axes as menu dims (from /cover/axes, no call): the fan offers them without a look-ahead. */
+  jobDims?: () => LookaheadDim[]
   /**
    * Lane clen: the letter's length target and cap in words. At the target the letter has ended: it is not topped up
    * (a drag back, Write on or a steer still rewrites the text past the knob, and the tailor caps that pass).
@@ -224,6 +238,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** Words shown where the knob last rested, or where a drag back last discarded the text past it. */
   let restCount = 0
   let restTimer: number | undefined
+  /** The knob was dragged by the owner since it last rested (its rest is then a new ask). */
+  let movedByOwner = false
   let isRegenerationHeld = false
   let dwellTimer: number | undefined
   let topUpTimer: number | undefined
@@ -251,6 +267,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** The page's height for the letter (sizePage), and how far down an open fan needs it (makeFanRoom), px. */
   let pageHeight = 0
   let fanFloor = 0
+  /** Cover feel 3 D: room kept under a knob let go near the bottom of the view, so it can be scrolled up with its fan's room. */
+  let viewFloor = 0
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
   /** The fact-check reader's pending frame (drawBoxes). */
@@ -264,6 +282,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** Cover feel 2 B: the text a steered pass replaces (from `words` on), and the runs it changed, with when each was first shown. */
   let ghostBase: { words: number; tail: string } | undefined
+  /** The base of the last steered pass that ended, while its changes past the knob may not be shown yet. */
+  let lastGhostBase: { words: number; tail: string } | undefined
   /** Cover feel 2 C: ▶ Write is playing a stored letter on. */
   let playing = false
   let ghost: { start: number; end: number; seenAt?: number }[] = []
@@ -309,7 +329,20 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const attentionAutoLinks = pathIn("sp-attention-auto-links")
   const adLeadLinks = pathIn("sp-adlead-links")
   const attentionLinks = pathIn("sp-attention-links")
-  const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name))
+  /** Cover feel 3 E: the lines from the knob to what a new sentence answers to, lit briefly. */
+  const traceLinks = pathIn("sp-trace-links")
+  const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name), {
+    jobDims: opts.jobDims,
+    // Cover feel 3 B: boxes without the look-ahead come from links (bge, unmetered): each phrase scored against the
+    // last sentence, phrases sent as sentences so the server scores one each.
+    links: async (phrases, focus, signal) => {
+      const scores = phrases.map(() => 0)
+      for await (const { index, strength } of parity.influence(phrases.map((p) => `${p}.`), { kind: "next sentence", text: focus }, signal)) {
+        if (index >= 0 && index < scores.length) scores[index] = strength
+      }
+      return scores
+    },
+  })
   const attention = createAttentionKnobs({
     source: lookahead.attention,
     textElement: element,
@@ -334,6 +367,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const rail = createLeftRail(railElement, () => lineHeightOf())
   const connections = createConnections({ source: parity.influence, onChange: () => refreshRail() })
   const relevance = createKeywordRelevance(parity.relevance, () => refreshRail())
+  // Cover feel 3 G3: the automatic boxes are ranked and scored on the rail too, as upstream's (where every box is the
+  // look-ahead's). Theirs are measured by links (bge, no model call) of the box phrase to the tip, so resting adds no
+  // metered call; the owner's boxes keep the relevance call.
+  const autoRelevance = createKeywordRelevance(async function* ({ tip, leads }, signal) {
+    const phrases = leads.map((l) => `${[l.before, l.keyword, l.after].join("").replace(/[[\]]/g, "").trim().replace(/[.!?]+$/, "")}.`)
+    for await (const { index, strength } of parity.influence(phrases, { kind: "next sentence", text: tip }, signal)) yield { index, relevance: strength }
+  }, () => refreshRail())
   let railFrame = 0
   /** Whether future knobs are tracked, parked or pinned in the right gutter (the caller's aside yields it). */
   let inGutter = false
@@ -469,8 +509,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       else if (event.key === "Escape") { event.preventDefault(); closeScrub(false) }
       return
     }
-    if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
-    if (event.key === "w") { event.preventDefault(); return writeOn() }
     if (event.key === " ") { event.preventDefault(); return togglePlay() }
     keyScrub(event)
   })
@@ -479,9 +517,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
     onSweepEnd: (completed: boolean) => completed || holdSound?.stop(),
   }
-  // Upstream: press and hold opens a future knob (a vector: dimension, direction and strength). Cover feel C (owner
-  // 2026-12-06: "it's not using the vector stuff"): a single hold opens it too, as the double one does; the cover's
-  // spokes fan, which a single hold used to open, is retired.
+  // Upstream: a double press, the second one held, opens a future knob (a vector: dimension, direction and strength).
+  // Cover feel 3 A (owner 2026-12-06: "you naturally hold down… pressing it without meaning to"): a single press is a
+  // drag, so a single press and pause must never open the fan (owner override: the gestures are upstream's exactly).
   onPressAndHold(
     handle,
     HOLD_MS,
@@ -489,13 +527,33 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       didHold = true
       futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, opts.dimensions.length ? "spoke" : "vector")
     },
-    holdSweep,
+    { ...holdSweep, secondPressWithin: DOUBLE_PRESS_MS },
   )
+  // Cover feel 3 A: pressing or dragging the knob never selects page text (the owner's drag up selected the header
+  // for 15 s, and a selection on the letter is an attention box). The stage takes no selection while the knob is down.
+  const stage = (root.closest(".sp") ?? root) as HTMLElement
+  let knobDown = false
+  const knobUp = () => {
+    if (!knobDown) return
+    knobDown = false
+    stage.removeAttribute("data-knob-down")
+    // A selection that started from the knob anyway (a browser that ignores the guard) is dropped, never boxed.
+    const sel = getSelection()
+    if (sel && !sel.isCollapsed && (handle.contains(sel.anchorNode) || stage.contains(sel.anchorNode))) sel.removeAllRanges()
+  }
+  on(handle, "pointerdown", () => {
+    knobDown = true
+    stage.setAttribute("data-knob-down", "")
+    getSelection()?.removeAllRanges()
+  })
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) on(handle, t, knobUp)
+  document.addEventListener("selectstart", (e) => { if (knobDown) e.preventDefault() }, { signal: listeners.signal })
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
     onDrag: (point) => {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
+      movedByOwner = true
       const before = shownCount
       endWriteHint()
       moveTo(point)
@@ -509,6 +567,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       lastDrag = undefined
       // What waited for the release: parking, the gutter, label sides.
       if (wasScrubbing) futureKnobs.layout()
+      if (wasScrubbing) keepInView()
     },
   })
 
@@ -672,6 +731,30 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     try { localStorage.setItem(WRITE_HINT_KEY, "1") } catch { /* fine */ }
   }
 
+  // Cover feel 3 E: what each sentence written by a pass answers to, kept by its text for the hover afterwards.
+  const traced = new Map<string, TraceSource[]>()
+  let traceFocus: Connection | undefined
+  let traceTimer = 0
+  let traceCtrl: AbortController | undefined
+  /** How much of the letter the trace has read for finished sentences. */
+  let traceRead = 0
+  /** The sources lit now: the attribute set on their elements. */
+  let lit: { attr: string; elements: Element[] } = { attr: "", elements: [] }
+  // After the pass, the quiet trace: pointing at a sentence lights what it answered to most (and the rail, as before).
+  let hoverFrame = 0
+  let hovered = ""
+  on(element, "pointermove", ({ clientX, clientY }) => {
+    if (hoverFrame || stream.activity().isGenerating || handle.hasAttribute("data-dragging")) return
+    hoverFrame = requestAnimationFrame(() => {
+      hoverFrame = 0
+      const text = sentenceUnder(clientX, clientY)
+      if (text === hovered) return
+      hovered = text
+      showSources(traced.get(text) ?? [], "data-traced")
+    })
+  })
+  on(element, "pointerleave", () => { hovered = ""; if (lit.attr === "data-traced") showSources([], "data-traced") })
+
   return {
     /** Something outside the knobs that steers changed (the base dials): the text past the knob is written again. */
     invalidate: invalidateFuture,
@@ -799,7 +882,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
-      for (const t of [restTimer, dwellTimer, topUpTimer, lookaheadTimer]) clearTimeout(t)
+      for (const t of [restTimer, dwellTimer, topUpTimer, lookaheadTimer, traceTimer]) clearTimeout(t)
+      traceCtrl?.abort()
     },
   }
 
@@ -836,6 +920,15 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       boxesHeld = false
       scheduleBoxes()
       if (isFutureStale) return regenerateFuture()
+      // Cover feel 3 C (owner's recording: 25 s of forward drags sent no /stream): the knob dragged by the owner rests
+      // with nothing written past it, so it is a new ask, as upstream's rest always is: a writer that gave up after
+      // empty passes (the repeat guard trimmed them) or a refused source tries again, from the knob.
+      if (movedByOwner && !isComplete && !isStored && (shownCount ?? 0) >= countWords(stream.text)) {
+        failures = 0
+        retryAt = 0
+        retryMs = RETRY_MS
+      }
+      movedByOwner = false
       topUp()
     }, DWELL_MS)
   }
@@ -866,22 +959,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function firstSentenceWords() {
     const m = stream.text.match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
     return countWords(m ? m[0] : stream.text)
-  }
-
-  /** "W": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
-  function writeOn() {
-    const count = Math.max(shownCount ?? 0, lockFloor())
-    if (count >= countWords(stream.text) || stream.activity().isGenerating) return
-    steered()
-    ghostFrom(count)
-    stream.truncate(count)
-    isComplete = false
-    isStored = false
-    isFutureStale = false
-    failures = 0
-    retryAt = 0
-    settle(stream.regenerate(count, "steering changed", steering()))
-    placeChips()
   }
 
   /** The first steer that did something ends the ghost hint, for good. */
@@ -952,6 +1029,118 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     stream.streaming().then(() => { if (!disposed) futureKnobs.preload() })
   }
 
+
+  /**
+   * The sentences a streaming pass has finished that no trace has seen yet, at most the last 2 (shown or still ahead
+   * of the knob: the pass is what is being written). Read per token from where the last read stopped.
+   */
+  function traceNew(ended = false) {
+    const full = stream.text
+    // A pass rewrote from the knob: what it kept was traced (or was there) before; read on from where it starts.
+    if (full.length < traceRead) traceRead = full.length
+    const end = ended ? /^[\s\S]*[.!?]["')\]]*(?=\s|$)/ : /^[\s\S]*[.!?]["')\]]*(?=\s)/
+    const done = full.slice(0, (full.slice(traceRead).match(end)?.[0].length ?? 0) + traceRead)
+    if (done.length <= traceRead) return
+    const { leads, controls } = steering()
+    // From the start of the sentence the pass joined (it may have begun before the knob).
+    const from = done.slice(0, traceRead).search(/(?:^|[.!?]["')\]]*\s+)[^.!?]*$/)
+    const fresh = done.slice(from <= 0 ? 0 : from)
+    traceRead = done.length
+    if (!leads.length && !controls.length) return
+    const sentences = fresh.match(/[^.!?]+[.!?]+["')\]]*/g) ?? []
+    for (const raw of sentences.slice(-2)) {
+      const text = keyOfSentence(raw)
+      if (!text || traced.has(text)) continue
+      traced.set(text, [])
+      const at = story.combined.lastIndexOf(text)
+      void traceSentence(at >= 0 ? { start: at, end: at + text.length } : undefined, text, leads)
+    }
+  }
+
+  /** Scores one new sentence against the active leads (links: the lead phrases as sentences, one call) and vectors. */
+  async function traceSentence(span: Span | undefined, text: string, leads: Lead[]) {
+    traceCtrl ??= new AbortController()
+    const leadScores = leads.map(() => 0)
+    if (leads.length) {
+      try {
+        for await (const { index, strength } of parity.influence(leads.map((l) => `${[l.before, l.keyword, l.after].filter(Boolean).join(" ").replace(/[.!?]+$/, "")}.`), { kind: "next sentence", text }, traceCtrl.signal)) {
+          if (index >= 0 && index < leadScores.length) leadScores[index] = strength
+        }
+      } catch { /* links busy: the vectors may still say */ }
+    }
+    // The vectors' p comes from the realisation tracker, batched a little after the sentence: waited for, briefly.
+    let vectors = futureKnobs.confidencesFor(text)
+    for (let t = 0; t < TRACE_P_TRIES && vectors.some((p) => p === undefined) && !disposed; t++) {
+      await new Promise((done) => window.setTimeout(done, TRACE_P_WAIT_MS))
+      vectors = futureKnobs.confidencesFor(text)
+    }
+    if (disposed) return
+    const sources = sourcesOf(leadScores, vectors)
+    traced.set(text, sources)
+    opts.onTrace?.({ sentence: text, sources })
+    // The rail's meter for the new line fills from its best lead score, for a moment.
+    const best = Math.max(0, ...leadScores, ...sources.map((s) => s.score))
+    if (span) { traceFocus = { kind: "box", focus: span, strengths: [{ span, strength: best }] }; refreshRail() }
+    showSources(sources, "data-pulse")
+    clearTimeout(traceTimer)
+    traceTimer = window.setTimeout(() => { traceFocus = undefined; refreshRail(); showSources([], "data-pulse") }, TRACE_SHOW_MS)
+  }
+
+  /** The page point and element (if any) of a source: an attention box's phrase, an ad or CV chip, or a vector knob. */
+  function whereIs(source: TraceSource): { at: Point; element?: Element } | undefined {
+    const s = pageScroll()
+    if (source.kind === "vector") {
+      const element = futureKnobs.tunedElements()[source.index]
+      if (!element) return
+      const r = element.getBoundingClientRect()
+      return { at: { x: r.left + r.width / 2 + s.x, y: r.top + r.height / 2 + s.y }, element }
+    }
+    const boxes = attention.leads().length
+    if (source.index < boxes) {
+      const phrase = attention.spans()[source.index]?.phrase
+      const r = phrase && clientRectsOf(phrase)[0]
+      return r ? { at: { x: r.left + r.width / 2 + s.x, y: r.bottom + s.y } } : undefined
+    }
+    const ad = source.index - boxes - evidenceLeads.length
+    if (ad < 0) return
+    const chip = (root.closest(".sp") ?? root.parentElement ?? root).querySelectorAll(".sp-adlead")[ad]
+    if (!chip) return
+    const r = chip.getBoundingClientRect()
+    return { at: { x: r.left + r.width / 2 + s.x, y: r.bottom + s.y }, element: chip }
+  }
+
+  /** Lights the sources (an attribute on their elements, and lines to the knob), or clears them with none. */
+  function showSources(sources: TraceSource[], attr: "data-pulse" | "data-traced") {
+    for (const e of lit.elements) e.removeAttribute(lit.attr)
+    const found = sources.flatMap((src) => { const w = whereIs(src); return w ? [w] : [] })
+    lit = { attr, elements: found.flatMap((w) => (w.element ? [w.element] : [])) }
+    for (const e of lit.elements) e.setAttribute(attr, "")
+    const main = mainCircle()
+    traceLinks.setAttribute("d", pathOf(found.map((w) => linkBetween({ center: toLayer(main.center), radius: main.radius }, { center: toLayer(w.at), radius: 3 }))))
+    traceLinks.toggleAttribute("data-on", found.length > 0)
+    traceLinks.toggleAttribute("data-steady", attr === "data-traced")
+  }
+
+  /** The sentence of the shown text under a viewport point, trimmed, or "". */
+  function sentenceUnder(x: number, y: number) {
+    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }
+    const range = doc.caretRangeFromPoint?.(x, y)
+    if (!range || !element.contains(range.startContainer)) return ""
+    const at = textOffsetOf(element, range.startContainer, range.startOffset)
+    const content = element.textContent ?? ""
+    // The shown text breaks its lines with newlines: a sentence starts after an end mark and a space or break.
+    let start = 0
+    for (let i = at - 1; i > 0; i--) if (/\s/.test(content[i]) && /[.!?]["')\]]*$/.test(content.slice(Math.max(0, i - 3), i))) { start = i; break }
+    const tail = content.slice(at).search(/[.!?]["')\]]*(?=\s|$)/)
+    const end = tail < 0 ? content.length : at + tail + 1
+    return keyOfSentence(content.slice(start, end))
+  }
+
+  /** A sentence's key for the trace: its words, single-spaced. */
+  function keyOfSentence(text: string) {
+    return text.replace(/\s+/g, " ").trim()
+  }
+
   /** Redraws the rail beside the text once per frame, however many changes ask for it. */
   function refreshRail() {
     if (railFrame || disposed) return
@@ -960,13 +1149,18 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (disposed) return
       const leads = attention.leads()
       relevance.update(story, leads)
+      const autoLeads = attention.autoLeads()
+      autoRelevance.update(story, autoLeads)
       railWidth ||= railElement.offsetWidth || 144
       const at = toLayer({ x: metricsOf().left, y: metricsOf().top })
       railElement.style.translate = `${Math.round(at.x - railWidth - RAIL_GAP_PX)}px ${Math.round(at.y)}px`
       rail.show({
         lines: lineSpansOf(story.content),
-        boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
-        connection: vectorFocus ?? connections.current(),
+        boxes: [
+          ...attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
+          ...attention.autoSpans().map((spans, i) => ({ ...spans, ...autoRelevance.relevanceOf(autoLeads[i]) })),
+        ],
+        connection: vectorFocus ?? traceFocus ?? connections.current(),
       })
     })
   }
@@ -1011,6 +1205,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       followedSentences = story.sentences.length
       futureKnobs.follow(story)
     }
+    if (stream.activity().isGenerating) traceNew()
     // W1: requirements are scored once the text holds after a pass (one call per pass end, never mid-stream).
     if (!stream.activity().isGenerating) reqPins?.follow(story)
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
@@ -1167,6 +1362,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           failures = 0
           isComplete = true
           if (rollBack()) opts.onStopped?.("ended")
+          traceNew(true)
           ghostPass()
           // W3: the pass is kept as a version, with what steered it.
           const { leads, controls } = steering()
@@ -1230,9 +1426,38 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
    * rows under the letter move down while it is open and come back on close; nothing above the knob moves. One
    * layout read per open, none per frame.
    */
+  /**
+   * Cover feel 3 D: a knob released within KEEP_IN_VIEW_PX of the bottom of its scroller is scrolled up, smoothly, so
+   * it and the fan below it (FAN_ROOM_PX) are in view (the owner's fan was cut off by the screen at 26 s). Once per
+   * release, never while pressed: the knob would slide out from under the hand.
+   */
+  function keepInView() {
+    if (knobDown || disposed) return
+    let scroller: HTMLElement | null = root.parentElement
+    while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement
+    const r = handle.getBoundingClientRect()
+    const bottom = scroller ? Math.min(innerHeight, scroller.getBoundingClientRect().bottom) : innerHeight
+    const room = bottom - (r.top + r.height / 2)
+    // The fan's room under the knob, kept while the knob stays there (the letter's end may be the page's end).
+    const floor = mainAt.y - (root.getBoundingClientRect().top + pageScroll().y) + FAN_ROOM_PX + 40
+    if (floor !== viewFloor) {
+      viewFloor = floor
+      // A min-height, apart from the letter's own height (sizePage), so it holds before the page is first sized.
+      root.style.minHeight = `${Math.round(viewFloor)}px`
+    }
+    if (room >= KEEP_IN_VIEW_PX) return
+    const by = KEEP_IN_VIEW_PX + 20 - room
+    if (scroller) scroller.scrollBy({ top: by, behavior: "smooth" })
+    else scrollBy({ top: by, behavior: "smooth" })
+  }
+
   function makeFanRoom(open: boolean) {
     fanFloor = open ? mainAt.y - (root.getBoundingClientRect().top + pageScroll().y) + FAN_ROOM_PX : 0
     root.toggleAttribute("data-fan", open)
+    // Cover feel 3 D: the crosshair shows only while a fan is open, and only below the knob's line (the fan's room),
+    // so it never runs through the letter (the owner's recording: a red rule through every line).
+    el.cursor.toggleAttribute("data-fan", open)
+    if (open) el.cursor.style.setProperty("--fan-top", `${Math.round(mainAt.y - pageScroll().y + lineHeightOf() / 2)}px`)
     if (pageHeight) root.style.height = `${Math.max(pageHeight, fanFloor)}px`
   }
 
@@ -1414,9 +1639,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function ghostFrom(words: number) {
     const { leads, controls } = steering()
     const at = firstWords(stream.text, words).length
+    // Cover feel 3 E: a pass that replaces one still being written, or one whose changes past the knob are not yet
+    // shown (the live path sends a steer as several passes), is diffed against the text before the first of them,
+    // not against that pass's own words: a later pass writing the same words found nothing to underline.
+    const pending = ghostBase ?? (ghost.some((g) => g.end > at && g.seenAt === undefined) ? lastGhostBase : undefined)
+    const before = pending && pending.words <= words ? firstWords(stream.text, pending.words) + pending.tail : stream.text
     // Runs before the knob keep fading; those past it are written again.
     ghost = ghost.filter((g) => g.end <= at)
-    ghostBase = leads.length || controls.length ? { words, tail: stream.text.slice(at) } : undefined
+    ghostBase = leads.length || controls.length ? { words, tail: before.slice(firstWords(before, words).length) } : undefined
     paintGhost()
   }
 
@@ -1425,6 +1655,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const base = ghostBase
     ghostBase = undefined
     if (!base) return
+    lastGhostBase = base
     const at = firstWords(stream.text, base.words).length
     ghost = changedSpans(base.tail, stream.text.slice(at), at).map((span) => ({ ...span }))
     paintGhost()

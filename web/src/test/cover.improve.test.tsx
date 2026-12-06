@@ -12,6 +12,7 @@ import { startAttention } from "../lib/spaceship/attention";
 import { lastSentences, liveParity, MAX_TEXT, simParity, tailOf, type ParitySources, type ReqSource } from "../lib/spaceship/parity";
 import { createReqPins, leadOfLine } from "../lib/spaceship/reqpins";
 import { storyLayoutOf } from "../lib/spaceship/storylayout";
+import { dragBackAndRest, steerByAdPhrase } from "./knobgesture";
 
 const BASE: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
 const LETTER = "I build feature stores in Go at Kestrel. I ran Kubernetes in production for two years. I would like to talk.";
@@ -159,7 +160,7 @@ describe("W4 job axes first in the fan", () => {
     ] }), () => []);
     const names: string[] = [];
     for await (const d of la.dimensions({ text: "One. Two.", leads: [], taken: [] }, new AbortController().signal)) names.push(d.name);
-    expect(names).toEqual(["emphasis", "tone"]);
+    expect(names.slice(0, 2)).toEqual(["emphasis", "tone"]); // cover feel 3 B: the catalogue fills the rest
     const nodes = hudNodesOf({ center: { x: 0, y: 0 }, rimRadius: 60, axis: 0, view: { phase: "choosing", names, fromAd: [true, false] }, readout: [], knob: { swing: 0, distance: 80, radius: 8 } });
     const tagged = nodes.filter((n) => n.querySelector?.("tspan[data-tag]"));
     expect(tagged).toHaveLength(1);
@@ -185,12 +186,12 @@ describe("W1, W3, W5 in the writer", () => {
     render(<SpaceshipWriter write={write} base={BASE} parity={{ ...simParity, reqs, onReqs: new Set(), evidence: new Map() }} />);
     expect(await screen.findByTestId("cover-covers", {}, { timeout: 4000 })).toHaveTextContent("Covers 1 of 2 requirements");
     expect(screen.queryByText("Stopped before an unsupported claim")).toBeNull();
-    // Back four words, then write on from the knob: a second pass, trimmed.
+    // Back four words, then a drag back and rest writes on from the knob: a second pass, trimmed.
     const knob = document.querySelector<HTMLElement>(".sp-main")!;
     act(() => { knob.focus(); });
     fireEvent.keyDown(knob, { key: "End" });
     for (let i = 0; i < 4; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
-    fireEvent.keyDown(knob, { key: "w" });
+    await dragBackAndRest(knob);
     await screen.findByText("Stopped before an unsupported claim", {}, { timeout: 4000 });
     const strip = screen.getByRole("navigation", { name: "Versions" });
     const buttons = strip.querySelectorAll("button");
@@ -209,7 +210,7 @@ describe("W1, W3, W5 in the writer", () => {
     act(() => { knob.focus(); });
     fireEvent.keyDown(knob, { key: "End" });
     for (let i = 0; i < 4; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
-    fireEvent.keyDown(knob, { key: "w" });
+    await steerByAdPhrase("on-call rotations");
     const strip = await screen.findByRole("navigation", { name: "Versions" }, { timeout: 4000 });
     const buttons = strip.querySelectorAll("button");
     expect(buttons).toHaveLength(2);

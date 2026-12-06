@@ -108,7 +108,7 @@ describe("Spaceship gesture 1: drag back and rest", () => {
     w.dispose()
   })
 
-  it("keyboard reading does not discard; W writes on from the knob", async () => {
+  it("keyboard reading does not discard; W and V are not keys (cover feel 3: the controls are upstream's)", async () => {
     vi.useFakeTimers()
     const { el, handle } = mount()
     const { calls, source } = fakeSource()
@@ -125,10 +125,11 @@ describe("Spaceship gesture 1: drag back and rest", () => {
     expect(w.text()).toBe(LETTER)
     expect(calls).toHaveLength(1)
     key("w")
+    key("v")
     await flush()
-    expect(calls).toHaveLength(2)
-    const words = LETTER.split(" ")
-    expect(calls[1].prefix).toBe(words.slice(0, words.length - 5).join(" "))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(calls).toHaveLength(1)
+    expect(w.text()).toBe(LETTER)
     w.dispose()
   })
 })

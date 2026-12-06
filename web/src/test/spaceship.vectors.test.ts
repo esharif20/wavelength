@@ -3,7 +3,7 @@
 // hold opens the same knob (the cover's spokes fan is retired), and its menu never waits past MENU_WAIT_MS.
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import { createWriter } from "../lib/spaceship/writer"
-import { MENU_WAIT_MS, NO_OPTIONS } from "../lib/spaceship/futureknobs"
+import { MENU_WAIT_MS } from "../lib/spaceship/futureknobs"
 import { simParity, type ParitySources } from "../lib/spaceship/parity"
 import type { Steering, TextSource } from "../lib/spaceship/textstream"
 
@@ -68,29 +68,49 @@ describe("vectors", () => {
     w.dispose()
   })
 
-  it("cover feel C: a single press held still opens a vector knob from the look-ahead, as the double one does", async () => {
+  it("cover feel 3 A: a single press held still never opens the fan (a single press is a drag); a double press held does", async () => {
     const { w, handle, lookahead } = mount()
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))
     ev(handle, "pointerdown", 0, 0, 5000)
+    await wait(900)
+    expect(document.querySelector(".knob.future")).toBeNull()
+    ev(handle, "pointerup", 0, 0, 5900)
+    ev(handle, "pointerdown", 0, 0, 7000)
+    ev(handle, "pointerup", 0, 0, 7080)
+    ev(handle, "pointerdown", 0, 0, 7200)
     await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
     expect(lookahead).toHaveBeenCalled()
-    const future = document.querySelector<HTMLElement>(".knob.future")!
-    await vi.waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false))
     w.dispose()
   })
 
-  it("cover feel C: a look-ahead that never answers ends in 3 s on a plain 'No options yet', never a stuck fan", async () => {
+  it("cover feel 3 A: pressing the knob blocks page selection until release", () => {
+    const { w, handle } = mount()
+    const stage = document.querySelector(".sp-root")!
+    ev(handle, "pointerdown", 0, 0, 100)
+    expect(stage.hasAttribute("data-knob-down")).toBe(true)
+    const start = new Event("selectstart", { bubbles: true, cancelable: true })
+    document.querySelector(".sp-text")!.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(true)
+    ev(handle, "pointerup", 0, 0, 200)
+    expect(stage.hasAttribute("data-knob-down")).toBe(false)
+    w.dispose()
+  })
+
+  it("cover feel 3 B: a look-ahead that never answers still gives the catalogue menu, never 'No options yet'", async () => {
     const { w, handle, lookahead } = mount(undefined, () => new Promise(() => {}))
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))
     ev(handle, "pointerdown", 0, 0, 5000)
+    ev(handle, "pointerup", 0, 0, 5080)
+    ev(handle, "pointerdown", 0, 0, 5200)
     await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
     expect(lookahead).toHaveBeenCalled()
     const future = document.querySelector<HTMLElement>(".knob.future")!
     expect(future.hasAttribute("data-loading")).toBe(true)
     await vi.waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false), { timeout: MENU_WAIT_MS + 1000, interval: 100 })
-    expect(document.querySelector(".hud")!.textContent).toContain(NO_OPTIONS)
+    expect(document.querySelector(".hud")!.textContent).not.toContain("No options yet")
+    expect(document.querySelector(".hud")!.textContent).toMatch(/tone|warmth/)
     w.dispose()
   }, 8000)
 
