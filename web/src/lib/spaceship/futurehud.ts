@@ -218,8 +218,11 @@ function widthOf(content: string) {
   if (w !== undefined) return w
   context ??= document.createElement("canvas").getContext("2d")!
   if (!hudFont) {
-    const style = getComputedStyle(document.documentElement)
-    hudFont = `${style.getPropertyValue("--hud-size")} ${style.fontFamily}`
+    // The HUD's own font (monospace in the cover), not the page's: a plate measured in the page font was too narrow
+    // for a long name, and the end of "emphasis from the ad" sat off it.
+    const hud = document.querySelector(".sp-hud")
+    const style = getComputedStyle(hud ?? document.documentElement)
+    hudFont = hud ? `${style.fontSize} ${style.fontFamily}` : `${style.getPropertyValue("--hud-size")} ${style.fontFamily}`
   }
   context.font = hudFont
   w = context.measureText(content).width

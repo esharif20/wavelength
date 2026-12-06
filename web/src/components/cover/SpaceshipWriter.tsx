@@ -1211,10 +1211,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           {sel.state === "gap" && <><span>Your CV doesn't show “{clip(sel.requirement ?? "")}” yet. </span><GapQuestion requirement={sel.requirement ?? ""} /></>}
         </p>
       )}
-      {covers && !empty && (
-        <p className="sp-covers t-meta m-0" data-testid="cover-covers" title={covers.labels.join(", ")}>
-          Covers {covers.covered} of {covers.total} requirements
-        </p>
+      {/* The line's room is kept from the start: appearing above the letter after the first pass moved the letter
+          under a writer that still had the knob's old place (a double press then landed past the menu's gate). */}
+      {!empty && (
+        covers ? (
+          <p className="sp-covers t-meta m-0" data-testid="cover-covers" title={covers.labels.join(", ")}>
+            Covers {covers.covered} of {covers.total} requirements
+          </p>
+        ) : <p className="sp-covers t-meta m-0" aria-hidden="true">&nbsp;</p>
       )}
       {(frameOf ?? draftFrame) && (
         <div className="sp-frame" data-testid="cover-header" data-draft={frameOf ? undefined : ""}>

@@ -346,10 +346,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const e = evidenceOf(sentence)
     if (!e || !at) { evidenceTip.hidden = true; return }
     evidenceTip.replaceChildren(Object.assign(document.createElement("b"), { textContent: "From your CV " }), e.text)
-    const r = at.getBoundingClientRect(), s = pageScroll()
-    const p = toLayer({ x: r.left + s.x, y: r.bottom + s.y + 6 })
-    evidenceTip.style.translate = `${Math.round(p.x)}px ${Math.round(p.y)}px`
     evidenceTip.hidden = false
+    const r = at.getBoundingClientRect(), s = pageScroll()
+    // Below the pin, or above it when it would run past the bottom of the view.
+    const above = r.bottom + 6 + evidenceTip.offsetHeight > innerHeight
+    const p = toLayer({ x: r.left + s.x, y: (above ? r.top - 6 - evidenceTip.offsetHeight : r.bottom + 6) + s.y })
+    evidenceTip.style.translate = `${Math.round(p.x)}px ${Math.round(p.y)}px`
     at.setAttribute("aria-describedby", evidenceTipId)
   }
   const evidenceTipId = (evidenceTip.id = `sp-evidence-${Math.random().toString(36).slice(2, 8)}`)
@@ -486,6 +488,22 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   resize.observe(element)
   // Boxes are kept until one of these changes size (or the page scrolls): the writer, its section, the document.
   const unwatch = [watchBoxes(root), watchBoxes(root.parentElement), watchBoxes(document.documentElement)]
+  // The cover scrolls inside the stage, not the window: page points (the knob's, the future knobs') moved with the
+  // letter, and a double press after a scroll spawned its knob past the menu's gate. They follow the caret again.
+  let scrollFrame = 0
+  addEventListener("scroll", (event) => {
+    if (scrollFrame || !(event.target instanceof Node) || !event.target.contains(root)) return
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0
+      if (disposed || shownCount === undefined) return
+      const next = pointAt(caret, metricsOf())
+      const dx = next.x - mainAt.x, dy = next.y - mainAt.y
+      if (!dx && !dy) return
+      mainAt = next
+      laidAt = { ...next }
+      futureKnobs.shift(dx, dy)
+    })
+  }, { capture: true, passive: true, signal: listeners.signal })
 
   if (opts.initial) {
     // A saved letter: all of it shown, the knob at its end, nothing to generate.

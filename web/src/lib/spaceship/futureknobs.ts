@@ -147,6 +147,14 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   return {
     spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
+    /** The page under the knobs scrolled by (dx, dy) (a scrolling ancestor, not the window): their points follow. */
+    shift(dx: number, dy: number) {
+      for (const knob of knobs) {
+        knob.point = { x: knob.point.x + dx, y: knob.point.y + dy }
+        if (knob.parkedAt !== undefined) knob.parkedAt += dy
+      }
+      layout()
+    },
     pinnedCount: () => knobs.filter((knob) => knob.pinned).length,
     /** Knobs in the right gutter or on their way there (tracking, parked or pinned). */
     inGutter: () => knobs.some((knob) => knob.tracking || knob.pinned || knob.parkedAt !== undefined) || (extraPins?.().length ?? 0) > 0,
@@ -681,8 +689,11 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   function labelWidthOf(knob: FutureKnob) {
     const text = knob.label.textContent ?? ""
-    if (knob.labelWidth?.text !== text) knob.labelWidth = { text, width: knob.label.offsetWidth }
-    return knob.labelWidth.width
+    if (knob.labelWidth?.text === text) return knob.labelWidth.width
+    // A hidden label measures 0: measured again next time rather than kept (it put a long label off the panel).
+    const width = knob.label.offsetWidth
+    if (width) knob.labelWidth = { text, width }
+    return width || text.length * 8
   }
 
   /** Updates the knob's look and returns what its HUD readout shows. */
