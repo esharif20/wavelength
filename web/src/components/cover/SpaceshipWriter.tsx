@@ -795,8 +795,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   /** Cover release 2 W1: how many of the job's top requirements the letter shows (requirement pins). */
   const [covers, setCovers] = useState<{ covered: number; total: number; labels: string[] } | null>(null);
   /** W3: the last passes, newest last, each with what steered it; one is restored by a click. */
-  const [versions, setVersions] = useState<{ text: string; leads: string[]; controls: string[] }[]>([]);
-  const [shownText, setShownText] = useState("");
+  // A saved letter opened again is the first version: without it one steered pass made a strip of one, not shown,
+  // and the letter as it was could not be had back (found in the live e2e).
+  const [versions, setVersions] = useState<{ text: string; leads: string[]; controls: string[] }[]>(() => (initial?.trim() ? [{ text: initial, leads: [], controls: [] }] : []));
+  const [shownText, setShownText] = useState(initial ?? "");
   /** W5: the pass (by count) a steered continuation was cut short in, before an unsupported claim. */
   const passes = useRef(0);
   const [trimmedIn, setTrimmedIn] = useState(-1);

@@ -1,0 +1,220 @@
+// Cover release 2 live e2e (.tsf/briefs/cover-improve-1.md): the test account (wl-e2e, a fictional CV) writes a cover
+// note on the live site and the release-2 items are checked: requirement pins and their count, evidence on hover,
+// a pin as a box, the ad's axes in the fan, a steered pass and its version, the trimmed notice if the server cut one,
+// and that every number in the letter is in the CV or the ad. Shots under .tsf/review/cover-improve/live/.
+//
+//   WL_E2E_PASSWORD="$(gcloud secrets versions access latest --secret wl-e2e-password)" node qa/cover-improve-live.mjs
+//
+// The password and tokens come from the env and are never printed.
+import { chromium } from "playwright-core";
+import { execSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+const site = process.env.SITE ?? "https://wavelength-es01.web.app";
+const email = process.env.WL_E2E_EMAIL ?? "wl-e2e@example.com";
+const password = process.env.WL_E2E_PASSWORD;
+if (!password) throw new Error("set WL_E2E_PASSWORD");
+const root = dirname(execSync("git rev-parse --path-format=absolute --git-common-dir").toString().trim());
+const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-improve/live");
+mkdirSync(OUT, { recursive: true });
+
+// The key the deployed bundle signs in with (Hosting's init.json names another web app's key).
+const html = await (await fetch(site + "/")).text();
+const bundle = html.match(/assets\/[^"]+\.js/)?.[0];
+const apiKey = process.env.WL_API_KEY ?? (await (await fetch(`${site}/${bundle}`)).text()).match(/AIza[0-9A-Za-z_-]{35}/)?.[0];
+if (!apiKey) throw new Error("no web apiKey in the bundle");
+const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, returnSecureToken: true }),
+});
+if (!r.ok) throw new Error(`sign-in failed: HTTP ${r.status}`);
+const tok = await r.json();
+
+const t0 = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
+const fails = [], notes = [];
+const check = (ok, what) => { if (!ok) fails.push(what); log(ok ? "ok  " : "FAIL", what); };
+
+const b = await chromium.launch({ channel: "chrome" });
+const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
+const pg = await ctx.newPage();
+pg.on("pageerror", (e) => log("pageerror", e.message.slice(0, 160)));
+// What the server said: the CV (for the number check), realize answers, look-ahead answers, trimmed frames.
+const seen = { profile: "", job: "", other: "", realize: [], lookahead: [], axes: [], lookaheadStatus: [], trimmed: 0 };
+pg.on("response", async (res) => {
+  const u = res.url();
+  if (/\/cover\/[^/]+\/lookahead$/.test(u)) seen.lookaheadStatus.push(res.status());
+  try {
+    // Anything else the cover read (company research, the tailoring): where a number not in the CV came from.
+    if (/\/(cover|tailorings|research)\b/.test(u) && (res.headers()["content-type"] ?? "").includes("json")) seen.other += " " + (await res.text().catch(() => ""));
+    if (/\/profile(\?|$)/.test(u) && res.request().method() === "GET") seen.profile = await res.text();
+    else if (/\/cover\/[^/]+\/realize$/.test(u)) seen.realize.push(await res.json());
+    else if (/\/cover\/[^/]+\/lookahead$/.test(u)) seen.lookahead.push(await res.json());
+    else if (/\/cover\/[^/]+\/axes$/.test(u)) seen.axes.push(await res.json());
+    else if (/\/cover\/[^/]+(\/stream|\/note|\/write)?/.test(u) && (res.headers()["content-type"] ?? "").includes("event-stream")) {
+      const body = await res.text().catch(() => "");
+      seen.trimmed += (body.match(/^event: ?trimmed/gm) ?? []).length;
+    }
+  } catch { /* a body already gone */ }
+});
+
+await pg.goto(site + "/");
+await pg.evaluate(({ tok, apiKey, email }) => new Promise((ok, bad) => {
+  const open = indexedDB.open("firebaseLocalStorageDb", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("firebaseLocalStorage", { keyPath: "fbase_key" });
+  open.onerror = () => bad(open.error);
+  open.onsuccess = () => {
+    const now = Date.now();
+    const value = {
+      uid: tok.localId, email, emailVerified: false, isAnonymous: false, apiKey, appName: "[DEFAULT]",
+      providerData: [{ providerId: "password", uid: email, email, displayName: null, phoneNumber: null, photoURL: null }],
+      stsTokenManager: { refreshToken: tok.refreshToken, accessToken: tok.idToken, expirationTime: now + Number(tok.expiresIn) * 1000 },
+      createdAt: String(now), lastLoginAt: String(now),
+    };
+    const tx = open.result.transaction("firebaseLocalStorage", "readwrite");
+    tx.objectStore("firebaseLocalStorage").put({ fbase_key: `firebase:authUser:${apiKey}:[DEFAULT]`, value });
+    tx.oncomplete = () => ok(); tx.onerror = () => bad(tx.error);
+  };
+}), { tok, apiKey, email });
+await pg.addInitScript(() => {
+  for (const [k, v] of [["wl.jobs.tour", "done"], ["wl.cover.demo", "seen"], ["wl.cover.nudged", "1"], ["wl.sp.nudged", "1"], ["wl.cover.tour", "done"]]) localStorage.setItem(k, v);
+});
+await pg.goto(site + "/#/jobs");
+await pg.getByRole("button", { name: "Write note" }).first().waitFor({ timeout: 60000 });
+await pg.waitForTimeout(1500);
+if (await pg.getByRole("button", { name: "Sign in with Google" }).isVisible().catch(() => false)) { await b.close(); throw new Error("not signed in: the page shows the sample"); }
+for (let i = 0; i < 3 && await pg.locator(".tour-root").count(); i++) await pg.keyboard.press("Escape");
+// NEXT=n: n jobs down the list (J), for a job whose ad has two requirements the CV backs (the server's job axes).
+for (let i = 0; i < Number(process.env.NEXT ?? 0); i++) { await pg.keyboard.press("j"); await pg.waitForTimeout(600); }
+seen.job = (await pg.locator("main").first().textContent().catch(() => "")) ?? "";
+await pg.getByRole("button", { name: "Write note" }).first().click();
+const knobEl = pg.locator(".sp-main").first();
+await knobEl.waitFor({ timeout: 30000 });
+async function settle(max = 120) {
+  let last = -1;
+  for (let i = 0; i < max; i++) {
+    const n = await pg.evaluate(() => document.querySelector(".sp-text")?.textContent?.length ?? 0);
+    const gen = await knobEl.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
+    if (n === last && !gen && n > 0) return;
+    last = n; await pg.waitForTimeout(1000);
+  }
+}
+await settle();
+// The cover's tour opens on the first written letter even with its key set on live (not traced yet): skipped here.
+const skipTour = async () => { const t = pg.getByRole("button", { name: "Skip tour" }); if (await t.isVisible().catch(() => false)) { await t.click(); notes.push("the cover tour opened and was skipped"); await pg.waitForTimeout(300); } };
+await skipTour();
+log("first pass", await pg.evaluate(() => document.querySelector(".sp-text").textContent.split(/\s+/).length), "words");
+const knob = async () => { await knobEl.evaluate((k) => k.scrollIntoView({ block: "center" })); await pg.waitForTimeout(50); const r = await knobEl.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+const boxes = () => pg.evaluate(() => Number(document.querySelector('.sp-status [data-field="boxes"] b')?.textContent ?? 0));
+notes.push(`boxes after the first pass ${await boxes()}`);
+
+// W1
+await pg.locator(".req-pin").first().waitFor({ timeout: 20000 }).catch(() => {});
+await pg.waitForTimeout(1000);
+const covers = (await pg.locator('[data-testid="cover-covers"]').textContent().catch(() => ""))?.trim();
+const pins = await pg.evaluate(() => [...document.querySelectorAll(".req-pin")].map((p) => p.textContent));
+log("covers", covers, "pins", JSON.stringify(pins));
+check(/^Covers \d+ of \d+ requirements$/.test(covers ?? ""), "W1 the count shows");
+check(pins.length > 0, "W1 requirement pins appear");
+await pg.locator('[data-testid="cover-covers"]').evaluate((e) => e.scrollIntoView({ block: "start" })).catch(() => {});
+await pg.mouse.move(5, 5); await pg.waitForTimeout(300);
+await pg.screenshot({ path: `${OUT}/1-requirement-pins.png` });
+
+// W2
+if (pins.length) {
+  await pg.locator(".req-pin").first().scrollIntoViewIfNeeded();
+  await pg.locator(".req-pin").first().hover(); await pg.waitForTimeout(300);
+  const tip = await pg.evaluate(() => { const t = document.querySelector(".sp-evidence"); return t && !t.hidden ? t.textContent : null; });
+  log("evidence", tip);
+  check(!!tip && tip.startsWith("From your CV"), "W2 hovering a pin shows its CV line");
+  await pg.screenshot({ path: `${OUT}/2-evidence.png` });
+  const before = await boxes();
+  await pg.locator(".req-pin").first().click(); await pg.waitForTimeout(400);
+  check((await boxes()) === before + 1, "W2 pressing a pin adds a box");
+}
+
+// W4: back a little so a vector has text after it, then double press and hold.
+await knobEl.focus();
+await pg.keyboard.press("End"); for (let i = 0; i < 6; i++) await pg.keyboard.press("ArrowLeft");
+await pg.waitForTimeout(300);
+{
+  const k = await knob();
+  await pg.mouse.move(k.x, k.y);
+  await pg.mouse.down(); await pg.mouse.up(); await pg.waitForTimeout(60);
+  await pg.mouse.down(); await pg.waitForTimeout(650);
+  await pg.mouse.move(k.x, k.y + 50, { steps: 8 });
+  let menu = [];
+  for (let i = 0; i < 40 && !menu.length; i++) {
+    await pg.waitForTimeout(250);
+    menu = await pg.evaluate(() => [...document.querySelectorAll(".sp-hud text")].filter((t) => !t.hasAttribute("data-readout")).map((t) => t.textContent));
+  }
+  log("menu", JSON.stringify(menu));
+  check(menu.some((m) => m.endsWith("from the ad")), "W4 the ad's axes are in the menu, tagged");
+  check(menu.length && menu[0].endsWith("from the ad"), "W4 an ad axis comes first");
+  await pg.screenshot({ path: `${OUT}/3-menu-from-the-ad.png` });
+  await pg.mouse.move(k.x, k.y + 170, { steps: 10 });
+  await pg.mouse.up();
+}
+// The dropped knob steers the next pass from the knob on.
+await skipTour();
+const lenAt = await pg.evaluate(() => document.querySelector(".sp-text").textContent.length);
+let started = false;
+for (let i = 0; i < 12 && !started; i++) {
+  await pg.waitForTimeout(250);
+  started = await pg.evaluate((n) => document.querySelector(".sp-main")?.hasAttribute("data-generating") || document.querySelector(".sp-text").textContent.length > n, lenAt);
+}
+notes.push(`the vector drop ${started ? "started a pass" : "started no pass in 3 s; w pressed"}`);
+if (!started) { await knobEl.focus(); await pg.keyboard.press("w"); }
+await pg.waitForTimeout(1500);
+await settle();
+await skipTour();
+await pg.waitForTimeout(3000);
+const versions = await pg.evaluate(() => [...document.querySelectorAll(".sp-version")].map((v) => ({ current: v.hasAttribute("aria-current"), title: v.title })));
+log("versions", JSON.stringify(versions));
+check(versions.length >= 2 && versions.at(-1).current, "W3 the steered pass is a version, current");
+const trimmedShown = await pg.getByText("Stopped before an unsupported claim").isVisible().catch(() => false);
+notes.push(`trimmed frames ${seen.trimmed}, notice ${trimmedShown ? "shown" : "not shown"}`);
+if (seen.trimmed) check(trimmedShown, "W5 a trimmed frame shows the notice");
+await pg.locator(".sp-versions").scrollIntoViewIfNeeded().catch(() => {});
+await pg.waitForTimeout(500);
+await pg.screenshot({ path: `${OUT}/4-versions${trimmedShown ? "-trimmed" : ""}.png` });
+
+// No invented number: every number in the letter is in the CV or the ad.
+const letter = await pg.evaluate(() => document.querySelector(".sp-text").textContent);
+const norm = (s) => s.replace(/[,\s]/g, "");
+const source = norm(seen.profile + " " + seen.job);
+const body = letter.split(/Dear [^,\n]*,/).slice(1).join(" ") || letter;
+const nums = [...new Set(body.match(/\d[\d,.]*%?/g) ?? [])].map((n) => n.replace(/[.,]$/, ""));
+// The company research is a source too (a fact about the company, not a claim about the owner).
+const invented = nums.filter((n) => !norm(source + seen.other).includes(norm(n).replace(/%$/, "")));
+const fromResearch = nums.filter((n) => !source.includes(norm(n).replace(/%$/, "")) && !invented.includes(n));
+if (fromResearch.length) notes.push(`numbers from the company research ${JSON.stringify(fromResearch)}`);
+log("numbers", JSON.stringify(nums), "in none of the CV, the ad, the research", JSON.stringify(invented));
+for (const n of invented) {
+  const at = body.indexOf(n);
+  log("  in context:", JSON.stringify(body.slice(Math.max(0, at - 80), at + 40)), norm(seen.other).includes(norm(n)) ? "(found in the cover's research or tailoring answers)" : "(found nowhere the page read)");
+}
+check(seen.profile.length > 0, "the CV was read for the number check");
+check(!invented.length, "no invented number in the letter");
+if (versions.length >= 2) {
+  await pg.locator(".sp-version").first().click(); await pg.waitForTimeout(500);
+  const restored = await pg.evaluate(() => document.querySelector(".sp-text").textContent);
+  check(restored !== letter, "W3 clicking the first version restores it");
+}
+
+const reqAnswers = seen.realize.filter((a) => a.req_hits);
+const evid = seen.realize.flatMap((a) => [...(a.hits ?? []), ...(a.req_hits ?? [])]).filter((h) => h.evidence).length;
+notes.push(`realize calls ${seen.realize.length} (${reqAnswers.length} with reqs, ${evid} hits with evidence)`);
+notes.push(`lookahead calls ${seen.lookahead.length}: ${seen.lookahead.map((l) => `${l.phrases?.length ?? 0} phrases, dims ${(l.dims ?? []).map((d) => `${d.name}/${d.source ?? "?"}`).join(" ")}`).join("; ")}`);
+notes.push(`boxes at the end ${await boxes()}`);
+// The server makes job axes from the ad's themes the CV backs: two requirement themes for emphasis, two research ones for company.
+const axes = seen.axes.at(-1)?.axes ?? [];
+const backed = (src) => axes.filter((t) => t.source === src && t.evidence?.length).map((t) => t.label);
+notes.push(`axes ${axes.length}: backed requirements ${JSON.stringify(backed("requirement"))}, backed research ${JSON.stringify(backed("research"))}`);
+notes.push(`lookahead statuses ${JSON.stringify(seen.lookaheadStatus)}, letter ${letter.length} characters`);
+writeFileSync(`${OUT}/result.json`, JSON.stringify({ covers, pins, versions, nums, invented, notes, fails }, null, 2));
+writeFileSync(`${OUT}/letter.txt`, letter);
+await b.close();
+for (const n of notes) log("note", n);
+console.log(`\n${fails.length ? `FAIL: ${fails.join("; ")}` : "PASS"}; shots in ${OUT}`);
+process.exit(fails.length ? 1 : 0);

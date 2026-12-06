@@ -53,22 +53,44 @@ function count(mode: string) {
   if (typeof window !== "undefined") (window as unknown as { __spParity?: Record<string, number> }).__spParity = parityCalls
 }
 
+/**
+ * The tailor's cap on a letter's text (cover.MAX_PREFIX, characters). A longer letter was refused (422) on every
+ * look-ahead, so the menu came up empty once a letter passed it (live e2e, release 2).
+ */
+export const MAX_TEXT = 4000
+
+/** The end of a letter within MAX_TEXT, from a word's start: what comes next is read from what is nearest. */
+export function tailOf(text: string, max = MAX_TEXT) {
+  if (text.length <= max) return text
+  const cut = text.slice(text.length - max)
+  const space = cut.search(/\s/)
+  return space >= 0 ? cut.slice(space + 1) : cut
+}
+
+/** The last sentences whose joined text fits MAX_TEXT, and how many were left off the front (links count from 0). */
+export function lastSentences(sentences: string[], max = MAX_TEXT) {
+  let from = sentences.length, size = -1 // joined by single spaces: n sentences take n - 1
+  while (from > 0 && size + 1 + sentences[from - 1].length <= max) size += 1 + sentences[--from].length
+  return { from, kept: sentences.slice(from) }
+}
+
 export function liveParity(api: CoverParityApi, eventId: string): ParitySources {
   const evidence = new Map<string, CoverEvidence>()
   const onReqs = new Set<(scores: ReqScores, sentences: Sentence[]) => void>()
   return {
     evidence,
     onReqs,
-    lookahead: (text, taken) => (count("lookahead"), api.lookahead(eventId, text, taken)),
+    lookahead: (text, taken) => (count("lookahead"), api.lookahead(eventId, tailOf(text), taken)),
     // The server splits `text` into complete sentences as ours are split: `i` counts them from the start.
     influence: async function* (sentences, focus) {
       count("links")
-      const scores = await api.links(eventId, sentences.join(" "), { kind: focus.kind === "next sentence" ? "tip" : "box", text: focus.text })
-      for (const { i, s } of scores) if (i >= 0 && i < sentences.length) yield { index: i, strength: s }
+      const { from, kept } = lastSentences(sentences)
+      const scores = await api.links(eventId, kept.join(" "), { kind: focus.kind === "next sentence" ? "tip" : "box", text: focus.text })
+      for (const { i, s } of scores) if (i >= 0 && i < kept.length) yield { index: from + i, strength: s }
     },
     relevance: async function* ({ story, tip, leads }) {
       count("relevance")
-      const scores = await api.relevance(eventId, story, tip, leads.map(leadPhrase))
+      const scores = await api.relevance(eventId, tailOf(story), tip, leads.map(leadPhrase))
       for (const [index, relevance] of scores.entries()) if (index < leads.length) yield { index, relevance }
     },
     realize: async (controls, sentences) => {
