@@ -223,3 +223,19 @@
 
 /* Cover feel 3 A: no page text is selected while the main knob is pressed or dragged. */
 .sp[data-knob-down], .sp[data-knob-down] * { user-select: none; -webkit-user-select: none; }
+
+/* Cover feel 3 E: what a new sentence answers to. While a pass streams, its sources pulse once and their lines to the
+   knob light in the accent; after the pass, pointing at a sentence lights them steadily. */
+.sp-links .sp-trace-links { stroke: var(--hot); stroke-width: var(--stroke, 1.5px); fill: none; opacity: 0; transition: opacity 0.45s ease-out; }
+.sp-links .sp-trace-links[data-on] { opacity: 0.9; transition-duration: 0.12s; }
+.sp-links .sp-trace-links[data-on]:not([data-steady]) { animation: sp-trace-fade 1.4s ease-out forwards; }
+@keyframes sp-trace-fade { 0% { opacity: 1; } 60% { opacity: 0.8; } 100% { opacity: 0; } }
+.sp-adlead[data-pulse], .knob.future[data-pulse] { animation: sp-trace-pulse 0.9s ease-out 1; }
+.sp-adlead[data-traced], .knob.future[data-traced] { box-shadow: 0 0 0 2px var(--hot); }
+@keyframes sp-trace-pulse { 0% { box-shadow: 0 0 0 0 var(--hot); } 40% { box-shadow: 0 0 0 4px var(--hot); } 100% { box-shadow: 0 0 0 8px transparent; } }
+/* The realisation number on a vector's label ticks when it rises. */
+.knob.future[data-tick] > span { animation: sp-trace-tick 0.6s ease-out 1; }
+@keyframes sp-trace-tick { 0% { color: var(--hot); } 100% { color: inherit; } }
+@media (prefers-reduced-motion: reduce) {
+  .sp-adlead[data-pulse], .knob.future[data-pulse], .knob.future[data-tick] > span, .sp-links .sp-trace-links[data-on]:not([data-steady]) { animation: none; }
+}

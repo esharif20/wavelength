@@ -29,6 +29,7 @@ import { sentenceAt, storyLayoutOf, type StoryLayout } from "./storylayout"
 import { createReqPins, leadOfLine } from "./reqpins"
 import type { Lead } from "./attention"
 import { controlLine, steerWire } from "./steerwire"
+import { sourcesOf, type TraceSource } from "./trace"
 import { domPointAt, textOffsetOf } from "./textoffsets"
 import type { LeadSource } from "./attention"
 import { changedSpans } from "./worddiff"
@@ -82,6 +83,11 @@ export const WRITE_HINT_KEY = "wl.cover.writehint"
 export const WRITE_HINT = "Drag ⊙ to write · double-press and hold for a vector"
 /** Cover feel 2 B: seconds a steered pass's changed words stay underlined, fading a step a second. */
 export const GHOST_STEPS = 4
+/** Cover feel 3 E: how long a new sentence's sources stay lit while a pass streams. */
+export const TRACE_SHOW_MS = 1400
+/** A vector's realisation for a new sentence is waited for this many times, this long each (the tracker batches at 300 ms). */
+const TRACE_P_TRIES = 6
+const TRACE_P_WAIT_MS = 250
 /** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
 export const FAN_ROOM_PX = 300
 /** Cover feel 3 D: a released knob closer than this to the bottom of the view is scrolled up into it. */
@@ -167,6 +173,8 @@ export type WriterOptions = {
   calls?: () => string | undefined
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
+  /** Cover feel 3 E: a sentence finished while a pass streamed, and the leads and vectors it answers to (best first). */
+  onTrace?: (trace: { sentence: string; sources: TraceSource[] }) => void
   /** Cover feel 3 B: the job's axes as menu dims (from /cover/axes, no call): the fan offers them without a look-ahead. */
   jobDims?: () => LookaheadDim[]
   /**
@@ -274,6 +282,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** Cover feel 2 B: the text a steered pass replaces (from `words` on), and the runs it changed, with when each was first shown. */
   let ghostBase: { words: number; tail: string } | undefined
+  /** The base of the last steered pass that ended, while its changes past the knob may not be shown yet. */
+  let lastGhostBase: { words: number; tail: string } | undefined
   /** Cover feel 2 C: ▶ Write is playing a stored letter on. */
   let playing = false
   let ghost: { start: number; end: number; seenAt?: number }[] = []
@@ -319,6 +329,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const attentionAutoLinks = pathIn("sp-attention-auto-links")
   const adLeadLinks = pathIn("sp-adlead-links")
   const attentionLinks = pathIn("sp-attention-links")
+  /** Cover feel 3 E: the lines from the knob to what a new sentence answers to, lit briefly. */
+  const traceLinks = pathIn("sp-trace-links")
   const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name), {
     jobDims: opts.jobDims,
     // Cover feel 3 B: boxes without the look-ahead come from links (bge, unmetered): each phrase scored against the
@@ -714,6 +726,30 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     try { localStorage.setItem(WRITE_HINT_KEY, "1") } catch { /* fine */ }
   }
 
+  // Cover feel 3 E: what each sentence written by a pass answers to, kept by its text for the hover afterwards.
+  const traced = new Map<string, TraceSource[]>()
+  let traceFocus: Connection | undefined
+  let traceTimer = 0
+  let traceCtrl: AbortController | undefined
+  /** How much of the letter the trace has read for finished sentences. */
+  let traceRead = 0
+  /** The sources lit now: the attribute set on their elements. */
+  let lit: { attr: string; elements: Element[] } = { attr: "", elements: [] }
+  // After the pass, the quiet trace: pointing at a sentence lights what it answered to most (and the rail, as before).
+  let hoverFrame = 0
+  let hovered = ""
+  on(element, "pointermove", ({ clientX, clientY }) => {
+    if (hoverFrame || stream.activity().isGenerating || handle.hasAttribute("data-dragging")) return
+    hoverFrame = requestAnimationFrame(() => {
+      hoverFrame = 0
+      const text = sentenceUnder(clientX, clientY)
+      if (text === hovered) return
+      hovered = text
+      showSources(traced.get(text) ?? [], "data-traced")
+    })
+  })
+  on(element, "pointerleave", () => { hovered = ""; if (lit.attr === "data-traced") showSources([], "data-traced") })
+
   return {
     /** Something outside the knobs that steers changed (the base dials): the text past the knob is written again. */
     invalidate: invalidateFuture,
@@ -841,7 +877,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
-      for (const t of [restTimer, dwellTimer, topUpTimer, lookaheadTimer]) clearTimeout(t)
+      for (const t of [restTimer, dwellTimer, topUpTimer, lookaheadTimer, traceTimer]) clearTimeout(t)
+      traceCtrl?.abort()
     },
   }
 
@@ -1003,6 +1040,118 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     stream.streaming().then(() => { if (!disposed) futureKnobs.preload() })
   }
 
+
+  /**
+   * The sentences a streaming pass has finished that no trace has seen yet, at most the last 2 (shown or still ahead
+   * of the knob: the pass is what is being written). Read per token from where the last read stopped.
+   */
+  function traceNew(ended = false) {
+    const full = stream.text
+    // A pass rewrote from the knob: what it kept was traced (or was there) before; read on from where it starts.
+    if (full.length < traceRead) traceRead = full.length
+    const end = ended ? /^[\s\S]*[.!?]["')\]]*(?=\s|$)/ : /^[\s\S]*[.!?]["')\]]*(?=\s)/
+    const done = full.slice(0, (full.slice(traceRead).match(end)?.[0].length ?? 0) + traceRead)
+    if (done.length <= traceRead) return
+    const { leads, controls } = steering()
+    // From the start of the sentence the pass joined (it may have begun before the knob).
+    const from = done.slice(0, traceRead).search(/(?:^|[.!?]["')\]]*\s+)[^.!?]*$/)
+    const fresh = done.slice(from <= 0 ? 0 : from)
+    traceRead = done.length
+    if (!leads.length && !controls.length) return
+    const sentences = fresh.match(/[^.!?]+[.!?]+["')\]]*/g) ?? []
+    for (const raw of sentences.slice(-2)) {
+      const text = keyOfSentence(raw)
+      if (!text || traced.has(text)) continue
+      traced.set(text, [])
+      const at = story.combined.lastIndexOf(text)
+      void traceSentence(at >= 0 ? { start: at, end: at + text.length } : undefined, text, leads)
+    }
+  }
+
+  /** Scores one new sentence against the active leads (links: the lead phrases as sentences, one call) and vectors. */
+  async function traceSentence(span: Span | undefined, text: string, leads: Lead[]) {
+    traceCtrl ??= new AbortController()
+    const leadScores = leads.map(() => 0)
+    if (leads.length) {
+      try {
+        for await (const { index, strength } of parity.influence(leads.map((l) => `${[l.before, l.keyword, l.after].filter(Boolean).join(" ").replace(/[.!?]+$/, "")}.`), { kind: "next sentence", text }, traceCtrl.signal)) {
+          if (index >= 0 && index < leadScores.length) leadScores[index] = strength
+        }
+      } catch { /* links busy: the vectors may still say */ }
+    }
+    // The vectors' p comes from the realisation tracker, batched a little after the sentence: waited for, briefly.
+    let vectors = futureKnobs.confidencesFor(text)
+    for (let t = 0; t < TRACE_P_TRIES && vectors.some((p) => p === undefined) && !disposed; t++) {
+      await new Promise((done) => window.setTimeout(done, TRACE_P_WAIT_MS))
+      vectors = futureKnobs.confidencesFor(text)
+    }
+    if (disposed) return
+    const sources = sourcesOf(leadScores, vectors)
+    traced.set(text, sources)
+    opts.onTrace?.({ sentence: text, sources })
+    // The rail's meter for the new line fills from its best lead score, for a moment.
+    const best = Math.max(0, ...leadScores, ...sources.map((s) => s.score))
+    if (span) { traceFocus = { kind: "box", focus: span, strengths: [{ span, strength: best }] }; refreshRail() }
+    showSources(sources, "data-pulse")
+    clearTimeout(traceTimer)
+    traceTimer = window.setTimeout(() => { traceFocus = undefined; refreshRail(); showSources([], "data-pulse") }, TRACE_SHOW_MS)
+  }
+
+  /** The page point and element (if any) of a source: an attention box's phrase, an ad or CV chip, or a vector knob. */
+  function whereIs(source: TraceSource): { at: Point; element?: Element } | undefined {
+    const s = pageScroll()
+    if (source.kind === "vector") {
+      const element = futureKnobs.tunedElements()[source.index]
+      if (!element) return
+      const r = element.getBoundingClientRect()
+      return { at: { x: r.left + r.width / 2 + s.x, y: r.top + r.height / 2 + s.y }, element }
+    }
+    const boxes = attention.leads().length
+    if (source.index < boxes) {
+      const phrase = attention.spans()[source.index]?.phrase
+      const r = phrase && clientRectsOf(phrase)[0]
+      return r ? { at: { x: r.left + r.width / 2 + s.x, y: r.bottom + s.y } } : undefined
+    }
+    const ad = source.index - boxes - evidenceLeads.length
+    if (ad < 0) return
+    const chip = (root.closest(".sp") ?? root.parentElement ?? root).querySelectorAll(".sp-adlead")[ad]
+    if (!chip) return
+    const r = chip.getBoundingClientRect()
+    return { at: { x: r.left + r.width / 2 + s.x, y: r.bottom + s.y }, element: chip }
+  }
+
+  /** Lights the sources (an attribute on their elements, and lines to the knob), or clears them with none. */
+  function showSources(sources: TraceSource[], attr: "data-pulse" | "data-traced") {
+    for (const e of lit.elements) e.removeAttribute(lit.attr)
+    const found = sources.flatMap((src) => { const w = whereIs(src); return w ? [w] : [] })
+    lit = { attr, elements: found.flatMap((w) => (w.element ? [w.element] : [])) }
+    for (const e of lit.elements) e.setAttribute(attr, "")
+    const main = mainCircle()
+    traceLinks.setAttribute("d", pathOf(found.map((w) => linkBetween({ center: toLayer(main.center), radius: main.radius }, { center: toLayer(w.at), radius: 3 }))))
+    traceLinks.toggleAttribute("data-on", found.length > 0)
+    traceLinks.toggleAttribute("data-steady", attr === "data-traced")
+  }
+
+  /** The sentence of the shown text under a viewport point, trimmed, or "". */
+  function sentenceUnder(x: number, y: number) {
+    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }
+    const range = doc.caretRangeFromPoint?.(x, y)
+    if (!range || !element.contains(range.startContainer)) return ""
+    const at = textOffsetOf(element, range.startContainer, range.startOffset)
+    const content = element.textContent ?? ""
+    // The shown text breaks its lines with newlines: a sentence starts after an end mark and a space or break.
+    let start = 0
+    for (let i = at - 1; i > 0; i--) if (/\s/.test(content[i]) && /[.!?]["')\]]*$/.test(content.slice(Math.max(0, i - 3), i))) { start = i; break }
+    const tail = content.slice(at).search(/[.!?]["')\]]*(?=\s|$)/)
+    const end = tail < 0 ? content.length : at + tail + 1
+    return keyOfSentence(content.slice(start, end))
+  }
+
+  /** A sentence's key for the trace: its words, single-spaced. */
+  function keyOfSentence(text: string) {
+    return text.replace(/\s+/g, " ").trim()
+  }
+
   /** Redraws the rail beside the text once per frame, however many changes ask for it. */
   function refreshRail() {
     if (railFrame || disposed) return
@@ -1017,7 +1166,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       rail.show({
         lines: lineSpansOf(story.content),
         boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
-        connection: vectorFocus ?? connections.current(),
+        connection: vectorFocus ?? traceFocus ?? connections.current(),
       })
     })
   }
@@ -1062,6 +1211,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       followedSentences = story.sentences.length
       futureKnobs.follow(story)
     }
+    if (stream.activity().isGenerating) traceNew()
     // W1: requirements are scored once the text holds after a pass (one call per pass end, never mid-stream).
     if (!stream.activity().isGenerating) reqPins?.follow(story)
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
@@ -1218,6 +1368,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           failures = 0
           isComplete = true
           if (rollBack()) opts.onStopped?.("ended")
+          traceNew(true)
           ghostPass()
           // W3: the pass is kept as a version, with what steered it.
           const { leads, controls } = steering()
@@ -1494,9 +1645,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function ghostFrom(words: number) {
     const { leads, controls } = steering()
     const at = firstWords(stream.text, words).length
+    // Cover feel 3 E: a pass that replaces one still being written, or one whose changes past the knob are not yet
+    // shown (the live path sends a steer as several passes), is diffed against the text before the first of them,
+    // not against that pass's own words: a later pass writing the same words found nothing to underline.
+    const pending = ghostBase ?? (ghost.some((g) => g.end > at && g.seenAt === undefined) ? lastGhostBase : undefined)
+    const before = pending && pending.words <= words ? firstWords(stream.text, pending.words) + pending.tail : stream.text
     // Runs before the knob keep fading; those past it are written again.
     ghost = ghost.filter((g) => g.end <= at)
-    ghostBase = leads.length || controls.length ? { words, tail: stream.text.slice(at) } : undefined
+    ghostBase = leads.length || controls.length ? { words, tail: before.slice(firstWords(before, words).length) } : undefined
     paintGhost()
   }
 
@@ -1505,6 +1661,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const base = ghostBase
     ghostBase = undefined
     if (!base) return
+    lastGhostBase = base
     const at = firstWords(stream.text, base.words).length
     ghost = changedSpans(base.tail, stream.text.slice(at), at).map((span) => ({ ...span }))
     paintGhost()

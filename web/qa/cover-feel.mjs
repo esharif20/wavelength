@@ -49,10 +49,10 @@ async function wholeLetter(pg) {
   }
 }
 
-// ONLY=3d: just the cover feel 3 layout checks (D), for a quick loop.
-if (process.env.ONLY === "3d") {
-  await layoutCheck(1280, 720);
-  await layoutCheck(1512, 900);
+// ONLY=3d or 3e: just the cover feel 3 layout (D) or trace (E) checks, for a quick loop.
+if (process.env.ONLY === "3d" || process.env.ONLY === "3e") {
+  if (process.env.ONLY === "3d") { await layoutCheck(1280, 720); await layoutCheck(1512, 900); }
+  else await traceCheck();
   await b.close();
   console.log(fails.length ? `\n${fails.length} failed` : "\nall passed");
   process.exit(fails.length ? 1 : 0);
@@ -336,9 +336,11 @@ async function steered(frac) {
   await pg.mouse.move(cx + 120, cy + 190, { steps: 8 }); await pg.waitForTimeout(300);
   await pg.mouse.up();
   await pg.mouse.move(5, 5);
-  for (let i = 0; i < 40; i++) {
+  // Settled: not writing for two reads in a row (on the live path a replaced pass and the next leave a gap between them).
+  for (let i = 0, idle = 0; i < 60; i++) {
     await pg.waitForTimeout(500);
-    if (i > 3 && !(await knob.evaluate((k) => k.hasAttribute("data-generating")))) break;
+    idle = (await knob.evaluate((k) => k.hasAttribute("data-generating"))) ? 0 : idle + 1;
+    if (i > 3 && idle >= 3) break;
   }
   await knob.focus();
   return pg;
@@ -348,9 +350,13 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   // The steered pass shown at once: the words it changed are underlined, then fade (a pin would rewrite the rest
   // unsteered, so the pass is read before any sentence is scored).
   const pg = await steered(0.4);
-  await pg.keyboard.press("End");
-  await pg.waitForTimeout(250);
-  const ghost = await ghostNow(pg);
+  // Read at the end of the letter; on the live path the last pass may still be landing, so read for up to 3 s.
+  let ghost = [0, 0, 0, 0];
+  for (let i = 0; i < 12 && !ghost.some(Boolean); i++) {
+    await pg.keyboard.press("End");
+    await pg.waitForTimeout(250);
+    ghost = await ghostNow(pg);
+  }
   await pg.screenshot({ path: join(OUT, "b-post-steer.png") });
   console.log(`     B after the steer: changed runs by fade step ${ghost.join("/")}`);
   check(ghost.reduce((a, b) => a + b, 0) > 0, "B the steered pass's changed words are underlined");
@@ -474,6 +480,62 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   await pg.close();
 }
 
+// Cover feel 3 E: while a steered pass streams, each finished sentence lights what it answers to (a line from the knob
+// to its box, chip or vector, the source pulsing, the rail's meter for its line); afterwards, pointing at a sentence
+// lights its sources steadily.
+async function traceCheck() {
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  const total = await shownWords(pg);
+  for (let i = 0; i < Math.floor(total * 0.6); i++) await pg.keyboard.press("ArrowLeft");
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(700);
+  const kb = await knob.boundingBox();
+  const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
+  await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.mouse.up(); await pg.waitForTimeout(80); await pg.mouse.down(); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 }); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 120, cy + 190, { steps: 8 }); await pg.waitForTimeout(200);
+  await pg.mouse.up();
+  await pg.mouse.move(5, 5);
+  // Show the pass as it streams (the knob to the end), and watch for the trace.
+  await knob.focus();
+  const seen = { link: 0, pulse: 0, tick: 0, rail: 0 };
+  let shot = false;
+  for (let i = 0; i < 60; i++) {
+    await pg.keyboard.press("End");
+    const now = await pg.evaluate(() => ({
+      link: document.querySelector(".sp-trace-links[data-on]:not([data-steady])") ? 1 : 0,
+      pulse: document.querySelectorAll("[data-pulse]").length,
+      tick: document.querySelectorAll(".knob.future[data-tick]").length,
+      rail: document.querySelectorAll(".sp-rail .meter i[data-on]").length,
+      generating: document.querySelector(".sp-main")?.hasAttribute("data-generating"),
+    }));
+    for (const k of ["link", "pulse", "tick", "rail"]) seen[k] = Math.max(seen[k], now[k]);
+    if (now.link && !shot) { shot = true; await pg.screenshot({ path: join(OUT, "e-mid-stream-trace.png") }); }
+    if (!now.generating && i > 10) break;
+    await pg.waitForTimeout(150);
+  }
+  console.log(`     E while streaming: line ${seen.link}, pulsing ${seen.pulse}, label ticks ${seen.tick}, rail cells ${seen.rail}`);
+  check(seen.link > 0, "E a finished sentence lights a line from the knob to what it answers to, while the pass streams");
+  check(seen.rail > 0, "E the rail's meters fill while the pass streams");
+  // After the pass: point at each line until one lights its sources steadily.
+  await pg.waitForTimeout(1600);
+  const lines = await pg.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector(".sp-text")); return [...r.getClientRects()].filter((x) => x.width > 40 && x.top > 0 && x.bottom < innerHeight).map((x) => ({ x: x.left + x.width / 2, y: x.top + x.height / 2 })); });
+  let steady = false;
+  for (const at of lines) {
+    await pg.mouse.move(at.x, at.y, { steps: 2 });
+    await pg.waitForTimeout(120);
+    if (await pg.evaluate(() => !!document.querySelector(".sp-trace-links[data-on][data-steady]"))) { steady = true; await pg.screenshot({ path: join(OUT, "e-hover-trace.png") }); break; }
+  }
+  check(steady, "E after the pass, pointing at a sentence lights what it answered to");
+  await pg.close();
+}
+
 // Cover feel 3 D: nothing floats or crosses the text. The knob dragged to the last visible line and let go, then a
 // vector opened (double press, hold) and dropped: the fan inside the view, no parked label over a text line, and no
 // crosshair rule over text while the fan is closed.
@@ -562,6 +624,7 @@ async function layoutCheck(width, height) {
 }
 await layoutCheck(1280, 720);
 await layoutCheck(1512, 900);
+await traceCheck();
 
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);

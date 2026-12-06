@@ -54,9 +54,14 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
     // JR-24's SSE, written from the sample note: chunk frames, a check per finished sentence, then done.
     // POST with the dials and from in the body, as the api takes it (e2e-live #9).
     http.post(`${base}/cover/:id/stream`, async ({ request, params }) => {
-      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number; fresh?: boolean; fast?: boolean };
+      const b = (await json(request)) as { warmth?: number; technical?: number; length?: number; from?: string; mode?: string; after?: string; para?: string; axis?: number; pull?: number; fresh?: boolean; fast?: boolean; leads?: unknown[]; controls?: unknown[] };
       log?.("POST", `/cover/${params.id}/stream`, b);
-      const dials = { warmth: b.warmth ?? 0.5, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
+      // The sample writer reads only the three dials: a continuation led by key phrases or vectors (a job axis has no
+      // dial) is written with warmth (the one the sample note varies by) at its far side, so it reads differently, as
+      // the tailor's would.
+      const steered = !!(b.leads?.length || b.controls?.length);
+      const warm = b.warmth ?? 0.5;
+      const dials = { warmth: steered ? (warm >= 0.5 ? 0 : 1) : warm, technical: b.technical ?? 0.5, length: b.length ?? 0.5 };
       const kept = b.from ?? "";
       const from = sentences(kept).length;
       const enc = new TextEncoder();

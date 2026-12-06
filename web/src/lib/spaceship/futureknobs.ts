@@ -151,6 +151,8 @@ type FutureKnob = {
   labelWidth?: { text: string; width: number }
   /** The control as last tracked: the key its realisation scores are kept under. */
   control?: string
+  /** The realisation last shown on the label, in percent (cover feel 3 E: it ticks when it rises). */
+  tickedAt?: number
   /** Cover feel 2 B: the colour slot its sentence is tinted in once pinned. */
   tint?: number
   /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
@@ -188,6 +190,13 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
 
   return {
     spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
+    /**
+     * Cover feel 3 E: each tuned knob's realisation `p` for `sentence`, undefined until scored. A pinned knob counts
+     * too: it pinned because it was realised. Same order as tunedElements().
+     */
+    confidencesFor: (sentence: string) => knobs.flatMap((knob) => (knob.dimension ? [knob.control && tracker ? tracker.confidenceOf(knob.control, sentence) : undefined] : [])),
+    /** Cover feel 3 E: the tuned knobs' elements, in confidencesFor() order. */
+    tunedElements: () => knobs.flatMap((knob) => (knob.dimension ? [knob.element] : [])),
     /** The page under the knobs scrolled by (dx, dy) (a scrolling ancestor, not the window): their points follow. */
     shift(dx: number, dy: number) {
       for (const knob of knobs) {
@@ -824,6 +833,14 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const pole = poleOf({ dimension, position: positionOf(knob) })
     const percent = `${Math.round(strength * 100)}%`
     const realized = knob.confidence === undefined ? "" : `${Math.round(knob.confidence * 100)}%${knob.pinned ? "" : " realized"}`
+    // Cover feel 3 E: the label ticks as a pass's realisation comes in (a brief accent on the number that rose).
+    const shownP = Math.round((knob.confidence ?? 0) * 100)
+    if (shownP > (knob.tickedAt ?? 0)) {
+      element.removeAttribute("data-tick")
+      void element.offsetWidth
+      element.toggleAttribute("data-tick", knob.tickedAt !== undefined)
+    }
+    knob.tickedAt = shownP
     const isRealizing = knob.tracking !== undefined || knob.pinned !== undefined
     element.style.setProperty("--fill", `${isRealizing ? (knob.confidence ?? 0) : strength}`)
     element.toggleAttribute("data-tracking", knob.tracking !== undefined)
