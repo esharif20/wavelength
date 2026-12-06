@@ -61,3 +61,29 @@ The owner's screenshot (never pass it on) shows these problems.
   - first open with the hint.
 
 Use fictional fixtures only.
+
+## D. Emphasis by selection, in the letter and in the ad (owner follow-up)
+
+The owner asked for this to be "very much similar to Spaceship".
+
+**In the letter**
+- Selecting words makes an emphasis box, as upstream does: a shaded box with the key word underlined and a line to the knob. The next text attends to it, sent as a lead in the KEY PHRASES block.
+- The old "select to rewrite" becomes a small `Rewrite` chip that appears on the selection, so a selection no longer starts a rewrite by itself.
+- A box can be dragged to move its key word, and a double-click on it deletes it, as upstream.
+
+**In the job ad**
+- Selecting a phrase in the job panel (the ad text or requirement rows) adds it as an emphasis box from the ad.
+- It shows as a chip above the letter tagged "from the ad", with a line to the knob.
+- It is sent as a lead with `source: "ad"`, which the server writes as "emphasise: <phrase>" in KEY PHRASES. Allow at most 5 leads in total.
+- Server: accept `leads[].source` of "letter" or "ad" (Lead approves this small contract change). An ad lead's phrase need not appear in the letter. Redaction stays as it is.
+
+**The rail shows what is activated**
+- Hovering a box focuses the rail on it, as upstream does.
+- Hovering a parked vector focuses the rail on that vector: each line's meter shows the realisation `p` of its sentences for that control. That `p` comes from the realize results you already have, so there is no new call.
+- With nothing hovered, the rail shows the connection to the next sentence, as now.
+- The meters animate as upstream's left rail does.
+
+**Tests and shots**
+- Vitest for the lead source and the rail-focus switching.
+- Playwright: select in the letter gives a box; select in the ad gives a chip; hovering a vector changes the rail.
+- Shots in `.tsf/review/cover-feel-2/`.
