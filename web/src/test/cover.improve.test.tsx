@@ -8,7 +8,7 @@ import type { CoverEvent, Dials } from "../lib/cover";
 import { createJobsApi } from "../lib/jobsapi";
 import { hudNodesOf, FROM_AD } from "../lib/spaceship/futurehud";
 import { createLookahead, dimensionOf } from "../lib/spaceship/lookahead";
-import { simParity, type ParitySources, type ReqSource } from "../lib/spaceship/parity";
+import { lastSentences, liveParity, MAX_TEXT, simParity, tailOf, type ParitySources, type ReqSource } from "../lib/spaceship/parity";
 import { createReqPins, leadOfLine } from "../lib/spaceship/reqpins";
 import { storyLayoutOf } from "../lib/spaceship/storylayout";
 
@@ -86,6 +86,27 @@ describe("W2 evidence", () => {
   });
 });
 
+describe("a letter past the tailor's text cap", () => {
+  it("sends the end of the text to look-ahead and relevance, and the last sentences to links with their indices kept", async () => {
+    const long = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+    const tail = tailOf(long);
+    expect(tail.length).toBeLessThanOrEqual(MAX_TEXT);
+    expect(long.endsWith(tail) && /^word\d+ /.test(tail)).toBe(true);
+    expect(tailOf("short")).toBe("short");
+    const sentences = Array.from({ length: 300 }, (_, i) => `Sentence number ${i} is here.`);
+    const { from, kept } = lastSentences(sentences);
+    expect(kept.join(" ").length).toBeLessThanOrEqual(MAX_TEXT);
+    expect(kept.join(" ").length + 1 + sentences[from - 1].length).toBeGreaterThan(MAX_TEXT);
+    const api = { lookahead: vi.fn(async () => ({ phrases: [], dims: [] })), links: vi.fn(async () => [{ i: 0, s: 0.5 }]), relevance: vi.fn(async () => []), realize: vi.fn() };
+    const live = liveParity(api as never, "e1");
+    await live.lookahead(long, [], new AbortController().signal);
+    expect((api.lookahead.mock.calls[0] as unknown[])[1]).toBe(tail);
+    const got = [];
+    for await (const x of live.influence(sentences, { kind: "box", text: "x" } as never, new AbortController().signal)) got.push(x);
+    expect(got).toEqual([{ index: from, strength: 0.5 }]);
+  });
+});
+
 describe("W4 job axes first in the fan", () => {
   it("keeps a job axis a choice, puts job axes first, and tags them in the fan", async () => {
     expect(dimensionOf({ name: "warmth", options: ["Feature stores", "Kubernetes"], source: "job" })).toEqual({ name: "warmth", source: "job", kind: "choice", options: ["Feature stores", "Kubernetes"] });
@@ -135,6 +156,22 @@ describe("W1, W3, W5 in the writer", () => {
     fireEvent.click(buttons[0]);
     await waitFor(() => expect(screen.getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(LETTER));
     expect(buttons[0]).toHaveAttribute("aria-current", "true");
+  }, 15000);
+
+  it("a saved letter opened again is version 1, so one steered pass shows the strip", async () => {
+    const write = async function* (): AsyncGenerator<CoverEvent> { yield { type: "token", text: " I keep runbooks short." }; yield { type: "done" }; };
+    render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} parity={{ ...simParity, reqs: fakeReqs(), onReqs: new Set(), evidence: new Map() }} />);
+    expect(screen.queryByRole("navigation", { name: "Versions" })).toBeNull();
+    const knob = document.querySelector<HTMLElement>(".sp-main")!;
+    act(() => { knob.focus(); });
+    fireEvent.keyDown(knob, { key: "End" });
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
+    fireEvent.keyDown(knob, { key: "w" });
+    const strip = await screen.findByRole("navigation", { name: "Versions" }, { timeout: 4000 });
+    const buttons = strip.querySelectorAll("button");
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(screen.getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(LETTER));
   }, 15000);
 
   it("a trimmed frame becomes the window event the notice listens to", async () => {
