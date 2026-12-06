@@ -157,12 +157,16 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     story = next
     if (!knobs.length || !tracker) return
     let hasPinned = false
+    // Laid out only when a reading changed: the writer lays the knobs out when the main knob moves, and a second
+    // layout per frame forced a second reflow during a scrub (6x-CPU trace, spaceship-parity §8).
+    let changed = false
     const newlyPinned: FutureKnob[] = []
     for (const knob of [...knobs]) {
-      if (knob.pinned && story.text.length < knob.pinned.start) remove(knob)
+      if (knob.pinned && story.text.length < knob.pinned.start) { remove(knob); continue }
       if (!knob.tracking) continue
       const realized = tracker.realizedUnderKnob(knob.tracking, story)
       if (realized && realized.confidence !== knob.confidence) sounds.realized(realized.confidence, knob.point.x)
+      if (realized?.confidence !== knob.confidence) changed = true
       knob.confidence = realized?.confidence
       if (realized && realized.confidence >= REALIZED_CONFIDENCE) {
         pin(knob, realized.sentence)
@@ -171,7 +175,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       }
     }
     tracker.score(knobs.flatMap((knob) => (knob.tracking ? [knob.tracking] : [])), story)
-    layout()
+    if (changed || hasPinned) layout()
     for (const knob of newlyPinned) sounds.pin(knob.point.x)
     if (hasPinned) onChange()
   }
@@ -180,6 +184,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     stopTracking(knob)
     knob.tracking = { control: controlOf(knob), origin: story.text.length, controller: new AbortController() }
     follow(story)
+    layout()
   }
 
   function stopTracking(knob: FutureKnob) {
