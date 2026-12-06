@@ -1,0 +1,28 @@
+// Wavelength's: a Steering as the note request carries it (the tailor's contract for /cover/stream mode note). The
+// server renders upstream live-completion.ts's KEY PHRASES and CONTROLS blocks from these, so the phrase keeps the
+// keyword in [brackets] and the value is spoken as `valueOf` speaks it.
+import type { Lead } from "./attention"
+import { strengthLevelOf, valueOf, type Control, type StrengthLevel } from "./dimension"
+import type { Steering } from "./textstream"
+
+export type WireLead = { phrase: string; keyword: string }
+export type WireControl = { dimension: string; value: string; strength: StrengthLevel }
+export type WireSteering = { leads: WireLead[]; controls: WireControl[] }
+
+/** Upstream's `${before}[${keyword}]${after}`, cut to the contract's 200 characters. */
+export function leadPhrase({ before, keyword, after }: Lead) {
+  return `${before}[${keyword}]${after}`.slice(0, 200)
+}
+
+/** At most 5 leads and 3 controls, each field cut to the contract's length. */
+export function steerWire({ leads, controls }: Steering): WireSteering {
+  return {
+    leads: leads.slice(0, 5).map((l) => ({ phrase: leadPhrase(l), keyword: l.keyword.slice(0, 40) })),
+    controls: controls.slice(0, 3).map((c: Control) => ({ dimension: c.dimension.name.slice(0, 32), value: valueOf(c).slice(0, 32), strength: strengthLevelOf(c.strength) })),
+  }
+}
+
+/** Upstream's controlLine, as the server renders a wire control (no options list: a letter control carries its value). */
+export function controlLine({ dimension, value, strength }: WireControl) {
+  return `${dimension}: ${value} (${strength})`
+}

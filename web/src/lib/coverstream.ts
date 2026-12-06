@@ -1,4 +1,5 @@
 import { planFor, preferred } from "./covermemory";
+import type { WireSteering } from "./spaceship/steerwire";
 import { themesFor, type ThemeWire } from "./coveremphasis";
 
 /** The paragraph a rewrite from `from` writes into: the next one after a blank line, else the one `from` ends in. */
@@ -149,7 +150,8 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
  */
 /** `fresh`: a Regenerate (cover v3). Without it a draft from nothing gets the stored letter back, with no model call. */
 /** `fast` (cover v5): a first draft on Cerebras once today's letters are used; never a letter. */
-export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh = false, fast = false): AsyncGenerator<CoverEvent> {
+/** `steer` (Spaceship parity): the key phrases and controls a continuation is led by; sent only after kept text. */
+export async function* coverSource(open: OpenStream, eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh = false, fast = false, steer?: WireSteering): AsyncGenerator<CoverEvent> {
   const kept = sentences(shownText).slice(0, fromSentence).join("");
   if (fromSentence > 0 || shownText) yield { type: "cancel", from: fromSentence };
   // POST: the kept text is the owner's letter, and URLs end up in request logs (e2e-live #9).
@@ -157,6 +159,8 @@ export async function* coverSource(open: OpenStream, eventId: string, dials: Dia
   const body = await open(`/cover/${encodeURIComponent(eventId)}/stream`, signal,
     { warmth: round(dials.warmth), technical: round(dials.technical), length: round(dials.length), ...(kept ? { from: kept } : {}), ...(fresh ? { fresh: true } : {}),
       ...(fast && !kept ? { fast: true } : {}),
+      ...(kept && steer?.leads.length ? { leads: steer.leads } : {}),
+      ...(kept && steer?.controls.length ? { controls: steer.controls } : {}),
       // The bar #7: a first draft hears which CV lines the owner chose in earlier letters.
       ...(!kept && preferred().length ? { prefer: preferred() } : {}),
       ...(!kept && planFor(eventId) ? { plan: planFor(eventId) } : {}),

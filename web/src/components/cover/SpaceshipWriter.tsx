@@ -6,6 +6,8 @@ import { CompanyBrief } from "./CompanyBrief";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
+import { steerWire, type WireSteering } from "../../lib/spaceship/steerwire";
+import type { ParitySources } from "../../lib/spaceship/parity";
 import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
@@ -81,12 +83,10 @@ export function sentenceSpans(text: string): Span[] {
 }
 
 /** `fresh`: a Regenerate. The first draft of a letter with nothing saved asks without it (the api then serves a stored one). */
-type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean, fast?: boolean) => AsyncIterable<CoverEvent>;
+type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean, fast?: boolean, steer?: WireSteering) => AsyncIterable<CoverEvent>;
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
-/** Cover v6: the knob counts as resting this long after it last moved; then its spokes are asked for. */
-const SPOKES_REST_MS = 600;
 /** Cover v6 fan status lines (owner 03:50: a hold never does nothing). */
 const FINDING = "Finding spokes…";
 const NOTHING_NEW = "Nothing new to bring in here: add a gap answer";
@@ -106,8 +106,10 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, parity, filename = "cover-note" }: {
   write: Write; base: Dials;
+  /** Spaceship parity's look-ahead, links, relevance and realisation (default: simulated, as in sample mode). */
+  parity?: ParitySources;
   /** One claim check of the whole letter (only unchecked sentences cost a call), run once a rewrite has settled. */
   check?: (text: string) => Promise<{ checks: { supported: boolean; unsupported: string[] }[] }>;
   /** The scrubber's endings for the sentence at the knob (CoverNote asks the api). */
@@ -785,6 +787,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
   // top layer without moving it in the DOM, so the letter, the knob and any stream stay as they are; Esc leaves.
   const [focus, setFocus] = useState(false);
+  /** Spaceship parity: future knobs are tracked or pinned in the right gutter; the aside yields it meanwhile. */
+  const [gutter, setGutter] = useState(false);
   // Owner 10:40 item 6: the tour, once on the first written letter, and again from "?".
   const [tour, setTour] = useState<{ asked: boolean } | null>(null);
   useEffect(() => {
@@ -820,6 +824,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     }, {
       // Cover v4 (owner): no free-floating dial knobs on this surface; tone and length live under Style only.
       dimensions: [],
+      parity,
+      onGutter: setGutter,
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
@@ -933,8 +939,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       // Called on every word the knob crosses: React hears only when one of these flips.
       onText: (full, shown) => {
         if (!full !== emptyNow.current) { emptyNow.current = !full; setEmpty(!full); }
-        // Cover v6: the knob rested: its spokes are asked for once (a preview's own text change asks nothing).
-        if (spokes && !fan.current?.previewing) { window.clearTimeout(fanTimer.current); fanTimer.current = window.setTimeout(() => askSpokes(), SPOKES_REST_MS); }
         // Paragraphs shown in full: their ends, by word, against the words shown. Cheap; measured only on a change.
         let n = 0, words = 0, upTo = 0;
         for (const m of full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)) {
@@ -973,7 +977,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             return t;
           };
           try {
-            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh, fast || undefined)) {
+            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh, fast || undefined, steerWire(steering))) {
               if (signal.aborted) return;
               if (e.type === "token") {
                 measureLive();
@@ -1242,7 +1246,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <div className="sp-scrub" hidden aria-live="polite" />
           {/* Cover v3 C: one visible control per action, under the playhead (the writer shows the ones that apply). */}
           <div className="sp-chips" hidden>
-            <button type="button" className="sp-chip" data-chip="write" hidden aria-label="Write on from here: the text after the playhead is written again">Write on</button>
             <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
             <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
           </div>
@@ -1255,7 +1258,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           )}
           <button type="button" className="knob sp-main" data-fan={fanReady || undefined}
             onKeyDown={(e) => { if (e.key === "l" || e.key === "L") { const i = sentenceAtKnob(); if (i >= 0) { e.preventDefault(); setPicked(i); toggleLock(i); } } }}
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back never deletes: press Write on to have the rest written again. Double click and hold for dial knobs. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back discards the text past the knob and it is written again when you stop; W writes on from the knob. Hold for spokes; double click to show the key phrases; double click and hold for a future knob. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
@@ -1301,7 +1304,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <output className="sp-status" aria-live="off" />
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
-      <div className="sp-aside">
+      <div className="sp-aside" data-yield={gutter || undefined}>
       {axes && !empty && !plan && (
         <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
           version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}
