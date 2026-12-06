@@ -14,7 +14,10 @@ describe("steering on the wire", () => {
       leads: [{ before: "moved our ", keyword: "ledger", after: " onto streams" }],
       controls: [{ dimension: tone, position: 0.95, strength: 0.9 }, { dimension: focus, position: 0.7, strength: 0.2 }, { dimension: tone, position: 0.5, strength: 0.5 }],
     })
-    expect(w.leads).toEqual([{ phrase: "moved our [ledger] onto streams", keyword: "ledger" }])
+    expect(w.leads).toEqual([{ phrase: "moved our [ledger] onto streams", keyword: "ledger", source: "letter" }])
+    // Cover feel 2 D: an ad phrase is sent as selected, tagged ad (the server writes "emphasise: <phrase>").
+    const ad = steerWire({ leads: [{ before: "", keyword: "on-call rota for payments", after: "", source: "ad" }], controls: [] })
+    expect(ad.leads).toEqual([{ phrase: "on-call rota for payments", keyword: "on-call rota for payments", source: "ad" }])
     expect(w.controls.map(controlLine)).toEqual(["tone: very warm (strong)", "focus: ledger migration (slight)", "tone: midway between reserved and warm (moderate)"])
     expect(w.controls.every((c) => c.value.length <= 32)).toBe(true)
   })

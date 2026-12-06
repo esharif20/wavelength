@@ -93,6 +93,8 @@ type CoverRequest struct {
 type Lead struct {
 	Phrase  string `json:"phrase"`
 	Keyword string `json:"keyword"`
+	// Source (cover feel 2 D): "letter" (the default when empty) or "ad", a phrase selected in the job ad.
+	Source string `json:"source,omitempty"`
 }
 
 // Control is one steering knob: a dimension, its value and a strength (slight, moderate or strong).

@@ -48,6 +48,7 @@ function rangeOf(node: Node, sentence: string): Range | null {
 /** A covered sentence, relative to the text element's top: where it starts and ends, and its last line's middle. */
 type Geo = { top: number; bottom: number; y: number };
 const MARK_GAP = 22; // px between edge markers
+const ROW_SPACE = 6; // px left under a row's measured height
 
 /**
  * Pure placement (owner 10:40). `textTop` is the text element's top in the map's coordinates; `vt`..`vb` the part of
@@ -55,7 +56,9 @@ const MARK_GAP = 22; // px between edge markers
  * the order of their sentences), linked only to its sentences in view. A row whose sentences are all above or below
  * becomes a marker at that edge. Hollow rows (no sentence) float after the last placed row.
  */
-export function layoutRows(geo: { id: number; spans: Geo[] }[], textTop: number, vt: number, vb: number, pin = 0) {
+export function layoutRows(geo: { id: number; spans: Geo[] }[], textTop: number, vt: number, vb: number, pin = 0, heights?: Map<number, number>) {
+  // Lead review (cover feel 2): a row that wraps is taller than ROW_GAP; the next starts below what it really takes.
+  const stepOf = (id: number) => Math.max(ROW_GAP, (heights?.get(id) ?? 0) + ROW_SPACE)
   const rowsAt = new Map<number, { top: number; edge?: "up" | "down" }>();
   const links = new Map<number, { y: number; rowTop: number }[]>();
   const placed: { id: number; want: number; seen: Geo[] }[] = [];
@@ -76,9 +79,9 @@ export function layoutRows(geo: { id: number; spans: Geo[] }[], textTop: number,
     const top = Math.max(floor, p.want);
     rowsAt.set(p.id, { top });
     links.set(p.id, p.seen.map((s) => ({ y: s.y, rowTop: top })));
-    floor = top + ROW_GAP;
+    floor = top + stepOf(p.id);
   }
-  hollow.forEach((id) => { rowsAt.set(id, { top: floor }); floor += ROW_GAP; });
+  hollow.forEach((id) => { rowsAt.set(id, { top: floor }); floor += stepOf(id); });
   return { rowsAt, links };
 }
 
@@ -120,9 +123,9 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
     const er = el.getBoundingClientRect(), mb = b.getBoundingClientRect(), lay = svg.current?.getBoundingClientRect();
     const sc = b.closest(".stage-body")?.getBoundingClientRect();
     // The pin wraps to three lines plus its label in a narrow aside: rows start below what it really takes (final-2).
-    const pinH = data?.why_here ? Math.max(PIN_H, (pin.current?.offsetHeight ?? 0) + 12) : 0;
+    const pinH = pinHeight();
     const vt = Math.max(0, (sc?.top ?? 0) - mb.top, -mb.top), vb = Math.min(mb.height, (sc?.bottom ?? innerHeight) - mb.top, innerHeight - mb.top);
-    const { rowsAt, links } = layoutRows(geo.current, er.top - mb.top, vt, vb, pinH);
+    const { rowsAt, links } = layoutRows(geo.current, er.top - mb.top, vt, vb, pinH, rowHeights());
     for (const [id, at] of rowsAt) {
       const n = rowEls.current.get(id);
       if (!n) continue;
@@ -144,13 +147,22 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
     }
   };
   const schedule = () => { if (!frame.current) frame.current = requestAnimationFrame(place); };
+  /** The pin's room at the top as it is laid out (it wraps in a narrow aside), at least PIN_H; none without a pin. */
+  const pinHeight = () => (data?.why_here ? Math.max(PIN_H, (pin.current?.offsetHeight ?? 0) + 12) : 0);
+  /** Each row's height as laid out (a long label wraps to two lines). */
+  const rowHeights = () => new Map(rows.map((r) => [r.id, rowEls.current.get(r.id)?.offsetHeight ?? 0]));
 
   // The sentences each row covers, measured when the letter or its layout changes (not on scroll).
   useLayoutEffect(() => {
     const el = textEl(), node = el?.firstChild;
     if (!el || !node || node.nodeType !== Node.TEXT_NODE || typeof Range.prototype.getClientRects !== "function") {
       geo.current = rows.map((r) => ({ id: r.id, spans: [] }));
-      rows.forEach((r, i) => { const n = rowEls.current.get(r.id); if (n) n.style.transform = `translateY(${i * ROW_GAP}px)`; });
+      // No sentences to sit level with (an empty letter): stacked below the pin, each below the one before, by the
+      // heights they have (fixed 48 px steps put the pin over the first rows).
+      let y = pinHeight();
+      const h = rowHeights();
+      rows.forEach((r) => { const n = rowEls.current.get(r.id); if (n) n.style.transform = `translateY(${y}px)`; y += Math.max(ROW_GAP, (h.get(r.id) ?? 0) + ROW_SPACE); });
+      if (box.current && y > box.current.offsetHeight) box.current.style.minHeight = `${y}px`;
       return;
     }
     const er = el.getBoundingClientRect();

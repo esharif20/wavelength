@@ -8,7 +8,7 @@ import { patchChildren } from "./patch"
 // keyboard handler added.
 import type { Point } from "./point"
 import type { Lead } from "./attention"
-import { strengthLevelOf, optionIndexAt, valueOf, type Control, type Dimension, type DimensionSource } from "./dimension"
+import { strengthLevelOf, optionIndexAt, poleOf, NEUTRAL, valueOf, type Control, type Dimension, type DimensionSource } from "./dimension"
 import { makeDraggable } from "./drag"
 import { axisFor, visibleViewport } from "./fanaxis"
 import { GRADUATIONS, hudNodesOf, NUMBERED_EVERY, RULER_STEPS, STRENGTH_RANGE_PX, SWING_RADIANS, type ReadoutPart } from "./futurehud"
@@ -19,7 +19,8 @@ import { pageScroll } from "./boxes"
 import { placeInRightMargin } from "./marginpins"
 import { createRealizationTracker, REALIZED_CONFIDENCE, type RealizeSource, type Tracking } from "./realization"
 import type { Span } from "./segments"
-import type { StoryLayout } from "./storylayout"
+import { sentenceAt, type StoryLayout } from "./storylayout"
+import type { Connection } from "./connections"
 import { domPointAt } from "./textoffsets"
 
 const PENDING_VALUE = "…"
@@ -44,6 +45,11 @@ export const MENU_WAIT_MS = 3000
 export const NO_OPTIONS = "No options yet"
 /** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
 const PINNED_HIGHLIGHT = "pinned-sentence"
+/**
+ * Cover feel 2 B: each realised vector tints its sentence softly in its own colour, the one its pin wears
+ * (`vector-tint-N` in spaceship.css). Up to three are parked at once upstream, so three colours.
+ */
+export const VECTOR_TINTS = 3
 
 type FutureKnobsOptions = {
   template: HTMLTemplateElement
@@ -86,6 +92,23 @@ type FutureKnobsOptions = {
   onChoose?: (dimension: Dimension) => boolean
   /** Called when what the knobs steer changes: a knob's setting (its value in words and strength level). */
   onChange: () => void
+  /**
+   * Cover feel 2 A (owner: the fan opened over the letter): the fan always opens straight down into the room under the
+   * knob's line, with no page-coloured backdrop, and `onFan` says when one opens or closes so the page can make room.
+   */
+  below?: boolean
+  /**
+   * Cover feel 2 D: a dropped vector is pointed at or focused (its realisation per shown sentence, from the scores
+   * already made: no call), or left (undefined). The rail shows it in place of the next sentence's connection.
+   */
+  onVectorHover?: (connection: Connection | undefined) => void
+  /**
+   * Cover feel 2 (Lead review): a knob pinned. Its sentence already delivers it, so the text past the main knob, which
+   * that steer wrote, is not written again (an unsteered rewrite threw the steer and its changed words away). Without
+   * it, a pin is reported as a change, as upstream does.
+   */
+  onPinned?: () => void
+  onFan?: (open: boolean) => void
   /** Page point to page-layer point (the layer may not sit at the page's origin). */
   toLayer: (p: Point) => Point
   /** The main knob's circle in page coordinates, known without a layout read. */
@@ -126,6 +149,10 @@ type FutureKnob = {
   pinned?: Span
   /** The label's width, measured once per label text (a layout read per knob per frame would cost the scrub). */
   labelWidth?: { text: string; width: number }
+  /** The control as last tracked: the key its realisation scores are kept under. */
+  control?: string
+  /** Cover feel 2 B: the colour slot its sentence is tinted in once pinned. */
+  tint?: number
   /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
   parkedAt?: number
 }
@@ -146,8 +173,9 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan, onVectorHover, onPinned }: FutureKnobsOptions) {
   let knobSize = 0
+  let fanOpen = false
   let knobs: FutureKnob[] = []
   let axis = 0
   let preloaded: Menu | undefined
@@ -156,6 +184,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
   const tracker = realization ? createRealizationTracker(realization, () => follow(story)) : undefined
   let hadPinned = false
+  let hadTints = false
 
   return {
     spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
@@ -205,13 +234,15 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     }
     tracker.score(knobs.flatMap((knob) => (knob.tracking ? [knob.tracking] : [])), story)
     if (changed || hasPinned) layout()
+    else paintTints()
     for (const knob of newlyPinned) sounds.pin(knob.point.x)
-    if (hasPinned) onChange()
+    if (hasPinned) (onPinned ?? onChange)()
   }
 
   function startTracking(knob: FutureKnob) {
     stopTracking(knob)
-    knob.tracking = { control: controlOf(knob), origin: story.text.length, controller: new AbortController() }
+    knob.control = controlOf(knob)
+    knob.tracking = { control: knob.control, origin: story.text.length, controller: new AbortController() }
     follow(story)
     layout()
   }
@@ -234,6 +265,36 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     knob.confidence = confidence
     knob.pinned = sentence
     knob.element.toggleAttribute("data-pinned", true)
+    const used = new Set(knobs.map((k) => k.tint))
+    knob.tint = Array.from({ length: VECTOR_TINTS }, (_, i) => i).find((i) => !used.has(i)) ?? knobs.filter((k) => k.pinned).length % VECTOR_TINTS
+    knob.element.dataset.tint = String(knob.tint)
+  }
+
+  /**
+   * Tints each pinned knob's sentence in its colour. Ranges die when the text is written again, so this is set again
+   * on each follow and layout while any knob is pinned (and once more to clear).
+   */
+  function paintTints() {
+    if (!textElement || typeof CSS === "undefined" || !("highlights" in CSS) || typeof Range.prototype.getClientRects !== "function") return
+    const pinned = knobs.filter((knob) => knob.pinned && knob.tint !== undefined)
+    if (!pinned.length && !hadTints) return
+    for (let i = 0; i < VECTOR_TINTS; i++) {
+      const ranges = pinned.filter((knob) => knob.tint === i && knob.pinned!.start < story.text.length).map((knob) => rangeOf(knob.pinned!))
+      CSS.highlights.set(`vector-tint-${i}`, new Highlight(...ranges))
+    }
+    hadTints = pinned.length > 0
+  }
+
+  /** Cover feel 2 D: the rail on a dropped vector: each shown sentence's realisation `p` for its control, as scored. */
+  function focusRail(knob?: FutureKnob) {
+    if (!onVectorHover) return
+    if (!knob || !knob.control || !tracker || knob.isDragging) return onVectorHover(undefined)
+    const shown = story.text.length
+    const strengths = story.sentences.filter(({ start }) => start < shown).flatMap((span) => {
+      const p = tracker.confidenceOf(knob.control!, sentenceAt(story.combined, span))
+      return p === undefined ? [] : [{ span: { start: span.start, end: Math.min(span.end, shown) }, strength: p }]
+    })
+    onVectorHover({ kind: "vector", focus: knob.pinned ?? { start: 0, end: 0 }, strengths })
   }
 
   /** A dropped knob the text has grown over moves out of the way, into the right gutter, so it never hides the words; it keeps steering until it pins. */
@@ -455,8 +516,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       onDrop: () => drop(knob),
     })
     onDoubleClick(element, () => remove(knob))
-    element.addEventListener("pointerenter", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), layout()))
-    element.addEventListener("pointerleave", () => ((knob.isHovered = false), knob.pinned && onPinHover?.(undefined, element), layout()))
+    element.addEventListener("pointerenter", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), focusRail(knob), layout()))
+    element.addEventListener("pointerleave", () => ((knob.isHovered = false), knob.pinned && onPinHover?.(undefined, element), focusRail(), layout()))
     element.addEventListener("click", () => { if (knob.pinned) onPinPick?.(knob.pinned) })
     element.addEventListener("keydown", (event) => key(knob, event))
     element.addEventListener("focus", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), layout()))
@@ -516,6 +577,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       placeInGutter(edges)
     }
     for (const knob of knobs) placeOnPage(knob, main.center, edges)
+    paintTints()
     const hoveredPins = knobs.flatMap((knob) => (knob.pinned && knob.isHovered && textElement ? [rangeOf(knob.pinned)] : []))
     if (hoveredPins.length || hadPinned) {
       if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.set(PINNED_HIGHLIGHT, new Highlight(...hoveredPins))
@@ -531,6 +593,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     // Cover feel C: while a fan is choosing, the requirement pins (and the map beside the letter, by CSS) step aside: they
     // sat under the fan's labels in the same gutter.
     layer.toggleAttribute("data-choosing", knobs.some((knob) => !knob.dimension))
+    if (!!shown !== fanOpen) { fanOpen = !!shown; onFan?.(fanOpen) }
     const fit = edges && { left: at({ x: edges.left + 8, y: 0 }).x, right: at({ x: edges.right - 8, y: 0 }).x }
     patchChildren(hud,
       (shown
@@ -540,7 +603,9 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
             axis,
             view: viewOf(shown),
             readout,
-            knob: { ...shown.place, radius: shown.size / 2 },
+            // Below the letter the ruler follows the clamped direction: a knob dragged up must not draw over the lines read.
+            knob: { ...shown.place, ...(below ? { swing: clampedSwingOf(shown) } : {}), radius: shown.size / 2 },
+            ...(below ? { backdrop: false } : {}),
             ...(fit ? { bounds: fit } : {}),
           })
         : []),
@@ -558,6 +623,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function updateAxis() {
     const first = knobs.find((knob) => !knob.pinned)
     if (!first) return
+    if (below) { axis = 0; return }
     const main = mainCircle()
     axis = axisFor(main.center, rimRadiusOf(first, main.radius), visibleViewport())
   }
@@ -565,6 +631,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function remove(knob: FutureKnob, { silent = false } = {}) {
     if (!knobs.includes(knob)) return
     if (!silent) sounds.remove(knob.point.x)
+    if (knob.isHovered) onVectorHover?.(undefined)
     dispose(knob)
     knobs = knobs.filter((other) => other !== knob)
     layout()
@@ -750,6 +817,9 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     }
     const strength = strengthOf(knob)
     const value = valueOf({ dimension, position: positionOf(knob) })
+    // Cover feel 2 A: the readout names the pole and the strength in words; the middle of a scale is neutral, with no
+    // strength ("midway between modest and assured 100%" read as a contradiction).
+    const pole = poleOf({ dimension, position: positionOf(knob) })
     const percent = `${Math.round(strength * 100)}%`
     const realized = knob.confidence === undefined ? "" : `${Math.round(knob.confidence * 100)}%${knob.pinned ? "" : " realized"}`
     const isRealizing = knob.tracking !== undefined || knob.pinned !== undefined
@@ -757,10 +827,12 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     element.toggleAttribute("data-tracking", knob.tracking !== undefined)
     if (dimension.source === "job") element.dataset.source = "job"
     else delete element.dataset.source
-    labelWith(knob.label, `${dimension.name}: ${value}`, realized)
+    labelWith(knob.label, `${dimension.name}: ${pole ?? NEUTRAL}`, realized)
     const state = knob.pinned ? "realized and pinned beside its sentence" : `${strengthLevelOf(strength)} influence${realized && `, ${realized}`}`
     element.setAttribute("aria-label", `future knob, ${dimension.name}: ${value}, ${state}. Left and right arrows change the value, up and down the strength, Delete removes it`)
-    return [{ text: `${dimension.name}:`, tone: "dim" }, { text: value, tone: "live" }, { text: realized ? `${percent} · ${realized}` : percent }]
+    if (pole === undefined) return [{ text: `${dimension.name}:`, tone: "dim" }, { text: NEUTRAL, tone: "live" }, ...(realized ? [{ text: `· ${realized}` }] : [])]
+    const level = `${percent} · ${strengthLevelOf(strength)}`
+    return [{ text: `${dimension.name}:`, tone: "dim" }, { text: pole, tone: "live" }, { text: realized ? `${level} · ${realized}` : level }]
   }
 
   function viewOf(knob: FutureKnob) {

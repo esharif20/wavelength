@@ -27,3 +27,20 @@ export function wordDiff(from: string, to: string): DiffPart[] {
   while (j < m) push("ins", b[j++])
   return out
 }
+
+/**
+ * Cover feel 2 B: where `to` differs from `from`, as character spans of `to` (offset by `at`): each run of inserted
+ * words, from its first word's start to its last word's end. Deleted words leave no span (nothing to underline).
+ */
+export function changedSpans(from: string, to: string, at = 0): { start: number; end: number }[] {
+  const words = [...to.matchAll(/\S+/g)].map((m) => ({ start: m.index!, end: m.index! + m[0].length }))
+  const out: { start: number; end: number }[] = []
+  let j = 0
+  for (const part of wordDiff(from, to)) {
+    const n = part.text.split(" ").length
+    if (part.kind === "del") continue
+    if (part.kind === "ins" && words[j]) out.push({ start: at + words[j].start, end: at + words[j + n - 1].end })
+    j += n
+  }
+  return out
+}

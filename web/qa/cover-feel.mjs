@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 
 const site = process.env.SITE ?? "http://localhost:5173";
 const root = dirname(execSync("git rev-parse --path-format=absolute --git-common-dir").toString().trim());
-const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-feel");
+const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-feel-2");
 mkdirSync(OUT, { recursive: true });
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); console.log(ok ? "ok  " : "FAIL", what); };
@@ -31,16 +31,25 @@ async function openPage(width) {
 const box = (pg, s) => pg.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }, s);
 const shownWords = (pg) => pg.evaluate(() => (document.querySelector(".sp-text")?.textContent ?? "").split(/\s+/).filter(Boolean).length);
 
+/**
+ * Waits for the first letter to be on the page and shows all of it: a stored letter waits at its start for the owner
+ * (cover feel 2 C), so the knob is taken to its end (End) when nothing is shown past the header.
+ */
+async function wholeLetter(pg) {
+  const knob = pg.locator(".sp-main").first();
+  for (let last = -1, i = 0; i < 60; i++) {
+    const n = await shownWords(pg);
+    const busy = await knob.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
+    if (!busy && i > 0 && (n === 0 || n === last)) { if (n > 0) return; await knob.focus(); await pg.keyboard.press("End"); }
+    last = n; await pg.waitForTimeout(n ? 1000 : 400);
+  }
+}
+
 // A: the centred stage, on the first letter once written.
 const pg = await openPage(1512);
 await pg.getByRole("button", { name: "Write note" }).first().click();
 await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
-for (let last = -1, i = 0; i < 60; i++) {
-  const n = await shownWords(pg);
-  const busy = await pg.locator(".sp-main").first().evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
-  if (n === last && !busy && n > 0) break;
-  last = n; await pg.waitForTimeout(1000);
-}
+await wholeLetter(pg);
 const sp = await box(pg, ".sp"), text = await box(pg, ".sp-text"), head = await box(pg, ".sp-head"), rail = await box(pg, ".sp-rail"), aside = await box(pg, ".sp-aside");
 const mid = (x) => (x.l + x.r) / 2;
 check(Math.abs(mid(text) - mid(sp)) <= 2, `A text column centred in the panel (text ${Math.round(mid(text))}, panel ${Math.round(mid(sp))})`);
@@ -49,26 +58,61 @@ check(Math.abs((text.l - sp.l) - (sp.r - text.r)) <= 2, `A gutters equal (${Math
 check(rail.r <= text.l && aside.l >= text.r, "A rail left of the text, map right of it");
 await pg.screenshot({ path: join(OUT, "a-stage-1512.png") });
 
-// B: close and open again; the stored letter is written on from the knob (the seen flag cleared to show it again).
+// C (cover feel 2): close and open again with the seen flag and the hint cleared. The stored letter waits: the header
+// shows, the knob sits at the body's start with nothing past it, and the knob pulses with "Drag ⊙ forward to write".
+// ▶ Write plays it on at stream pace (three frames); pressing again pauses; the hint is gone after the first play.
 await pg.getByRole("button", { name: "Close and show the list" }).click();
 await pg.waitForTimeout(800);
-await pg.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wl.cover.seen.")) localStorage.removeItem(k); });
+await pg.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wl.cover.seen.") || k === "wl.cover.writehint") localStorage.removeItem(k); });
 await pg.getByRole("button", { name: "Write note" }).first().click();
 await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
+await pg.waitForTimeout(1500);
+const waiting = await shownWords(pg);
+const hint = await pg.evaluate(() => ({ text: document.querySelector(".sp-writehint")?.textContent ?? "", pulse: !!document.querySelector(".sp-main[data-writehint]"), chip: document.querySelector('[data-chip="write"]')?.hidden === false, autoplay: !!document.querySelector(".sp-main[data-autoplay]") }));
+const header = await pg.locator('[data-testid="cover-header"]').textContent();
+await pg.screenshot({ path: join(OUT, "c-first-open-hint.png") });
+check(/Dear/.test(header ?? ""), "C the header and greeting show at once");
+check(waiting === 0 && !hint.autoplay, `C nothing writes by itself (${waiting} words after 1.5 s)`);
+check(hint.text === "Drag ⊙ forward to write" && hint.pulse, "C the knob pulses with the first-time hint");
+check(hint.chip, "C a ▶ Write chip is offered");
+// Lead review: on the empty body the map's "Why here" pin and its rows do not overlap, nor do the rows each other.
+const mapOverlap = await pg.evaluate(() => {
+  const rs = [...document.querySelectorAll(".sp-reqmap > .rm-pin, .sp-reqmap > .rm-row")].map((e) => e.getBoundingClientRect()).filter((r) => r.height);
+  return rs.some((a, i) => rs.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+});
+check(!mapOverlap, "C the requirement map's pin and rows do not overlap on an empty body");
+await pg.locator('[data-chip="write"]').click();
 const frames = [];
 for (const [k, at] of [[1, 150], [2, 500], [3, 1100]]) {
   await pg.waitForTimeout(at - (frames.at(-1)?.at ?? 0));
   frames.push({ at, words: await shownWords(pg) });
-  await pg.screenshot({ path: join(OUT, `b-writing-${k}.png`) });
+  await pg.screenshot({ path: join(OUT, `c-writing-${k}.png`) });
 }
-const total = await pg.evaluate(() => document.querySelector(".sp-main")?.closest(".sp") && document.querySelector(".sp-text")?.textContent);
-console.log("     words shown at", frames.map((f) => `${f.at} ms: ${f.words}`).join(", "));
-check(frames[0].words < frames[1].words && frames[1].words < frames[2].words, "B the body writes on (words grow frame by frame)");
-const header = await pg.locator('[data-testid="cover-header"]').textContent();
-check(/Dear/.test(header ?? ""), "B the greeting shows at once");
+console.log("     ▶ Write: words shown at", frames.map((f) => `${f.at} ms: ${f.words}`).join(", "));
+check(frames[0].words < frames[1].words && frames[1].words < frames[2].words, "C ▶ Write writes the body on (words grow frame by frame)");
+check(!(await pg.locator(".sp-writehint").count()), "C the hint is gone after the first play");
+await pg.locator('[data-chip="write"]').click();
+const pausedAt = await shownWords(pg);
+await pg.waitForTimeout(600);
+const stillAt = await shownWords(pg);
+check(stillAt - pausedAt <= 1, `C pressing again pauses (${pausedAt} → ${stillAt})`);
+// Dragging forward writes on from the cache; dragging back rewinds.
+const kb0 = await pg.locator(".sp-main").first().boundingBox();
+const tb = await box(pg, ".sp-text");
+await pg.mouse.move(kb0.x + kb0.width / 2, kb0.y + kb0.height / 2);
+await pg.mouse.down();
+await pg.mouse.move(tb.r - 4, kb0.y + kb0.height / 2 + 60, { steps: 8 });
+const dragged = await shownWords(pg);
+await pg.mouse.move(tb.l + 40, kb0.y + kb0.height / 2 - 30, { steps: 8 });
+const rewound = await shownWords(pg);
+await pg.mouse.up();
+console.log(`     drag: ${stillAt} → ${dragged} forward → ${rewound} back`);
+check(dragged > stillAt && rewound < dragged, "C dragging forward writes on, dragging back rewinds");
+await pg.locator(".sp-main").first().focus();
+await pg.keyboard.press(" ");
 let settled = await shownWords(pg);
 for (let i = 0; i < 20; i++) { await pg.waitForTimeout(500); const n = await shownWords(pg); if (n === settled) break; settled = n; }
-check(settled > frames[2].words && !!total, `B the whole body is written on (${settled} words)`);
+check(settled > frames[2].words, `C Space plays it on to the end (${settled} words)`);
 // Opened again the same day: shown whole at once.
 await pg.getByRole("button", { name: "Close and show the list" }).click();
 await pg.waitForTimeout(600);
@@ -77,7 +121,7 @@ await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
 await pg.waitForTimeout(150);
 const again = await shownWords(pg);
 console.log("     reopened:", again, "of", settled, await pg.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("wl.cover.seen.")).map((e) => e.join("=")).join(" ")));
-check(again === settled, "B seen today: shown whole at once");
+check(again === settled, "C seen today: shown whole at once, the knob at the end");
 
 // C: a press held still on the knob opens the vector fan.
 await pg.locator(".sp-main").first().evaluate((k) => k.scrollIntoView({ block: "center" }));
@@ -126,6 +170,240 @@ check(fan.knob, "C a hold opens a vector knob");
 check(!/Finding spokes/.test(fan.page), "C no \"Finding spokes…\"");
 console.log("     fan hud:", fan.hud.slice(0, 160));
 await pg.close();
+
+// Cover feel 2 A: a hold opens the fan below the knob's line. With the knob mid-letter and at the end, at 1512 and
+// 1280 px: no fan element over a letter line above the knob or the header, the sign-off moved down to make room
+// while it is open and back on close, and the readout never says a percentage beside "neutral".
+async function fanBelow(pg, where, width) {
+  const knob = pg.locator(".sp-main").first();
+  // A steer from the run before may still be writing: the knob would move under the held pointer.
+  for (let i = 0; i < 30 && (await knob.evaluate((k) => k.hasAttribute("data-generating"))); i++) await pg.waitForTimeout(500);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  if (where === "mid") { const n = await shownWords(pg); for (let i = 0; i < Math.floor(n / 2); i++) await pg.keyboard.press("ArrowLeft"); }
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(700);
+  const signBefore = await box(pg, ".sp-signoff");
+  const kb = await knob.boundingBox();
+  const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
+  await pg.mouse.move(cx, cy);
+  await pg.mouse.down();
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
+  await pg.waitForTimeout(1200);
+  const measure = () => pg.evaluate((cy) => {
+    const text = document.querySelector(".sp-text");
+    const lh = parseFloat(getComputedStyle(text).lineHeight) || 24;
+    const lineTop = cy - lh / 2;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lines = [...range.getClientRects()].filter((r) => r.width && r.bottom <= lineTop + 1);
+    const head = document.querySelector('[data-testid="cover-header"]');
+    if (head) lines.push(head.getBoundingClientRect());
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const fan = [...document.querySelectorAll(".sp-hud > *")].map((e) => ({ e, r: e.getBoundingClientRect() })).filter(({ r }) => r.width || r.height);
+    const over = fan.filter(({ r }) => lines.some((l) => hit(r, l))).map(({ e }) => e.dataset.role ?? e.tagName + ":" + (e.textContent ?? "").slice(0, 24));
+    return { over, parts: fan.length, backdrop: !!document.querySelector('.sp-hud [data-role="backdrop"]'), readout: document.querySelector(".sp-hud [data-readout]")?.textContent ?? "", lines: lines.length };
+  }, cy);
+  const choosing = await measure();
+  const signOpen = await box(pg, ".sp-signoff");
+  // Let go back on the knob: nothing chosen, the fan closes and the page returns (a steer would rewrite the letter).
+  await pg.mouse.move(cx, cy, { steps: 4 });
+  await pg.mouse.up();
+  await pg.waitForTimeout(600);
+  const signAfter = await box(pg, ".sp-signoff");
+  const left = await pg.evaluate(() => [...document.querySelectorAll(".sp-layer > .knob.future")].filter((k) => !k.hasAttribute("data-tuned")).length);
+  check(!left, `${where} ${width}: a hold let go on the knob leaves no choosing knob behind (${left})`);
+  if (process.env.DEBUG) console.log("     after close:", await pg.evaluate(() => ({ fan: document.querySelector(".sp-page")?.hasAttribute("data-fan"), knobs: [...document.querySelectorAll(".sp-layer > .knob.future")].map((k) => [k.textContent, k.hasAttribute("data-tuned"), k.hasAttribute("data-dragging"), k.style.translate, k.matches(":hover")]), hud: document.querySelectorAll(".sp-hud > *").length, h: document.querySelector(".sp-page")?.style.height })));
+  // Held again and carried through the gate: a dimension is chosen and tuned straight down (its middle reads neutral).
+  await pg.mouse.down();
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 });
+  await pg.waitForTimeout(900);
+  await pg.mouse.move(cx, cy + 170, { steps: 8 });
+  await pg.waitForTimeout(400);
+  const tuning = await measure();
+  await pg.screenshot({ path: join(OUT, `a-fan-${where}-${width}.png`) });
+  await pg.mouse.up();
+  await pg.waitForTimeout(600);
+  await pg.mouse.move(5, 5);
+  const got = { ...tuning, over: [...choosing.over, ...tuning.over], parts: Math.min(choosing.parts, tuning.parts), backdrop: choosing.backdrop || tuning.backdrop };
+  const tag = `A ${where} ${width}`;
+  console.log(`     ${tag}: ${got.parts} fan parts, ${got.lines} lines above, readout "${got.readout}", sign-off ${signBefore?.t | 0} → ${signOpen?.t | 0} → ${signAfter?.t | 0}`);
+  check(got.parts > 0, `${tag}: the hold opened a fan`);
+  check(!got.over.length, `${tag}: no fan element over a line above the knob${got.over.length ? `: ${got.over.join(", ")}` : ""}`);
+  check(!got.backdrop, `${tag}: no backdrop blocks`);
+  check(!/neutral\s*\d/.test(got.readout) && !/midway/.test(got.readout), `${tag}: no percentage beside neutral`);
+  if (signBefore && signOpen && signAfter) {
+    check(signOpen.t >= signBefore.t, `${tag}: the sign-off makes room (not pulled up)`);
+    check(Math.abs(signAfter.t - signBefore.t) <= 2, `${tag}: the sign-off returns on close`);
+  }
+}
+for (const width of [1512, 1280]) {
+  const p2 = await openPage(width);
+  await p2.getByRole("button", { name: "Write note" }).first().click();
+  await p2.locator(".sp-main").first().waitFor({ timeout: 15000 });
+  await wholeLetter(p2);
+  for (const where of ["mid", "end"]) await fanBelow(p2, where, width);
+  await p2.close();
+}
+
+// Cover feel 2 B: at rest the look-ahead's phrases are boxed on their own (light shade, keyword underlined, links to
+// the knob); a steered pass underlines the words it changed (fading), and a realised vector tints its sentence.
+{
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  const total = await shownWords(pg);
+  for (let i = 0; i < Math.floor(total * 0.7); i++) await pg.keyboard.press("ArrowLeft");
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  const hl = (name) => pg.evaluate((n) => CSS.highlights.get(n)?.size ?? 0, name);
+  let auto = 0;
+  for (let i = 0; i < 20 && !auto; i++) { await pg.waitForTimeout(500); auto = await hl("attention-auto"); }
+  const autoWords = await hl("attention-word-auto");
+  const autoLinks = await pg.evaluate(() => document.querySelector(".sp-attention-auto-links")?.getAttribute("d") ?? "");
+  const own = await hl("attention-shade-1");
+  console.log(`     B auto boxes: ${auto} shaded, ${autoWords} keywords, own boxes ${own}`);
+  await pg.screenshot({ path: join(OUT, "b-auto-boxes.png") });
+  check(auto > 0 && autoWords > 0, "B the knob at rest boxes the look-ahead's phrases on its own");
+  check(autoLinks.length > 0, "B lines run from the automatic boxes to the knob");
+  check(own === 0, "B automatic boxes are not the owner's (they do not steer)");
+
+  await pg.close();
+}
+
+/** Opens the first letter at 1512, puts the knob `frac` of the way in, and steers: a held vector carried out and let go. */
+async function steered(frac) {
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  const knob = pg.locator(".sp-main").first();
+  await knob.waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  await knob.focus();
+  await pg.keyboard.press("End");
+  const total = await shownWords(pg);
+  for (let i = 0; i < Math.floor(total * (1 - frac)); i++) await pg.keyboard.press("ArrowLeft");
+  await knob.evaluate((k) => k.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(700);
+  const kb = await knob.boundingBox();
+  const cx = kb.x + kb.width / 2, cy = kb.y + kb.height / 2;
+  await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 20, cy + 45, { steps: 6 }); await pg.waitForTimeout(900);
+  await pg.mouse.move(cx + 120, cy + 190, { steps: 8 }); await pg.waitForTimeout(300);
+  await pg.mouse.up();
+  await pg.mouse.move(5, 5);
+  for (let i = 0; i < 40; i++) {
+    await pg.waitForTimeout(500);
+    if (i > 3 && !(await knob.evaluate((k) => k.hasAttribute("data-generating")))) break;
+  }
+  await knob.focus();
+  return pg;
+}
+const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlights.get(`steer-ghost-${l}`)?.size ?? 0));
+{
+  // The steered pass shown at once: the words it changed are underlined, then fade (a pin would rewrite the rest
+  // unsteered, so the pass is read before any sentence is scored).
+  const pg = await steered(0.4);
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(250);
+  const ghost = await ghostNow(pg);
+  await pg.screenshot({ path: join(OUT, "b-post-steer.png") });
+  console.log(`     B after the steer: changed runs by fade step ${ghost.join("/")}`);
+  check(ghost.reduce((a, b) => a + b, 0) > 0, "B the steered pass's changed words are underlined");
+  await pg.waitForTimeout(4600);
+  const left = (await ghostNow(pg)).reduce((a, b) => a + b, 0);
+  check(left === 0, `B the changed-word underline fades within about 4 s (${left} left)`);
+  await pg.close();
+}
+{
+  // Read on a few words at a time: the realisation scores the sentence under the knob and pins a vector beside one,
+  // tinting it (the sample's confidences are random).
+  const pg = await steered(0.3);
+  const tintCount = () => pg.evaluate(() => [0, 1, 2].reduce((n, i) => n + (CSS.highlights.get(`vector-tint-${i}`)?.size ?? 0), 0));
+  let tint = 0;
+  for (let step = 0; step < 30 && !tint; step++) {
+    for (let i = 0; i < 6; i++) await pg.keyboard.press("ArrowRight");
+    await pg.waitForTimeout(700);
+    tint = await tintCount();
+  }
+  const pinTint = await pg.evaluate(() => document.querySelector(".future[data-pinned]")?.dataset.tint);
+  await pg.screenshot({ path: join(OUT, "b-vector-tint.png") });
+  console.log(`     B tinted sentences ${tint}, pin colour slot ${pinTint}`);
+  check(tint > 0 && pinTint !== undefined, "B a realised vector tints its sentence, in its pin's colour slot");
+  // Lead review: a pin writes nothing again, so the steer's changed words past the knob are still there to see.
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(250);
+  const kept = (await ghostNow(pg)).reduce((a, b) => a + b, 0);
+  check(kept > 0, `B after the pin the steer's changed words are still underlined (${kept})`);
+  await pg.close();
+}
+
+// Cover feel 2 D: a selection in the letter is an emphasis box (shaded, keyword underlined, a line to the knob) with
+// Rewrite offered beside it and nothing rewritten; a selection in the ad's words is a chip "from the ad" with a line
+// to the knob; hovering a dropped vector turns the rail to it.
+{
+  const pg = await openPage(1512);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  const before = await pg.evaluate(() => document.querySelector(".sp-text")?.textContent ?? "");
+  const r = await pg.evaluate(() => {
+    const n = document.querySelector(".sp-text").firstChild, t = n.textContent, w = t.match(/\b(\w{5,} \w{4,} \w{3,})\b/);
+    const range = document.createRange(); range.setStart(n, w.index); range.setEnd(n, w.index + w[0].length);
+    const b = range.getClientRects()[0]; return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2, words: w[0] };
+  });
+  await pg.mouse.move(r.x1, r.y); await pg.mouse.down(); await pg.mouse.move(r.x2, r.y, { steps: 6 }); await pg.mouse.up();
+  await pg.waitForTimeout(800);
+  const sel = await pg.evaluate(() => ({ shade: CSS.highlights.get("attention-shade-1")?.size ?? 0, kw: CSS.highlights.get("attention-word")?.size ?? 0,
+    link: document.querySelector(".sp-attention-links")?.getAttribute("d") ?? "", rewrite: !!document.querySelector(".sp-rewrite"), text: document.querySelector(".sp-text")?.textContent ?? "" }));
+  await pg.screenshot({ path: join(OUT, "d-select-letter.png") });
+  console.log(`     D letter selection "${r.words}": shade ${sel.shade}, keyword ${sel.kw}, Rewrite ${sel.rewrite}`);
+  check(sel.shade > 0 && sel.kw > 0 && sel.link.length > 0, "D a selection in the letter is a box with its keyword underlined and a line to the knob");
+  check(sel.rewrite, "D Rewrite is offered beside the selection");
+  check(sel.text === before, "D the selection rewrites nothing by itself");
+
+  // The ad: select in the job panel's words (its reasons, from the ad), beside the letter.
+  await pg.getByRole("button", { name: /Reasons and evidence/ }).click();
+  await pg.waitForTimeout(400);
+  const ad = pg.locator("[data-ad-text] li").first();
+  await ad.evaluate((p) => p.scrollIntoView({ block: "center" }));
+  await pg.waitForTimeout(300);
+  const ab = await ad.evaluate((p) => { const n = [...p.childNodes].filter((x) => x.nodeType === 3).at(-1), t = n.textContent, k = Math.min(t.length, 24); const range = document.createRange(); range.setStart(n, 0); range.setEnd(n, k); const b = range.getClientRects()[0]; return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2, text: t.slice(0, k) }; });
+  await pg.mouse.move(ab.x1, ab.y); await pg.mouse.down(); await pg.mouse.move(ab.x2, ab.y, { steps: 6 }); await pg.mouse.up();
+  await pg.waitForTimeout(800);
+  const chip = await pg.evaluate(() => ({ chips: [...document.querySelectorAll(".sp-adlead")].map((c) => c.textContent), d: document.querySelector(".sp-adlead-links")?.getAttribute("d") ?? "" }));
+  await pg.screenshot({ path: join(OUT, "d-select-ad.png") });
+  console.log(`     D ad selection: chips ${JSON.stringify(chip.chips)}`);
+  check(chip.chips.length === 1 && /from the ad/.test(chip.chips[0]), "D a selection in the ad is a chip tagged from the ad");
+  check(chip.d.length > 0, "D a line runs from the ad chip to the knob");
+
+  await pg.close();
+}
+{
+  // Hover the dropped vector (tracking, parked or pinned): the rail turns to it.
+  const pg = await steered(0.5);
+  // Read on to the end first: the scores are for the sentences written past the knob.
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(1500);
+  const fk = pg.locator(".sp-layer > .knob.future[data-tuned]").first();
+  await fk.scrollIntoViewIfNeeded();
+  const railBefore = await pg.evaluate(() => document.querySelector(".sp-rail")?.dataset.focus ?? "");
+  await fk.hover();
+  await pg.waitForTimeout(400);
+  const railOn = await pg.evaluate(() => ({ focus: document.querySelector(".sp-rail")?.dataset.focus ?? "", lit: document.querySelectorAll(".sp-rail .meter i[data-on]").length }));
+  await pg.screenshot({ path: join(OUT, "d-rail-vector.png") });
+  await pg.mouse.move(5, 5);
+  await pg.waitForTimeout(400);
+  const railAfter = await pg.evaluate(() => document.querySelector(".sp-rail")?.dataset.focus ?? "");
+  console.log(`     D rail focus: ${railBefore || "none"} → ${railOn.focus} (${railOn.lit} lit) → ${railAfter || "none"}`);
+  check(railOn.focus === "vector" && railBefore !== "vector" && railAfter !== "vector", "D hovering a vector turns the rail to it, and back");
+  check(railOn.lit > 0, "D the rail's meters show the vector's realisation of the lines");
+  await pg.close();
+}
 
 // 390: the phone view (the writer is not offered on phones: .hide-phone); the shot shows it unchanged.
 const ph = await openPage(390);

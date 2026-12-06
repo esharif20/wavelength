@@ -1347,6 +1347,17 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 /* Chrome ticks an animation on a pseudo-element on the main thread even when it is translate and opacity only, so
    the hint pauses while a bar beside it is dragged (PullBar sets data-dragging). */
 :root[data-dragging] .sp .sp-main[data-hint]::before { animation-play-state: paused; }
+/* Cover feel 2 C: the first stored letter waits for the owner. The knob's dot pulses forward, gently, and a line says
+   how to write; both go after the first drag or play. Translate and opacity only (compositor), as the ghost above. */
+.sp .sp-main[data-writehint]::before { animation: sp-writehint 1.8s ease-in-out 0.4s infinite; box-shadow: 0 0 0 6px var(--hot-wash); will-change: translate, opacity; }
+@keyframes sp-writehint {
+  0%, 15% { translate: 0 0; opacity: 1; }
+  55% { translate: 18px 0; opacity: 0.4; }
+  85%, 100% { translate: 0 0; opacity: 1; }
+}
+.sp-writehint { position: absolute; left: 0; top: 0; margin: 0; padding: 2px 6px; font: var(--hud-size)/1.4 var(--font-data); color: var(--ink-2); background: var(--bg); white-space: nowrap; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .sp .sp-main[data-writehint]::before { animation: none; } }
+:root[data-dragging] .sp .sp-main[data-writehint]::before { animation-play-state: paused; }
 /* Cover v3 D: with the limit card up there is nothing to steer: no lone playhead beside it. */
 .sp:has(.sp-limit) .sp-main, .sp:has(.sp-limit) .sp-chips { visibility: hidden; }
 
@@ -1822,3 +1833,12 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .sp-layer[data-choosing] .req-pin { visibility: hidden; }
 .sp:has(.sp-layer[data-choosing]) > .sp-aside { visibility: hidden; }
 .sp > :is(.sp-signoff, .sp-trimmed, .sp-versions, .sp-flagline, .sp-tray) { position: relative; z-index: 1; }
+/* Cover feel 2 D: phrases selected in the job ad, as chips over the letter's column (a line runs from each to the
+   knob), and Rewrite offered beside a selection in the letter (a selection never rewrites by itself). */
+.sp-adleads { width: clamp(30ch, 100% - 2 * 16ch - 32px, 72ch); margin: 8px auto 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; position: relative; z-index: 2; }
+.sp-adlead { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 4px 1px 8px; border: var(--hair) solid var(--ink-3); border-radius: 12px; background: var(--bg); font: var(--hud-size)/1.6 var(--font-data); color: var(--ink-1); }
+.sp-adlead > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.sp-adlead > small { color: var(--ink-3); font-size: 0.85em; }
+.sp-adlead > button { padding: 0 4px; color: var(--ink-3); }
+.sp-links .sp-adlead-links { stroke: var(--ink-3); stroke-width: var(--hair, 1px); fill: none; stroke-dasharray: var(--dash); }
+.sp-rewrite { position: absolute; z-index: 4; }

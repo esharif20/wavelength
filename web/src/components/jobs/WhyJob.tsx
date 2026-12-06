@@ -126,7 +126,8 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               {it.eligibility && <Expand label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Expand>}
               {(why.length > 0 || evidence.length > 0) && (
                 <Expand label="Reasons and evidence">
-                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score">
+                  {/* Cover feel 2 D: words selected here steer an open cover letter as an emphasis from the ad. */}
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score" data-ad-text="">
                     {why.map((r) => <li key={r.text} className="ov-text"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
                   </ul>
                   {evidence.length > 0 && (

@@ -76,6 +76,26 @@ def test_stream_route_validates_leads_and_controls():
     assert c.post("/cover/stream", json={**base, "leads": five}).status_code == 422
 
 
+def test_ad_lead_is_written_as_emphasise_and_need_not_be_in_the_letter(env):
+    # Cover feel 2 D: a phrase selected in the job ad steers as "emphasise: <phrase>" in KEY PHRASES.
+    n = cover.Note(env, UID, EID, {}, "I build systems.",
+                   leads=[{"phrase": "I [build] systems", "keyword": "build", "source": "letter"},
+                          {"phrase": "on-call [rota] for payments", "keyword": "on-call rota for payments", "source": "ad"},
+                          {"phrase": "plain", "keyword": "plain", "source": "bogus"}])
+    p = n.prompt()
+    assert "I [build] systems" in p
+    assert "emphasise: on-call rota for payments" in p
+    assert [x["source"] for x in n.leads] == ["letter", "ad", "letter"]  # anything else is a letter lead
+    assert cover.steering_block([{"phrase": "a [b]", "keyword": "b", "source": "ad"}], []).count("emphasise: a b") == 1
+
+
+def test_stream_route_takes_lead_source_letter_or_ad():
+    c = TestClient(appmod.app)
+    base = {"uid": UID, "event_id": EID, "prefix": "A.\n\n"}
+    bad = c.post("/cover/stream", json={**base, "leads": [{"phrase": "a [b]", "keyword": "b", "source": "cv"}]})
+    assert bad.status_code == 422
+
+
 # --- lookahead
 
 LOOK = ("P: I build [payment] systems in Go\nP: made up [words] never said\n"

@@ -10,7 +10,8 @@ import { caretAt, isAhead, pointAt, type Caret, type TextMetrics } from "./caret
 import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
 import { createAttentionKnobs } from "./attentionknobs"
-import { createConnections } from "./connections"
+import { createConnections, type Connection } from "./connections"
+import { linkBetween, pathOf } from "./links"
 import { createKeywordRelevance } from "./keywordrelevance"
 import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
@@ -29,6 +30,7 @@ import { createReqPins, leadOfLine } from "./reqpins"
 import type { Lead } from "./attention"
 import { controlLine, steerWire } from "./steerwire"
 import { domPointAt, textOffsetOf } from "./textoffsets"
+import { changedSpans } from "./worddiff"
 import { createTextStream, type GenerationOutcome, type Steering, type TextSource } from "./textstream"
 import { countWords, firstWords } from "./words"
 import { sounds } from "./sounds"
@@ -70,6 +72,15 @@ export const AUTOPLAY_WPS = 7
  * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
  */
 export const REVEAL_WPS = 50
+/** The contract's limit on key phrases a pass carries (letter boxes, CV lines and ad phrases together). */
+export const MAX_LEADS = 5
+/** Cover feel 2 C: set once the owner has written a stored letter on (a drag forward or ▶ Write): no more hint. */
+export const WRITE_HINT_KEY = "wl.cover.writehint"
+export const WRITE_HINT = "Drag ⊙ forward to write"
+/** Cover feel 2 B: seconds a steered pass's changed words stay underlined, fading a step a second. */
+export const GHOST_STEPS = 4
+/** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
+export const FAN_ROOM_PX = 300
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
 /** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
@@ -106,7 +117,10 @@ export type WriterOptions = {
   dimensions: Dimension[]
   /** Text already written (a saved note): shown in full, with the knob at its end, and complete. */
   initial?: string
-  /** With `initial`: the knob starts at the letter's start and writes it on at REVEAL_WPS (cover feel B). */
+  /**
+   * With `initial`: the knob starts at the letter's start and the owner writes it on (cover feel 2 C: a drag forward,
+   * or ▶ Write and Space to play it at REVEAL_WPS); nothing plays by itself.
+   */
   reveal?: boolean
   /**
    * A new draft plays itself: the knob moves forward at reading speed as the words arrive, until the owner grabs it
@@ -157,6 +171,13 @@ export type WriterOptions = {
   onCovers?: (covers: { covered: number; total: number; labels: string[] }) => void
   /** W3: a pass ended with new words: the letter it left, the boxes' keywords and the controls that led it. */
   onPass?: (pass: { text: string; leads: string[]; controls: string[] }) => void
+  /**
+   * Cover feel 2 D: a selection in the letter made an emphasis box: its words (`start`, `end` in the letter as shown)
+   * and where it was on screen, so the caller can offer Rewrite beside it. A selection never rewrites by itself.
+   */
+  onSelect?: (selection: { text: string; start: number; end: number; rect: DOMRect }) => void
+  /** Cover feel 2 D: the phrases from the job ad steering the letter changed (the caller shows them as chips). */
+  onAdLeads?: (phrases: string[]) => void
   /** Future knobs started or stopped using the right gutter (tracking, parked or pinned): an aside there yields it. */
   onGutter?: (busy: boolean) => void
 }
@@ -226,6 +247,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
+  /** The page's height for the letter (sizePage), and how far down an open fan needs it (makeFanRoom), px. */
+  let pageHeight = 0
+  let fanFloor = 0
   /** Lines in the whole letter, for the page's height (sizePage). */
   let pageLines = -1
   /** The fact-check reader's pending frame (drawBoxes). */
@@ -237,6 +261,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** The scrubber, while open: the letter around the sentence at the knob, the endings, the chosen slot (0 = as is). */
   let scrub: { before: string; ending: string; rest: string; x0: number; list: Variant[] | null; index: number; ctrl: AbortController; keyboard: boolean; original: string; caret: typeof caret } | null = null
 
+  /** Cover feel 2 B: the text a steered pass replaces (from `words` on), and the runs it changed, with when each was first shown. */
+  let ghostBase: { words: number; tail: string } | undefined
+  /** Cover feel 2 C: ▶ Write is playing a stored letter on. */
+  let playing = false
+  let ghost: { start: number; end: number; seenAt?: number }[] = []
+  let hadGhost = false
+  let ghostTimer = 0
   /** Whether each claim highlight was last set with any ranges. */
   const hadMarks = { unsupported: true, focus: true }
   /** Set while showText swaps the text in: the move that follows draws it once. */
@@ -274,6 +305,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     return p
   }
   const attentionActiveLink = pathIn("sp-attention-active-link")
+  const attentionAutoLinks = pathIn("sp-attention-auto-links")
+  const adLeadLinks = pathIn("sp-adlead-links")
   const attentionLinks = pathIn("sp-attention-links")
   const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name))
   const attention = createAttentionKnobs({
@@ -290,6 +323,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       refreshRail()
     },
     onPaint: () => refreshRail(),
+    autoLinkPath: attentionAutoLinks,
+    onSelectBox: (phrase, rect) => opts.onSelect?.({ text: shownText.slice(phrase.start, phrase.end), start: phrase.start, end: phrase.end, rect }),
   })
   /** Upstream's #rail: a ruler row per line beside the column, drawn once per frame (refreshRail). */
   const railElement = Object.assign(document.createElement("div"), { className: "sp-rail" })
@@ -328,6 +363,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       // The rows under the letter, by what they show (a row is as wide as the column; its words are not).
       avoid: () => rowsUnderLetter(),
       isScrubbing: () => handle.hasAttribute("data-dragging"),
+      below: true,
+      onFan: makeFanRoom,
+      onVectorHover: (connection: Connection | undefined) => { vectorFocus = connection; refreshRail() },
+      onPinned: () => { refreshRail(); report(); placeChips() },
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
       onPinPick: (sentence: Span) => leadWithEvidence(sentenceAt(story.combined, sentence)),
     }),
@@ -369,6 +408,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   el.knobLayer.append(evidenceTip)
   /** W2: CV lines picked from pins, leading the next pass as attention boxes (after the boxes in the text). */
   let evidenceLeads: Lead[] = []
+  /** Cover feel 2 D: phrases the owner selected in the job ad, leading the next pass as "emphasise" (newest last). */
+  let adLeads: Lead[] = []
+  /** Their chips' page points (read once per change, not per frame) for the lines to the knob. */
+  let adChipAt: Point[] = []
+  /** Cover feel 2 D: the hovered vector the rail shows instead of the next sentence's connection. */
+  let vectorFocus: Connection | undefined
 
   function evidenceOf(sentence: string | undefined) {
     return sentence ? parity.evidence?.get(sentence.trim()) : undefined
@@ -425,6 +470,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     }
     if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
     if (event.key === "w") { event.preventDefault(); return writeOn() }
+    if (event.key === " ") { event.preventDefault(); return togglePlay() }
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
@@ -450,6 +496,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
       const before = shownCount
+      endWriteHint()
       moveTo(point)
       discardIfBehindRest()
       soundWordsCrossed(before, point)
@@ -478,13 +525,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   // Cover v3 C: the playhead's chips, one control per action.
   const chip = (name: string) => el.chips?.querySelector<HTMLButtonElement>(`[data-chip="${name}"]`) ?? null
-  const chipEndings = chip("endings"), chipClear = chip("clear")
+  const chipEndings = chip("endings"), chipClear = chip("clear"), chipWrite = chip("write")
   // The page's drag and pull handlers sit on the root: a press on a chip is the chip's alone.
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.chips?.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
   chipEndings?.addEventListener("click", () => { if (scrub) return closeScrub(false); openScrub(mainAt.x, true); handle.focus({ preventScroll: true }) }, { signal: listeners.signal })
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.scrub?.addEventListener(t, (e) => { if (scrub?.keyboard) e.stopPropagation() }, { signal: listeners.signal })
   el.scrub?.addEventListener("keydown", (e) => { if (scrub && e.key === "Escape") { e.preventDefault(); closeScrub(false); handle.focus({ preventScroll: true }) } }, { signal: listeners.signal })
   chipClear?.addEventListener("click", () => { detachAll(); placeChips() }, { signal: listeners.signal })
+  chipWrite?.addEventListener("click", () => togglePlay(), { signal: listeners.signal })
   let hinting = false
   try { hinting = !localStorage.getItem(STEERED_KEY) } catch { /* storage off: no hint */ }
   if (hinting) handle.setAttribute("data-hint", "")
@@ -541,12 +589,20 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   moveTo(pointAt(caret, metricsOf()))
 
   // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound. A
-  // stored letter's reveal (cover feel B) takes the same path at stream pace, with the word ticks.
+  // stored letter is the owner's to write on (cover feel 2 C, owner: "it starts writing straight away"): ▶ Write or
+  // Space plays it at stream pace with the word ticks, and pressing again pauses.
   const revealing = !!opts.initial && opts.reveal === true
-  let autoplay = (opts.autoplay === true && !opts.initial) || revealing
-  const pace = revealing ? REVEAL_WPS : AUTOPLAY_WPS
+  let autoplay = opts.autoplay === true && !opts.initial
   let autoFrame = 0, autoLast = 0, autoCarry = 0, autoText = "", autoTotal = 0
-  const stopAutoplay = () => { autoplay = false; cancelAnimationFrame(autoFrame); handle.removeAttribute("data-autoplay") }
+  const stopAutoplay = () => {
+    autoplay = false
+    playing = false
+    cancelAnimationFrame(autoFrame)
+    autoFrame = 0
+    autoLast = 0
+    handle.removeAttribute("data-autoplay")
+    placeChips()
+  }
   // final-4 N10: the knob's gestures (drag, hold, V) had only its aria-label to say so. When a draft has played to its
   // end untouched, the knob pulses twice, once per browser: it can be taken hold of. No words.
   function nudgeOnce() {
@@ -557,6 +613,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function autoStep(t: number) {
     autoFrame = 0
     if (!autoplay || disposed) return
+    const pace = playing ? REVEAL_WPS : AUTOPLAY_WPS
     autoCarry += autoLast ? Math.min(100, t - autoLast) * pace / 1000 : 0
     autoLast = t
     if (autoText !== stream.text) { autoText = stream.text; autoTotal = countWords(autoText) }
@@ -571,16 +628,47 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (next) {
         const point = pointAt(next, metricsOf())
         moveTo(point)
-        if (revealing) sounds.word(1, n, 0.5, point.x)
+        if (playing) sounds.word(1, n, 0.5, point.x)
       }
     }
     autoFrame = requestAnimationFrame(autoStep)
   }
+  /** ▶ Write and Space: plays the letter on from the knob at stream pace, from what is there (no call); again pauses. */
+  function togglePlay() {
+    if (playing) return stopAutoplay()
+    if (!isComplete || (shownCount ?? 0) >= countWords(stream.text)) return
+    endWriteHint()
+    autoplay = true
+    playing = true
+    autoCarry = 0
+    handle.setAttribute("data-autoplay", "")
+    autoFrame ||= requestAnimationFrame(autoStep)
+    placeChips()
+  }
+  root.addEventListener("pointerdown", () => { if (autoplay) stopAutoplay() }, { capture: true, signal: listeners.signal })
+  // Space toggles play itself; any other key on the knob takes it.
+  handle.addEventListener("keydown", (e) => { if (autoplay && e.key !== " ") stopAutoplay() }, { capture: true, signal: listeners.signal })
   if (autoplay) {
     handle.setAttribute("data-autoplay", "")
-    root.addEventListener("pointerdown", stopAutoplay, { capture: true, signal: listeners.signal })
-    handle.addEventListener("keydown", stopAutoplay, { capture: true, signal: listeners.signal })
     autoFrame = requestAnimationFrame(autoStep)
+  }
+  // The first stored letter opened: the knob pulses gently and says how to write it, until the first drag or play.
+  let writeHint: HTMLElement | undefined
+  try { if (revealing && !localStorage.getItem(WRITE_HINT_KEY)) showWriteHint() } catch { /* storage off: no hint */ }
+  function showWriteHint() {
+    writeHint = Object.assign(document.createElement("p"), { className: "sp-writehint", textContent: WRITE_HINT })
+    writeHint.setAttribute("role", "note")
+    const at = toLayer(mainAt)
+    writeHint.style.translate = `${Math.round(at.x + KNOB_PX)}px ${Math.round(at.y + KNOB_PX)}px`
+    el.knobLayer.append(writeHint)
+    handle.setAttribute("data-writehint", "")
+  }
+  function endWriteHint() {
+    if (!writeHint) return
+    writeHint.remove()
+    writeHint = undefined
+    handle.removeAttribute("data-writehint")
+    try { localStorage.setItem(WRITE_HINT_KEY, "1") } catch { /* fine */ }
   }
 
   return {
@@ -594,6 +682,39 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     mark: paintMarks,
     /** Adds a knob already tuned to `dimension`, midway at half strength, beside the main knob (the tray's buttons). */
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
+    /** Cover feel 2 C: ▶ Write (plays the letter on from the knob, or pauses it). */
+    play: () => togglePlay(),
+    /**
+     * Cover feel 2 D: a phrase selected in the job ad leads the next text ("emphasise", source ad). At most MAX_LEADS
+     * leads in all: the oldest ad phrase makes room. Returns whether it was added.
+     */
+    addAdLead(phrase: string) {
+      const p = phrase.replace(/\s+/g, " ").trim().slice(0, 200)
+      if (!p || adLeads.some((l) => l.keyword === p)) return false
+      const others = attention.leads().length + evidenceLeads.length
+      if (others >= MAX_LEADS) return false
+      adLeads = [...adLeads, { before: "", keyword: p, after: "", source: "ad" as const }].slice(-(MAX_LEADS - others))
+      sounds.boxCreate(mainAt.x)
+      opts.onAdLeads?.(adLeads.map((l) => l.keyword))
+      invalidateFuture()
+      return true
+    },
+    removeAdLead(phrase: string) {
+      if (!adLeads.some((l) => l.keyword === phrase)) return
+      adLeads = adLeads.filter((l) => l.keyword !== phrase)
+      sounds.remove(mainAt.x)
+      opts.onAdLeads?.(adLeads.map((l) => l.keyword))
+      invalidateFuture()
+    },
+    /** The ad chips were laid out (or moved): their lines to the knob are measured again. */
+    placeAdChips() {
+      const s = pageScroll()
+      adChipAt = [...(root.closest(".sp") ?? root.parentElement ?? root).querySelectorAll(".sp-adlead")].map((c) => {
+        const r = c.getBoundingClientRect()
+        return { x: r.left + r.width / 2 + s.x, y: r.bottom + s.y }
+      })
+      drawAdLinks()
+    },
     /** Starts the first draft. */
     start: () => topUp(),
     /**
@@ -671,6 +792,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       railElement.remove()
       attentionLinks.remove()
       attentionActiveLink.remove()
+      attentionAutoLinks.remove()
+      clearTimeout(ghostTimer)
       cancelAnimationFrame(boxFrame)
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
@@ -749,6 +872,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const count = Math.max(shownCount ?? 0, lockFloor())
     if (count >= countWords(stream.text) || stream.activity().isGenerating) return
     steered()
+    ghostFrom(count)
     stream.truncate(count)
     isComplete = false
     isStored = false
@@ -796,7 +920,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const generating = stream.activity().isGenerating
     if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating && !endingsOff)
     if (chipClear) chipClear.hidden = futureKnobs.count() === 0
-    c.hidden = !!scrub || [chipEndings, chipClear].every((b) => !b || b.hidden)
+    if (chipWrite) {
+      chipWrite.hidden = !playing && !(isComplete && !generating && (shownCount ?? 0) < total)
+      const label = playing ? "❚❚ Pause" : "▶ Write"
+      if (chipWrite.textContent !== label) chipWrite.textContent = label
+      chipWrite.setAttribute("aria-pressed", String(playing))
+    }
+    c.hidden = !!scrub || [chipEndings, chipClear, chipWrite].every((b) => !b || b.hidden)
   }
 
   function detachAll() {
@@ -835,7 +965,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       rail.show({
         lines: lineSpansOf(story.content),
         boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
-        connection: connections.current(),
+        connection: vectorFocus ?? connections.current(),
       })
     })
   }
@@ -886,6 +1016,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
       laidAt = { ...mainAt }
       futureKnobs.layout()
+      drawAdLinks()
     }
     report()
     placeChips()
@@ -946,11 +1077,19 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     failures = 0 // a new ask from the owner gets its own try
     isComplete = false
     isStored = false
+    ghostFrom(from)
     settle(stream.regenerate(from, "steering changed", steering()))
   }
 
+  /** A line from each ad chip to the knob (cached points: no read per frame). */
+  function drawAdLinks() {
+    const knob = { center: toLayer(mainAt), radius: KNOB_PX / 2 }
+    adLeadLinks.setAttribute("d", adLeads.length ? pathOf(adChipAt.slice(0, adLeads.length).map((p) => linkBetween({ center: toLayer(p), radius: 0 }, knob))) : "")
+  }
+
   function steering(): Steering {
-    return { leads: [...attention.leads(), ...evidenceLeads], controls: futureKnobs.controls() }
+    // At most MAX_LEADS (the contract's 5): the ad's phrases come last and are the first left out.
+    return { leads: [...attention.leads(), ...evidenceLeads, ...adLeads].slice(0, MAX_LEADS), controls: futureKnobs.controls() }
   }
 
   function scheduleTopUp() {
@@ -1023,6 +1162,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           failures = 0
           isComplete = true
           if (rollBack()) opts.onStopped?.("ended")
+          ghostPass()
           // W3: the pass is kept as a version, with what steered it.
           const { leads, controls } = steering()
           opts.onPass?.({ text: stream.text, leads: leads.map((l) => l.keyword), controls: steerWire({ leads: [], controls }).controls.map(controlLine) })
@@ -1076,7 +1216,19 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     // every word generated past the knob, so no more room is needed; the page grows a line as the stream does.
     // (final-5 R3: a 300 px floor and three spare lines left ~160 px of blank before "Kind regards" at every size.)
     // Owner 10:40: the chips (28 px, 6 px under the knob) hung past that spare line onto the rule below the letter.
-    root.style.height = `${cssOf().padT * 2 + (lines + 1) * lineHeightOf() + CHIP_ROOM_PX}px`
+    pageHeight = cssOf().padT * 2 + (lines + 1) * lineHeightOf() + CHIP_ROOM_PX
+    root.style.height = `${Math.max(pageHeight, fanFloor)}px`
+  }
+
+  /**
+   * Cover feel 2 A: a fan opens in the room under the knob's line. The page grows to hold it, so the sign-off and the
+   * rows under the letter move down while it is open and come back on close; nothing above the knob moves. One
+   * layout read per open, none per frame.
+   */
+  function makeFanRoom(open: boolean) {
+    fanFloor = open ? mainAt.y - (root.getBoundingClientRect().top + pageScroll().y) + FAN_ROOM_PX : 0
+    root.toggleAttribute("data-fan", open)
+    if (pageHeight) root.style.height = `${Math.max(pageHeight, fanFloor)}px`
   }
 
   /** What the pointer frames as the hand nears it: the main knob (labelled with its word count) and each future knob. */
@@ -1249,7 +1401,62 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     })
     if (locks.length || hadMarks.focus) CSS.highlights.set("cover-focus", new Highlight(...locks))
     hadMarks.focus = locks.length > 0
+    paintGhost()
     scheduleBoxes()
+  }
+
+  /** Cover feel 2 B: a steered pass is about to write again from `words`: the text it replaces is kept to diff. */
+  function ghostFrom(words: number) {
+    const { leads, controls } = steering()
+    const at = firstWords(stream.text, words).length
+    // Runs before the knob keep fading; those past it are written again.
+    ghost = ghost.filter((g) => g.end <= at)
+    ghostBase = leads.length || controls.length ? { words, tail: stream.text.slice(at) } : undefined
+    paintGhost()
+  }
+
+  /** The steered pass ended: the words it changed against the text it replaced are underlined as they are shown. */
+  function ghostPass() {
+    const base = ghostBase
+    ghostBase = undefined
+    if (!base) return
+    const at = firstWords(stream.text, base.words).length
+    ghost = changedSpans(base.tail, stream.text.slice(at), at).map((span) => ({ ...span }))
+    paintGhost()
+  }
+
+  /**
+   * The word-diff ghost (as the scrubber's), on the letter: each changed run fades over GHOST_STEPS seconds from when
+   * it is first shown, one highlight per step (CSS highlights take no transition), so no React render and no frame
+   * loop: at most one timer a second while any are left.
+   */
+  function paintGhost() {
+    clearTimeout(ghostTimer)
+    if (typeof CSS === "undefined" || !("highlights" in CSS)) return
+    if (!ghost.length && !hadGhost) return
+    const content = element.textContent ?? ""
+    const map = offsetMap(stream.text, content)
+    const now = performance.now()
+    const levels: Range[][] = Array.from({ length: GHOST_STEPS }, () => [])
+    ghost = ghost.filter((g) => {
+      const a = map(g.start)
+      if (a === undefined) return true
+      g.seenAt ??= now
+      const step = GHOST_STEPS - Math.floor((now - g.seenAt) / 1000)
+      if (step <= 0) return false
+      const b = map(g.end) ?? content.length
+      if (b > a) {
+        const range = document.createRange()
+        range.setStart(...domPointAt(element, a))
+        range.setEnd(...domPointAt(element, b))
+        levels[step - 1].push(range)
+      }
+      return true
+    })
+    levels.forEach((ranges, i) => CSS.highlights.set(`steer-ghost-${i + 1}`, new Highlight(...ranges)))
+    hadGhost = levels.some((l) => l.length)
+    root.dataset.ghost = String(levels.flat().length)
+    if (ghost.some((g) => g.seenAt !== undefined)) ghostTimer = window.setTimeout(paintGhost, 1000)
   }
 
   /**

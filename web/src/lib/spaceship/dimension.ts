@@ -43,3 +43,13 @@ export function strengthLevelOf(strength: number): StrengthLevel {
   if (strength < 2 / 3) return "moderate"
   return "strong"
 }
+
+/** Wavelength's (cover feel 2 A): what a readout says for the middle of a scale. */
+export const NEUTRAL = "neutral"
+
+/** The pole a control leans to, as shown to the owner: a choice's option, a scale's nearer end, or undefined in the middle fifth. */
+export function poleOf({ dimension, position }: Pick<Control, "dimension" | "position">): string | undefined {
+  if (dimension.kind === "choice") return dimension.options[optionIndexAt(dimension.options.length, position)]
+  const grade = gradeIndexOf(position)
+  return grade < 2 ? dimension.low : grade > 2 ? dimension.high : undefined
+}

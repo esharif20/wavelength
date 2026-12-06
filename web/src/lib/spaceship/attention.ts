@@ -4,7 +4,8 @@
 export type AttentionBox = { keyword: number; before: number; after: number }
 
 /** A box as the text it covers: `before + keyword + after` is its phrase, copied from the text. */
-export type Lead = { before: string; keyword: string; after: string }
+/** `source` (cover feel 2 D): "ad" for a phrase the owner selected in the job ad (it need not be in the letter). */
+export type Lead = { before: string; keyword: string; after: string; source?: "letter" | "ad" }
 
 /** Streams boxes over `text`. Must stop (by throwing or returning) once `signal` aborts. */
 /** `reveal`: asked for a double-click reveal the owner is watching (the tailor runs it at live priority). */

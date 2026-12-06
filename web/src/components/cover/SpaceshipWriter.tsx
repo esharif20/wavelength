@@ -19,7 +19,7 @@ import { RequirementMap } from "./RequirementMap";
 import { GhostDemo } from "./GhostDemo";
 import { CoverTour, seenTour } from "./CoverTour";
 import { FastDraftActions, FastDraftPill } from "./FastDraftActions";
-import { addWithin, BOX_MAX_WORDS, boxesIn, snapToWords, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
+import { addWithin, boxesIn, snapToWords, nextSize, decayed, loadEmphases, saveEmphases, setLiveEmphases, weightOf, type Emphasis, type EmphasisSource, type ThemeWire } from "../../lib/coveremphasis";
 import { EmphasisPanel } from "./EmphasisPanel";
 import { forget, remember } from "../../lib/covermemory";
 import { axesReader } from "../../lib/coveraxes";
@@ -47,7 +47,9 @@ export function dialsOf(base: Dials, controls: Control[]): Dials {
  *  day it shows at once, the knob at its end. Kept per letter (its job and its words) on this device. */
 const seenKey = (filename: string) => `wl.cover.seen.${filename}`;
 const today = (now: Date) => now.toISOString().slice(0, 10);
-function textSum(text: string) {
+function textSum(raw: string) {
+  // Its words: the letter as streamed and as saved differ only in spacing (a trailing newline).
+  const text = raw.trim().replace(/\s+/g, " ");
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(36);
@@ -80,13 +82,6 @@ export function reformTail(old: string, got: string) {
   const rest = (old.trim().match(/\S+/g) ?? []).slice(n).join(" ");
   const tail = old.match(/\s*$/)![0];
   return (rest ? (/\s$/.test(got) || !got ? "" : " ") + rest : "") + tail;
-}
-/** [start, end) of `sentence` in `text`, whitespace taken loosely (the writer wraps lines); null if absent. */
-function spanOfLoose(text: string, sentence: string): [number, number] | null {
-  const words = sentence.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return null;
-  const m = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).exec(text);
-  return m ? [m.index, m.index + m[0].length] : null;
 }
 /** [start, end) of `range` in `el`'s single text node, or null when it lies outside it. */
 function offsetsIn(el: HTMLElement, range: Range): [number, number] | null {
@@ -436,6 +431,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   };
   const frame = useRef<HTMLElement>(null);
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
+  /** The last letter marked seen today, whole (cover feel 2 C). */
+  const seenWhole = useRef("");
   const baseRef = useRef(base);
   baseRef.current = base;
   const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, reasonOf(c.unsupported)] as [number, string]]))));
@@ -460,7 +457,39 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // Cover v7 select to steer: what the last selection did (streaming, a refusal, a gap question), and its undo.
   const [sel, setSel] = useState<SelState | null>(null);
   const selCtl = useRef<AbortController | null>(null);
-  const selTimer = useRef(0);
+  /** Cover feel 2 D: Rewrite offered beside the last selection in the letter (its words, span and screen box). */
+  const [rewriteAt, setRewriteAt] = useState<{ text: string; start: number; end: number; x: number; y: number } | null>(null);
+  const offerRewrite = ({ text: t, start, end, rect }: { text: string; start: number; end: number; rect: DOMRect }) => {
+    const frameBox = frame.current?.getBoundingClientRect();
+    setRewriteAt({ text: t, start, end, x: Math.round(rect.right - (frameBox?.left ?? 0)), y: Math.round(rect.bottom - (frameBox?.top ?? 0) + 4) });
+  };
+  /** Cover feel 2 D: phrases from the job ad leading the letter (the writer keeps them; shown as chips above it). */
+  const [adLeads, setAdLeads] = useState<string[]>([]);
+  useEffect(() => { writer.current?.placeAdChips(); }, [adLeads]);
+  // Cover feel 2 D: a selection in the job panel's ad words (marked data-ad-text, outside this letter) is an emphasis
+  // from the ad, wherever the panel sits; the requirement map says so itself through onSteer.
+  useEffect(() => {
+    const up = () => {
+      const sel = getSelection();
+      const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
+      const at = node instanceof Element ? node : node?.parentElement;
+      if (!at?.closest("[data-ad-text]") || frame.current?.contains(at)) return;
+      const phrase = sel!.toString().trim();
+      if (phrase) writer.current?.addAdLead(phrase.slice(0, 200));
+    };
+    document.addEventListener("mouseup", up);
+    return () => document.removeEventListener("mouseup", up);
+  }, []);
+  // Rewrite goes with a press anywhere else, Escape, or a scroll: it belongs to the selection it was offered for.
+  useEffect(() => {
+    if (!rewriteAt) return;
+    const off = (e: Event) => { if (!(e.target instanceof Element && e.target.closest(".sp-rewrite"))) setRewriteAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setRewriteAt(null); };
+    document.addEventListener("pointerdown", off, true);
+    document.addEventListener("scroll", off, true);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", off, true); document.removeEventListener("scroll", off, true); window.removeEventListener("keydown", esc); };
+  }, [rewriteAt]);
   const selCache = useRef(new Map<string, string>());
   const [selDeltas, setSelDeltas] = useState<Record<number, number | null>>({});
   const selUndo = useRef<{ before: string; after: string; old: string; next: string } | null>(null);
@@ -833,6 +862,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       dimensions: [],
       parity,
       onGutter: setGutter,
+      onSelect: select ? offerRewrite : undefined,
+      onAdLeads: setAdLeads,
       onCovers: (c) => setCovers(c.total ? c : null),
       onPass: (p) => { passes.current += 1; setVersions((v) => [...v.filter((x) => x.text !== p.text), p].slice(-VERSIONS)); setShownText(p.text); },
       initial,
@@ -921,6 +952,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         }
         const key = `${n}|${full.slice(0, upTo).length}|${full.slice(0, 40)}`;
         if (key !== marginKey.current) { marginKey.current = key; measureMargin(); }
+        // Cover feel 2 C: a letter the owner has seen whole (written, played or dragged to its end) is seen today: opened
+        // again it shows whole, not back at its start.
+        if (full.trim() && words >= full.split(/\s+/).filter(Boolean).length && shown >= words && full !== seenWhole.current && !writer.current?.generating()) {
+          seenWhole.current = full;
+          markSeen(filename, full);
+        }
       },
       source: {
         async *complete(prefix, steering, signal) {
@@ -1115,7 +1152,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {toolHint && !empty && (
         <p className="sp-tip t-meta m-0" role="note">
           {plan ? <span>Point at a sentence to <b>Lock</b> it <kbd>L</kbd>, <b>Swap</b> the evidence behind it <kbd>S</kbd> or see other <b>Versions</b> <kbd>V</kbd>.</span>
-            : <span>Select words or an ad phrase to rewrite · hold the circle for directions · <kbd>Esc</kbd> undoes</span>}
+            : <span>Select words or an ad phrase to emphasise it (Rewrite sits beside a selection) · hold the circle for directions · <kbd>Esc</kbd> undoes</span>}
           <button type="button" className="icon-btn" aria-label="Dismiss the tip" title="Dismiss" onClick={() => { doneHint(); cues.reject(xOfEl(root.current)); }}>✕</button>
         </p>
       )}
@@ -1142,6 +1179,22 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           <p>{(frameOf ?? draftFrame)!.salutation}</p>
         </div>
       )}
+      {/* Cover feel 2 D: phrases selected in the job ad, leading the letter; a line runs from each to the knob. */}
+      {adLeads.length > 0 && !empty && (
+        <ul className="sp-adleads" aria-label="Emphasis from the ad">
+          {adLeads.map((p) => (
+            <li key={p} className="sp-adlead">
+              <span>{p}</span> <small>from the ad</small>
+              <button type="button" className="linkbtn" aria-label={`Remove “${p}”`} onClick={() => writer.current?.removeAdLead(p)}>×</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rewriteAt && select && !empty && !writing && (
+        <button type="button" className="sp-chip sp-rewrite" style={{ left: rewriteAt.x, top: rewriteAt.y }}
+          aria-label={`Rewrite the sentence at “${rewriteAt.text}”`}
+          onClick={() => { const r = rewriteAt; setRewriteAt(null); void steerBySelection(r.text, "letter", r.start, r.end); }}>Rewrite</button>
+      )}
       <div ref={root} className="sp-page">
         {/* Cover v4 E4: no box around every sentence; a flagged claim has one quiet underline (the cover-unsupported
             highlight) and its reason as the text's title while the pointer is on it. */}
@@ -1155,13 +1208,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             const whole = at && node ? snapToWords(node.textContent ?? "", at[0], at[1]) : null;
             const s = whole ? (node!.textContent ?? "").slice(whole.start, whole.end) : sel && !sel.isCollapsed ? sel.toString() : "";
             setSelText(s);
-            // Cover v6: a drag over a few words boxes them (a small emphasis); a longer selection is for Swap.
+            // Cover feel 2 D: a selection is an emphasis box (the writer's, as upstream) and offers Rewrite beside it;
+            // it never rewrites by itself. (Where the box took the selection first, the writer's onSelect offers it.)
             const n = s.trim().split(/\s+/).filter(Boolean).length;
-            if (gist && n >= 1 && n <= BOX_MAX_WORDS && !emphNow.current.some((x) => x.span === s.trim())) void emphasise(s, "letter", 1);
-            // Cover v7: the selection is the steer, once it settles (250 ms); a newer one cancels it.
-            window.clearTimeout(selTimer.current);
-            const off = select && n >= 1 && sel?.getRangeAt(0) ? offsetsIn(e.currentTarget, sel.getRangeAt(0)) : null;
-            if (off) selTimer.current = window.setTimeout(() => void steerBySelection(s.trim(), "letter", off[0], off[1]), SELECT_SETTLE_MS);
+            const range = sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : null;
+            const off = select && n >= 1 && range ? offsetsIn(e.currentTarget, range) : null;
+            if (off && range) offerRewrite({ text: s.trim(), start: off[0], end: off[1], rect: range.getBoundingClientRect?.() ?? new DOMRect() });
           }}
           onPointerMove={(e) => hoverReason(e.currentTarget, e.clientX, e.clientY)}
           onPointerLeave={(e) => { e.currentTarget.removeAttribute("title"); leaveSoon(); }} />
@@ -1260,6 +1312,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         {/* Endings and Clear dials sit in the tray, not under the playhead: there they covered pinned knobs and took
             presses meant for the knob (spaceship-parity review, final-5). */}
         <div className="sp-chips" hidden>
+          {/* Cover feel 2 C: a stored letter is the owner's to write on; this plays it from the knob (Space on the knob too). */}
+          <button type="button" className="sp-chip" data-chip="write" hidden aria-label="Write the letter on from the knob (Space)">▶ Write</button>
           <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
           <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
         </div>
@@ -1269,12 +1323,11 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {axes && !empty && !plan && (
         <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
           version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}
-          onSteer={select ? (phrase, cover, source = "ad") => {
-            // A covered theme rewrites the sentence that carries it (the server need not look for one: live 06:25, 4 s).
-            const full = writer.current?.text() ?? "";
-            const at = cover ? spanOfLoose(full, cover) : null;
-            void steerBySelection(phrase, source, at?.[0] ?? -1, at?.[1] ?? -1);
-          } : undefined} />
+          onSteer={(phrase) => {
+            // Cover feel 2 D: a phrase selected in the ad (or its research hook) is an emphasis from the ad: it leads
+            // the next text ("emphasise", source ad), shown as a chip above the letter. It rewrites nothing by itself.
+            writer.current?.addAdLead(phrase);
+          }} />
       )}
       {axes && !empty && plan && (
         <CoverAxes onSwap={aim ? swapPara : undefined} onEmphasise={gist ? (label) => void emphasise(label, "ad") : undefined} data={axesData} failed={axesFailed} writing={writing} onRetry={() => { setAxesFailed(false); askAxes(); }} requested={requested} deltas={deltas} busy={busy} base={base} onBase={onBase}
