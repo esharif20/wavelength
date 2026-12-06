@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from difflib import SequenceMatcher
 
 import ukenglish
 
@@ -318,7 +319,7 @@ def problem(sentence: str, ad: set, seen: set | None = None) -> str | None:
         return "empty"
     if is_meta(s):
         return "meta"
-    if seen is not None and norm(s) in seen:
+    if seen is not None and (n := norm(s)) and any(near(n, x) for x in seen):
         return "repeat"
     if _YOU.search(s):
         return "it describes the role in the second person; say what the applicant did, in the first person"
@@ -329,6 +330,29 @@ def problem(sentence: str, ad: set, seen: set | None = None) -> str | None:
 
 def norm(sentence: str) -> str:
     return " ".join(re.findall(r"[a-z0-9']+", sentence.lower()))
+
+
+# Cover feel D: the owner's saved letter said its first sentence twice, the second with a word changed. Two sentences
+# are the same when their words match this closely; under REPEAT_MIN_WORDS a sentence is too short to judge ("Thank
+# you." and "Thank you all." are both fine), and one sentence inside another counts only when it is most of it.
+REPEAT_RATIO = 0.9
+REPEAT_MIN_WORDS = 12
+REPEAT_INSIDE_MIN_WORDS = 6
+REPEAT_INSIDE_SHARE = 0.6
+
+
+def near(a: str, b: str) -> bool:
+    """Whether two normalised sentences (norm) are the same sentence or nearly so."""
+    if a == b:
+        return bool(a)
+    wa, wb = a.split(), b.split()
+    short, long = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    if len(short) >= REPEAT_INSIDE_MIN_WORDS and len(short) >= REPEAT_INSIDE_SHARE * len(long) \
+            and f" {' '.join(short)} " in f" {' '.join(long)} ":
+        return True
+    if len(short) < REPEAT_MIN_WORDS:
+        return False
+    return SequenceMatcher(None, wa, wb, autojunk=False).ratio() >= REPEAT_RATIO
 
 
 def ended(sentence: str) -> bool:

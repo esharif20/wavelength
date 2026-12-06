@@ -252,7 +252,10 @@ def test_live_aim_lean_sentence_and_endings_prompts_are_plain_labelled_text(env)
 def test_live_a_letter_over_4000_bytes_is_kept_whole(env):
     # Live 2026-12-04: restore answered 400 for a 4.2 KB letter (the rewrite prefix's cap), so the edits were lost.
     from tests.test_cover import run_mode
-    text = "\n\n".join(["I built a Go service that reconciled card payments with exactly-once writes. " * 9] * 6).strip()
+    # Distinct sentences: a kept letter is stored without a sentence that repeats another (cover feel D).
+    nouns = ["ledger", "harbour", "orchid", "falcon", "copper", "willow", "lantern", "glacier", "pebble"]
+    text = "\n\n".join(" ".join(f"I built the {nouns[i]} service {6 * i + p} that reconciled {nouns[(i * 4 + p) % 9]} card "
+                                  f"payments with exactly-once writes." for i in range(9)) for p in range(6)).strip()
     assert 4000 < len(text) <= cover.MAX_LETTER
     llm = StreamLLM(["never"])
     ev = run_mode(env, llm, "restore", prefix=text)
