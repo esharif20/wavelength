@@ -24,7 +24,7 @@ const META = new RegExp(
   String.raw`|^\s*(?:note|notes|output|answer|response|draft|revision)\s*:)`, "i");
 
 /** letter.py's REPEAT_*: how alike two sentences are before the second is a repeat of the first. */
-const REPEAT_RATIO = 0.9, REPEAT_MIN_WORDS = 12, REPEAT_INSIDE_MIN_WORDS = 6, REPEAT_INSIDE_SHARE = 0.6;
+const REPEAT_RATIO = 0.9, REPEAT_MIN_WORDS = 12, REPEAT_INSIDE_MIN_WORDS = 6, REPEAT_INSIDE_SHARE = 0.6, REPEAT_RUN_WORDS = 10, REPEAT_RUN_SHARE = 0.7;
 
 /** `text` without label lines or label prefixes ("Version 1", "Paragraph 2: Why this company", "---"). */
 export function unlabel(text: string): string {
@@ -46,6 +46,17 @@ export function unlabel(text: string): string {
 export const isMeta = (sentence: string) => { const s = sentence.trim(); return META.test(s) || (!!s && !unlabel(s).trim()); };
 export const norm = (sentence: string) => (sentence.toLowerCase().match(/[a-z0-9']+/g) ?? []).join(" ");
 
+/** The longest run of words the two lists share, side by side. */
+function run(a: string[], b: string[]) {
+  let best = 0, prev = new Array<number>(b.length + 1).fill(0);
+  for (const x of a) {
+    const row = [0];
+    for (let j = 0; j < b.length; j++) { const n = x === b[j] ? prev[j] + 1 : 0; row.push(n); if (n > best) best = n; }
+    prev = row;
+  }
+  return best;
+}
+
 /** Words the two lists share in order (the longest common subsequence), for the likeness ratio. */
 function common(a: string[], b: string[]) {
   let prev = new Array<number>(b.length + 1).fill(0);
@@ -63,28 +74,30 @@ export function near(a: string, b: string): boolean {
   const wa = a.split(" ").filter(Boolean), wb = b.split(" ").filter(Boolean);
   const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
   if (short.length >= REPEAT_INSIDE_MIN_WORDS && short.length >= REPEAT_INSIDE_SHARE * long.length && ` ${long.join(" ")} `.includes(` ${short.join(" ")} `)) return true;
+  // The same sentence with another lead-in ("In my last role I built X", "Earlier on, I built X").
+  const shared = run(wa, wb);
+  if (shared >= REPEAT_RUN_WORDS && shared >= REPEAT_RUN_SHARE * short.length) return true;
   if (short.length < REPEAT_MIN_WORDS) return false;
   return (2 * common(wa, wb)) / (wa.length + wb.length) >= REPEAT_RATIO;
 }
 
 /**
- * A stored letter without label lines, notes about the draft, or a sentence that nearly repeats one before it in its
- * paragraph or the one just before it. A letter with none of those comes back byte for byte.
+ * A stored letter without label lines, notes about the draft, or a sentence that nearly repeats one anywhere before it
+ * in the letter. A letter with none of those comes back byte for byte.
  */
 export function tidyLetter(text: string): string {
-  let changed = false, last: string | null = null;
+  let changed = false;
+  const seen: string[] = [];
   const paras: string[] = [];
   for (const block of text.split(/\n\s*\n/)) {
     const bare = unlabel(block);
     if (bare !== block) changed = true;
-    const seen: string[] = [];
     let kept = "";
     for (const piece of sentences(bare)) {
       const n = norm(piece);
-      if (isMeta(piece) || seen.some((y) => near(n, y)) || (last !== null && near(n, last))) { changed = true; continue; }
+      if (isMeta(piece) || seen.some((y) => near(n, y))) { changed = true; continue; }
       kept += piece;
       seen.push(n);
-      last = n;
     }
     if (kept.trim()) paras.push(kept.trim());
     else if (block.trim()) changed = true;

@@ -106,6 +106,9 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
   const bullet = (k: number) => p.bullets.find((b) => b.id === fit[k]?.bullet_id)?.text ?? p.bullets[k]?.text ?? "";
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, "");
   const gap = (fit.length ? fit[fit.length - 1].requirement : "the stack you use").replace(/\s+in production$/i, "");
+  // Cover feel D: the longer letters' paragraphs leave out the two bullets the opening used (the sample said "built a
+  // self-hosted feature store" twice, as the owner's letter repeated itself).
+  const rest = p.bullets.filter((b) => b.text !== bullet(0) && b.text !== bullet(1));
   return [
     // The opening and close follow the warmth band, as the real prompt's tone does (the dwell prefetch shows it).
     // Cover v4 C and F: no stock opener and no slop words in the sample either.
@@ -115,10 +118,10 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
     { text: `I have run ${gap.toLowerCase()} in production for years. `, unsupported: `Not in your CV or the ad: "${gap.toLowerCase()} in production"` },
     // ?heavy=1 (a dense profile): a letter as long as a real one, five paragraphs of 400 to 500 words, so focus mode
     // and the fact-check boxes are seen at full length.
-    ...(p.bullets.length >= 20 ? p.bullets.slice(2, 22).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
+    ...(p.bullets.length >= 20 ? rest.slice(0, 20).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
     // ?full (spaceship parity replay): a letter of about 200 words from the sample CV, so the rail and boxes are
     // compared with upstream at a real letter's length.
-    ...(p.bullets.length < 20 && new URLSearchParams(globalThis.location?.search ?? "").has("full") ? p.bullets.slice(2, 9).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}${FULL_JOINS[i % FULL_JOINS.length]} ${lower(b.text)}. ` })) : []),
+    ...(p.bullets.length < 20 && new URLSearchParams(globalThis.location?.search ?? "").has("full") ? rest.slice(0, 7).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}${FULL_JOINS[i % FULL_JOINS.length]} ${lower(b.text)}. ` })) : []),
     { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would enjoy bringing that to ${co} and learning from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
   ];
 }

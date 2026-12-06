@@ -90,6 +90,37 @@ await pg.mouse.move(kb.x + kb.width / 2 + 30, kb.y + kb.height / 2 + 40, { steps
 await pg.waitForTimeout(1200);
 const fan = await pg.evaluate(() => ({ knob: !!document.querySelector(".knob.future"), hud: document.querySelector(".sp-hud")?.textContent ?? "", page: document.body.textContent ?? "" }));
 await pg.screenshot({ path: join(OUT, "c-hold-vector-fan.png") });
+// Lead review of the fan: nothing of it off the panel, no requirement pin or map row beside its labels, and the rows
+// under the letter on top of its backdrop.
+const overlap = await pg.evaluate(() => {
+  const box = (e) => e.getBoundingClientRect();
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const sp = box(document.querySelector(".sp"));
+  const texts = [...document.querySelectorAll(".sp-hud text")].map((t) => ({ t: t.textContent, b: box(t) }));
+  const off = texts.filter(({ b }) => b.width && (b.left < sp.left - 1 || b.right > sp.right + 1)).map(({ t }) => t);
+  const visible = (e) => getComputedStyle(e).visibility !== "hidden" && box(e).width > 0;
+  const pins = [...document.querySelectorAll(".req-pin")].filter(visible);
+  const pinsUnder = pins.filter((p) => texts.some(({ b }) => hit(box(p), b)) || [...p.querySelectorAll("span")].some((l) => texts.some(({ b }) => hit(box(l), b)))).map((p) => p.textContent);
+  const aside = document.querySelector(".sp-aside");
+  const asideShown = !!aside && visible(aside);
+  // The backdrop takes no pointer: let it, then ask what is on top of each row's words.
+  const hud = [...document.querySelectorAll(".sp-hud, .sp-hud *")];
+  hud.forEach((e) => (e.style.pointerEvents = "auto"));
+  const covered = [];
+  for (const row of document.querySelectorAll(".sp-flagline, .sp-versions, .sp-trimmed, .sp-signoff")) {
+    const range = document.createRange();
+    range.selectNodeContents(row);
+    for (const r of range.getClientRects()) for (let x = r.left + 2; x < r.right; x += 6) {
+      const top = document.elementFromPoint(x, r.top + r.height / 2);
+      if (top && !row.contains(top) && top.closest(".sp-hud")) { covered.push(row.className.split(" ")[0]); break; }
+    }
+  }
+  hud.forEach((e) => (e.style.pointerEvents = ""));
+  return { off, pinsUnder, pinsShown: pins.length, asideShown, covered: [...new Set(covered)] };
+});
+check(!overlap.off.length, `C fan labels and readout inside the panel${overlap.off.length ? `: ${overlap.off.join(" | ")}` : ""}`);
+check(!overlap.pinsShown && !overlap.pinsUnder.length && !overlap.asideShown, `C no requirement pin or map row while the fan chooses (${overlap.pinsShown} pins, map ${overlap.asideShown ? "shown" : "hidden"})`);
+check(!overlap.covered.length, `C rows under the letter not covered by the fan${overlap.covered.length ? `: ${overlap.covered.join(", ")}` : ""}`);
 await pg.mouse.up();
 check(fan.knob, "C a hold opens a vector knob");
 check(!/Finding spokes/.test(fan.page), "C no \"Finding spokes…\"");

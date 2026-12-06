@@ -60,3 +60,17 @@ def test_a_paragraph_version_that_says_a_sentence_twice_says_it_once(env):
     import json
     ev = [json.loads(r.split("data: ", 1)[1]) for r in cover.stream(note)]
     assert FIRST in ev[-1]["alts"]
+
+
+def test_tidy_drops_a_near_repeat_anywhere_in_the_letter():
+    later = "Earlier on, I built a self-hosted shipment tracker for Larkspur Freight that cut late deliveries by 12%."
+    first = "In my last role I built a self-hosted shipment tracker for Larkspur Freight that cut late deliveries by 12%."
+    text = f"{first} I led the routing team.\n\nI wrote the depot scheduler in Go.\n\n{later} I would welcome a conversation."
+    assert cover.tidy(text) == f"{first} I led the routing team.\n\nI wrote the depot scheduler in Go.\n\nI would welcome a conversation."
+
+
+def test_the_draft_guard_drops_a_near_repeat_two_paragraphs_on(env):
+    first = "In my last role I built a self-hosted shipment tracker for Larkspur Freight that cut late deliveries by 12%."
+    later = "Earlier on, I built a self-hosted shipment tracker for Larkspur Freight that cut late deliveries by 12%."
+    llm = StreamLLM([f"{first}\n\nI wrote the depot scheduler in Go.\n\n{later} I would welcome a conversation."])
+    assert "Earlier on" not in text_of(run(env, llm))

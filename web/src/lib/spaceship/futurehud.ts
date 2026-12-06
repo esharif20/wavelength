@@ -55,13 +55,48 @@ type HudOptions = {
   readout: ReadoutPart[]
   /** The active knob, unclamped: its angle from the axis, distance from `center` and radius. While tuning, its link is marked as a ruler of strength. */
   knob: { swing: number; distance: number; radius: number }
+  /** Cover feel C: the panel's left and right edges in the HUD's space; labels and the readout are kept inside them. */
+  bounds?: { left: number; right: number }
 }
 
 /**
  * A page-colored band behind the rim that hides whatever lies under its marks, numerals and labels (leaving the text inside the fan readable), then the rim, the names or values written beside it, and the selected value marked, as SVG nodes.
  * While tuning, faint arcs mark strength inside the rim, a scale's rim is graduated and numbered, and the link to the knob is marked in steps of strength.
  */
-export function hudNodesOf({ center, rimRadius, axis, view, readout, knob }: HudOptions): SVGElement[] {
+export function hudNodesOf(options: HudOptions): SVGElement[] {
+  const nodes = buildHud(options)
+  if (options.bounds) fitInside(nodes, options.bounds)
+  return nodes
+}
+
+/**
+ * Cover feel C (lead review: a fan label ran off the panel, "emphasis: featur"): each text that would cross an edge is
+ * moved back inside it with its plate, and one wider than the room is cut with an ellipsis.
+ */
+function fitInside(nodes: SVGElement[], { left, right }: { left: number; right: number }) {
+  // No room measured (a panel not laid out yet): nothing to fit to.
+  if (right - left < 120) return
+  nodes.forEach((node, i) => {
+    if (node.tagName !== "text") return
+    const x = Number(node.getAttribute("x"))
+    const anchor = node.getAttribute("text-anchor")
+    const room = right - left
+    let width = widthOf(node.textContent ?? "")
+    if (width > room) {
+      const last = [...node.querySelectorAll("tspan")].at(-1) ?? node
+      let text = last.textContent ?? ""
+      while (text.length > 1 && width > room) { text = text.slice(0, -1); last.textContent = `${text.trimEnd()}…`; width = widthOf(node.textContent ?? "") }
+    }
+    const start = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x
+    const dx = start < left ? left - start : start + width > right ? right - (start + width) : 0
+    if (!dx) return
+    node.setAttribute("x", `${x + dx}`)
+    const plate = nodes[i - 1]
+    if (plate?.dataset.plate !== undefined) plate.setAttribute("x", `${Number(plate.getAttribute("x")) + dx}`)
+  })
+}
+
+function buildHud({ center, rimRadius, axis, view, readout, knob }: HudOptions): SVGElement[] {
   const onFan = (swing: number, radius = rimRadius): Point => ({
     x: center.x + Math.sin(axis + swing) * radius,
     y: center.y + Math.cos(axis + swing) * radius,

@@ -1264,22 +1264,21 @@ def _restore(note: Note) -> Iterator[str]:
 
 def tidy_paras(text: str) -> list[list[str]]:
     """A stored letter's paragraphs of sentences without label lines, notes about the draft, or a sentence that nearly
-    repeats one before it in its paragraph or the one just before it (cover feel D: "I developed X... I developed X...")."""
+    repeats one anywhere before it in the letter (cover feel D: "I developed X... I developed X...", and the same
+    sentence again two paragraphs on)."""
     paras: list[list[str]] = []
-    last = None
+    seen: list[str] = []
     for p in sentences(text):
         kept: list[str] = []
-        seen: list[str] = []
         for x in p:
             s = re.sub(r"\s*\n\s*", " ", letter.unlabel(x)).strip()
             if not s or letter.is_meta(s):
                 continue
             n = letter.norm(s)
-            if any(letter.near(n, y) for y in seen) or (last is not None and letter.near(n, last)):
+            if any(letter.near(n, y) for y in seen):
                 continue
             kept.append(s)
             seen.append(n)
-            last = n
         if kept:
             paras.append(kept)
     return paras
