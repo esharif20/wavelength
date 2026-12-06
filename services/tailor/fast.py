@@ -348,10 +348,17 @@ class Gate:
             self._release(held, call_id)
             raise Fallback("error") from None
         usage: dict = {}
+        streamed = [0]  # characters yielded so far, for the estimate when a stream is closed before its usage chunk
 
         def settle():
             self._record(usage.get("limits") or {})
-            actual = cost_micro_usd(self.model, usage["in"], usage["out"]) if "in" in usage and "out" in usage else worst
+            if "in" in usage and "out" in usage:
+                actual = cost_micro_usd(self.model, usage["in"], usage["out"])
+            else:
+                # Closed early (a scrub cancels often): charge an estimate, ~4 bytes a token in and ~4 characters a
+                # token out, never more than the reserved worst case. The worst case billed a cancelled rewrite
+                # about 3x what it used.
+                actual = min(worst, cost_micro_usd(self.model, math.ceil(tokens_in / 4), math.ceil(streamed[0] / 4)))
             if cost is not None:
                 cost["micro_usd"] = cost.get("micro_usd", 0) + actual
             for key in held:
@@ -386,7 +393,9 @@ class Gate:
 
         def gen():
             try:
-                yield from it
+                for piece in it:
+                    streamed[0] += len(piece)
+                    yield piece
             finally:
                 settle()
         return gen()
