@@ -35,10 +35,13 @@ describe("leaders clear of the text", () => {
     expect(clearOfText(undefined, LINES)).toBeUndefined()
   })
 
-  it("no random leader from the knob's line to the right gutter crosses a line once cleared", () => {
-    for (let i = 0; i < 200; i++) {
-      const a = { x: 300 + Math.random() * 260, y: 46 + Math.random() * 16 }
-      const b = { x: 870 + Math.random() * 200, y: Math.random() * 120 }
+  it("no seeded random leader from the knob's line to the right gutter crosses a line once cleared", () => {
+    // Seeded, so a failure replays.
+    let seed = 7
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let i = 0; i < 2000; i++) {
+      const a = { x: 300 + random() * 260, y: 46 + random() * 16 }
+      const b = { x: 870 + random() * 200, y: random() * 120 }
       const shown = clearOfText([a, b], LINES)
       if (shown) expect(crossesText(shown, LINES)).toBe(false)
     }

@@ -25,7 +25,8 @@ function crossing(a: Point, b: Point, box: Box): [number, number] | undefined {
     else exit = Math.min(exit, t)
     if (enter > exit) return
   }
-  return exit > enter ? [enter, exit] : undefined
+  // Touching an edge (a leader cleared to start exactly where it leaves a line) is not crossing.
+  return exit - enter > 1e-6 ? [enter, exit] : undefined
 }
 
 /**
