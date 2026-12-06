@@ -1,8 +1,9 @@
-// Cover feel B (brief cover-feel-1206): a stored letter is written on from the knob at stream pace, with the word ticks
-// and no model call; dragging forward shows it at once, dragging back rewinds, and a letter seen today shows whole.
+// Cover feel B (brief cover-feel-1206) and 2 C: a stored letter waits at its start for the owner, who writes it on
+// (a drag, or ▶ Write at stream pace with the word ticks) with no model call; dragging back rewinds, and a letter seen
+// today shows whole.
 // jsdom lays nothing out: the writer reads 8 px a character, a 640 px column and 22 px lines (spaceship.writer.test).
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createWriter, REVEAL_WPS } from "../lib/spaceship/writer"
+import { createWriter, REVEAL_WPS, WRITE_HINT, WRITE_HINT_KEY } from "../lib/spaceship/writer"
 import { sounds } from "../lib/spaceship/sounds"
 import { markSeen, seenToday } from "../components/cover/SpaceshipWriter"
 import type { TextSource } from "../lib/spaceship/textstream"
@@ -37,24 +38,54 @@ const shownWords = (w: { knobOffset(): number; text(): string }) => w.text().sli
 describe("cover feel B: a stored letter written on from the knob", () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
-  it("starts at the letter's start and writes it on at stream pace with word ticks, asking nothing", async () => {
+  it("waits at the letter's start: nothing plays until the owner does, with a first-time hint", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] })
-    const tick = vi.spyOn(sounds, "word")
-    const { el } = mount()
+    localStorage.clear()
+    const { el, handle } = mount()
     const { calls, source: s } = source()
     const w = createWriter(el, { source: s, dimensions: [], initial: LETTER, reveal: true })
     expect(w.text()).toBe(LETTER)
+    await vi.advanceTimersByTimeAsync(2000)
     expect(shownWords(w)).toBe(0)
+    expect(document.querySelector(".sp-writehint")?.textContent).toBe(WRITE_HINT)
+    expect(handle.hasAttribute("data-writehint")).toBe(true)
+    expect(calls).toEqual([])
+    w.dispose()
+  })
+
+  it("▶ Write plays it on at stream pace with word ticks, asking nothing; again pauses; the hint goes for good", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] })
+    localStorage.clear()
+    const tick = vi.spyOn(sounds, "word")
+    const { el, handle } = mount()
+    const { calls, source: s } = source()
+    const w = createWriter(el, { source: s, dimensions: [], initial: LETTER, reveal: true })
+    w.play()
+    expect(document.querySelector(".sp-writehint")).toBeNull()
+    expect(localStorage.getItem(WRITE_HINT_KEY)).toBe("1")
     await vi.advanceTimersByTimeAsync(200)
     const early = shownWords(w)
     // 50 words a second: about 10 words in 200 ms (frames land on 16 ms steps).
     expect(early).toBeGreaterThanOrEqual(REVEAL_WPS * 0.15)
     expect(early).toBeLessThan(WORDS)
     expect(tick).toHaveBeenCalled()
+    w.play()
+    await vi.advanceTimersByTimeAsync(500)
+    const paused = shownWords(w)
+    expect(paused).toBeLessThan(WORDS)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(shownWords(w)).toBe(paused)
+    // Space on the knob plays it again, to the end.
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }))
     await vi.advanceTimersByTimeAsync(2000)
     expect(shownWords(w)).toBe(WORDS)
     expect(calls).toEqual([])
     w.dispose()
+    // Opened again: no hint.
+    const again = mount()
+    const w2 = createWriter(again.el, { source: s, dimensions: [], initial: LETTER, reveal: true })
+    expect(document.querySelector(".sp-writehint")).toBeNull()
+    w2.dispose()
   })
 
   it("dragging forward shows the rest at once; dragging back rewinds and keeps the text, with no call on rest", async () => {
@@ -74,7 +105,7 @@ describe("cover feel B: a stored letter written on from the knob", () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(w.text()).toBe(LETTER)
     expect(calls).toEqual([])
-    // The reveal stopped when the knob was taken: it stays where the owner left it.
+    // Nothing plays by itself: the knob stays where the owner left it.
     expect(shownWords(w)).toBeLessThan(WORDS)
     w.dispose()
   })

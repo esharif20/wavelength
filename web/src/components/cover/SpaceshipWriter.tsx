@@ -47,7 +47,9 @@ export function dialsOf(base: Dials, controls: Control[]): Dials {
  *  day it shows at once, the knob at its end. Kept per letter (its job and its words) on this device. */
 const seenKey = (filename: string) => `wl.cover.seen.${filename}`;
 const today = (now: Date) => now.toISOString().slice(0, 10);
-function textSum(text: string) {
+function textSum(raw: string) {
+  // Its words: the letter as streamed and as saved differ only in spacing (a trailing newline).
+  const text = raw.trim().replace(/\s+/g, " ");
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(36);
@@ -436,6 +438,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   };
   const frame = useRef<HTMLElement>(null);
   const writer = useRef<ReturnType<typeof createWriter> | null>(null);
+  /** The last letter marked seen today, whole (cover feel 2 C). */
+  const seenWhole = useRef("");
   const baseRef = useRef(base);
   baseRef.current = base;
   const claims = useRef(new Map<number, string>((initialChecks ?? []).flatMap((c, i) => (c.supported || unchecked(c) ? [] : [[i, reasonOf(c.unsupported)] as [number, string]]))));
@@ -921,6 +925,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         }
         const key = `${n}|${full.slice(0, upTo).length}|${full.slice(0, 40)}`;
         if (key !== marginKey.current) { marginKey.current = key; measureMargin(); }
+        // Cover feel 2 C: a letter the owner has seen whole (written, played or dragged to its end) is seen today: opened
+        // again it shows whole, not back at its start.
+        if (full.trim() && words >= full.split(/\s+/).filter(Boolean).length && shown >= words && full !== seenWhole.current && !writer.current?.generating()) {
+          seenWhole.current = full;
+          markSeen(filename, full);
+        }
       },
       source: {
         async *complete(prefix, steering, signal) {
@@ -1260,6 +1270,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         {/* Endings and Clear dials sit in the tray, not under the playhead: there they covered pinned knobs and took
             presses meant for the knob (spaceship-parity review, final-5). */}
         <div className="sp-chips" hidden>
+          {/* Cover feel 2 C: a stored letter is the owner's to write on; this plays it from the knob (Space on the knob too). */}
+          <button type="button" className="sp-chip" data-chip="write" hidden aria-label="Write the letter on from the knob (Space)">▶ Write</button>
           <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
           <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
         </div>

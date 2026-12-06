@@ -31,16 +31,25 @@ async function openPage(width) {
 const box = (pg, s) => pg.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }, s);
 const shownWords = (pg) => pg.evaluate(() => (document.querySelector(".sp-text")?.textContent ?? "").split(/\s+/).filter(Boolean).length);
 
+/**
+ * Waits for the first letter to be on the page and shows all of it: a stored letter waits at its start for the owner
+ * (cover feel 2 C), so the knob is taken to its end (End) when nothing is shown past the header.
+ */
+async function wholeLetter(pg) {
+  const knob = pg.locator(".sp-main").first();
+  for (let last = -1, i = 0; i < 60; i++) {
+    const n = await shownWords(pg);
+    const busy = await knob.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
+    if (!busy && i > 0 && (n === 0 || n === last)) { if (n > 0) return; await knob.focus(); await pg.keyboard.press("End"); }
+    last = n; await pg.waitForTimeout(n ? 1000 : 400);
+  }
+}
+
 // A: the centred stage, on the first letter once written.
 const pg = await openPage(1512);
 await pg.getByRole("button", { name: "Write note" }).first().click();
 await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
-for (let last = -1, i = 0; i < 60; i++) {
-  const n = await shownWords(pg);
-  const busy = await pg.locator(".sp-main").first().evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
-  if (n === last && !busy && n > 0) break;
-  last = n; await pg.waitForTimeout(1000);
-}
+await wholeLetter(pg);
 const sp = await box(pg, ".sp"), text = await box(pg, ".sp-text"), head = await box(pg, ".sp-head"), rail = await box(pg, ".sp-rail"), aside = await box(pg, ".sp-aside");
 const mid = (x) => (x.l + x.r) / 2;
 check(Math.abs(mid(text) - mid(sp)) <= 2, `A text column centred in the panel (text ${Math.round(mid(text))}, panel ${Math.round(mid(sp))})`);
@@ -49,26 +58,55 @@ check(Math.abs((text.l - sp.l) - (sp.r - text.r)) <= 2, `A gutters equal (${Math
 check(rail.r <= text.l && aside.l >= text.r, "A rail left of the text, map right of it");
 await pg.screenshot({ path: join(OUT, "a-stage-1512.png") });
 
-// B: close and open again; the stored letter is written on from the knob (the seen flag cleared to show it again).
+// C (cover feel 2): close and open again with the seen flag and the hint cleared. The stored letter waits: the header
+// shows, the knob sits at the body's start with nothing past it, and the knob pulses with "Drag ⊙ forward to write".
+// ▶ Write plays it on at stream pace (three frames); pressing again pauses; the hint is gone after the first play.
 await pg.getByRole("button", { name: "Close and show the list" }).click();
 await pg.waitForTimeout(800);
-await pg.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wl.cover.seen.")) localStorage.removeItem(k); });
+await pg.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wl.cover.seen.") || k === "wl.cover.writehint") localStorage.removeItem(k); });
 await pg.getByRole("button", { name: "Write note" }).first().click();
 await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
+await pg.waitForTimeout(1500);
+const waiting = await shownWords(pg);
+const hint = await pg.evaluate(() => ({ text: document.querySelector(".sp-writehint")?.textContent ?? "", pulse: !!document.querySelector(".sp-main[data-writehint]"), chip: document.querySelector('[data-chip="write"]')?.hidden === false, autoplay: !!document.querySelector(".sp-main[data-autoplay]") }));
+const header = await pg.locator('[data-testid="cover-header"]').textContent();
+await pg.screenshot({ path: join(OUT, "c-first-open-hint.png") });
+check(/Dear/.test(header ?? ""), "C the header and greeting show at once");
+check(waiting === 0 && !hint.autoplay, `C nothing writes by itself (${waiting} words after 1.5 s)`);
+check(hint.text === "Drag ⊙ forward to write" && hint.pulse, "C the knob pulses with the first-time hint");
+check(hint.chip, "C a ▶ Write chip is offered");
+await pg.locator('[data-chip="write"]').click();
 const frames = [];
 for (const [k, at] of [[1, 150], [2, 500], [3, 1100]]) {
   await pg.waitForTimeout(at - (frames.at(-1)?.at ?? 0));
   frames.push({ at, words: await shownWords(pg) });
-  await pg.screenshot({ path: join(OUT, `b-writing-${k}.png`) });
+  await pg.screenshot({ path: join(OUT, `c-writing-${k}.png`) });
 }
-const total = await pg.evaluate(() => document.querySelector(".sp-main")?.closest(".sp") && document.querySelector(".sp-text")?.textContent);
-console.log("     words shown at", frames.map((f) => `${f.at} ms: ${f.words}`).join(", "));
-check(frames[0].words < frames[1].words && frames[1].words < frames[2].words, "B the body writes on (words grow frame by frame)");
-const header = await pg.locator('[data-testid="cover-header"]').textContent();
-check(/Dear/.test(header ?? ""), "B the greeting shows at once");
+console.log("     ▶ Write: words shown at", frames.map((f) => `${f.at} ms: ${f.words}`).join(", "));
+check(frames[0].words < frames[1].words && frames[1].words < frames[2].words, "C ▶ Write writes the body on (words grow frame by frame)");
+check(!(await pg.locator(".sp-writehint").count()), "C the hint is gone after the first play");
+await pg.locator('[data-chip="write"]').click();
+const pausedAt = await shownWords(pg);
+await pg.waitForTimeout(600);
+const stillAt = await shownWords(pg);
+check(stillAt - pausedAt <= 1, `C pressing again pauses (${pausedAt} → ${stillAt})`);
+// Dragging forward writes on from the cache; dragging back rewinds.
+const kb0 = await pg.locator(".sp-main").first().boundingBox();
+const tb = await box(pg, ".sp-text");
+await pg.mouse.move(kb0.x + kb0.width / 2, kb0.y + kb0.height / 2);
+await pg.mouse.down();
+await pg.mouse.move(tb.r - 4, kb0.y + kb0.height / 2 + 60, { steps: 8 });
+const dragged = await shownWords(pg);
+await pg.mouse.move(tb.l + 40, kb0.y + kb0.height / 2 - 30, { steps: 8 });
+const rewound = await shownWords(pg);
+await pg.mouse.up();
+console.log(`     drag: ${stillAt} → ${dragged} forward → ${rewound} back`);
+check(dragged > stillAt && rewound < dragged, "C dragging forward writes on, dragging back rewinds");
+await pg.locator(".sp-main").first().focus();
+await pg.keyboard.press(" ");
 let settled = await shownWords(pg);
 for (let i = 0; i < 20; i++) { await pg.waitForTimeout(500); const n = await shownWords(pg); if (n === settled) break; settled = n; }
-check(settled > frames[2].words && !!total, `B the whole body is written on (${settled} words)`);
+check(settled > frames[2].words, `C Space plays it on to the end (${settled} words)`);
 // Opened again the same day: shown whole at once.
 await pg.getByRole("button", { name: "Close and show the list" }).click();
 await pg.waitForTimeout(600);
@@ -77,7 +115,7 @@ await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
 await pg.waitForTimeout(150);
 const again = await shownWords(pg);
 console.log("     reopened:", again, "of", settled, await pg.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("wl.cover.seen.")).map((e) => e.join("=")).join(" ")));
-check(again === settled, "B seen today: shown whole at once");
+check(again === settled, "C seen today: shown whole at once, the knob at the end");
 
 // C: a press held still on the knob opens the vector fan.
 await pg.locator(".sp-main").first().evaluate((k) => k.scrollIntoView({ block: "center" }));
@@ -199,12 +237,7 @@ for (const width of [1512, 1280]) {
   const p2 = await openPage(width);
   await p2.getByRole("button", { name: "Write note" }).first().click();
   await p2.locator(".sp-main").first().waitFor({ timeout: 15000 });
-  for (let last = -1, i = 0; i < 60; i++) {
-    const n = await shownWords(p2);
-    const busy = await p2.locator(".sp-main").first().evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
-    if (n === last && !busy && n > 0) break;
-    last = n; await p2.waitForTimeout(1000);
-  }
+  await wholeLetter(p2);
   for (const where of ["mid", "end"]) await fanBelow(p2, where, width);
   await p2.close();
 }
@@ -216,12 +249,7 @@ for (const width of [1512, 1280]) {
   await pg.getByRole("button", { name: "Write note" }).first().click();
   const knob = pg.locator(".sp-main").first();
   await knob.waitFor({ timeout: 15000 });
-  for (let last = -1, i = 0; i < 60; i++) {
-    const n = await shownWords(pg);
-    const busy = await knob.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
-    if (n === last && !busy && n > 0) break;
-    last = n; await pg.waitForTimeout(1000);
-  }
+  await wholeLetter(pg);
   await knob.focus();
   await pg.keyboard.press("End");
   const total = await shownWords(pg);
@@ -248,12 +276,7 @@ async function steered(frac) {
   await pg.getByRole("button", { name: "Write note" }).first().click();
   const knob = pg.locator(".sp-main").first();
   await knob.waitFor({ timeout: 15000 });
-  for (let last = -1, i = 0; i < 60; i++) {
-    const n = await shownWords(pg);
-    const busy = await knob.evaluate((k) => k.hasAttribute("data-generating") || k.hasAttribute("data-autoplay"));
-    if (n === last && !busy && n > 0) break;
-    last = n; await pg.waitForTimeout(1000);
-  }
+  await wholeLetter(pg);
   await knob.focus();
   await pg.keyboard.press("End");
   const total = await shownWords(pg);

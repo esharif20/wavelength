@@ -71,6 +71,9 @@ export const AUTOPLAY_WPS = 7
  * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
  */
 export const REVEAL_WPS = 50
+/** Cover feel 2 C: set once the owner has written a stored letter on (a drag forward or ▶ Write): no more hint. */
+export const WRITE_HINT_KEY = "wl.cover.writehint"
+export const WRITE_HINT = "Drag ⊙ forward to write"
 /** Cover feel 2 B: seconds a steered pass's changed words stay underlined, fading a step a second. */
 export const GHOST_STEPS = 4
 /** Cover feel 2 A: the room under the knob a fan takes: its rim (200 px of strength past the knobs), labels and readout. */
@@ -111,7 +114,10 @@ export type WriterOptions = {
   dimensions: Dimension[]
   /** Text already written (a saved note): shown in full, with the knob at its end, and complete. */
   initial?: string
-  /** With `initial`: the knob starts at the letter's start and writes it on at REVEAL_WPS (cover feel B). */
+  /**
+   * With `initial`: the knob starts at the letter's start and the owner writes it on (cover feel 2 C: a drag forward,
+   * or ▶ Write and Space to play it at REVEAL_WPS); nothing plays by itself.
+   */
   reveal?: boolean
   /**
    * A new draft plays itself: the knob moves forward at reading speed as the words arrive, until the owner grabs it
@@ -247,6 +253,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** Cover feel 2 B: the text a steered pass replaces (from `words` on), and the runs it changed, with when each was first shown. */
   let ghostBase: { words: number; tail: string } | undefined
+  /** Cover feel 2 C: ▶ Write is playing a stored letter on. */
+  let playing = false
   let ghost: { start: number; end: number; seenAt?: number }[] = []
   let hadGhost = false
   let ghostTimer = 0
@@ -442,6 +450,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     }
     if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
     if (event.key === "w") { event.preventDefault(); return writeOn() }
+    if (event.key === " ") { event.preventDefault(); return togglePlay() }
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
@@ -467,6 +476,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
       const before = shownCount
+      endWriteHint()
       moveTo(point)
       discardIfBehindRest()
       soundWordsCrossed(before, point)
@@ -495,13 +505,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   // Cover v3 C: the playhead's chips, one control per action.
   const chip = (name: string) => el.chips?.querySelector<HTMLButtonElement>(`[data-chip="${name}"]`) ?? null
-  const chipEndings = chip("endings"), chipClear = chip("clear")
+  const chipEndings = chip("endings"), chipClear = chip("clear"), chipWrite = chip("write")
   // The page's drag and pull handlers sit on the root: a press on a chip is the chip's alone.
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.chips?.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
   chipEndings?.addEventListener("click", () => { if (scrub) return closeScrub(false); openScrub(mainAt.x, true); handle.focus({ preventScroll: true }) }, { signal: listeners.signal })
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.scrub?.addEventListener(t, (e) => { if (scrub?.keyboard) e.stopPropagation() }, { signal: listeners.signal })
   el.scrub?.addEventListener("keydown", (e) => { if (scrub && e.key === "Escape") { e.preventDefault(); closeScrub(false); handle.focus({ preventScroll: true }) } }, { signal: listeners.signal })
   chipClear?.addEventListener("click", () => { detachAll(); placeChips() }, { signal: listeners.signal })
+  chipWrite?.addEventListener("click", () => togglePlay(), { signal: listeners.signal })
   let hinting = false
   try { hinting = !localStorage.getItem(STEERED_KEY) } catch { /* storage off: no hint */ }
   if (hinting) handle.setAttribute("data-hint", "")
@@ -558,12 +569,20 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   moveTo(pointAt(caret, metricsOf()))
 
   // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound. A
-  // stored letter's reveal (cover feel B) takes the same path at stream pace, with the word ticks.
+  // stored letter is the owner's to write on (cover feel 2 C, owner: "it starts writing straight away"): ▶ Write or
+  // Space plays it at stream pace with the word ticks, and pressing again pauses.
   const revealing = !!opts.initial && opts.reveal === true
-  let autoplay = (opts.autoplay === true && !opts.initial) || revealing
-  const pace = revealing ? REVEAL_WPS : AUTOPLAY_WPS
+  let autoplay = opts.autoplay === true && !opts.initial
   let autoFrame = 0, autoLast = 0, autoCarry = 0, autoText = "", autoTotal = 0
-  const stopAutoplay = () => { autoplay = false; cancelAnimationFrame(autoFrame); handle.removeAttribute("data-autoplay") }
+  const stopAutoplay = () => {
+    autoplay = false
+    playing = false
+    cancelAnimationFrame(autoFrame)
+    autoFrame = 0
+    autoLast = 0
+    handle.removeAttribute("data-autoplay")
+    placeChips()
+  }
   // final-4 N10: the knob's gestures (drag, hold, V) had only its aria-label to say so. When a draft has played to its
   // end untouched, the knob pulses twice, once per browser: it can be taken hold of. No words.
   function nudgeOnce() {
@@ -574,6 +593,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function autoStep(t: number) {
     autoFrame = 0
     if (!autoplay || disposed) return
+    const pace = playing ? REVEAL_WPS : AUTOPLAY_WPS
     autoCarry += autoLast ? Math.min(100, t - autoLast) * pace / 1000 : 0
     autoLast = t
     if (autoText !== stream.text) { autoText = stream.text; autoTotal = countWords(autoText) }
@@ -588,16 +608,47 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (next) {
         const point = pointAt(next, metricsOf())
         moveTo(point)
-        if (revealing) sounds.word(1, n, 0.5, point.x)
+        if (playing) sounds.word(1, n, 0.5, point.x)
       }
     }
     autoFrame = requestAnimationFrame(autoStep)
   }
+  /** ▶ Write and Space: plays the letter on from the knob at stream pace, from what is there (no call); again pauses. */
+  function togglePlay() {
+    if (playing) return stopAutoplay()
+    if (!isComplete || (shownCount ?? 0) >= countWords(stream.text)) return
+    endWriteHint()
+    autoplay = true
+    playing = true
+    autoCarry = 0
+    handle.setAttribute("data-autoplay", "")
+    autoFrame ||= requestAnimationFrame(autoStep)
+    placeChips()
+  }
+  root.addEventListener("pointerdown", () => { if (autoplay) stopAutoplay() }, { capture: true, signal: listeners.signal })
+  // Space toggles play itself; any other key on the knob takes it.
+  handle.addEventListener("keydown", (e) => { if (autoplay && e.key !== " ") stopAutoplay() }, { capture: true, signal: listeners.signal })
   if (autoplay) {
     handle.setAttribute("data-autoplay", "")
-    root.addEventListener("pointerdown", stopAutoplay, { capture: true, signal: listeners.signal })
-    handle.addEventListener("keydown", stopAutoplay, { capture: true, signal: listeners.signal })
     autoFrame = requestAnimationFrame(autoStep)
+  }
+  // The first stored letter opened: the knob pulses gently and says how to write it, until the first drag or play.
+  let writeHint: HTMLElement | undefined
+  try { if (revealing && !localStorage.getItem(WRITE_HINT_KEY)) showWriteHint() } catch { /* storage off: no hint */ }
+  function showWriteHint() {
+    writeHint = Object.assign(document.createElement("p"), { className: "sp-writehint", textContent: WRITE_HINT })
+    writeHint.setAttribute("role", "note")
+    const at = toLayer(mainAt)
+    writeHint.style.translate = `${Math.round(at.x + KNOB_PX)}px ${Math.round(at.y + KNOB_PX)}px`
+    el.knobLayer.append(writeHint)
+    handle.setAttribute("data-writehint", "")
+  }
+  function endWriteHint() {
+    if (!writeHint) return
+    writeHint.remove()
+    writeHint = undefined
+    handle.removeAttribute("data-writehint")
+    try { localStorage.setItem(WRITE_HINT_KEY, "1") } catch { /* fine */ }
   }
 
   return {
@@ -611,6 +662,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     mark: paintMarks,
     /** Adds a knob already tuned to `dimension`, midway at half strength, beside the main knob (the tray's buttons). */
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
+    /** Cover feel 2 C: ▶ Write (plays the letter on from the knob, or pauses it). */
+    play: () => togglePlay(),
     /** Starts the first draft. */
     start: () => topUp(),
     /**
@@ -816,7 +869,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const generating = stream.activity().isGenerating
     if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating && !endingsOff)
     if (chipClear) chipClear.hidden = futureKnobs.count() === 0
-    c.hidden = !!scrub || [chipEndings, chipClear].every((b) => !b || b.hidden)
+    if (chipWrite) {
+      chipWrite.hidden = !playing && !(isComplete && !generating && (shownCount ?? 0) < total)
+      const label = playing ? "❚❚ Pause" : "▶ Write"
+      if (chipWrite.textContent !== label) chipWrite.textContent = label
+      chipWrite.setAttribute("aria-pressed", String(playing))
+    }
+    c.hidden = !!scrub || [chipEndings, chipClear, chipWrite].every((b) => !b || b.hidden)
   }
 
   function detachAll() {
