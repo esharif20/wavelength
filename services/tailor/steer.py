@@ -10,8 +10,8 @@ as choice -1 without trusting text from the browser.
 A steer is shown fast and checked after (live 2026-12-06: 3 to 7.5 s to a diff with the claim check inline). The first
 call returns the draft once the local guard passes, with claim_ok null and `pending`, and parks it under
 `live_pending`; the web shows the diff with Keep disabled and repeats the same call, which runs the claim check on the
-parked draft instead of writing again. A bullet with no evidence for the requirement (no shared term, cosine under the
-bar) gets no model call at all."""
+parked draft instead of writing again. A bullet with no evidence for the requirement (no shared term, cosine under
+EVIDENCE_COS) gets no model call at all; cosines a tailoring lacks are computed first."""
 import json
 import logging
 import os
@@ -44,7 +44,10 @@ DROP_NOTE = ("Your last draft only dropped facts from the bullet; that is a shor
              "again keeping every fact, led by the one that best matches the requirement, or output the bullet "
              "unchanged.")
 MODES = ("steer", "shorten")
-REQ_BAR = 0.7  # web/src/lib/tailorv2.ts REQ_BAR: the cosine from which a line of the CV covers a requirement
+# The cosine from which a bullet counts as evidence (web/src/lib/tailorv2.ts EVIDENCE_COS). Set on the e2e CV on
+# 2026-12-06: each chip's best bullet sat at 0.51 to 0.71 on bge-small, and 0.7 (the coverage bar) left 5 of 6 chips
+# "no evidence". The model's "unchanged" path is what keeps a weak match honest.
+EVIDENCE_COS = 0.45
 TOOLISH = re.compile(r"[+#.]|\d")  # c++, c#, node.js, s3: short tokens that are still skills
 STOP = frozenset("""the and for with from that this into over your our you are was were has have had will can may
 able using use used work worked working team teams across within strong experience skills skill knowledge good great
@@ -96,9 +99,13 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
     pend = (t.get("live_pending") or {}).get(bullet_id) or {}
     if mode == "steer" and pend.get("state") == "drafted" and pend.get("requirement") == requirement and pend.get("text"):
         return _settle(d, uid, did, bullet_id, original, requirement, str(pend["text"]))
+    covers = _backfill(d, uid, did, t) if mode == "steer" else None
+    if covers and bullet_id in covers:
+        b = {**b, "ladder": [{**((b.get("ladder") or [{}])[0] or {}), "cover": covers[bullet_id]}]}
     if mode == "steer" and not evidence(original, reqs[requirement], _cover(b, requirement)):
         # Nothing in the bullet bears on the requirement: no model call, and the web asks the gap question instead.
-        return _result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"])
+        return {**_result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"]),
+                **({"covers": covers} if covers else {})}
 
     def draft(extra: str = "") -> Version:
         p = prompt if not extra else prompt + "\n" + extra
@@ -137,7 +144,8 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         if v.ok:
             d.store.merge_tailoring(uid, did, {"live_pending": {bullet_id: {"text": v.text, "requirement": requirement,
                                                                             "state": "drafted"}}})
-            return _result(original, v.text, mode, ok=True, claim_ok=None, reasons=[], pending=True)
+            return {**_result(original, v.text, mode, ok=True, claim_ok=None, reasons=[], pending=True),
+                    **({"covers": covers} if covers else {})}
     if v.ok:
         d.store.merge_tailoring(uid, did, {"live": {bullet_id: {"text": v.text, "mode": mode, "requirement": requirement}}})
     return _result(original, v.text, mode, ok=v.ok, claim_ok=v.claim_ok, reasons=v.reasons, new_tokens=v.new_tokens,
@@ -176,12 +184,33 @@ def _terms(text: str) -> set[str]:
     return {w[:5] for w in _words(text) if len(w) >= 3 and w not in STOP} | {w for w in _words(text) if TOOLISH.search(w)}
 
 
-def _cover(b: dict, requirement: int) -> float:
+def _cover(b: dict, requirement: int) -> float | None:
     c = ((b.get("ladder") or [{}])[0] or {}).get("cover") or []
-    return float(c[requirement]) if requirement < len(c) else -1.0
+    return float(c[requirement]) if requirement < len(c) else None
 
 
-def evidence(bullet: str, requirement: str, cover: float) -> bool:
+def _backfill(d: Deps, uid: str, did: str, t: dict) -> dict[str, list[float]] | None:
+    """Each bullet's cosine to every requirement when the tailoring was made before they were kept (or for other
+    requirements): computed now on the embedder, stored on the tailoring, and returned so the web can rank with them.
+    None when nothing was missing, or the embedder failed (then the cosine stays unknown, never "no evidence")."""
+    reqs, bullets = t.get("requirements") or [], [dict(b) for b in t.get("bullets") or []]
+    if not reqs or all(len(((b.get("ladder") or [{}])[0] or {}).get("cover") or []) == len(reqs) for b in bullets):
+        return None
+    try:
+        vecs = d.embedder.embed(list(reqs) + [b["original"] for b in bullets])
+    except Exception as e:
+        log.warning("steer cover backfill: %s", type(e).__name__)
+        return None
+    qv, out = vecs[:len(reqs)], {}
+    for b, v in zip(bullets, vecs[len(reqs):]):
+        out[b["bullet_id"]] = [round(tailoring._cos(v, q), 3) for q in qv]
+        if b.get("ladder"):
+            b["ladder"] = [{**b["ladder"][0], "cover": out[b["bullet_id"]]}, *b["ladder"][1:]]
+    d.store.merge_tailoring(uid, did, {"bullets": bullets})
+    return out
+
+
+def evidence(bullet: str, requirement: str, cover: float | None) -> bool:
     """True when the bullet carries evidence for the requirement: a shared skill or term, or an embedder cosine at
-    the coverage bar (0.7, the web's REQ_BAR). Without either, a rewrite can only restate the requirement."""
-    return bool(_terms(bullet) & _terms(requirement)) or cover >= REQ_BAR
+    EVIDENCE_COS. An unknown cosine counts as evidence: missing data is never "no evidence"."""
+    return cover is None or bool(_terms(bullet) & _terms(requirement)) or cover >= EVIDENCE_COS

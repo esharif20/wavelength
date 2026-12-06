@@ -202,7 +202,8 @@ def cost_micro_usd(model: str, tokens_in: int, tokens_out: int) -> int:
 
 
 QUEUE = 8  # live calls waiting for a per-second slot in one process; more than this are refused
-RETRY_CAP = 3.0  # seconds: a longer Retry-After is not waited out inside a request
+RETRY_CAP = 3.0
+RESERVE_TRIES = 4  # a usage transaction that aborts on contention is tried again, with jitter  # seconds: a longer Retry-After is not waited out inside a request
 
 
 # Cover v4 E2: endings and pre-writes are speculative, so they run only while over half the share is left.
@@ -328,13 +329,13 @@ class Gate:
         try:
             # The user's share of the day first (a refusal there touches nothing global), then the month.
             if user:
-                got = self.store.reserve(f"fast_calls_{day}_{uid}", self.daily, user, worst,
-                                         int(self.monthly * self.user_share * share), call_id)
+                got = self._reserve(f"fast_calls_{day}_{uid}", self.daily, user, worst,
+                                    int(self.monthly * self.user_share * share), call_id)
                 if got != "ok":
                     self._note_spent(user_scope, share)
                     raise Fallback("cap")
                 held.append(user)
-            got = self.store.reserve(f"fast_{day}", self.daily, month, worst, int(self.monthly * share), call_id)
+            got = self._reserve(f"fast_{day}", self.daily, month, worst, int(self.monthly * share), call_id)
             if got != "ok":
                 self._note_spent(month_scope, share)
                 raise Fallback("cap")
@@ -389,6 +390,20 @@ class Gate:
             finally:
                 settle()
         return gen()
+
+    def _reserve(self, *args) -> str:
+        """store.reserve, tried up to RESERVE_TRIES times: two bullets steered at once reserve on the same usage docs
+        and one transaction aborts on contention (live 2026-12-06: every 429 and 503 a chip showed was "fast reserve:
+        Aborted", not Cerebras). A reservation is one transaction, so a retry cannot count twice."""
+        for n in range(RESERVE_TRIES):
+            try:
+                return self.store.reserve(*args)
+            except Exception as e:
+                if n == RESERVE_TRIES - 1:
+                    raise
+                log.info("fast reserve contended (%s), retrying", type(e).__name__)
+                self.sleep(0.03 + 0.1 * random.random() * (n + 1))
+        raise AssertionError("unreachable")
 
     def _note_spent(self, scope: tuple[str, str], share: float):
         with self._lock:

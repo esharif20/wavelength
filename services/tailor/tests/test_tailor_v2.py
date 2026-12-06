@@ -210,8 +210,31 @@ def test_evidence_reads_a_shared_skill_or_a_cosine_at_the_bar():
     import steer
     assert steer.evidence("Deployed Go services on Kubernetes", "Experience deploying to Kubernetes", 0.2)
     assert steer.evidence("Wrote C++ trading engines", "C++ in production", 0.1)
-    assert not steer.evidence("Ran the chess club", "Strong experience with AWS", 0.55)
-    assert steer.evidence("Ran the chess club", "Strong experience with AWS", 0.72)
+    assert not steer.evidence("Ran the chess club", "Strong experience with AWS", 0.4)
+    assert steer.evidence("Ran the chess club", "Strong experience with AWS", 0.5)
+    assert steer.evidence("Ran the chess club", "Strong experience with AWS", None)  # unknown is not "none"
+
+
+def test_a_tailoring_without_cosines_gets_them_computed_and_returned_before_the_evidence_check(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    t = env.store.get_tailoring(DID)
+    for x in t["bullets"]:
+        for rung in x["ladder"]:
+            rung.pop("cover", None)
+    env.store.merge_tailoring(UID, DID, {"bullets": t["bullets"]})
+    b = t["bullets"][0]
+    orig = b["original"].rstrip(".")
+    f = SeqLLM(orig.replace(orig.split()[0], orig.split()[0] + " and shipped", 1))
+    with_fast(env, f)
+    try:
+        got = _client(env).post("/tailor/steer", json={"uid": UID, "event_id": EID, "bullet_id": b["bullet_id"], "requirement": 2}).json()
+    finally:
+        appmod.app.dependency_overrides.clear()
+    n = len(t["requirements"])
+    assert set(got["covers"]) == {x["bullet_id"] for x in t["bullets"]} and all(len(c) == n for c in got["covers"].values())
+    kept = env.store.get_tailoring(DID)["bullets"]
+    assert all(len(x["ladder"][0]["cover"]) == n for x in kept)  # stored: the next open ranks with them
 
 
 def test_unknown_mode_is_refused(env, monkeypatch):
@@ -288,7 +311,8 @@ def _fiction(env, monkeypatch, req):
     env.guard = deps.truth_guard
     env.store.merge_tailoring(UID, DID, {"requirements": [req]})
     t = env.store.get_tailoring(DID)
-    t["bullets"][0]["ladder"][0]["cover"] = [0.8]  # the bullet carries evidence for it, by the embedder
+    for x in t["bullets"]:
+        x["ladder"][0]["cover"] = [0.8]  # the bullets carry evidence for it, by the embedder
     env.store.merge_tailoring(UID, DID, {"bullets": t["bullets"]})
     return t["bullets"][0]
 
