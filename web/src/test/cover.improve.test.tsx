@@ -8,6 +8,7 @@ import type { CoverEvent, Dials } from "../lib/cover";
 import { createJobsApi } from "../lib/jobsapi";
 import { hudNodesOf, FROM_AD } from "../lib/spaceship/futurehud";
 import { createLookahead, dimensionOf } from "../lib/spaceship/lookahead";
+import { startAttention } from "../lib/spaceship/attention";
 import { lastSentences, liveParity, MAX_TEXT, simParity, tailOf, type ParitySources, type ReqSource } from "../lib/spaceship/parity";
 import { createReqPins, leadOfLine } from "../lib/spaceship/reqpins";
 import { storyLayoutOf } from "../lib/spaceship/storylayout";
@@ -123,6 +124,29 @@ describe("a double click reveals boxes", () => {
     expect(boxes).toEqual([{ keyword: 3, before: 2, after: 1 }]);
     // A phrase no longer in the text is not shown.
     expect(await reveal("I wrote a scheduler in Rust. It is fast.")).toEqual([]);
+  });
+});
+
+describe("reveal priority", () => {
+  it("marks only a reveal's fresh look-ahead call reveal: true", async () => {
+    const fetch = vi.fn(async (_t: string, _n: string[], _s: AbortSignal, _r?: boolean) => ({ phrases: ["built a [feature] store"], dims: [] }));
+    const la = createLookahead(fetch, () => []);
+    const drain = async (g: AsyncIterable<unknown>) => { for await (const _ of g) { /* boxes */ } };
+    await drain(startAttention(la.attention, "I built a feature store in Go."));
+    expect(fetch.mock.calls[0][3]).toBe(false);
+    // The same text again on a reveal: the cached answer, no call.
+    await drain(startAttention(la.attention, "I built a feature store in Go.", { reveal: true }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await drain(startAttention(la.attention, "I built a feature store in Go. It serves models.", { reveal: true }));
+    expect(fetch.mock.calls[1][3]).toBe(true);
+  });
+
+  it("sends reveal in the body only when set", async () => {
+    const call = vi.fn(async () => ({ phrases: [], dims: [] }));
+    const api = createJobsApi(call as never);
+    await api.coverParity!.lookahead("e1", "One.", []);
+    await api.coverParity!.lookahead("e1", "One.", [], true);
+    expect(call.mock.calls.map((c) => (c as unknown[])[2])).toEqual([{ text: "One.", taken: [] }, { text: "One.", taken: [], reveal: true }]);
   });
 });
 

@@ -8,7 +8,7 @@ import { wordSpans } from "./segments"
 
 export type LookaheadDim = { name: string; options: string[]; source?: "job" | "catalogue" }
 export type LookaheadResult = { phrases: string[]; dims: LookaheadDim[] }
-export type LookaheadFetch = (text: string, taken: string[], signal: AbortSignal) => Promise<LookaheadResult>
+export type LookaheadFetch = (text: string, taken: string[], signal: AbortSignal, reveal?: boolean) => Promise<LookaheadResult>
 
 const MAX_BOXES = 3
 const MENU_SIZE = 5
@@ -42,13 +42,14 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
    */
   let lastPhrases: string[] = []
 
-  function get(text: string, takenNames: string[]) {
+  /** `reveal` goes with a fresh call only: a cached answer costs nothing to show. */
+  function get(text: string, takenNames: string[], reveal = false) {
     const names = [...takenNames].map((n) => n.toLowerCase()).sort()
     const key = `${completeSentences(text)}\u0000${names.join(",")}`
     let hit = cache.get(key)
     if (!hit) {
       if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
-      hit = fetch(text, names, new AbortController().signal)
+      hit = fetch(text, names, new AbortController().signal, reveal)
       hit.then((r) => { if (r.phrases.length) lastPhrases = r.phrases }, () => {})
       cache.set(key, hit)
       hit.catch(() => cache.delete(key))
@@ -56,8 +57,8 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
     return hit
   }
 
-  const attention: AttentionSource = async function* (text, signal) {
-    const got = await get(text, taken()).catch(() => ({ phrases: lastPhrases, dims: [] }))
+  const attention: AttentionSource = async function* (text, signal, options) {
+    const got = await get(text, taken(), options?.reveal).catch(() => ({ phrases: lastPhrases, dims: [] }))
     if (signal.aborted) return
     const textWords = wordsOf(text)
     const yielded = new Set<number>()
