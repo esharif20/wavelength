@@ -50,6 +50,20 @@ func retryAfter(fails int, every time.Duration) time.Duration {
 	return d
 }
 
+// RateLimitRetry is how long a host that answered 429 is left alone: a day, doubling per 429 in a row up to a week. One
+// polite retry per scheduled run is all a host that does not want us gets; the hourly retry above is for faults.
+const RateLimitRetry = 24 * time.Hour
+
+func rateLimitedAfter(fails int) time.Duration {
+	if fails < 1 {
+		fails = 1
+	}
+	return min(RateLimitRetry<<min(fails-1, 3), 7*24*time.Hour)
+}
+
+// SilentAfter is how long a source may go without a good poll before its next failed poll logs a warning.
+const SilentAfter = 6 * time.Hour
+
 func interval(kind string, fast bool) time.Duration {
 	if fast && kind != sources.Workable && kind != sources.HNHiring {
 		return FastInterval
@@ -301,6 +315,19 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		st.Health.Record(ok, latency, out.roles, out.notModified, st.Opened, st.Closed, interval(d.src.Kind, fast), t.Now())
 		if out.err != nil && st.Outcome == "error" {
 			st.NextDueAt = polled.Add(retryAfter(st.Health.Fails, interval(d.src.Kind, fast)))
+			if errors.Is(out.err, fetch.ErrRateLimited) {
+				st.NextDueAt = polled.Add(rateLimitedAfter(st.Health.Fails))
+			}
+		}
+		// One clear line when a source has had no good poll for SilentAfter and this poll failed too. A source that
+		// is only quiet (a 304, nothing new) polls fine and never reaches here.
+		// A source that has never read (a new board that fails from the start) says so from its second failure.
+		if lg := st.Health.LastGoodAt; !ok && ((!lg.IsZero() && t.Now().Sub(lg) > SilentAfter) || (lg.IsZero() && st.Health.Fails >= 2)) {
+			since := "never"
+			if !lg.IsZero() {
+				since = lg.Format(time.RFC3339)
+			}
+			slog.Warn("source silent", "source", d.src.ID, "last_good", since, "fails", st.Health.Fails, "error", out.err.Error())
 		}
 		if !ok && t.DLQ != nil {
 			dl := DeadLetter{SourceID: d.src.ID, Kind: d.src.Kind, Slug: d.src.Slug, Error: out.err.Error(), Fails: st.Fails, At: polled}

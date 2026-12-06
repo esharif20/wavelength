@@ -14,7 +14,7 @@ func TestPollableKindsHaveIntervals(t *testing.T) {
 			t.Errorf("%s has no radar interval", k)
 		}
 	}
-	for _, k := range []string{"jsonld", "oracle", "amazon"} {
+	for _, k := range []string{"jsonld", "oracle", "amazon", "workday"} {
 		if !pollable[k] {
 			t.Errorf("%s not polled", k)
 		}

@@ -43,6 +43,25 @@ type evalQuery struct {
 	title     []*regexp.Regexp
 }
 
+// neverShown are titles a query's role jobs must not hold (search-health-1206: a Data Engineer listed for "data analyst").
+type neverShown struct {
+	Q     string   `json:"q"`
+	Never []string `json:"never"`
+}
+
+func loadNever(t *testing.T) []neverShown {
+	t.Helper()
+	b, err := os.ReadFile("testdata/search_eval.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct{ Never []neverShown }
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f.Never
+}
+
 func loadEval(t *testing.T) []evalQuery {
 	t.Helper()
 	b, err := os.ReadFile("testdata/search_eval.json")
@@ -494,6 +513,13 @@ func TestSearchEvalLive(t *testing.T) {
 					lines = append(lines, fmt.Sprintf("  %s %2d %s | %s", mark, x+1, strings.Join(strings.Fields(ranked[x].Title), " "), strings.Join(strings.Fields(ranked[x].Company.Name), " ")))
 				}
 				t.Logf("%s top 10 for %q:\n%s", r.name, q.Q, strings.Join(lines, "\n"))
+				if in <= 12 {
+					for _, j := range corpus {
+						if q.relevant(j) {
+							t.Logf("%s relevant in the corpus for %q: %s | %s", r.name, q.Q, strings.Join(strings.Fields(j.Title), " "), j.Company.Name)
+						}
+					}
+				}
 			}
 		}
 		kinds := make([]string, 0, len(byKind))
