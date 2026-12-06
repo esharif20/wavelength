@@ -138,3 +138,53 @@ func (s *Service) CheckCover(ctx context.Context, uid, eventID, text string) ([]
 	}
 	return checks, err
 }
+
+// CoverParityer relays tailor's Spaceship-parity calls.
+type CoverParityer interface {
+	CoverParity(ctx context.Context, route string, body map[string]any) (json.RawMessage, error)
+}
+
+// parityFields are the body fields each parity route takes from the browser; uid and event_id are never among them.
+var parityFields = map[string][]string{
+	"lookahead": {"text", "taken"},
+	"links":     {"text", "focus"},
+	"relevance": {"text", "tip", "leads"},
+	"realize":   {"controls", "sentences"},
+}
+
+// CoverParity relays lookahead, links, relevance or realize to tailor with the owner's uid and the job's event_id
+// injected. Only the route's own fields pass; tailor checks their shape and meters the models behind them.
+func (s *Service) CoverParity(ctx context.Context, uid, eventID, route string, in map[string]json.RawMessage) (json.RawMessage, error) {
+	fields, ok := parityFields[route]
+	if !ok {
+		return nil, errf("invalid", "unknown cover call %q", route)
+	}
+	body := map[string]any{"uid": uid, "event_id": eventID}
+	for _, f := range fields {
+		if v, ok := in[f]; ok {
+			body[f] = v
+		}
+	}
+	if t, ok := in["text"]; ok && len(t) > 2*maxCoverPrefix {
+		return nil, errf("invalid", "the text is longer than %d bytes", maxCoverPrefix)
+	}
+	if err := s.coverProfileOK(ctx, uid); err != nil {
+		return nil, err
+	}
+	c, ok := s.Cover.(CoverParityer)
+	if !ok {
+		return nil, errf("model_unavailable", "the cover look-ahead is not configured")
+	}
+	raw, err := c.CoverParity(ctx, route, body)
+	switch {
+	case errors.Is(err, tailor.ErrNotFound):
+		return nil, errf("not_found", "no job %s", eventID)
+	case errors.Is(err, tailor.ErrInvalid):
+		return nil, errf("invalid", "%s", err.Error())
+	case errors.Is(err, tailor.ErrFastSpent):
+		return nil, errf("fast_spent", "the fast model's share for today is spent; back at 00:00")
+	case errors.Is(err, tailor.ErrUnavailable):
+		return nil, errf("model_unavailable", "the model is unavailable; try again in a minute")
+	}
+	return raw, err
+}

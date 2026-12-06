@@ -64,3 +64,27 @@ func TestRenderValidationErrorIsReadable(t *testing.T) {
 		t.Errorf("err = %v, want ErrInvalid naming the field", err)
 	}
 }
+
+func TestCoverParityPostsTheBodyAndMapsStatuses(t *testing.T) {
+	status, path, got := 200, "", ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		got, _ = b["uid"].(string)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"scores":[]}`))
+	}))
+	defer srv.Close()
+	c := &tailor.Client{URL: srv.URL, HTTP: srv.Client()}
+	raw, err := c.CoverParity(context.Background(), "links", map[string]any{"uid": "alice"})
+	if err != nil || path != "/cover/links" || got != "alice" || string(raw) != `{"scores":[]}` {
+		t.Fatalf("%s %s %s %v", raw, path, got, err)
+	}
+	for code, want := range map[int]error{404: tailor.ErrNotFound, 429: tailor.ErrFastSpent, 503: tailor.ErrUnavailable, 422: tailor.ErrInvalid} {
+		status = code
+		if _, err := c.CoverParity(context.Background(), "realize", map[string]any{}); !errors.Is(err, want) {
+			t.Fatalf("%d: %v", code, err)
+		}
+	}
+}

@@ -160,6 +160,49 @@ _ABBREV = re.compile(r"(?:\b(?:e\.g|i\.e|etc|vs|Mr|Ms|Mrs|Dr|St|Inc|Ltd|No)\.|\b
 _BOUND = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"')\]”’]))\s+(?=\S)|\n[ \t]*\n\s*(?=\S)")
 
 
+STRENGTHS = ("slight", "moderate", "strong")
+
+
+def _flat(v, n: int) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+def clean_leads(leads) -> list[dict]:
+    """At most 5 key phrases as {phrase, keyword}: a line each, the keyword's brackets left to steering_block."""
+    out = []
+    for x in (leads or [])[:5]:
+        if isinstance(x, dict) and _flat(x.get("phrase"), 200) and _flat(x.get("keyword"), 40):
+            out.append({"phrase": _flat(x["phrase"], 200), "keyword": _flat(x["keyword"], 40)})
+    return out
+
+
+def clean_controls(controls) -> list[dict]:
+    out = []
+    for x in (controls or [])[:3]:
+        if isinstance(x, dict) and _flat(x.get("dimension"), 32) and _flat(x.get("value"), 32):
+            st = x.get("strength") if x.get("strength") in STRENGTHS else "moderate"
+            out.append({"dimension": _flat(x["dimension"], 32), "value": _flat(x["value"], 32), "strength": st})
+    return out
+
+
+def control_line(c: dict) -> str:
+    """Upstream's controlLine without the options list (a letter control carries its value only): name: value (strength)."""
+    return f"{c['dimension']}: {c['value']} ({c['strength']})"
+
+
+def steering_block(leads: list[dict], controls: list[dict]) -> str:
+    """Upstream live-completion's KEY PHRASES and CONTROLS blocks; an empty one is left out, header included. The
+    phrases come with the keyword in [brackets]; the fact rules in the system prompt still hold over both."""
+    blocks = []
+    if leads:
+        blocks.append("KEY PHRASES (what the next sentences depend on; the keyword is in brackets)\n"
+                      + "\n".join(x["phrase"] for x in leads))
+    if controls:
+        blocks.append("CONTROLS (how the continuation should read; they never allow a claim the bullets do not state)\n"
+                      + "\n".join(control_line(c) for c in controls))
+    return "".join("\n\n" + b for b in blocks)
+
+
 def split_ready(buf: str) -> tuple[list[tuple[str, bool]], str]:
     """Whole sentences in buf as (text, ends_paragraph), and the unfinished rest. A boundary
     counts only once the next word has started, so a later newline can still make it a
@@ -242,7 +285,11 @@ class Note:
                  after: str = "", arrived: float | None = None, fresh: bool = False,
                  para: str = "", axis: int = -1, pull: float = 0.0, evidence: str = "",
                  prefer: list[str] | None = None, plan: list[dict] | None = None, themes: list[dict] | None = None,
-                 fast: bool = False, locked: list[str] | None = None):
+                 fast: bool = False, locked: list[str] | None = None,
+                 leads: list[dict] | None = None, controls: list[dict] | None = None):
+        # Spaceship parity: key phrases and controls the owner steers a note continuation with (KEY PHRASES, CONTROLS).
+        self.leads = clean_leads(leads)
+        self.controls = clean_controls(controls)
         # Cover v7 select: sentences the owner locked; a selection never rewrites them.
         self.locked = [str(x).strip() for x in (locked or [])][:20]
         # Per-hop timing (brief cover-budget, 01:35Z): ms from the request's arrival to each step, sent in done.
@@ -505,6 +552,8 @@ class Note:
                   "nothing outside the span, and say nothing the evidence, the bullets or the ad do not state. Output only "
                   "the new span, as plain prose.\n\n" + _labelled(BEFORE=self.before[-600:], SPAN=self.para, AFTER=self.after[:300]))
         elif self.prefix.strip():
+            # After the job and CV bytes, before the changing prefix: the steering is stable between passes.
+            p += steering_block(self.leads, self.controls)
             p += ("\n\nThe note so far (JSON string). Continue it from exactly where it stops, in "
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
         return p

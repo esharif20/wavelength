@@ -119,3 +119,61 @@ func TestCoverExampleUploadRoute(t *testing.T) {
 		t.Fatalf("after delete %+v", k)
 	}
 }
+
+// Spaceship parity: leads and controls ride through to tailor on a note continuation.
+func TestCoverStreamPassesLeadsAndControlsToTailor(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "alice"}), 200, &store.Profile{})
+	body := map[string]any{"from": "I build systems. ",
+		"leads":    []map[string]any{{"phrase": "I [build] systems", "keyword": "build"}},
+		"controls": []map[string]any{{"dimension": "tone", "value": "warm", "strength": "strong"}}}
+	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	c := h.e.Cover.Calls[len(h.e.Cover.Calls)-1]
+	if len(c.Leads) != 1 || c.Leads[0].Keyword != "build" || len(c.Controls) != 1 || c.Controls[0].Strength != "strong" {
+		t.Fatalf("request %+v", c)
+	}
+	n := len(h.e.Cover.Calls)
+	body["controls"] = []map[string]any{{"dimension": "tone", "value": "warm", "strength": "huge"}}
+	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 400 || len(h.e.Cover.Calls) != n {
+		t.Fatalf("bad strength: %d", w.Code)
+	}
+	body["controls"] = nil
+	body["mode"] = "sentence"
+	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 400 {
+		t.Fatalf("leads on a sentence rewrite: %d", w.Code)
+	}
+}
+
+// The four parity calls relay to tailor with the owner's uid and the path's event id, whatever the body says.
+func TestCoverParityRoutesInjectUIDAndEventID(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "alice"}), 200, &store.Profile{})
+	for route, body := range map[string]map[string]any{
+		"lookahead": {"text": "I build.", "taken": []string{"tone"}},
+		"links":     {"text": "I build.", "focus": map[string]any{"kind": "tip", "text": "Go."}},
+		"relevance": {"text": "I build.", "tip": "Go.", "leads": []string{"a [b]"}},
+		"realize":   {"controls": []map[string]any{{"dimension": "tone", "value": "warm", "strength": "slight"}}, "sentences": []map[string]any{{"i": 0, "text": "Hi."}}},
+	} {
+		body["uid"], body["event_id"], body["extra"] = "mallory", "other", "x"
+		if w := h.do("POST", "/cover/ev1/"+route, body, creds{user: "alice"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+			t.Fatalf("%s: %d %s", route, w.Code, w.Body)
+		}
+		c := h.e.Cover.ParityCalls[len(h.e.Cover.ParityCalls)-1]
+		if c.Route != route || c.Body["uid"] != "alice" || c.Body["event_id"] != "ev1" || c.Body["extra"] != nil {
+			t.Fatalf("%s: %+v", route, c)
+		}
+	}
+	if w := h.do("POST", "/cover/ev1/links", map[string]any{"text": "x"}, creds{}); w.Code != 401 && w.Code != 403 {
+		t.Fatalf("no credentials: %d", w.Code)
+	}
+	h.e.Cover.Err = tailor.ErrFastSpent
+	if w := h.do("POST", "/cover/ev1/realize", map[string]any{"controls": []any{}, "sentences": []any{}}, creds{user: "alice"}); w.Code != 429 || !strings.Contains(w.Body.String(), "fast_spent") {
+		t.Fatalf("spent: %d %s", w.Code, w.Body)
+	}
+	h.e.Cover.Err = tailor.ErrUnavailable
+	if w := h.do("POST", "/cover/ev1/lookahead", map[string]any{"text": "x"}, creds{user: "alice"}); w.Code != 503 {
+		t.Fatalf("down: %d", w.Code)
+	}
+}

@@ -32,8 +32,9 @@ class FastLLM:
         self.pieces, self.status, self.prompts, self.systems = list(pieces), status, [], []
         self.limits = limits or {}
 
-    def stream(self, prompt, system="", max_output=1024, usage=None):
+    def stream(self, prompt, system="", max_output=1024, usage=None, temperature=0.7):
         self.prompts.append(prompt)
+        self.temps = getattr(self, "temps", []) + [temperature]
         self.systems.append(system)
         if usage is not None and self.limits:
             usage["limits"] = dict(self.limits)
@@ -332,3 +333,22 @@ def test_a_reserve_that_aborts_on_contention_is_tried_again(env):
     with pytest.raises(fast.Fallback) as e:
         env.fast.stream("p", "s", 10, uid="u", wait=True)
     assert e.value.reason == "error"
+
+
+def test_a_stream_closed_early_settles_an_estimate_not_the_worst_case():
+    from tests.fakes import MemStore
+    store = MemStore()
+    g = fast.Gate(FastLLM(pieces=["Some words. "] * 5), store, monthly_micro_usd=10_000_000, user_share=1.0,
+                  per_second=1000, rpm=1000)
+    prompt = "p" * 6000
+    worst = fast.cost_micro_usd(g.model, len(prompt.encode()) + 1, 1400)
+    month = lambda: next(v["micro_usd"] for k, v in store.months.items() if k.startswith("cerebras_month_"))
+    it = g.stream(prompt, "s", 1400, uid="u1")
+    for _ in range(3):
+        next(it)
+    it.close()  # the scrubber moved on before the usage chunk
+    assert month() < worst * 0.25
+    # A completed stream still settles its reported usage (1000 in, 100 out).
+    before = month()
+    list(g.stream("p", "s", 1400, uid="u1"))
+    assert month() - before == fast.cost_micro_usd(g.model, 1000, 100)

@@ -7,6 +7,7 @@ import time
 import threading
 import re
 from functools import lru_cache
+from typing import Annotated, Literal
 
 import base64
 import json
@@ -14,11 +15,13 @@ import logging
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 import axes as axes_mod
 import steer as steer_mod
 import cover
+import decisions as decisions_mod
+import parity
 import research
 import selectsteer
 import letter
@@ -66,7 +69,7 @@ def _deps() -> tailoring.Deps:
     return tailoring.Deps(store=_store(), blob=deps.GCSBlob(), embedder=deps.HTTPEmbedder(),
                           latex=deps.HTTPLatex(), llm=_gemini(), guard=deps.truth_guard,
                           cover_llm=deps.Budgeted(Gemini(), _store(), deps.cover_cap(), name="cover"),
-                          fast=_fast())
+                          fast=_fast(), decisions=decisions_mod.from_env(_store()))
 
 
 def get_deps() -> tailoring.Deps:
@@ -225,6 +228,17 @@ def render_cv(body: RenderCVIn, d: tailoring.Deps = Depends(get_deps)):
     return Response(pdf, media_type="application/pdf", headers={"X-Pages": str(pages)})
 
 
+class Lead(BaseModel):
+    phrase: str = Field(max_length=200)
+    keyword: str = Field(max_length=40)
+
+
+class Control(BaseModel):
+    dimension: str = Field(max_length=32)
+    value: str = Field(max_length=32)
+    strength: Literal["slight", "moderate", "strong"]
+
+
 class CoverIn(BaseModel):
     uid: str
     event_id: str
@@ -249,6 +263,9 @@ class CoverIn(BaseModel):
     fast: bool = False
     # Cover v7 select: the owner's locked sentences (never rewritten), at most 20.
     locked: list[str] = []
+    # Spaceship parity: key phrases and controls for a note continuation (rendered as KEY PHRASES and CONTROLS).
+    leads: list[Lead] = Field(default=[], max_length=5)
+    controls: list[Control] = Field(default=[], max_length=3)
 
 
 @app.post("/cover/stream")
@@ -272,7 +289,8 @@ def cover_stream(body: CoverIn, d: tailoring.Deps = Depends(get_deps)):
     try:
         note = cover.Note(d, body.uid, body.event_id, body.dials, body.prefix, mode=body.mode, after=body.after, arrived=arrived,
                           fresh=body.fresh, para=body.para, axis=body.axis, pull=body.pull, evidence=body.evidence,
-                          prefer=body.prefer, plan=body.plan, themes=body.themes, fast=body.fast, locked=body.locked)
+                          prefer=body.prefer, plan=body.plan, themes=body.themes, fast=body.fast, locked=body.locked,
+                          leads=[x.model_dump() for x in body.leads], controls=[x.model_dump() for x in body.controls])
     except LookupError:
         return error(404, "not_found", "no profile or job for this note")
     events = cover.stream(note)
@@ -350,6 +368,92 @@ def tailor_steer(body: SteerIn, d: tailoring.Deps = Depends(get_deps)):
     except deps.BudgetExceeded:
         return error(429, "budget", "the daily budget for checks is spent")
     except deps.LLMError:
+        return error(503, "model_unavailable", "the model is unavailable")
+
+
+class LookaheadIn(BaseModel):
+    uid: str
+    event_id: str
+    text: str = Field(max_length=cover.MAX_PREFIX)
+    taken: list[Annotated[str, StringConstraints(max_length=64)]] = Field(default=[], max_length=9)
+
+
+class FocusIn(BaseModel):
+    kind: Literal["tip", "box"]
+    text: str = Field(max_length=300)
+
+
+class LinksIn(BaseModel):
+    uid: str
+    event_id: str
+    text: str = Field(max_length=cover.MAX_PREFIX)
+    focus: FocusIn
+
+
+class RelevanceIn(BaseModel):
+    uid: str
+    event_id: str
+    text: str = Field(default="", max_length=cover.MAX_PREFIX)
+    tip: str = Field(max_length=300)
+    leads: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=5)
+
+
+class SentenceIn(BaseModel):
+    i: int = Field(ge=0)
+    text: str = Field(max_length=400)
+
+
+class RealizeIn(BaseModel):
+    uid: str
+    event_id: str
+    controls: list[Control] = Field(max_length=3)
+    sentences: list[SentenceIn] = Field(max_length=parity.MAX_SENTENCES)
+
+    @model_validator(mode="after")
+    def _distinct(self):
+        # Answers are keyed by sentence: a repeated i would collapse them and be paid for twice (both models).
+        if len({s.i for s in self.sentences}) != len(self.sentences):
+            raise ValueError("each sentence needs its own i")
+        return self
+
+
+@app.post("/cover/lookahead")
+def cover_lookahead(body: LookaheadIn, d: tailoring.Deps = Depends(get_deps)):
+    """Spaceship parity: the phrases the next words depend on and the menu of 5 dimensions, in one Cerebras call."""
+    if not body.text.strip():
+        return error(400, "invalid", "text is the letter so far")
+    return _parity_with(d, body, lambda n: parity.lookahead(n, body.text, body.taken))
+
+
+@app.post("/cover/links")
+def cover_links(body: LinksIn, d: tailoring.Deps = Depends(get_deps)):
+    """Spaceship parity: how strongly each sentence before the focus connects to it (Decisions, bge as fallback)."""
+    return _parity_with(d, body, lambda n: parity.links(n, body.text, body.focus.model_dump()))
+
+
+@app.post("/cover/relevance")
+def cover_relevance(body: RelevanceIn, d: tailoring.Deps = Depends(get_deps)):
+    """Spaceship parity: how relevant each key phrase's keyword is to the tip sentence."""
+    return _parity_with(d, body, lambda n: parity.relevance(n, body.text, body.tip, body.leads))
+
+
+@app.post("/cover/realize")
+def cover_realize(body: RealizeIn, d: tailoring.Deps = Depends(get_deps)):
+    """Spaceship parity: whether each sentence delivers each control, in one batched call."""
+    return _parity_with(d, body, lambda n: parity.realize(n, [c.model_dump() for c in body.controls],
+                                                         [s.model_dump() for s in body.sentences]))
+
+
+def _parity_with(d, body, fn):
+    try:
+        note = cover.Note(d, body.uid, body.event_id, {}, "")
+    except LookupError:
+        return error(404, "not_found", "no profile or job for this letter")
+    try:
+        return fn(note)
+    except parity.Unavailable as e:
+        if str(e) in ("cap", "rate_limited"):
+            return error(429, "fast_unavailable", "the fast model's share for today is spent")
         return error(503, "model_unavailable", "the model is unavailable")
 
 

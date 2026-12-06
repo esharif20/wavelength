@@ -111,6 +111,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /cover/{event_id}/stream", s.coverStream)
 	m.HandleFunc("POST /cover/{event_id}/check", s.coverCheck)
 	m.HandleFunc("POST /cover/{event_id}/axes", s.coverAxes)
+	for _, route := range []string{"lookahead", "links", "relevance", "realize"} {
+		m.HandleFunc("POST /cover/{event_id}/"+route, s.coverParity(route))
+	}
 	m.HandleFunc("POST /cover/warm", s.coverWarm)
 	m.HandleFunc("POST /cover/{event_id}/research", s.coverResearch)
 	m.HandleFunc("GET /profile/cover", s.getCoverKit)

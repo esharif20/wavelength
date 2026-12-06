@@ -126,3 +126,25 @@ func (s *Server) deleteCoverExample(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, k)
 }
+
+// coverParity relays lookahead, links, relevance and realize to tailor (Spaceship parity). The body is the owner's
+// letter text: decoded and passed on, never logged.
+func (s *Server) coverParity(route string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := s.owner(w, r)
+		if !ok {
+			return
+		}
+		var in map[string]json.RawMessage
+		if !decode(w, r, &in) {
+			return
+		}
+		raw, err := s.Core.CoverParity(r.Context(), uid, r.PathValue("event_id"), route, in)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(raw)
+	}
+}
