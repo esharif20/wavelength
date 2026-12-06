@@ -61,6 +61,10 @@ type FutureKnobsOptions = {
   /** The text column (pinned knobs sit in the margin beside it) and its right edge, page x. */
   textElement?: HTMLElement
   columnRight?: () => number
+  /** The main knob is being dragged (a scrub): parking, the gutter and label sides wait until it is let go. */
+  isScrubbing?: () => boolean
+  /** Page boxes a dropped knob and its label must keep clear of (the rows under the letter): one over them parks. */
+  avoid?: () => { left: number; right: number; top: number; bottom: number }[]
   /** Requirement pins (W1) placed in the same gutter, under the vector pins. */
   extraPins?: () => { sentence: Span; element: HTMLElement; labelElement: HTMLElement }[]
   /** A pinned knob is pointed at or focused (W2: its CV bullet shows), or left; and pressed. */
@@ -136,7 +140,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
   let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
@@ -229,11 +233,17 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     if (!knobs.some((knob) => knob.dimension && !knob.pinned && !knob.isDragging && knob.parkedAt === undefined)) return
     const text = textBox()
     if (!text) return
+    const rows = avoid?.() ?? []
     for (const knob of knobs) {
       if (!knob.dimension || knob.pinned || knob.isDragging || knob.parkedAt !== undefined) continue
       const radius = knob.size / 2
       const { x, y } = knob.point
-      if (x + radius > text.left && x - radius < text.right && y + radius > text.top && y - radius < text.bottom) {
+      // The knob with its label, on the side it shows: it must not lie over the notice or the versions strip either.
+      const reach = rows.length ? labelWidthOf(knob) + 8 : 0
+      const left = knob.element.dataset.side === "left" ? x - radius - reach : x - radius
+      const right = knob.element.dataset.side === "left" ? x + radius : x + radius + reach
+      const overRow = rows.some((r) => right > r.left && left < r.right && y + Math.max(radius, 9) > r.top && y - Math.max(radius, 9) < r.bottom)
+      if (overRow || (x + radius > text.left && x - radius < text.right && y + radius > text.top && y - radius < text.bottom)) {
         knob.parkedAt = y
         knob.element.toggleAttribute("data-parked", true)
       }
@@ -480,9 +490,14 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       knob.label.hidden = knob === shown
       knob.element.toggleAttribute("data-dimmed", tuned !== undefined && knob !== tuned)
     }
-    const edges = bounds?.()
-    parkCovered()
-    placeInGutter(edges)
+    // During a scrub the text before the knob does not reflow, so parking and the gutter cannot change: their layout
+    // reads, between this frame's writes, cost extra reflows (6x-CPU trace, p95 33 ms). Done once on release.
+    const scrubbing = isScrubbing?.() ?? false
+    const edges = scrubbing ? undefined : bounds?.()
+    if (!scrubbing) {
+      parkCovered()
+      placeInGutter(edges)
+    }
     for (const knob of knobs) placeOnPage(knob, main.center, edges)
     const hoveredPins = knobs.flatMap((knob) => (knob.pinned && knob.isHovered && textElement ? [rangeOf(knob.pinned)] : []))
     if (hoveredPins.length || hadPinned) {

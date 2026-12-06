@@ -41,6 +41,7 @@ const DWELL_MS = 100
 const LOOKAHEAD_REST_MS = 600
 /** The writer's model calls (passes, prewrites, look-ahead prefetches) in any second, at most (cost tally peak cap). */
 const CALLS_PER_SECOND = 3
+const ROWS_TTL_MS = 500
 /** Between the rail and the text column. */
 const RAIL_GAP_PX = 12
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
@@ -314,6 +315,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       // The frame (.sp) holds the letter and the aside that yields its room to pins.
       bounds: () => { const r = (root.closest(".sp") ?? root).getBoundingClientRect(); return { left: r.left + pageScroll().x, right: r.right + pageScroll().x } },
       extraPins: () => reqPins?.pins() ?? [],
+      // The rows under the letter, by what they show (a row is as wide as the column; its words are not).
+      avoid: () => rowsUnderLetter(),
+      isScrubbing: () => handle.hasAttribute("data-dragging"),
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
       onPinPick: (sentence: Span) => leadWithEvidence(sentenceAt(story.combined, sentence)),
     }),
@@ -331,6 +335,24 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     onHover: (pin) => showEvidence(pin?.text, pin?.element),
     onPick: (pin) => leadWithEvidence(pin.text),
   }) : undefined
+  /**
+   * The rows under the letter (notice, versions, claims line), by what they show: a row is as wide as the column,
+   * its words are not. Not read while the knob is dragged (a read per scrub frame cost the 6x-CPU trace), and kept
+   * for ROWS_TTL_MS otherwise.
+   */
+  let rows: { at: number; boxes: { left: number; right: number; top: number; bottom: number }[] } = { at: -Infinity, boxes: [] }
+  function rowsUnderLetter() {
+    if (handle.hasAttribute("data-dragging")) return []
+    const now = performance.now()
+    if (now - rows.at < ROWS_TTL_MS) return rows.boxes
+    const s = pageScroll()
+    rows = { at: now, boxes: [...(root.closest(".sp") ?? root).querySelectorAll(".sp-trimmed, .sp-versions, .sp-flagline")].flatMap((row) => {
+      const range = document.createRange()
+      range.selectNodeContents(row)
+      return [...range.getClientRects()].filter((r) => r.width).map((r) => ({ left: r.left + s.x, right: r.right + s.x, top: r.top + s.y, bottom: r.bottom + s.y }))
+    }) }
+    return rows.boxes
+  }
   // W2: a pin's CV line, shown beside it while it is pointed at or focused.
   const evidenceTip = Object.assign(document.createElement("div"), { className: "sp-evidence", hidden: true })
   evidenceTip.setAttribute("role", "tooltip")
@@ -433,8 +455,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     },
     onDrop: () => {
       if (handle.hasAttribute("data-dragging")) sounds.knobRelease(mainAt.x)
+      const wasScrubbing = handle.hasAttribute("data-dragging")
       handle.removeAttribute("data-dragging")
       lastDrag = undefined
+      // What waited for the release: parking, the gutter, label sides.
+      if (wasScrubbing) futureKnobs.layout()
     },
   })
 

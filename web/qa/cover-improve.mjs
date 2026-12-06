@@ -65,8 +65,13 @@ const reqPins = await pg.evaluate(() => {
 log("covers", covers, "pins", JSON.stringify(reqPins));
 check(/^Covers \d of 6 requirements$/.test(covers?.trim() ?? ""), "W1 the count shows above the letter");
 check(reqPins.length > 0 && reqPins.every((p) => p.rightOfText), "W1 requirement pins sit right of the text");
-await pg.locator(".req-pin").first().scrollIntoViewIfNeeded().catch(() => {});
+// The count and the first pins in one view: the count at the top.
+await pg.locator('[data-testid="cover-covers"]').evaluate((e) => e.scrollIntoView({ block: "start" })).catch(() => {});
 await pg.mouse.move(5, 5);
+await pg.waitForTimeout(300);
+const countInView = await pg.locator('[data-testid="cover-covers"]').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.width > 0; }).catch(() => false);
+const pinsInView = await pg.evaluate(() => [...document.querySelectorAll(".req-pin")].some((p) => { const r = p.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+check(countInView && pinsInView, "W1 the count and a pin are in view together");
 await pg.screenshot({ path: `${OUT}/w1-requirement-pins.png` });
 
 // W2: the CV line behind a pin on hover; pressing it leads the next pass (a box).
@@ -119,6 +124,19 @@ const versions = await pg.evaluate(() => [...document.querySelectorAll(".sp-vers
 log("versions", JSON.stringify(versions));
 check(versions.length >= 2 && versions.at(-1).current, "W3 passes are kept as versions, the last current");
 await pg.locator(".sp-versions").scrollIntoViewIfNeeded().catch(() => {});
+await pg.waitForTimeout(500);
+const overRows = await pg.evaluate(() => {
+  const rows = [...document.querySelectorAll(".sp-trimmed, .sp-versions, .sp-flagline")].flatMap((row) => { const r = document.createRange(); r.selectNodeContents(row); return [...r.getClientRects()].filter((x) => x.width); });
+  const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  return [...document.querySelectorAll(".future")].flatMap((f) => {
+    const k = f.getBoundingClientRect(), l = f.querySelector("span")?.getBoundingClientRect();
+    if (!k.width) return [];
+    const parts = [k, ...(l && l.width ? [l] : [])];
+    return parts.some((p) => rows.some((r) => hit(p, r))) ? [f.textContent.trim().slice(0, 40)] : [];
+  });
+});
+log("knobs over the rows", JSON.stringify(overRows));
+check(!overRows.length, "W3/W5 no knob or label lies over the notice or the versions strip");
 await pg.screenshot({ path: `${OUT}/w3-w5-versions-trimmed.png` });
 if (versions.length >= 2) {
   const after = await pg.evaluate(() => document.querySelector(".sp-text").textContent);

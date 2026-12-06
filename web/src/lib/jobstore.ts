@@ -96,6 +96,9 @@ const HIRING_SOON: InboxItem[] = [
   score: 0, threshold: 0, contributions: {}, route: { mode: "sharded", shards: [], calls: [], degraded: false }, hops: { delivered: ago(c.h) }, index_version: 0,
 }));
 
+/** ?full's sentences start differently, so the sample reads like a letter (one opener six times did not). */
+const FULL_JOINS = ["Before that, I", "Separately, I", "More recently, I", "On the same team, I", "Outside the day job, I", "Earlier on, I", "Most recently, I"];
+
 /** A made-up cover note written from this job and the sample CV, so the sample's text fits the job it is for. */
 function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text: string; unsupported?: string }[] {
   const title = j?.event.title ?? "this role", co = j?.event.company?.name ?? "your team";
@@ -115,7 +118,7 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
     ...(p.bullets.length >= 20 ? p.bullets.slice(2, 22).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
     // ?full (spaceship parity replay): a letter of about 200 words from the sample CV, so the rail and boxes are
     // compared with upstream at a real letter's length.
-    ...(p.bullets.length < 20 && new URLSearchParams(globalThis.location?.search ?? "").has("full") ? p.bullets.slice(2, 9).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
+    ...(p.bullets.length < 20 && new URLSearchParams(globalThis.location?.search ?? "").has("full") ? p.bullets.slice(2, 9).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}${FULL_JOINS[i % FULL_JOINS.length]} ${lower(b.text)}. ` })) : []),
     { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would enjoy bringing that to ${co} and learning from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
   ];
 }
