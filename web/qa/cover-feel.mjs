@@ -366,21 +366,45 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   check(sel.rewrite, "D Rewrite is offered beside the selection");
   check(sel.text === before, "D the selection rewrites nothing by itself");
 
-  // The ad: select in the job panel's words (its reasons, from the ad), beside the letter.
+  // Each origin outside the letter, tagged by where it came from (Lead review): the requirement map's ad words are
+  // "from the ad", a CV evidence line "from your CV", and our own "+ reason" lines are not selectable.
+  const dragOver = async (loc, words = 24) => {
+    await loc.evaluate((p) => { getSelection().removeAllRanges(); p.scrollIntoView({ block: "center" }); });
+    await pg.waitForTimeout(300);
+    const at = await loc.evaluate((p, k) => { const n = [...p.childNodes].filter((x) => x.nodeType === 3).at(-1), t = n.textContent, m = Math.min(t.length, k); const range = document.createRange(); range.setStart(n, 0); range.setEnd(n, m); const b = range.getClientRects()[0]; return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2 }; }, words);
+    await pg.mouse.move(at.x1, at.y); await pg.mouse.down(); await pg.mouse.move(at.x2, at.y, { steps: 6 }); await pg.mouse.up();
+    const got = await pg.evaluate(() => getSelection().toString());
+    await pg.waitForTimeout(800);
+    return got;
+  };
+  const chips = () => pg.evaluate(() => [...document.querySelectorAll(".sp-adlead")].map((c) => [c.dataset.source, c.querySelector("small")?.textContent]));
+  // The map shows while nothing holds the gutter: back to the start of the letter (pins step aside) to reach it.
+  await pg.locator(".sp-main").first().focus();
+  await pg.keyboard.press("Home");
+  await pg.waitForTimeout(800);
+  const head = pg.locator(".sp-aside .rm-row .rm-head").first();
+  if (await head.count() && await head.isVisible()) { await head.click(); await pg.waitForTimeout(300); }
+  const mapAd = pg.locator(".sp-aside .rm-row .rm-ad").first();
+  const mapShown = await mapAd.count() && await mapAd.isVisible();
+  if (mapShown) await dragOver(mapAd);
+  const hookSel = await dragOver(pg.locator(".sp-aside .rm-pin-t").first());
+  check(!hookSel, `D the research hook is not selectable ("${hookSel}")`);
+  const afterAd = await chips();
+  console.log(`     D map ad words (${mapShown ? "shown" : "hidden"}): ${JSON.stringify(afterAd)}`);
+  check(mapShown && afterAd.length === 1 && afterAd[0][0] === "ad" && afterAd[0][1] === "from the ad", "D ad words in the requirement map are a chip from the ad");
+  await pg.screenshot({ path: join(OUT, "d-select-ad.png") });
   await pg.getByRole("button", { name: /Reasons and evidence/ }).click();
   await pg.waitForTimeout(400);
-  const ad = pg.locator("[data-ad-text] li").first();
-  await ad.evaluate((p) => p.scrollIntoView({ block: "center" }));
-  await pg.waitForTimeout(300);
-  const ab = await ad.evaluate((p) => { const n = [...p.childNodes].filter((x) => x.nodeType === 3).at(-1), t = n.textContent, k = Math.min(t.length, 24); const range = document.createRange(); range.setStart(n, 0); range.setEnd(n, k); const b = range.getClientRects()[0]; return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2, text: t.slice(0, k) }; });
-  await pg.mouse.move(ab.x1, ab.y); await pg.mouse.down(); await pg.mouse.move(ab.x2, ab.y, { steps: 6 }); await pg.mouse.up();
-  await pg.waitForTimeout(800);
-  const chip = await pg.evaluate(() => ({ chips: [...document.querySelectorAll(".sp-adlead")].map((c) => c.textContent), d: document.querySelector(".sp-adlead-links")?.getAttribute("d") ?? "" }));
-  await pg.screenshot({ path: join(OUT, "d-select-ad.png") });
-  console.log(`     D ad selection: chips ${JSON.stringify(chip.chips)}`);
-  check(chip.chips.length === 1 && /from the ad/.test(chip.chips[0]), "D a selection in the ad is a chip tagged from the ad");
-  check(chip.d.length > 0, "D a line runs from the ad chip to the knob");
-
+  await dragOver(pg.locator('[data-lead-source="cv"] .step-s').first());
+  const afterCv = await chips();
+  console.log(`     D CV evidence line: ${JSON.stringify(afterCv)}`);
+  check(afterCv.length === 2 && afterCv[1][0] === "cv" && afterCv[1][1] === "from your CV", "D a CV evidence line is a chip from your CV");
+  const reasonSel = await dragOver(pg.locator('[aria-label="Why this score"] li').first());
+  const afterReason = await chips();
+  check(!reasonSel && afterReason.length === 2, `D our own reason lines are not selectable and add nothing ("${reasonSel}")`);
+  const d = await pg.evaluate(() => document.querySelector(".sp-adlead-links")?.getAttribute("d") ?? "");
+  check(d.length > 0, "D a line runs from each chip to the knob");
+  await pg.screenshot({ path: join(OUT, "d-select-cv.png") });
   await pg.close();
 }
 {

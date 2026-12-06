@@ -173,16 +173,19 @@ def clean_leads(leads) -> list[dict]:
     out = []
     for x in (leads or [])[:5]:
         if isinstance(x, dict) and _flat(x.get("phrase"), 200) and _flat(x.get("keyword"), 40):
-            source = "ad" if x.get("source") == "ad" else "letter"
+            source = x.get("source") if x.get("source") in ("ad", "cv") else "letter"
             out.append({"phrase": _flat(x["phrase"], 200), "keyword": _flat(x["keyword"], 40), "source": source})
     return out
 
 
 def lead_line(x: dict) -> str:
-    """A letter lead is its phrase with the keyword in brackets; an ad lead (cover feel 2 D) need not be in the letter,
-    so it is asked for in words: "emphasise: <phrase>"."""
+    """A letter lead is its phrase with the keyword in brackets. An ad phrase or a CV line (cover feel 2) need not be in
+    the letter, so each is asked for in words: "emphasise: <phrase>", "draw on: <line>"."""
+    plain = " ".join(x["phrase"].replace("[", "").replace("]", "").split())
     if x.get("source") == "ad":
-        return "emphasise: " + " ".join(x["phrase"].replace("[", "").replace("]", "").split())
+        return "emphasise: " + plain
+    if x.get("source") == "cv":
+        return "draw on: " + plain
     return x["phrase"]
 
 

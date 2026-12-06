@@ -89,10 +89,19 @@ def test_ad_lead_is_written_as_emphasise_and_need_not_be_in_the_letter(env):
     assert cover.steering_block([{"phrase": "a [b]", "keyword": "b", "source": "ad"}], []).count("emphasise: a b") == 1
 
 
+def test_cv_lead_is_written_as_draw_on(env):
+    # Cover feel 2 (Lead review): a CV evidence line the owner selected is "draw on: <line>", not an ad phrase.
+    n = cover.Note(env, UID, EID, {}, "I build systems.",
+                   leads=[{"phrase": "Ran [Kubernetes] clusters", "keyword": "Ran Kubernetes clusters", "source": "cv"}])
+    assert n.leads[0]["source"] == "cv"
+    assert "draw on: Ran Kubernetes clusters" in cover.steering_block(n.leads, [])
+    assert "emphasise:" not in cover.steering_block(n.leads, [])
+
+
 def test_stream_route_takes_lead_source_letter_or_ad():
     c = TestClient(appmod.app)
     base = {"uid": UID, "event_id": EID, "prefix": "A.\n\n"}
-    bad = c.post("/cover/stream", json={**base, "leads": [{"phrase": "a [b]", "keyword": "b", "source": "cv"}]})
+    bad = c.post("/cover/stream", json={**base, "leads": [{"phrase": "a [b]", "keyword": "b", "source": "research"}]})
     assert bad.status_code == 422
 
 

@@ -49,6 +49,12 @@ describe("cover feel 2 D", () => {
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(1), { timeout: 3000 })
     const leads = calls.at(-1)!.leads
     expect(leads).toContainEqual({ before: "", keyword: "on-call rota for payments", after: "", source: "ad" })
+    // A CV evidence line leads as source cv.
+    expect(w.addAdLead("Ran Kubernetes clusters", "cv")).toBe(true)
+    const k = calls.length
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(k), { timeout: 3000 })
+    expect(calls.at(-1)!.leads).toContainEqual({ before: "", keyword: "Ran Kubernetes clusters", after: "", source: "cv" })
+    w.removeAdLead("Ran Kubernetes clusters")
     for (const p of ["a", "b", "c", "d", "e", "f"]) w.addAdLead(`phrase ${p}`)
     const n = calls.length
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(n), { timeout: 3000 })

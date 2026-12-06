@@ -464,18 +464,21 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     setRewriteAt({ text: t, start, end, x: Math.round(rect.right - (frameBox?.left ?? 0)), y: Math.round(rect.bottom - (frameBox?.top ?? 0) + 4) });
   };
   /** Cover feel 2 D: phrases from the job ad leading the letter (the writer keeps them; shown as chips above it). */
-  const [adLeads, setAdLeads] = useState<string[]>([]);
+  const [adLeads, setAdLeads] = useState<{ phrase: string; source: "ad" | "cv" }[]>([]);
   useEffect(() => { writer.current?.placeAdChips(); }, [adLeads]);
-  // Cover feel 2 D: a selection in the job panel's ad words (marked data-ad-text, outside this letter) is an emphasis
-  // from the ad, wherever the panel sits; the requirement map says so itself through onSteer.
+  // Cover feel 2: a selection in the job panel (outside this letter) leads the letter by where it came from: words
+  // marked data-lead-source="ad" are the ad's, "cv" the owner's CV lines. Nothing else there is taken (our own
+  // reasons are not the ad). The requirement map says so itself through onSteer.
   useEffect(() => {
     const up = () => {
       const sel = getSelection();
       const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
       const at = node instanceof Element ? node : node?.parentElement;
-      if (!at?.closest("[data-ad-text]") || frame.current?.contains(at)) return;
+      const from = at?.closest<HTMLElement>("[data-lead-source]");
+      const source = from?.dataset.leadSource;
+      if (!from || (source !== "ad" && source !== "cv") || frame.current?.contains(at ?? null)) return;
       const phrase = sel!.toString().trim();
-      if (phrase) writer.current?.addAdLead(phrase.slice(0, 200));
+      if (phrase) writer.current?.addAdLead(phrase.slice(0, 200), source);
     };
     document.addEventListener("mouseup", up);
     return () => document.removeEventListener("mouseup", up);
@@ -1181,10 +1184,10 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       )}
       {/* Cover feel 2 D: phrases selected in the job ad, leading the letter; a line runs from each to the knob. */}
       {adLeads.length > 0 && !empty && (
-        <ul className="sp-adleads" aria-label="Emphasis from the ad">
-          {adLeads.map((p) => (
-            <li key={p} className="sp-adlead">
-              <span>{p}</span> <small>from the ad</small>
+        <ul className="sp-adleads" aria-label="Emphasis from the ad or your CV">
+          {adLeads.map(({ phrase: p, source }) => (
+            <li key={p} className="sp-adlead" data-source={source}>
+              <span>{p}</span> <small>{source === "cv" ? "from your CV" : "from the ad"}</small>
               <button type="button" className="linkbtn" aria-label={`Remove “${p}”`} onClick={() => writer.current?.removeAdLead(p)}>×</button>
             </li>
           ))}
@@ -1323,10 +1326,11 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {axes && !empty && !plan && (
         <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
           version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}
-          onSteer={(phrase) => {
-            // Cover feel 2 D: a phrase selected in the ad (or its research hook) is an emphasis from the ad: it leads
-            // the next text ("emphasise", source ad), shown as a chip above the letter. It rewrites nothing by itself.
-            writer.current?.addAdLead(phrase);
+          onSteer={(phrase, _cover, source) => {
+            // Cover feel 2: a phrase selected in a requirement's ad words is an emphasis from the ad: it leads the next
+            // text ("emphasise", source ad), shown as a chip above the letter, and rewrites nothing by itself. The
+            // research hook is not the ad, and leads have no research source: it is not taken (nor selectable).
+            if (source !== "research") writer.current?.addAdLead(phrase, "ad");
           }} />
       )}
       {axes && !empty && plan && (
