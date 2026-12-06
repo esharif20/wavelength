@@ -366,6 +366,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       below: true,
       onFan: makeFanRoom,
       onVectorHover: (connection: Connection | undefined) => { vectorFocus = connection; refreshRail() },
+      onPinned: () => { refreshRail(); report(); placeChips() },
       onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
       onPinPick: (sentence: Span) => leadWithEvidence(sentenceAt(story.combined, sentence)),
     }),

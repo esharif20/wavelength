@@ -102,6 +102,12 @@ type FutureKnobsOptions = {
    * already made: no call), or left (undefined). The rail shows it in place of the next sentence's connection.
    */
   onVectorHover?: (connection: Connection | undefined) => void
+  /**
+   * Cover feel 2 (Lead review): a knob pinned. Its sentence already delivers it, so the text past the main knob, which
+   * that steer wrote, is not written again (an unsteered rewrite threw the steer and its changed words away). Without
+   * it, a pin is reported as a change, as upstream does.
+   */
+  onPinned?: () => void
   onFan?: (open: boolean) => void
   /** Page point to page-layer point (the layer may not sit at the page's origin). */
   toLayer: (p: Point) => Point
@@ -167,7 +173,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan, onVectorHover }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan, onVectorHover, onPinned }: FutureKnobsOptions) {
   let knobSize = 0
   let fanOpen = false
   let knobs: FutureKnob[] = []
@@ -230,7 +236,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     if (changed || hasPinned) layout()
     else paintTints()
     for (const knob of newlyPinned) sounds.pin(knob.point.x)
-    if (hasPinned) onChange()
+    if (hasPinned) (onPinned ?? onChange)()
   }
 
   function startTracking(knob: FutureKnob) {

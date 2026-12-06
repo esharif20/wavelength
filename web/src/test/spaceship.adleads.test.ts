@@ -87,4 +87,33 @@ describe("cover feel 2 D", () => {
     expect(realize).toHaveBeenCalledTimes(1)
     w.dispose()
   })
+
+  it("a pin never sets off a rewrite: no pass follows it, and the steered text past the knob stays", async () => {
+    const realize = vi.fn(async (controls: string[], sentences: { i: number; text: string }[]) =>
+      controls.flatMap((_, control) => sentences.map(({ i }) => ({ control, i, p: 0.95 }))))
+    const { w, handle, calls } = mount(realize)
+    w.start()
+    await vi.waitFor(() => expect(w.text()).toBe(LETTER))
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
+    for (let i = 0; i < 7; i++) handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
+    ev(handle, "pointerdown", 0, 0, 1000)
+    ev(handle, "pointerup", 0, 0, 1050)
+    ev(handle, "pointerdown", 0, 0, 1200)
+    await vi.waitFor(() => expect(document.querySelector(".knob.future:not([data-loading])")).not.toBeNull(), { timeout: 2000 })
+    const future = document.querySelector<HTMLElement>(".knob.future")!
+    for (let d = 10; d <= 200; d += 10) { ev(future, "pointermove", 0, d); await wait(1) }
+    future.dispatchEvent(new Event("lostpointercapture"))
+    await vi.waitFor(() => expect(realize).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    // Read on a few words, into the steered sentence but short of its end: it pins there.
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
+    for (let i = 0; i < 1; i++) handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
+    await vi.waitFor(() => expect(future.hasAttribute("data-pinned")).toBe(true))
+    const passes = calls.length, text = w.text()
+    await wait(1500)
+    expect(calls.length).toBe(passes)
+    expect(w.text()).toBe(text)
+    w.dispose()
+  })
 })
+

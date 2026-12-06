@@ -75,6 +75,12 @@ check(/Dear/.test(header ?? ""), "C the header and greeting show at once");
 check(waiting === 0 && !hint.autoplay, `C nothing writes by itself (${waiting} words after 1.5 s)`);
 check(hint.text === "Drag ⊙ forward to write" && hint.pulse, "C the knob pulses with the first-time hint");
 check(hint.chip, "C a ▶ Write chip is offered");
+// Lead review: on the empty body the map's "Why here" pin and its rows do not overlap, nor do the rows each other.
+const mapOverlap = await pg.evaluate(() => {
+  const rs = [...document.querySelectorAll(".sp-reqmap > .rm-pin, .sp-reqmap > .rm-row")].map((e) => e.getBoundingClientRect()).filter((r) => r.height);
+  return rs.some((a, i) => rs.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+});
+check(!mapOverlap, "C the requirement map's pin and rows do not overlap on an empty body");
 await pg.locator('[data-chip="write"]').click();
 const frames = [];
 for (const [k, at] of [[1, 150], [2, 500], [3, 1100]]) {
@@ -328,6 +334,11 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   await pg.screenshot({ path: join(OUT, "b-vector-tint.png") });
   console.log(`     B tinted sentences ${tint}, pin colour slot ${pinTint}`);
   check(tint > 0 && pinTint !== undefined, "B a realised vector tints its sentence, in its pin's colour slot");
+  // Lead review: a pin writes nothing again, so the steer's changed words past the knob are still there to see.
+  await pg.keyboard.press("End");
+  await pg.waitForTimeout(250);
+  const kept = (await ghostNow(pg)).reduce((a, b) => a + b, 0);
+  check(kept > 0, `B after the pin the steer's changed words are still underlined (${kept})`);
   await pg.close();
 }
 
