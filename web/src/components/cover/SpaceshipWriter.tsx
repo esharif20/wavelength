@@ -834,7 +834,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         const spans = sentenceSpans(writer.current?.text() ?? initial ?? "");
         return [...claims.current.keys()].flatMap((i) => (spans[i] ? [spans[i]] : []));
       },
-      onSteer: prewrite && ((keptOf, controls) => {
+      onSteer: prewrite && ((keptOf, controls, take) => {
         // Pre-write the stop the steering is on and the next one along the way it is moving, before the knob rests.
         // The tailor decides whether its budget allows (lowest priority); a refusal for money stops asking. Runs on
         // every pointer move of a future knob, so it does nothing more until the snapped stop changes.
@@ -854,15 +854,19 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         }
         const at = stops.map((d) => `${d.warmth}|${d.technical}|${d.length}`).join(" ");
         if (at === pw.at) return;
-        pw.at = at;
         const kept = keptOf();
         if (!kept.trim()) return;
         const keyOf = (d: Dials) => `${d.warmth}|${d.technical}|${d.length}|${kept}`;
         const wanted = new Set(stops.map(keyOf));
+        const fresh = stops.filter((d) => !pw.done.has(keyOf(d)) && !pw.flying.has(keyOf(d)));
+        // Prewrites are the lowest priority: they take only the writer's spare calls this second (peak cap 3/s), and
+        // a move that got none is tried again on the next one.
+        const granted = fresh.length ? take(fresh.length) : 0;
+        if (fresh.length && !granted) return;
+        pw.at = at;
         for (const [key, ac] of pw.flying) if (!wanted.has(key)) { ac.abort(); pw.flying.delete(key); }
-        stops.forEach((d) => {
+        fresh.slice(0, granted).forEach((d) => {
           const key = keyOf(d);
-          if (pw.done.has(key) || pw.flying.has(key)) return;
           const ac = new AbortController();
           pw.flying.set(key, ac);
           prewrite(d, kept, ac.signal).then((r) => {
@@ -1245,10 +1249,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           </svg>
           <div className="sp-scrub" hidden aria-live="polite" />
           {/* Cover v3 C: one visible control per action, under the playhead (the writer shows the ones that apply). */}
-          <div className="sp-chips" hidden>
-            <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
-            <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
-          </div>
           {margin && lean && !empty && plan && (
             <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} top={axesData?.axes[0] ?? null}
               away={(i) => { const t = axesData?.axes[0]; return !!t && t.para === i && canLeanAway(t, axesData!.dead_band); }}
@@ -1302,6 +1302,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {/* QA final P1 9: the page sound toggle went (the top bar has one); the readings are 13 px. */}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
+        {/* Endings and Clear dials sit in the tray, not under the playhead: there they covered pinned knobs and took
+            presses meant for the knob (spaceship-parity review, final-5). */}
+        <div className="sp-chips" hidden>
+          <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
+          <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
+        </div>
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside" data-yield={gutter || undefined}>

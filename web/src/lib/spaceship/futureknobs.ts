@@ -61,6 +61,8 @@ type FutureKnobsOptions = {
   /** The text column (pinned knobs sit in the margin beside it) and its right edge, page x. */
   textElement?: HTMLElement
   columnRight?: () => number
+  /** The panel's page x extent: labels and pins are kept inside it (a left label clipped at its edge, final-5). */
+  bounds?: () => { left: number; right: number }
   /** Cover v6: the fan's spoke to mark as the one to try first (an index into the menu), if any. */
   best?: () => number | undefined
   /** Cover v6: the candidate under the pointer while choosing changed (undefined: none), for a live preview. */
@@ -107,6 +109,8 @@ type FutureKnob = {
   confidence?: number
   /** The sentence that delivered the control: the knob sits in the margin beside it, labelled, and no longer steers. */
   pinned?: Span
+  /** The label's width, measured once per label text (a layout read per knob per frame would cost the scrub). */
+  labelWidth?: { text: string; width: number }
   /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
   parkedAt?: number
 }
@@ -127,7 +131,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
   let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
@@ -239,7 +243,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   }
 
   /** Pinned knobs sit level with their sentence, parked ones level with where they were; both in the right gutter, stacked so none overlap. */
-  function placeInGutter() {
+  function placeInGutter(edges?: { left: number; right: number }) {
     const placed = knobs.filter((knob) => knob.pinned || knob.parkedAt !== undefined)
     if (!placed.length || !columnRight) return
     const points = placeInRightMargin(
@@ -254,6 +258,19 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       placed[i].point = point
       placed[i].element.dataset.side = "right"
     })
+    if (!edges) return
+    // marginpins wraps labels to the page's width; the gutter ends at the panel's edge. Narrower labels wrap taller,
+    // so the pins are stacked again with the heights they now have, in the same order.
+    let bottom = -Infinity
+    for (const knob of [...placed].sort((a, b) => a.point.y - b.point.y)) {
+      const room = Math.max(48, edges.right - (knob.point.x + knob.size / 2) - 16)
+      const max = parseFloat(knob.label.style.maxWidth) || Infinity
+      knob.label.style.maxWidth = `${Math.min(max, room)}px`
+      const height = Math.max(knob.size, knob.label.offsetHeight)
+      const y = Math.max(knob.point.y, bottom + 8 + height / 2)
+      bottom = y + height / 2
+      knob.point = { x: knob.point.x, y }
+    }
   }
 
   /** The page point of the sentence's first character. */
@@ -441,9 +458,10 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       knob.label.hidden = knob === shown
       knob.element.toggleAttribute("data-dimmed", tuned !== undefined && knob !== tuned)
     }
+    const edges = bounds?.()
     parkCovered()
-    placeInGutter()
-    for (const knob of knobs) placeOnPage(knob, main.center)
+    placeInGutter(edges)
+    for (const knob of knobs) placeOnPage(knob, main.center, edges)
     const hoveredPins = knobs.flatMap((knob) => (knob.pinned && knob.isHovered && textElement ? [rangeOf(knob.pinned)] : []))
     if (hoveredPins.length || hadPinned) {
       if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.set(PINNED_HIGHLIGHT, new Highlight(...hoveredPins))
@@ -632,11 +650,25 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   }
 
   /** The label goes on the side away from the main knob, so it stays off the link. */
-  function placeOnPage(knob: FutureKnob, origin: Point) {
+  function placeOnPage(knob: FutureKnob, origin: Point, edges?: { left: number; right: number }) {
     const size = knob.size
     const { x, y } = toLayer(knob.point)
     knob.element.style.translate = `${x - size / 2}px ${y - size / 2}px`
-    if (!knob.pinned && knob.parkedAt === undefined) knob.element.dataset.side = knob.point.x < origin.x ? "left" : "right"
+    if (knob.pinned || knob.parkedAt !== undefined) return
+    let side = knob.point.x < origin.x ? "left" : "right"
+    // The label goes to the side it fits on inside the panel.
+    if (edges) {
+      const width = labelWidthOf(knob) + size / 2 + 8
+      if (side === "left" && knob.point.x - width < edges.left && knob.point.x + width <= edges.right) side = "right"
+      else if (side === "right" && knob.point.x + width > edges.right && knob.point.x - width >= edges.left) side = "left"
+    }
+    knob.element.dataset.side = side
+  }
+
+  function labelWidthOf(knob: FutureKnob) {
+    const text = knob.label.textContent ?? ""
+    if (knob.labelWidth?.text !== text) knob.labelWidth = { text, width: knob.label.offsetWidth }
+    return knob.labelWidth.width
   }
 
   /** Updates the knob's look and returns what its HUD readout shows. */

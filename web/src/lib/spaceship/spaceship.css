@@ -162,3 +162,7 @@
 @media (prefers-reduced-motion: reduce) { .sp .future[data-parked], .sp .future[data-pinned] { transition: none; } }
 /* The job aside yields the right gutter while future knobs track or pin there (spaceship-parity §3, gesture 5). */
 .sp-aside[data-yield] { visibility: hidden; }
+/* The playhead's chips live in the tray now, after the readings (index.css places .sp-chips absolutely for the old spot). */
+.sp-tray .sp-chips { position: static; transform: none; margin-left: 12px; z-index: auto; }
+.sp-tray .sp-chips[hidden] { display: none; }
+.sp-tray .sp-chip { height: 20px; line-height: 18px; }
