@@ -49,7 +49,7 @@ _BY_NAME = {c["name"]: c for c in CATALOGUE}
 
 LOOKAHEAD_SYSTEM = (
     "The user message has the start of a cover letter, cut off where the reader is, and a list of axes. Do two things.\n"
-    "1. Pick 1 to 3 key phrases already in the letter that the very next words depend on most. Each is an exact, unbroken "
+    "1. Pick exactly 3 key phrases already in the letter that the very next words depend on most. Each is an exact, unbroken "
     "copy of 2 to 8 consecutive words from the letter; wrap the single word that matters most in [brackets]. Output each "
     "as a line starting with 'P: ', like 'P: I built a [Go] service that'.\n"
     "2. Each axis is one way the next 100 words could vary, written as 'name: option | option'. Pick the axes that matter "
@@ -234,14 +234,14 @@ def _menu(model: dict, jobs: list[dict]) -> dict:
     return {"phrases": model["phrases"], "dims": (jobs + rest)[:MENU_SIZE]}
 
 
-def lookahead(note: cover.Note, text: str, taken: list[str]) -> dict:
+def lookahead(note: cover.Note, text: str, taken: list[str], reveal: bool = False) -> dict:
     """{phrases, dims} for the letter up to the knob: the job's own axes first (no model), then one Cerebras call
     (redacted, temperature 0.3, cached) for the phrases and the catalogue picks."""
     taken = sorted({_flat(t).lower()[:32] for t in taken[:9]})
-    return _menu(_lookahead_model(note, text, taken), job_axes(note, taken))
+    return _menu(_lookahead_model(note, text, taken, reveal), job_axes(note, taken))
 
 
-def _lookahead_model(note: cover.Note, text: str, taken: list[str]) -> dict:
+def _lookahead_model(note: cover.Note, text: str, taken: list[str], reveal: bool = False) -> dict:
     k = _h(note.uid, note.event_id, _flat(text), *taken)
     hit = _LOOK.get(k)
     if hit is not None:
@@ -251,11 +251,16 @@ def _lookahead_model(note: cover.Note, text: str, taken: list[str]) -> dict:
         raise Unavailable("off")
     prompt = _red(note, _lookahead_prompt(note, text.strip(), taken))
     try:
-        raw = "".join(gate.stream(prompt, LOOKAHEAD_SYSTEM, LOOKAHEAD_TOKENS, uid=note.uid, priority="pre", temperature=0.3))
+        # A reveal is the owner's double click on the knob: watched, so it takes the normal share ("live"), not the
+        # speculative one a prefetch gets ("pre").
+        raw = "".join(gate.stream(prompt, LOOKAHEAD_SYSTEM, LOOKAHEAD_TOKENS, uid=note.uid,
+                                  priority="live" if reveal else "pre", temperature=0.3))
     except (fastmod.Fallback, LLMError) as e:
         raise Unavailable(getattr(e, "reason", "error")) from None
     log.info("cover fast call mode=lookahead kind=lookahead in_bytes=%d out_bytes=%d", len(prompt.encode()), len(raw.encode()))
     out = parse_lookahead(raw, text, taken)
+    written = sum(1 for ln in raw.splitlines() if ln.strip()[:2] in ("P:", "p:"))
+    log.info("cover lookahead p_written=%d p_kept=%d dims=%d reveal=%s", written, len(out["phrases"]), len(out["dims"]), reveal)
     _LOOK.put(k, out)
     return out
 

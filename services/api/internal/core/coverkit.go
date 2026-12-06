@@ -146,7 +146,7 @@ type CoverParityer interface {
 
 // parityFields are the body fields each parity route takes from the browser; uid and event_id are never among them.
 var parityFields = map[string][]string{
-	"lookahead": {"text", "taken"},
+	"lookahead": {"text", "taken", "reveal"},
 	"links":     {"text", "focus"},
 	"relevance": {"text", "tip", "leads"},
 	"realize":   {"controls", "sentences", "reqs"},

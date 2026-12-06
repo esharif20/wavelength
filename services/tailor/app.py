@@ -15,7 +15,7 @@ import logging
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StrictBool, StringConstraints, model_validator
 
 import axes as axes_mod
 import steer as steer_mod
@@ -376,6 +376,7 @@ class LookaheadIn(BaseModel):
     event_id: str
     text: str = Field(max_length=cover.MAX_PREFIX)
     taken: list[Annotated[str, StringConstraints(max_length=64)]] = Field(default=[], max_length=9)
+    reveal: StrictBool = False  # the owner's double click on the knob: a watched action, not a prefetch
 
 
 class FocusIn(BaseModel):
@@ -423,7 +424,7 @@ def cover_lookahead(body: LookaheadIn, d: tailoring.Deps = Depends(get_deps)):
     """Spaceship parity: the phrases the next words depend on and the menu of 5 dimensions, in one Cerebras call."""
     if not body.text.strip():  # nothing written yet: an empty menu, not an error (live 2026-12-06 a 400 at empty text)
         return {"phrases": [], "dims": []}
-    return _parity_with(d, body, lambda n: parity.lookahead(n, body.text, body.taken))
+    return _parity_with(d, body, lambda n: parity.lookahead(n, body.text, body.taken, body.reveal))
 
 
 @app.post("/cover/links")

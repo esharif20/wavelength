@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -151,11 +152,14 @@ func TestCoverParityRoutesInjectUIDAndEventID(t *testing.T) {
 	h := newHarness(t, "dev")
 	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "alice"}), 200, &store.Profile{})
 	for route, body := range map[string]map[string]any{
-		"lookahead": {"text": "I build.", "taken": []string{"tone"}},
+		"lookahead": {"text": "I build.", "taken": []string{"tone"}, "reveal": true},
 		"links":     {"text": "I build.", "focus": map[string]any{"kind": "tip", "text": "Go."}},
 		"relevance": {"text": "I build.", "tip": "Go.", "leads": []string{"a [b]"}},
 		"realize":   {"controls": []map[string]any{{"dimension": "tone", "value": "warm", "strength": "slight"}}, "sentences": []map[string]any{{"i": 0, "text": "Hi."}}},
 	} {
+		if route != "lookahead" {
+			body["reveal"] = true // not this route's field: dropped
+		}
 		body["uid"], body["event_id"], body["extra"] = "mallory", "other", "x"
 		if w := h.do("POST", "/cover/ev1/"+route, body, creds{user: "alice"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
 			t.Fatalf("%s: %d %s", route, w.Code, w.Body)
@@ -163,6 +167,10 @@ func TestCoverParityRoutesInjectUIDAndEventID(t *testing.T) {
 		c := h.e.Cover.ParityCalls[len(h.e.Cover.ParityCalls)-1]
 		if c.Route != route || c.Body["uid"] != "alice" || c.Body["event_id"] != "ev1" || c.Body["extra"] != nil {
 			t.Fatalf("%s: %+v", route, c)
+		}
+		// plook: lookahead's reveal (the owner's double click) reaches tailor; no other route carries it.
+		if got := c.Body["reveal"]; (route == "lookahead") != (fmt.Sprint(got) == "true") {
+			t.Fatalf("%s: reveal %v in %+v", route, got, c.Body)
 		}
 	}
 	if w := h.do("POST", "/cover/ev1/links", map[string]any{"text": "x"}, creds{}); w.Code != 401 && w.Code != 403 {
