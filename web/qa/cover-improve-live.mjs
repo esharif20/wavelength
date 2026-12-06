@@ -172,6 +172,13 @@ await pg.waitForTimeout(1500);
 await settle();
 await skipTour();
 await pg.waitForTimeout(3000);
+// A knob pins once the main knob reads into a sentence that delivers it: read on to the end of what was written.
+await knobEl.focus(); await pg.keyboard.press("End");
+await pg.waitForTimeout(2500);
+const pinnedKnobs = await pg.evaluate(() => [...document.querySelectorAll(".future[data-pinned]")].map((f) => (f.textContent || "").trim()));
+log("pinned knobs", JSON.stringify(pinnedKnobs));
+notes.push(`knobs pinned after reading on ${JSON.stringify(pinnedKnobs)}`);
+if (pinnedKnobs.length) await pg.screenshot({ path: `${OUT}/5-knob-pinned.png` });
 const versions = await pg.evaluate(() => [...document.querySelectorAll(".sp-version")].map((v) => ({ current: v.hasAttribute("aria-current"), title: v.title })));
 log("versions", JSON.stringify(versions));
 check(versions.length >= 2 && versions.at(-1).current, "W3 the steered pass is a version, current");
@@ -210,6 +217,8 @@ const evid = seen.realize.flatMap((a) => [...(a.hits ?? []), ...(a.req_hits ?? [
 notes.push(`realize calls ${seen.realize.length} (${reqAnswers.length} with reqs, ${evid} hits with evidence)`);
 notes.push(`lookahead calls ${seen.lookahead.length}: ${seen.lookahead.map((l) => `${l.phrases?.length ?? 0} phrases, dims ${(l.dims ?? []).map((d) => `${d.name}/${d.source ?? "?"}`).join(" ")}`).join("; ")}`);
 notes.push(`boxes at the end ${await boxes()}`);
+notes.push(`knob pins ${await pg.evaluate(() => document.querySelector('.sp-status [data-field="pinned"] b')?.textContent ?? "?")}, knobs ${JSON.stringify(await pg.evaluate(() => [...document.querySelectorAll(".future")].map((f) => (f.textContent || "").trim() + ["tuned", "tracking", "pinned"].filter((a) => f.hasAttribute("data-" + a)).map((a) => ` [${a}]`).join(""))))}`);
+notes.push(`job: ${(await pg.locator("h1, h2").first().textContent().catch(() => "?"))?.trim().slice(0, 80)}`);
 // The server makes job axes from the ad's themes the CV backs: two requirement themes for emphasis, two research ones for company.
 const axes = seen.axes.at(-1)?.axes ?? [];
 const backed = (src) => axes.filter((t) => t.source === src && t.evidence?.length).map((t) => t.label);
