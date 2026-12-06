@@ -102,6 +102,13 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
     covers = _backfill(d, uid, did, t) if mode == "steer" else None
     if covers and bullet_id in covers:
         b = {**b, "ladder": [{**((b.get("ladder") or [{}])[0] or {}), "cover": covers[bullet_id]}]}
+    k = kind(reqs[requirement]) if mode == "steer" else "other"
+    if k == "background":
+        # A degree, years or right to work: met or not by the CV as a whole; no bullet can be re-worded into it.
+        return _result(original, original, mode, ok=False, claim_ok=None, reasons=["background"])
+    if k == "skill" and not skills_in(original) & skills_in(reqs[requirement]):
+        # A skill the bullet never names: never re-word a C++ bullet toward Python.
+        return _result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"])
     if mode == "steer" and not evidence(original, reqs[requirement], _cover(b, requirement)):
         # Nothing in the bullet bears on the requirement: no model call, and the web asks the gap question instead.
         return {**_result(original, original, mode, ok=False, claim_ok=None, reasons=["no_evidence"]),
@@ -137,6 +144,8 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
             note = DROP_NOTE
         if note:
             v = draft(note)
+        if "meta" in v.reasons:  # the model talked about the bullet instead of writing it: it found nothing to change
+            v.reasons = ["unchanged"]
         # Nothing honest to change: the bullet repeated, or only cut. Say so; keep nothing.
         if v.ok and (tailoring._one_line(v.text).casefold() == tailoring._one_line(original).casefold()
                      or drops_only(original, v.text)):
@@ -214,3 +223,38 @@ def evidence(bullet: str, requirement: str, cover: float | None) -> bool:
     """True when the bullet carries evidence for the requirement: a shared skill or term, or an embedder cosine at
     EVIDENCE_COS. An unknown cosine counts as evidence: missing data is never "no evidence"."""
     return cover is None or bool(_terms(bullet) & _terms(requirement)) or cover >= EVIDENCE_COS
+
+
+# Requirement kinds (web/src/lib/tailorv2.ts kindOf: keep the two in step). A background ask (degree, years, right to
+# work, location) is an info chip, never steered. A skill ask steers only bullets that name one of its skills.
+BACKGROUND = re.compile(
+    r"\b(?:degree|bachelor'?s?|masters?|bsc|msc|beng|meng|phd|doctorate|stem|graduate|graduated|graduating|undergraduate|"
+    r"academic|qualifications?|right to work|visa|sponsorship|citizenship|security clearance|relocat\w*|located|location|"
+    r"based in|on-?site|commut\w*)\b|\b\d+\s*(?:\+|–|-|to)?\s*\d*\s*\+?\s*years?\b|\byears? of (?:\w+ )?experience\b", re.I)
+# canonical skill -> how a CV or a job may name it
+SKILLS: dict[str, tuple[str, ...]] = {
+    "python": ("python", "pytest", "pandas", "numpy", "django", "flask", "fastapi", "pyspark"),
+    "pytorch": ("pytorch", "torch"), "tensorflow": ("tensorflow", "keras"),
+    "ml": ("machine learning", "ml", "pytorch", "tensorflow", "scikit-learn", "sklearn", "classifier", "model training"),
+    "java": ("java",), "javascript": ("javascript", "node.js", "nodejs"), "typescript": ("typescript",),
+    "go": ("golang",), "c++": ("c++", "cpp"), "c#": ("c#", ".net"), "rust": ("rust",), "scala": ("scala",),
+    "sql": ("sql", "postgresql", "postgres", "mysql", "sqlite"), "aws": ("aws", "amazon web services"),
+    "gcp": ("gcp", "google cloud"), "azure": ("azure",), "kubernetes": ("kubernetes", "k8s"),
+    "docker": ("docker", "containerised", "containerized", "containers"), "react": ("react",),
+    "spark": ("spark", "pyspark"), "mapreduce": ("mapreduce", "hadoop", "spark"), "hpc": ("hpc", "slurm", "gpu cluster"),
+    "kafka": ("kafka",), "redis": ("redis",), "terraform": ("terraform",), "linux": ("linux",), "grpc": ("grpc",),
+}
+_SKILL_RE = {k: re.compile("|".join(r"(?<![\w+#.])" + re.escape(n) + r"(?![\w+#])" for n in names), re.I)
+             for k, names in SKILLS.items()}
+_GO = re.compile(r"(?<![\w-])Go(?![\w-])")  # "Go" the language is capitalised; "go" is a verb
+
+
+def skills_in(text: str) -> set[str]:
+    found = {k for k, r in _SKILL_RE.items() if r.search(text)}
+    return found | ({"go"} if _GO.search(text) else set())
+
+
+def kind(requirement: str) -> str:
+    if BACKGROUND.search(requirement):
+        return "background"
+    return "skill" if skills_in(requirement) else "other"

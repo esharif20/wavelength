@@ -362,3 +362,44 @@ def test_drops_only_reads_a_cut_but_not_a_reorder_or_a_swap():
     assert not steer.drops_only(o, o)
     assert not steer.drops_only(o, "Adding a Redis read-through cache cut p99 latency of the ledger API by 38%")
     assert not steer.drops_only(o, "Reduced p99 latency of the ledger API by 38% by adding a Redis read-through cache")
+
+
+def test_requirement_kinds_background_skill_other():
+    import steer
+    for r in ("A recent graduate with a background in STEM", "3–5 years of professional software development experience.",
+              "MSc degree in a STEM field.", "Strong academic background in a quantitative discipline", "Right to work in the UK"):
+        assert steer.kind(r) == "background", r
+    assert steer.kind("Confident in Python and excited to develop skills in PyTorch or TensorFlow") == "skill"
+    assert steer.kind("Go services for card payments") == "skill"
+    assert steer.kind("Eager to go the extra mile with ownership") == "other"
+    assert steer.kind("A problem-solver who thrives in collaborative teams") == "other"
+    assert steer.skills_in("Led 6 students building a ROS 2 navigation stack in C++") == {"c++"}
+    assert "python" in steer.skills_in("Wrote pytest suites for the fraud rules engine")
+
+
+def _req(env, monkeypatch, req):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    env.store.merge_tailoring(UID, DID, {"requirements": [req]})
+    t = env.store.get_tailoring(DID)
+    for x in t["bullets"]:
+        x["ladder"][0]["cover"] = [0.8]
+    env.store.merge_tailoring(UID, DID, {"bullets": t["bullets"]})
+    return t["bullets"]
+
+
+def test_a_background_ask_and_a_skill_the_bullet_never_names_make_no_model_call(env, monkeypatch):
+    bs = _req(env, monkeypatch, "MSc degree in a STEM field")
+    f = FastLLM(["anything"])
+    assert _steer(env, f, bullet_id=bs[0]["bullet_id"], requirement=0).json()["guard"]["reasons"] == ["background"]
+    bs = _req(env, monkeypatch, "Confident in Kubernetes and Terraform")
+    assert _steer(env, f, bullet_id=bs[0]["bullet_id"], requirement=0).json()["guard"]["reasons"] == ["no_evidence"]
+    assert f.prompts == []
+
+
+def test_a_draft_that_talks_about_the_bullet_is_unchanged_not_a_rewrite(env, monkeypatch):
+    b = _fiction(env, monkeypatch, "Owns dispatch reliability across squads")
+    f = SeqLLM("Nothing in the bullet bears on the requirement, so it stays as written.")
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
+    assert got["guard"]["reasons"] == ["unchanged"] and got["text"] == b["original"] and len(f.prompts) == 1
+    assert "live" not in env.store.get_tailoring(DID)
