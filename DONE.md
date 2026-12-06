@@ -261,3 +261,18 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - Endings as a plain list;
   - the chips no longer on the line.
 - **Tour** (5 steps, "?" to replay), and the **Requirement map follows the scroll**: rows level with their sentences, off-screen ones as edge markers.
+
+## 2026-12-06: Tailor requirement-click (live, e2e, 2 jobs)
+- **Overnight test (00:13Z):** 2 of 6 clicks rewrote a bullet (7.5 s and 3.1 s); two showed "busy". Causes: two bullets reserving the same usage doc at once (Firestore contention), and an evidence check that read missing cosines as "no evidence".
+- **Fixes:**
+  - retry the reservation on contention;
+  - backfill missing cosines;
+  - background asks (degree, years, right to work) become info chips with no model call;
+  - skill chips steer only bullets that name the skill, otherwise "Not in your CV" plus the gap question;
+  - model meta-prose is read as unchanged.
+- **After (438e3a6):**
+  - rewrites shown in 0.69 s p50 (was 3–7.5 s);
+  - 0 busy errors;
+  - 3 of 4 steerable chips gave a checked, keepable rewrite (the miss: a bullet already saying Python, left as it was);
+  - "Not in your CV" 2 of 2, instant;
+  - about 0.065p per steered chip.
