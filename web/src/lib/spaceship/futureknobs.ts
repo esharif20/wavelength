@@ -3,7 +3,9 @@ import { patchChildren } from "./patch"
 // Copyright (c) 2026 Sun. See web/NOTICE. Changes: boxes from known points rather than layout reads (mainCircle, size);
 // two kinds of knob share the fan: a "vector" knob is upstream's (its menu comes from `source`, preloaded, with the
 // loading and ready sounds), a "spoke" knob offers the cover's own spokes at once and a choice is applied by
-// `onChoose` (the knob goes); knobs live in `layer`, not the body; `dispose`, `addTuned` and a keyboard handler added.
+// `onChoose` (the knob goes); a vector knob tracks realisation, parks and pins as upstream's do (one batched
+// realisation call for all knobs, see realization.ts); knobs live in `layer`, not the body; `dispose`, `addTuned` and a
+// keyboard handler added.
 import type { Point } from "./point"
 import type { Lead } from "./attention"
 import { strengthLevelOf, optionIndexAt, valueOf, type Control, type Dimension, type DimensionSource } from "./dimension"
@@ -14,6 +16,11 @@ import { linkBetween, pathOf } from "./links"
 import { sounds, type DragBed } from "./sounds"
 import type { Sound } from "../sound/engine"
 import { pageScroll } from "./boxes"
+import { placeInRightMargin } from "./marginpins"
+import { createRealizationTracker, REALIZED_CONFIDENCE, type RealizeSource, type Tracking } from "./realization"
+import type { Span } from "./segments"
+import type { StoryLayout } from "./storylayout"
+import { domPointAt } from "./textoffsets"
 
 const PENDING_VALUE = "…"
 /** Distances beyond touching the main knob: nearer than the dead zone no dimension is a candidate; at the gate the candidate is chosen. */
@@ -29,6 +36,8 @@ const DOUBLE_CLICK_MS = 500
 const KEY_STEP = 0.05
 /** A menu that arrives sooner than this was already on its way, so the knob neither sounds loading nor ready. */
 const MENU_LOADING_GRACE_MS = 60
+/** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
+const PINNED_HIGHLIGHT = "pinned-sentence"
 
 type FutureKnobsOptions = {
   template: HTMLTemplateElement
@@ -47,6 +56,11 @@ type FutureKnobsOptions = {
   source?: DimensionSource
   /** What `source` is asked about (the text shown and the boxes' leads). */
   context?: () => { text: string; leads: Lead[] }
+  /** Upstream's realisation: whether sentences deliver a dropped vector knob's control. With it, knobs track, park and pin. */
+  realization?: RealizeSource
+  /** The text column (pinned knobs sit in the margin beside it) and its right edge, page x. */
+  textElement?: HTMLElement
+  columnRight?: () => number
   /** Cover v6: the fan's spoke to mark as the one to try first (an index into the menu), if any. */
   best?: () => number | undefined
   /** Cover v6: the candidate under the pointer while choosing changed (undefined: none), for a live preview. */
@@ -87,6 +101,14 @@ type FutureKnob = {
   sound: KnobSound
   /** The knob's width, read once when it is added. */
   size: number
+  /** Set once a tuned knob is dropped, until it is dragged again or pins. */
+  tracking?: Tracking
+  /** How surely the sentence under the main knob delivers the knob's control, once scored. */
+  confidence?: number
+  /** The sentence that delivered the control: the knob sits in the margin beside it, labelled, and no longer steers. */
+  pinned?: Span
+  /** Set once the text grows over the dropped knob: it waits in the right gutter, level with this page y, still steering and linked, until it pins. */
+  parkedAt?: number
 }
 
 type KnobSound = {
@@ -105,15 +127,21 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
   let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
   let preloaded: Menu | undefined
+  let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
+  const tracker = realization ? createRealizationTracker(realization, () => follow(story)) : undefined
+  let hadPinned = false
 
   return {
-    spawn, addTuned, clear, preload, count: () => knobs.length, controls, layout,
-    dispose: () => { knobs.forEach(dispose); preloaded?.controller.abort() },
+    spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
+    pinnedCount: () => knobs.filter((knob) => knob.pinned).length,
+    /** Knobs in the right gutter or on their way there (tracking, parked or pinned). */
+    inGutter: () => knobs.some((knob) => knob.tracking || knob.pinned || knob.parkedAt !== undefined),
+    dispose: () => { knobs.forEach(dispose); preloaded?.controller.abort(); tracker?.dispose() },
     /** Cover v6: the menu changed (spokes arrived for an open fan): a spoke knob still choosing offers the new one. */
     refresh() {
       const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
@@ -122,6 +150,120 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     },
     /** Each knob's viewport box, from where it was put (no layout read). */
     rects: () => knobs.map(({ point, size }) => new DOMRect(point.x - pageScroll().x - size / 2, point.y - pageScroll().y - size / 2, size, size)),
+  }
+
+  /** Takes the text as the main knob or the generator changed it: updates each tracking knob's confidence, pins those realized, and removes pinned ones the main knob moved back past. */
+  function follow(next: StoryLayout) {
+    story = next
+    if (!knobs.length || !tracker) return
+    let hasPinned = false
+    const newlyPinned: FutureKnob[] = []
+    for (const knob of [...knobs]) {
+      if (knob.pinned && story.text.length < knob.pinned.start) remove(knob)
+      if (!knob.tracking) continue
+      const realized = tracker.realizedUnderKnob(knob.tracking, story)
+      if (realized && realized.confidence !== knob.confidence) sounds.realized(realized.confidence, knob.point.x)
+      knob.confidence = realized?.confidence
+      if (realized && realized.confidence >= REALIZED_CONFIDENCE) {
+        pin(knob, realized.sentence)
+        newlyPinned.push(knob)
+        hasPinned = true
+      }
+    }
+    tracker.score(knobs.flatMap((knob) => (knob.tracking ? [knob.tracking] : [])), story)
+    layout()
+    for (const knob of newlyPinned) sounds.pin(knob.point.x)
+    if (hasPinned) onChange()
+  }
+
+  function startTracking(knob: FutureKnob) {
+    stopTracking(knob)
+    knob.tracking = { control: controlOf(knob), origin: story.text.length, controller: new AbortController() }
+    follow(story)
+  }
+
+  function stopTracking(knob: FutureKnob) {
+    knob.tracking?.controller.abort()
+    knob.tracking = undefined
+    knob.confidence = undefined
+  }
+
+  /** The control in words as the server reads it back: "name: value (strength)". */
+  function controlOf(knob: FutureKnob) {
+    return `${knob.dimension!.name}: ${valueOf({ dimension: knob.dimension!, position: positionOf(knob) })} (${strengthLevelOf(strengthOf(knob))})`
+  }
+
+  function pin(knob: FutureKnob, sentence: Span) {
+    const { confidence } = knob
+    unpark(knob)
+    stopTracking(knob)
+    knob.confidence = confidence
+    knob.pinned = sentence
+    knob.element.toggleAttribute("data-pinned", true)
+  }
+
+  /** A dropped knob the text has grown over moves out of the way, into the right gutter, so it never hides the words; it keeps steering until it pins. */
+  function parkCovered() {
+    if (!knobs.some((knob) => knob.dimension && !knob.pinned && !knob.isDragging && knob.parkedAt === undefined)) return
+    const text = textBox()
+    if (!text) return
+    for (const knob of knobs) {
+      if (!knob.dimension || knob.pinned || knob.isDragging || knob.parkedAt !== undefined) continue
+      const radius = knob.size / 2
+      const { x, y } = knob.point
+      if (x + radius > text.left && x - radius < text.right && y + radius > text.top && y - radius < text.bottom) {
+        knob.parkedAt = y
+        knob.element.toggleAttribute("data-parked", true)
+      }
+    }
+  }
+
+  function unpark(knob: FutureKnob) {
+    knob.parkedAt = undefined
+    knob.element.removeAttribute("data-parked")
+  }
+
+  /** The page box of the shown text, or undefined while there is none. */
+  function textBox() {
+    if (!textElement || typeof Range.prototype.getBoundingClientRect !== "function") return
+    const range = document.createRange()
+    range.selectNodeContents(textElement)
+    const { left, right, top, bottom, width } = range.getBoundingClientRect()
+    const s = pageScroll()
+    return width ? { left: left + s.x, right: right + s.x, top: top + s.y, bottom: bottom + s.y } : undefined
+  }
+
+  /** Pinned knobs sit level with their sentence, parked ones level with where they were; both in the right gutter, stacked so none overlap. */
+  function placeInGutter() {
+    const placed = knobs.filter((knob) => knob.pinned || knob.parkedAt !== undefined)
+    if (!placed.length || !columnRight) return
+    const points = placeInRightMargin(
+      placed.map((knob) => ({
+        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: knob.parkedAt! },
+        element: knob.element,
+        label: knob.label,
+      })),
+      columnRight(),
+    )
+    points.forEach((point, i) => {
+      placed[i].point = point
+      placed[i].element.dataset.side = "right"
+    })
+  }
+
+  /** The page point of the sentence's first character. */
+  function anchorOf(sentence: Span): Point {
+    if (typeof Range.prototype.getClientRects !== "function") return { x: 0, y: 0 }
+    const [first] = rangeOf({ start: sentence.start, end: sentence.start + 1 }).getClientRects()
+    const s = pageScroll()
+    return first ? { x: first.left + s.x, y: first.top + s.y + first.height / 2 } : { x: 0, y: 0 }
+  }
+
+  function rangeOf({ start, end }: Span) {
+    const range = document.createRange()
+    range.setStart(...domPointAt(textElement!, start))
+    range.setEnd(...domPointAt(textElement!, Math.min(end, story.text.length)))
+    return range
   }
 
   /** Starts fetching the menu a new vector knob would get, unless one for the current context is already on its way. */
@@ -228,8 +370,11 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     knobs.push(knob)
     makeDraggable(element, {
       onStart: () => {
+        if (knob.pinned) return false
+        unpark(knob)
         knob.isDragging = true
         knob.sound.hasMoved = false
+        stopTracking(knob)
         startBed(knob)
         return true
       },
@@ -282,7 +427,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function layout() {
     const main = mainCircle()
     const tuned = knobs.find((knob) => knob.isDragging)
-    const shown = tuned ?? knobs.find((knob) => knob.isHovered)
+    const shown = tuned ?? knobs.find((knob) => knob.isHovered && !knob.pinned)
     if (!tuned) updateAxis()
     let readout: ReadoutPart[] = []
     for (const knob of knobs) {
@@ -291,11 +436,18 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       knob.label.hidden = knob === shown
       knob.element.toggleAttribute("data-dimmed", tuned !== undefined && knob !== tuned)
     }
+    parkCovered()
+    placeInGutter()
     for (const knob of knobs) placeOnPage(knob, main.center)
+    const hoveredPins = knobs.flatMap((knob) => (knob.pinned && knob.isHovered && textElement ? [rangeOf(knob.pinned)] : []))
+    if (hoveredPins.length || hadPinned) {
+      if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.set(PINNED_HIGHLIGHT, new Highlight(...hoveredPins))
+      hadPinned = hoveredPins.length > 0
+    }
     const at = (p: Point) => toLayer(p)
     const linksOf = (linked: FutureKnob[]) =>
       pathOf(linked.map((knob) => linkBetween({ center: at(main.center), radius: main.radius }, { center: at(knob.point), radius: knob.size / 2 })))
-    linkPath.setAttribute("d", linksOf(knobs.filter((knob) => knob !== tuned)))
+    linkPath.setAttribute("d", linksOf(knobs.filter((knob) => knob !== tuned && !knob.pinned)))
     linkPath.toggleAttribute("data-dimmed", tuned !== undefined)
     tunedLinkPath.setAttribute("d", linksOf(tuned ? [tuned] : []))
     tunedLinkPath.toggleAttribute("data-choosing", tuned !== undefined && !tuned.dimension)
@@ -314,15 +466,15 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   }
 
   function controls(): Control[] {
-    return knobs.flatMap((knob) => (knob.dimension ? [{ dimension: knob.dimension, position: positionOf(knob), strength: strengthOf(knob) }] : []))
+    return knobs.flatMap((knob) => (knob.dimension && !knob.pinned ? [{ dimension: knob.dimension, position: positionOf(knob), strength: strengthOf(knob) }] : []))
   }
 
   function takenOf() {
-    return knobs.flatMap((knob) => (knob.dimension ? [knob.dimension] : []))
+    return knobs.flatMap((knob) => (knob.dimension && !knob.pinned ? [knob.dimension] : []))
   }
 
   function updateAxis() {
-    const first = knobs[0]
+    const first = knobs.find((knob) => !knob.pinned)
     if (!first) return
     const main = mainCircle()
     axis = axisFor(main.center, rimRadiusOf(first, main.radius), visibleViewport())
@@ -340,6 +492,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   function dispose(knob: FutureKnob) {
     knob.element.remove()
     knob.controller.abort()
+    stopTracking(knob)
     stopLoadingSound(knob)
     knob.sound.bed?.stop()
   }
@@ -434,7 +587,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     }
     if (!knob.dimension || knob.place.distance < minDistanceOf(knob, mainCircle().radius)) return remove(knob)
     if (knob.sound.hasMoved) sounds.handOff(knob.point.x)
-    layout()
+    if (tracker && knob.kind === "vector") startTracking(knob)
+    else layout()
   }
 
   /** While choosing, the dimension in the knob's direction is the candidate, and carrying the knob through the gate chooses it. */
@@ -477,7 +631,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const size = knob.size
     const { x, y } = toLayer(knob.point)
     knob.element.style.translate = `${x - size / 2}px ${y - size / 2}px`
-    knob.element.dataset.side = knob.point.x < origin.x ? "left" : "right"
+    if (!knob.pinned && knob.parkedAt === undefined) knob.element.dataset.side = knob.point.x < origin.x ? "left" : "right"
   }
 
   /** Updates the knob's look and returns what its HUD readout shows. */
@@ -497,10 +651,14 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const strength = strengthOf(knob)
     const value = valueOf({ dimension, position: positionOf(knob) })
     const percent = `${Math.round(strength * 100)}%`
-    element.style.setProperty("--fill", `${strength}`)
-    labelWith(knob.label, `${dimension.name}: ${value}`)
-    element.setAttribute("aria-label", `future knob, ${dimension.name}: ${value}, ${strengthLevelOf(strength)} influence. Left and right arrows change the value, up and down the strength, Delete removes it`)
-    return [{ text: `${dimension.name}:`, tone: "dim" }, { text: value, tone: "live" }, { text: percent }]
+    const realized = knob.confidence === undefined ? "" : `${Math.round(knob.confidence * 100)}%${knob.pinned ? "" : " realized"}`
+    const isRealizing = knob.tracking !== undefined || knob.pinned !== undefined
+    element.style.setProperty("--fill", `${isRealizing ? (knob.confidence ?? 0) : strength}`)
+    element.toggleAttribute("data-tracking", knob.tracking !== undefined)
+    labelWith(knob.label, `${dimension.name}: ${value}`, realized)
+    const state = knob.pinned ? "realized and pinned beside its sentence" : `${strengthLevelOf(strength)} influence${realized && `, ${realized}`}`
+    element.setAttribute("aria-label", `future knob, ${dimension.name}: ${value}, ${state}. Left and right arrows change the value, up and down the strength, Delete removes it`)
+    return [{ text: `${dimension.name}:`, tone: "dim" }, { text: value, tone: "live" }, { text: realized ? `${percent} · ${realized}` : percent }]
   }
 
   function viewOf(knob: FutureKnob) {
@@ -539,7 +697,7 @@ function onDoubleClick(element: HTMLElement, onDouble: () => void) {
 }
 
 function isSteering(knob: FutureKnob) {
-  return knob.dimension !== undefined
+  return knob.dimension !== undefined && !knob.pinned
 }
 
 /** A fan entry that only says something (finding, nothing to offer): a scale with no ends. Never drawn as picked. */

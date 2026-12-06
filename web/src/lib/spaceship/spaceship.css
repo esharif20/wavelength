@@ -148,3 +148,17 @@
 }
 @keyframes sp-rail-pulse { to { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .sp-rail .kw .measuring { animation: none; } }
+
+/* Future knobs' upstream states the cover lacked: the menu on its way, tracking realisation, parked and pinned. */
+.sp .future[data-loading] { border-color: var(--hot); }
+.sp .future[data-tracking], .sp .future[data-pinned] { --fill-color: var(--hot); border-color: var(--hot); }
+.sp .future[data-tracking] > span b, .sp .future[data-pinned] > span b { color: var(--hot); }
+.sp .future[data-tracking] { transition: --fill var(--settle), opacity var(--fast); }
+/* Moved into the right gutter once the text grew over it: it travels like a pin, still linked by its dashed line, until it pins. */
+.sp .future[data-parked] { transition: translate var(--pin), --fill var(--settle), opacity var(--fast); }
+.sp .future[data-parked] > span { width: max-content; white-space: normal; text-align: start; }
+.sp .future[data-pinned] { cursor: default; transition: translate var(--pin), --fill var(--settle), opacity var(--fast); }
+.sp .future[data-pinned] > span { width: max-content; white-space: normal; text-align: start; background: transparent; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .sp .future[data-parked], .sp .future[data-pinned] { transition: none; } }
+/* The job aside yields the right gutter while future knobs track or pin there (spaceship-parity §3, gesture 5). */
+.sp-aside[data-yield] { visibility: hidden; }

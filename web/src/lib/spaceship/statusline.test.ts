@@ -18,6 +18,12 @@ describe("showStatus", () => {
   it("leaves the calls out until the counter is read", () => {
     const el = document.createElement("output");
     showStatus(el, { isGenerating: false, words: 1, buffer: 0, steering: 2 });
-    expect(el.textContent).toBe("1 word?");
+    expect(el.textContent).toBe("1 wordbox 0steer 2pin 0?");
+  });
+  it("shows upstream's box, steer and pin zone once any is above 0", () => {
+    const el = document.createElement("output");
+    showStatus(el, { isGenerating: false, words: 40, buffer: 0, steering: 0, boxes: 2, pinned: 3 });
+    expect(el.querySelector(".zone")!.textContent).toBe("box 2steer 0pin 3");
+    expect(el.querySelector('[data-field="pinned"] b')!.textContent).toBe("3");
   });
 });

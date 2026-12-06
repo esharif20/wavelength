@@ -6,17 +6,22 @@ import type { InfluenceSource } from "./influence"
 import type { RelevanceSource } from "./keywordrelevance"
 import { leadPhrase } from "./steerwire"
 import type { LookaheadFetch, LookaheadResult } from "./lookahead"
+import type { RealizeSource } from "./realization"
 import type { WireControl } from "./steerwire"
 import { wordSpans } from "./segments"
 
-export type RealizeHit = { control: number; i: number; p: number }
-export type RealizeFetch = (controls: WireControl[], sentences: { i: number; text: string }[], signal: AbortSignal) => Promise<RealizeHit[]>
+/** A control in words, "name: value (strength)", as the knobs track it, back to the contract's fields. */
+export function wireControlOf(line: string): WireControl {
+  const m = line.match(/^(.*?):\s*(.*?)\s*\((slight|moderate|strong)\)$/)
+  if (!m) return { dimension: line.split(":")[0].trim().slice(0, 32), value: line.split(":").slice(1).join(":").trim().slice(0, 32), strength: "moderate" }
+  return { dimension: m[1].trim().slice(0, 32), value: m[2].slice(0, 32), strength: m[3] as WireControl["strength"] }
+}
 
 export type ParitySources = {
   lookahead: LookaheadFetch
   influence: InfluenceSource
   relevance: RelevanceSource
-  realize: RealizeFetch
+  realize: RealizeSource
 }
 
 /** Calls made, by mode, since the page opened (read by qa/spaceship-ours.mjs for the cost tally). */
@@ -40,7 +45,7 @@ export function liveParity(api: CoverParityApi, eventId: string): ParitySources 
       const scores = await api.relevance(eventId, story, tip, leads.map(leadPhrase))
       for (const [index, relevance] of scores.entries()) if (index < leads.length) yield { index, relevance }
     },
-    realize: (controls, sentences) => (count("realize"), api.realize(eventId, controls, sentences)),
+    realize: (controls, sentences) => (count("realize"), api.realize(eventId, controls.map(wireControlOf), sentences)),
   }
 }
 

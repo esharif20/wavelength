@@ -787,6 +787,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   // Focus mode (owner ask): the writer fills the screen, dark, like Spaceship. A manual popover puts the section in the
   // top layer without moving it in the DOM, so the letter, the knob and any stream stay as they are; Esc leaves.
   const [focus, setFocus] = useState(false);
+  /** Spaceship parity: future knobs are tracked or pinned in the right gutter; the aside yields it meanwhile. */
+  const [gutter, setGutter] = useState(false);
   // Owner 10:40 item 6: the tour, once on the first written letter, and again from "?".
   const [tour, setTour] = useState<{ asked: boolean } | null>(null);
   useEffect(() => {
@@ -823,6 +825,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       // Cover v4 (owner): no free-floating dial knobs on this surface; tone and length live under Style only.
       dimensions: [],
       parity,
+      onGutter: setGutter,
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
@@ -1301,7 +1304,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         <output className="sp-status" aria-live="off" />
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
-      <div className="sp-aside">
+      <div className="sp-aside" data-yield={gutter || undefined}>
       {axes && !empty && !plan && (
         <RequirementMap data={axesData} textEl={() => root.current?.querySelector<HTMLElement>(".sp-text") ?? null} layer={() => frame.current}
           version={`${text().length}|${margin?.width ?? 0}|${margin?.paras.length ?? 0}|${sel?.state ?? ""}`} deltas={selDeltas}

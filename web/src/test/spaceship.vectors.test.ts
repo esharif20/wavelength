@@ -16,7 +16,7 @@ beforeAll(() => {
 
 const LETTER = "I build payment systems at a small bank. Last year I moved our ledger onto streams. It cut settlement time by a third."
 
-function mount(fan?: Parameters<typeof createWriter>[1]["fan"]) {
+function mount(fan?: Parameters<typeof createWriter>[1]["fan"], realize?: ParitySources["realize"]) {
   document.body.innerHTML = `<div class="sp-root"><div class="sp-page"><div class="sp-text"></div></div>
     <div class="sp-layer"><svg><path class="fl"/><path class="tl"/><g class="hud"/></svg><button class="sp-main"></button><template><button class="future knob"><span></span></button></template></div>
     <div class="sp-cursor"></div><div class="sp-status"></div></div>`
@@ -25,7 +25,7 @@ function mount(fan?: Parameters<typeof createWriter>[1]["fan"]) {
   const calls: Steering[] = []
   const source: TextSource = { async *complete(prefix, steering) { calls.push(steering); yield prefix ? " More." : LETTER } }
   const lookahead = vi.fn(async () => ({ phrases: [], dims: [{ name: "warmth", options: ["reserved", "warm"] }, { name: "tone", options: ["formal", "plain"] }] }))
-  const parity: ParitySources = { ...simParity, lookahead }
+  const parity: ParitySources = { ...simParity, lookahead, ...(realize ? { realize } : {}) }
   const w = createWriter({ root: q(".sp-root"), text: q(".sp-text"), handle, futureLinks: q(".fl"), tunedLink: q(".tl"), hud: q(".hud"), knobLayer: q(".sp-layer"), template: q("template"), cursor: q(".sp-cursor"), status: q(".sp-status") },
     { source, dimensions: [], parity, ...(fan ? { fan } : {}) })
   return { w, handle, calls, lookahead }
@@ -82,6 +82,42 @@ describe("vectors", () => {
     ev(handle, "pointerdown", 0, 0, 9200)
     await wait(800)
     expect(spokes.dimensions).not.toHaveBeenCalled()
+    w.dispose()
+  })
+
+  it("a dropped knob tracks; one batched realize per pass end; it pins beside the sentence and goes when the knob moves back", async () => {
+    const realize = vi.fn(async (controls: string[], sentences: { i: number; text: string }[]) =>
+      controls.flatMap((_, control) => sentences.map(({ i }) => ({ control, i, p: 0.95 }))))
+    const { w, handle, calls } = mount(undefined, realize)
+    const status = document.querySelector(".sp-status")!
+    w.start()
+    await vi.waitFor(() => expect(w.text()).toBe(LETTER))
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
+    // After "streams.": the steered pass starts a new sentence there, past the tracking's origin.
+    for (let i = 0; i < 7; i++) handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
+    ev(handle, "pointerdown", 0, 0, 1000)
+    ev(handle, "pointerup", 0, 0, 1050)
+    ev(handle, "pointerdown", 0, 0, 1200)
+    await vi.waitFor(() => expect(document.querySelector(".knob.future:not([data-loading])")).not.toBeNull(), { timeout: 2000 })
+    const future = document.querySelector<HTMLElement>(".knob.future")!
+    for (let d = 10; d <= 200; d += 10) { ev(future, "pointermove", 0, d); await wait(1) }
+    future.dispatchEvent(new Event("lostpointercapture"))
+    expect(future.hasAttribute("data-tracking")).toBe(true)
+    // The steered pass writes past the knob; its end asks once for every tracked control and new sentence.
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(1), { timeout: 2000 })
+    await vi.waitFor(() => expect(realize).toHaveBeenCalledTimes(1), { timeout: 2000 })
+    expect(realize.mock.calls[0][0][0]).toMatch(/^(warmth|tone): .+ \((slight|moderate|strong)\)$/)
+    expect(realize.mock.calls[0][1].map((s) => s.text)).toContain("More.")
+    // The knob reads on into the scored sentence: it pins, and stops steering.
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
+    await vi.waitFor(() => expect(future.hasAttribute("data-pinned")).toBe(true))
+    expect(future.textContent).toMatch(/95%/)
+    expect(status.querySelector('[data-field="pinned"] b')!.textContent).toBe("1")
+    await wait(400)
+    expect(realize).toHaveBeenCalledTimes(1)
+    // Back before its sentence: the pin goes.
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))
+    await vi.waitFor(() => expect(document.querySelector(".knob.future")).toBeNull())
     w.dispose()
   })
 })

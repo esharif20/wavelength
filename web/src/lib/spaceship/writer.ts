@@ -141,6 +141,8 @@ export type WriterOptions = {
   fan?: { dimensions(): Dimension[]; best(): number | undefined; preview(d: Dimension | undefined): void; choose(d: Dimension): boolean }
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
+  /** Future knobs started or stopped using the right gutter (tracking, parked or pinned): an aside there yields it. */
+  onGutter?: (busy: boolean) => void
 }
 
 export function createWriter(el: WriterElements, opts: WriterOptions) {
@@ -253,6 +255,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   const connections = createConnections({ source: parity.influence, onChange: () => refreshRail() })
   const relevance = createKeywordRelevance(parity.relevance, () => refreshRail())
   let railFrame = 0
+  /** Whether future knobs are tracked, parked or pinned in the right gutter (the caller's aside yields it). */
+  let inGutter = false
   let railWidth = 0
   let lookaheadTimer = 0
   /** Whether the current press opened the fan menu, so its double click does not also expand or collapse. */
@@ -267,7 +271,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     dimensions: opts.fan ? () => opts.fan!.dimensions() : opts.dimensions,
     ...(opts.fan ? { best: () => opts.fan!.best(), onCandidate: (d: Dimension | undefined) => opts.fan!.preview(d), onChoose: (d: Dimension) => opts.fan!.choose(d) } : {}),
     // Upstream's vectors: the menu is the look-ahead's dimensions for the text at the knob and the boxes' leads.
-    ...(opts.dimensions.length ? {} : { source: lookahead.dimensions, context: () => ({ text: shownText, leads: attention.leads() }) }),
+    ...(opts.dimensions.length ? {} : {
+      source: lookahead.dimensions,
+      context: () => ({ text: shownText, leads: attention.leads() }),
+      realization: parity.realize,
+      textElement: element,
+      columnRight: () => metricsOf().left + columnWidth(),
+    }),
     onChange: invalidateFuture,
     toLayer,
     mainCircle,
@@ -727,6 +737,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     connections.update(story)
     shownText = text
     attention.update(text)
+    // Cost (spaceship-parity §5 step 2): realisation is scored when a pass ends or the knob moves, never mid-stream;
+    // the tracker batches every tracked knob's new sentences into one call.
+    if (!stream.activity().isGenerating) futureKnobs.follow(story)
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
     if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
       laidAt = { ...mainAt }
@@ -756,7 +769,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const buffer = Math.max(0, countWords(stream.text) - (shownCount ?? 0))
     handle.toggleAttribute("data-generating", activity.isGenerating)
     handle.style.setProperty("--buffer", `${isComplete && !activity.isGenerating ? 1 : Math.min(1, buffer / BUFFER_WORDS)}`)
-    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, steering: futureKnobs.controls().length, calls: opts.calls?.() })
+    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, boxes: attention.leads().length, steering: futureKnobs.controls().length, pinned: futureKnobs.pinnedCount(), calls: opts.calls?.() })
+    const gutter = futureKnobs.inGutter()
+    if (gutter !== inGutter) { inGutter = gutter; opts.onGutter?.(gutter) }
   }
 
   function restartDwell() {
