@@ -300,8 +300,8 @@ def test_a_steer_that_still_invents_after_the_retry_stays_refused_and_unkept(env
 def test_a_steer_that_only_repeats_the_bullet_says_so_and_keeps_nothing(env, monkeypatch):
     monkeypatch.setenv("TAILOR_FAST", "1")
     tailoring.handle(env, UID, EID, 1)
-    b = env.store.get_tailoring(DID)["bullets"][0]
-    got = _steer(env, SeqLLM(b["original"]), bullet_id=b["bullet_id"], requirement=2).json()
+    b = env.store.get_tailoring(DID)["bullets"][1]
+    got = _steer(env, SeqLLM(b["original"]), bullet_id=b["bullet_id"], requirement=1).json()
     assert not got["guard"]["ok"] and got["guard"]["reasons"] == ["unchanged"]
     assert "live" not in env.store.get_tailoring(DID)
 
@@ -404,7 +404,7 @@ def test_a_draft_that_talks_about_the_bullet_is_unchanged_not_a_rewrite(env, mon
     b = _fiction(env, monkeypatch, "Owns dispatch reliability across squads")
     f = SeqLLM("Nothing in the bullet bears on the requirement, so it stays as written.")
     got = _steer(env, f, bullet_id=b["bullet_id"], requirement=0).json()
-    assert got["guard"]["reasons"] == ["unchanged"] and got["text"] == b["original"] and len(f.prompts) == 1
+    assert got["guard"]["reasons"] == ["unchanged"] and got["text"] == b["original"] and len(f.prompts) == 2  # + the lead retry
     assert "live" not in env.store.get_tailoring(DID)
 
 
@@ -560,3 +560,50 @@ def test_two_overlapping_adopts_keep_both_rows(env, monkeypatch):
         steer._adopt(env, UID, DID, copy.deepcopy(stale), bid)
     got = {b["bullet_id"] for b in env.store.get_tailoring(DID)["bullets"]}
     assert set(out) <= got and inside <= got
+
+
+# TK-1 (live 2026-12-06: 4 of 15 chips came back "unchanged", 60% keepable): the model returns the bullet as written
+# when the matching fact sits late in it. One retry names the exact terms to lead with; a bullet that already leads with
+# them says so instead of "nothing speaks to that".
+def test_an_unchanged_draft_is_retried_once_naming_the_terms_to_lead_with(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][1]  # "...by adding a Redis read-through cache" vs requirement 1
+    lead = "Cut p99 latency by 38% of the ledger API by adding a Redis read-through cache"
+    f = SeqLLM(b["original"], lead)
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=1).json()
+    assert len(f.prompts) == 2, f.prompts
+    assert "comes first" in f.prompts[1] and "Redis" in f.prompts[1] and "cache" in f.prompts[1]
+    assert "latency," not in f.prompts[1].split("through:")[1]  # names what sits late, not what already leads
+    assert got["guard"]["ok"] and got["draft"] == lead, got["guard"]
+    assert env.store.get_tailoring(DID)["live"][b["bullet_id"]]["text"] == lead
+
+
+def test_an_unchanged_draft_after_the_retry_stays_unchanged_and_costs_two_calls_at_most(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][1]
+    f = SeqLLM(b["original"], b["original"], b["original"])
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=1).json()
+    assert len(f.prompts) == 2 and not got["guard"]["ok"] and got["guard"]["reasons"] == ["unchanged"]
+    assert got["text"] == b["original"] and "live" not in env.store.get_tailoring(DID)
+
+
+def test_a_bullet_that_already_leads_with_the_requirement_says_it_already_covers_it_with_no_retry(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][0]  # "Wrote pytest suites ..." vs "pytest suites and coverage"
+    f = SeqLLM(b["original"], b["original"])
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=2).json()
+    assert len(f.prompts) == 1, f.prompts
+    assert not got["guard"]["ok"] and got["guard"]["reasons"] == ["already_covers"] and got["text"] == b["original"]
+    assert "live" not in env.store.get_tailoring(DID)
+
+
+def test_a_refused_draft_that_then_comes_back_unchanged_is_not_retried_a_third_time(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    b = env.store.get_tailoring(DID)["bullets"][1]
+    f = SeqLLM(b["original"].rstrip(".") + " on Kubernetes at Zorblax", b["original"], b["original"])
+    got = _steer(env, f, bullet_id=b["bullet_id"], requirement=1).json()
+    assert len(f.prompts) == 2 and got["guard"]["reasons"] == ["unchanged"]
