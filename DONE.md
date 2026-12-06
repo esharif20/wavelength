@@ -293,3 +293,48 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - Each click gives one outcome, at about 0.06p per model chip.
 - **Misses:** 4 rewrites came back unchanged, and 1 claim-check refusal survived its repair round. One job's three chips are honestly "no evidence", because the CV has none for those skills.
 - **Logs:** .tsf/review/tsteer-live/run3.log and run4.log.
+
+## 2026-12-06 morning: Cover = Spaceship (release 1), then grounded in the job and CV (release 2)
+
+**Release 1 (dc56e94): Cover matches upstream Spaceship.** Upstream modules are ported under MIT. Matching was proven by replaying the five gestures from the demo video on upstream and on ours (`web/qa/spaceship-up.mjs`, `qa/spaceship-parity.mjs`; shots are in `.tsf/review/spaceship-parity/`). The five gestures:
+- the knob discards text on a drag back and rewrites it on a 100 ms rest;
+- the left rail;
+- attention boxes;
+- the hold-to-open vector fan with direction and strength, and parked vectors;
+- realisation pins in the right margin.
+
+The influence, relevance and realisation scores come from Gemini Decisions through the owner's AI Studio key, which stays server-side, with bge and Cerebras as fallbacks.
+
+Cost per scripted session:
+- Cerebras: 2.5–3.6p (cap 8p);
+- Decisions: about 0.2p;
+- peak rate: 3 calls/s.
+
+The review found and fixed two metering defects:
+- a reply with missing usage was settled at worst case instead of 0;
+- a duplicate sentence index no longer pays twice.
+
+**Release 2 (08eba80, cf8cecb): better than Spaceship for a letter.**
+
+| Feature | Live result on wl-e2e |
+|---|---|
+| Vector-menu dimensions from the job, offered only where the CV backs them, tagged "from the ad" | Shown first on a job with backed requirements |
+| Requirement pins with "Covers N of M" | Pass |
+| Evidence on each pin; clicking a pin makes it a box | Pass |
+| Versions | Pass |
+| Trimmed when a steered pass invents a number or organisation | 10–12 numbers per letter, all from CV, ad or research |
+| Vector pins at 0.70 (letter vectors score lower than story ones) | "tone: formal 90%" pinned |
+
+The 6x-CPU scrub A/B against release 1 shows no regression.
+
+**Search (dc56e94):**
+- Role matches no longer hide in a closed "older" fold. It auto-opens on 6 of 7 queries that have no jobs inside the window.
+- A tighter role gate: wrong-role jobs shown went from 6 to 2, and shown precision from 0.59 to 0.67.
+- Eval: P@10 0.73 → 0.75, nDCG 0.82 → 0.84, MRR 0.88 → 0.90.
+- Ingest logs a "source silent" warning. Workday backs off for 24 h and is then retried politely.
+
+**Tailor (dc56e94):**
+- An honest "already covers it" result when the bullet already leads with the term.
+- A single retry that names the late term.
+
+The live keepable-rate gate waits for the e2e Gemini claim-check share to reset at 00:10Z.
