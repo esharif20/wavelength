@@ -458,3 +458,44 @@ def test_a_ready_tailoring_with_no_requirements_is_rebuilt_not_skipped(env):
     assert tailoring.handle(env, UID, EID, 1) == "ready"
     assert env.store.get_tailoring(DID)["requirements"]
     assert tailoring.handle(env, UID, EID, 1) == "unchanged"
+    # An ad that still yields no requirements is not rebuilt on every open: the api's republish costs nothing.
+    job["text"] = "Backend Engineer"
+    env.blob.objs[f"archive/jobs/{EID}.json"] = json.dumps(job).encode()
+    assert tailoring.handle(env, UID, EID, 1) == "ready" and not env.store.get_tailoring(DID)["requirements"]
+    calls = len(env.fake.calls)
+    assert tailoring.handle(env, UID, EID, 1) == "unchanged" and len(env.fake.calls) == calls
+
+
+def _untailored(env):
+    t = env.store.get_tailoring(DID)
+    inside = {b["bullet_id"] for b in t["bullets"]}
+    return next(b for b in env.store.get_profile(UID)["bullets"] if b["id"] not in inside)
+
+
+def test_a_cv_bullet_outside_the_tailoring_is_taken_in_steered_and_renders_as_minus_one(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    pb = _untailored(env)
+    env.store.merge_tailoring(UID, DID, {"requirements": [pb["text"].split()[1] + " " + pb["text"].split()[2]]})
+    words = pb["text"].rstrip(".").split()
+    reordered = " ".join(words[1:] + words[:1])
+    got = _steer(env, SeqLLM(reordered), bullet_id=pb["id"], requirement=0).json()
+    assert got["guard"]["ok"] and got["text"] == reordered
+    t = env.store.get_tailoring(DID)
+    row = next(b for b in t["bullets"] if b["bullet_id"] == pb["id"])
+    # Grounded in the owner's own CV: the row's original is their bullet as written, and the checks ran against it.
+    assert row["original"] == pb["text"] and row["adopted"] and len(row["ladder"][0]["cover"]) == 1
+    assert t["live"][pb["id"]]["text"] == reordered
+    _, _, _ = tailoring.render(env, UID, EID, {pb["id"]: -1})
+
+
+def test_another_users_bullet_id_is_not_found_and_nothing_is_taken_in(env, monkeypatch):
+    monkeypatch.setenv("TAILOR_FAST", "1")
+    tailoring.handle(env, UID, EID, 1)
+    env.store.docs["profiles/mallory"] = {"status": "ready", "bullets": [{"id": "feedfacecafe", "section": "Experience",
+                                                                          "text": "Ran payments at a bank for 9 years"}]}
+    n = len(env.store.get_tailoring(DID)["bullets"])
+    f = FastLLM(["anything"])
+    r = _steer(env, f, bullet_id="feedfacecafe", requirement=0)
+    assert r.status_code == 404 and f.prompts == []
+    assert len(env.store.get_tailoring(DID)["bullets"]) == n

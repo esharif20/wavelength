@@ -804,6 +804,46 @@ describe("Tailor editor", () => {
     expect(Object.values(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice)).toContain(-1);
   });
 
+  it("Tailor v5: evidence in a CV bullet the tailoring left out is offered in one line; Add it takes it in, steered, with Keep", async () => {
+    localStorage.clear();
+    let left = "", word = "", adopted = false;
+    const asked: string[] = [];
+    await at(`#/tailor/${id}`, async (s) => {
+      const get = s.tailoring.bind(s);
+      s.tailoring = async (x) => {
+        const r = await get(x);
+        if (x !== id) return r;
+        const [keep, out] = r.bullets;
+        left = out!.bullet_id;
+        // A word only the left-out bullet has: the chip's evidence sits outside the tailoring.
+        word = out!.original.split(/\s+/).find((w) => w.length > 5 && !keep!.original.toLowerCase().includes(w.toLowerCase()))!.replace(/[^\w]/g, "");
+        const base = { ...keep!, ladder: keep!.ladder.map((l, i) => (i ? l : { ...l, cover: [0.3] })) };
+        return { ...r, requirements: [`Hands-on ${word} ownership`], bullets: adopted ? [base, { ...out!, ladder: [{ ...out!.ladder[0]!, cover: [0.6] }] }] : [base] };
+      };
+      s.steer = async (_e, bid, r, mode) => {
+        asked.push(`${bid}:${r}:${mode}`);
+        adopted = true;
+        return { text: "Taken in, steered.", draft: "Taken in, steered.", mode, provider: "cerebras", guard: { ok: true, claim_ok: true, reasons: [] } };
+      };
+    });
+    const u = userEvent.setup();
+    const stage = await screen.findByRole("region", { name: "Job stage" });
+    await within(stage).findByRole("button", { name: /^Download tailored CV \(PDF\)/ });
+    const chips = within(stage).getByRole("list", { name: "What the job asks for" }).querySelectorAll<HTMLButtonElement>("button");
+    await u.click(chips[0]!);
+    // Not "nothing on": the whole CV is read, and the bullet holding the evidence is offered.
+    expect(within(stage).queryByText(/Your CV has nothing on/)).toBeNull();
+    expect(stage.querySelector(".tv3-offer")?.textContent).toMatch(/^ⓘ Your \w+ bullet “.+” covers .+: add it\?/);
+    expect(asked).toEqual([]);
+    await u.click(within(stage).getByRole("button", { name: /^Add your .* bullet, rewritten toward/ }));
+    const sheet = within(stage).getByRole("region", { name: "Your CV, as it reads now" });
+    await waitFor(() => expect(sheet.textContent).toContain("Taken in, steered."));
+    expect(asked[0]).toBe(`${left}:0:steer`);
+    const row = [...sheet.querySelectorAll<HTMLElement>(".tv3-row")].find((r) => r.textContent!.includes("Taken in"))!;
+    await u.click(within(row).getByRole("button", { name: /^Keep bullet/ }));
+    expect(JSON.parse(localStorage.getItem(`wl.tailor.v2.${id}`)!).choice[left]).toBe(-1);
+  });
+
   it("Tailor v2 live row: Aim at / Shorter go to /steer; Accept waits for both checks; an accepted draft prints as -1", async () => {
     localStorage.clear();
     const b0 = t.bullets[0]!;

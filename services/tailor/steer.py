@@ -22,6 +22,7 @@ import fast as fastmod
 import letter
 import ukenglish
 import tailoring
+import texedit
 from tailoring import Deps, Version, doc_id
 
 log = logging.getLogger(__name__)
@@ -80,8 +81,12 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
     did = doc_id(uid, event_id)
     t = d.store.get_tailoring(did) or {}
     reqs = t.get("requirements") or []
+    if mode == "steer" and not 0 <= requirement < len(reqs):
+        raise LookupError("no such bullet or requirement")
     b = next((x for x in t.get("bullets") or [] if x.get("bullet_id") == bullet_id), None)
-    if b is None or (mode == "steer" and not 0 <= requirement < len(reqs)):
+    if b is None and mode == "steer":
+        b = _adopt(d, uid, did, t, bullet_id)
+    if b is None:
         raise LookupError("no such bullet or requirement")
     original = b["original"]
     # Shortening starts from the text the owner sees (the kept live draft, if any) and aims at 85% of the original.
@@ -160,6 +165,32 @@ def steer(d: Deps, uid: str, event_id: str, bullet_id: str, requirement: int, mo
         d.store.merge_tailoring(uid, did, {"live": {bullet_id: {"text": v.text, "mode": mode, "requirement": requirement}}})
     return _result(original, v.text, mode, ok=v.ok, claim_ok=v.claim_ok, reasons=v.reasons, new_tokens=v.new_tokens,
                    unsupported=v.unsupported)
+
+
+def _adopt(d: Deps, uid: str, did: str, t: dict, bullet_id: str) -> dict | None:
+    """A CV bullet the tailoring left out, taken in so a chip can steer it (the web offers it when it holds the only
+    evidence for the chip). Only the owner's own profile bullet, and only one their cv.tex still carries: its text is
+    theirs, so every check grounds the rewrite in their CV. It joins as a plain row (rung 0, the bullet as written,
+    with its cosine to each requirement) and no line budget, so /render prints a kept draft like any other."""
+    profile = d.store.get_profile(uid) or {}
+    pb = next((x for x in profile.get("bullets") or [] if x.get("id") == bullet_id and x.get("text")), None)
+    tex = d.blob.get(f"private/{uid}/cv.tex")
+    if pb is None or tex is None or bullet_id not in texedit.locate(tex.decode(errors="replace")):
+        return None
+    reqs = t.get("requirements") or []
+    try:
+        vecs = d.embedder.embed(list(reqs) + [pb["text"]])
+        cover = [round(tailoring._cos(vecs[-1], q), 3) for q in vecs[:-1]]
+    except Exception as e:
+        log.warning("steer adopt cover: %s", type(e).__name__)
+        cover = []
+    row = {"bullet_id": bullet_id, "original": pb["text"], "adopted": True, "lines_budget": 0,
+           "ladder": [{"text": pb["text"], "why": "your original", "adds_facts": False, "addresses": [],
+                       "fit": max(cover, default=0.0), "cover": cover,
+                       "guard": {"ok": True, "new_tokens": [], "claim_ok": True, "reasons": []}}]}
+    d.store.merge_tailoring(uid, did, {"bullets": [*(t.get("bullets") or []), row]})
+    t["bullets"] = [*(t.get("bullets") or []), row]
+    return row
 
 
 def _claim(d: Deps, original: str, v: Version) -> None:

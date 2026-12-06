@@ -1595,7 +1595,7 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-chip[data-kind="background"] { border-style: dotted; font-style: italic; }
 .tv3-chip[data-kind="background"][data-met="met"] { color: var(--match-text); }
 .tv3-noev { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); color: var(--ink-soft); }
-.tv3-steernote { flex: 1 1 100%; color: var(--ink-soft); }
+.tv3-steernote, .tv3-offer { flex: 1 1 100%; color: var(--ink-soft); }
 .tv3-chip-wait { height: auto; min-height: 24px; max-width: 28ch; border: 1px dashed var(--line); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 22px; }
 .tv3-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: tv3-spin .8s linear infinite; vertical-align: -1px; }
 @keyframes tv3-spin { to { transform: rotate(360deg); } }
