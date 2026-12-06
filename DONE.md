@@ -276,3 +276,20 @@ Research notes are in .tsf/research/: search-intel.md, cover-cerebras-next.md, r
   - 3 of 4 steerable chips gave a checked, keepable rewrite (the miss: a bullet already saying Python, left as it was);
   - "Not in your CV" 2 of 2, instant;
   - about 0.065p per steered chip.
+
+## 2026-12-06: Tailor whole-CV evidence (live, e2e, 6 jobs, c48fe87)
+- **What changed:**
+  - A skill chip with no matching bullet in the tailored set now looks across the whole CV and offers "Your <section> bullet … covers X: add it?".
+  - Pasted jobs and jobs with no requirements repair themselves once.
+- **Review defects fixed, each with a failing test written first:**
+  - A repair could drop kept drafts. Drafts now carry through, and a failed repair restores the previous doc.
+  - A repair could be requested again on every open. It now runs once per doc, inside a transaction.
+  - Two adopts at the same moment could lose one. Adopts are now atomic.
+- **Gate results:**
+  - Chips show on 6 of 6 jobs, pressable in 34–148 ms.
+  - Kept drafts lost: 0.
+  - Keepable rewrites: 9 of 15 = 60% pooled. 75% in the second run, once the adopted rows were in place.
+  - First result in 784 ms (p50) and 1.19 s (max).
+  - Each click gives one outcome, at about 0.06p per model chip.
+- **Misses:** 4 rewrites came back unchanged, and 1 claim-check refusal survived its repair round. One job's three chips are honestly "no evidence", because the CV has none for those skills.
+- **Logs:** .tsf/review/tsteer-live/run3.log and run4.log.
