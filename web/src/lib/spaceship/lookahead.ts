@@ -36,6 +36,11 @@ export function dimensionOf({ name, options, source }: LookaheadDim): Dimension 
  */
 export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
   const cache = new Map<string, Promise<LookaheadResult>>()
+  /**
+   * The last phrases that came back. A reveal whose own call fails (live: the fast model refused it, 429, while a pass
+   * streamed) shows these instead, as upstream reveals what it prefetched; each is kept only where it is still in the text.
+   */
+  let lastPhrases: string[] = []
 
   function get(text: string, takenNames: string[]) {
     const names = [...takenNames].map((n) => n.toLowerCase()).sort()
@@ -44,6 +49,7 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
     if (!hit) {
       if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
       hit = fetch(text, names, new AbortController().signal)
+      hit.then((r) => { if (r.phrases.length) lastPhrases = r.phrases }, () => {})
       cache.set(key, hit)
       hit.catch(() => cache.delete(key))
     }
@@ -51,7 +57,7 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
   }
 
   const attention: AttentionSource = async function* (text, signal) {
-    const got = await get(text, taken())
+    const got = await get(text, taken()).catch(() => ({ phrases: lastPhrases, dims: [] }))
     if (signal.aborted) return
     const textWords = wordsOf(text)
     const yielded = new Set<number>()
