@@ -61,6 +61,11 @@ type FutureKnobsOptions = {
   /** The text column (pinned knobs sit in the margin beside it) and its right edge, page x. */
   textElement?: HTMLElement
   columnRight?: () => number
+  /** Requirement pins (W1) placed in the same gutter, under the vector pins. */
+  extraPins?: () => { sentence: Span; element: HTMLElement; labelElement: HTMLElement }[]
+  /** A pinned knob is pointed at or focused (W2: its CV bullet shows), or left; and pressed. */
+  onPinHover?: (sentence: Span | undefined, element: HTMLElement) => void
+  onPinPick?: (sentence: Span) => void
   /** The panel's page x extent: labels and pins are kept inside it (a left label clipped at its edge, final-5). */
   bounds?: () => { left: number; right: number }
   /** Cover v6: the fan's spoke to mark as the one to try first (an index into the menu), if any. */
@@ -131,7 +136,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle }: FutureKnobsOptions) {
   let knobSize = 0
   let knobs: FutureKnob[] = []
   let axis = 0
@@ -144,7 +149,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     spawn, addTuned, clear, preload, follow, count: () => knobs.length, controls, layout,
     pinnedCount: () => knobs.filter((knob) => knob.pinned).length,
     /** Knobs in the right gutter or on their way there (tracking, parked or pinned). */
-    inGutter: () => knobs.some((knob) => knob.tracking || knob.pinned || knob.parkedAt !== undefined),
+    inGutter: () => knobs.some((knob) => knob.tracking || knob.pinned || knob.parkedAt !== undefined) || (extraPins?.().length ?? 0) > 0,
     dispose: () => { knobs.forEach(dispose); preloaded?.controller.abort(); tracker?.dispose() },
     /** Cover v6: the menu changed (spokes arrived for an open fan): a spoke knob still choosing offers the new one. */
     refresh() {
@@ -245,31 +250,39 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   /** Pinned knobs sit level with their sentence, parked ones level with where they were; both in the right gutter, stacked so none overlap. */
   function placeInGutter(edges?: { left: number; right: number }) {
     const placed = knobs.filter((knob) => knob.pinned || knob.parkedAt !== undefined)
-    if (!placed.length || !columnRight) return
-    const points = placeInRightMargin(
-      placed.map((knob) => ({
-        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: knob.parkedAt! },
-        element: knob.element,
-        label: knob.label,
+    const extra = extraPins?.() ?? []
+    if ((!placed.length && !extra.length) || !columnRight) return
+    // One gutter for the vector pins and the requirement pins (W1), a vector pin above a requirement on the same line.
+    type Item = { anchor: Point; element: HTMLElement; label: HTMLElement; size: number; rank: number; set: (point: Point) => void; point: Point }
+    const items: Item[] = [
+      ...placed.map((knob): Item => ({
+        anchor: knob.pinned ? anchorOf(knob.pinned) : { x: knob.point.x, y: knob.parkedAt! }, element: knob.element, label: knob.label, size: knob.size, rank: 0,
+        set: (point) => { knob.point = point; knob.element.dataset.side = "right" }, point: knob.point,
       })),
-      columnRight(),
-    )
-    points.forEach((point, i) => {
-      placed[i].point = point
-      placed[i].element.dataset.side = "right"
-    })
-    if (!edges) return
+      ...extra.map((pin): Item => ({
+        anchor: anchorOf(pin.sentence), element: pin.element, label: pin.labelElement, size: pin.element.offsetWidth || 12, rank: 1,
+        set: (point) => {
+          const { x, y } = toLayer(point)
+          pin.element.style.translate = `${x - (pin.element.offsetWidth || 12) / 2}px ${y - (pin.element.offsetHeight || 12) / 2}px`
+        },
+        point: { x: 0, y: 0 },
+      })),
+    ]
+    const points = placeInRightMargin(items, columnRight())
+    points.forEach((point, i) => (items[i].point = point))
     // marginpins wraps labels to the page's width; the gutter ends at the panel's edge. Narrower labels wrap taller,
-    // so the pins are stacked again with the heights they now have, in the same order.
+    // so the pins are stacked again with the heights they now have, by their sentence and kind.
     let bottom = -Infinity
-    for (const knob of [...placed].sort((a, b) => a.point.y - b.point.y)) {
-      const room = Math.max(48, edges.right - (knob.point.x + knob.size / 2) - 16)
-      const max = parseFloat(knob.label.style.maxWidth) || Infinity
-      knob.label.style.maxWidth = `${Math.min(max, room)}px`
-      const height = Math.max(knob.size, knob.label.offsetHeight)
-      const y = Math.max(knob.point.y, bottom + 8 + height / 2)
+    for (const item of [...items].sort((a, b) => a.anchor.y - b.anchor.y || a.rank - b.rank)) {
+      if (edges) {
+        const room = Math.max(48, edges.right - (item.point.x + item.size / 2) - 16)
+        const max = parseFloat(item.label.style.maxWidth) || Infinity
+        item.label.style.maxWidth = `${Math.min(max, room)}px`
+      }
+      const height = Math.max(item.size, item.label.offsetHeight)
+      const y = Math.max(item.anchor.y, bottom + 8 + height / 2)
       bottom = y + height / 2
-      knob.point = { x: knob.point.x, y }
+      item.set({ x: item.point.x, y })
     }
   }
 
@@ -407,11 +420,12 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       onDrop: () => drop(knob),
     })
     onDoubleClick(element, () => remove(knob))
-    element.addEventListener("pointerenter", () => ((knob.isHovered = true), layout()))
-    element.addEventListener("pointerleave", () => ((knob.isHovered = false), layout()))
+    element.addEventListener("pointerenter", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), layout()))
+    element.addEventListener("pointerleave", () => ((knob.isHovered = false), knob.pinned && onPinHover?.(undefined, element), layout()))
+    element.addEventListener("click", () => { if (knob.pinned) onPinPick?.(knob.pinned) })
     element.addEventListener("keydown", (event) => key(knob, event))
-    element.addEventListener("focus", () => ((knob.isHovered = true), layout()))
-    element.addEventListener("blur", () => ((knob.isHovered = false), layout()))
+    element.addEventListener("focus", () => ((knob.isHovered = true), knob.pinned && onPinHover?.(knob.pinned, element), layout()))
+    element.addEventListener("blur", () => ((knob.isHovered = false), knob.pinned && onPinHover?.(undefined, element), layout()))
     updateAxis()
     drag(knob, point)
     if (pointerId !== undefined) element.setPointerCapture(pointerId)
@@ -692,6 +706,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const isRealizing = knob.tracking !== undefined || knob.pinned !== undefined
     element.style.setProperty("--fill", `${isRealizing ? (knob.confidence ?? 0) : strength}`)
     element.toggleAttribute("data-tracking", knob.tracking !== undefined)
+    if (dimension.source === "job") element.dataset.source = "job"
+    else delete element.dataset.source
     labelWith(knob.label, `${dimension.name}: ${value}`, realized)
     const state = knob.pinned ? "realized and pinned beside its sentence" : `${strengthLevelOf(strength)} influence${realized && `, ${realized}`}`
     element.setAttribute("aria-label", `future knob, ${dimension.name}: ${value}, ${state}. Left and right arrows change the value, up and down the strength, Delete removes it`)
@@ -703,7 +719,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     const top = knob.kind === "spoke" ? best?.() : undefined
     const menu = knob.menu ?? []
     const candidate = knob.candidate !== undefined && !isStatus(menu[knob.candidate]) ? knob.candidate : undefined
-    return { phase: "choosing" as const, names: menu.map(({ name }) => name), candidate, ...(top !== undefined ? { best: top } : {}) }
+    return { phase: "choosing" as const, names: menu.map(({ name }) => name), candidate, fromAd: menu.map((d) => d.source === "job"), ...(top !== undefined ? { best: top } : {}) }
   }
 
   function positionOf(knob: FutureKnob) {

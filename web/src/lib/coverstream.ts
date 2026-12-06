@@ -19,6 +19,9 @@ import type { Spoke } from "./coverspokes";
 
 export interface CoverFrame { event: string; data: unknown }
 
+/** The window event a `trimmed` frame becomes (W5). */
+export const TRIMMED_EVENT = "wl:cover-trimmed";
+
 /** Splits an SSE byte stream into frames ("event:" and "data:" lines, a blank line ends a frame). */
 export async function* sseFrames(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<CoverFrame> {
   const reader = body.getReader();
@@ -138,6 +141,10 @@ export async function* coverEvents(frames: AsyncIterable<CoverFrame>, shown = ""
         ...(Array.isArray(d.alts) ? { alts: (d.alts as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 2000).slice(0, 3) } : {}),
         ...(Array.isArray(d.checks) ? { checks: (d.checks as { supported?: unknown; unsupported?: unknown }[]).slice(0, 8).map((c) => ({ supported: c.supported === true, unsupported: Array.isArray(c.unsupported) ? c.unsupported.map(String) : [] })) } : {}) };
       return;
+    } else if (kind === "trimmed") {
+      // Cover release 2 I3/W5: the server cut a steered continuation before a claim it could not find in the CV, the
+      // ad or the letter. The writer's notice listens (no CoverEvent: the text already ends where it was cut).
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TRIMMED_EVENT, { detail: { reason: typeof d.reason === "string" ? d.reason.slice(0, 200) : "" } }));
     } else if (kind === "error") {
       throw new ApiRequestError(0, (d.code as "invalid") ?? "invalid", String(d.message ?? "The writer stopped."));
     }

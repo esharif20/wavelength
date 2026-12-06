@@ -1,0 +1,147 @@
+// Cover release 2 (.tsf/briefs/cover-improve-1.md) web items W1 to W5: requirement pins and their count, evidence on
+// pins, versions, job axes first in the fan, and the trimmed notice.
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
+import { coverEvents, TRIMMED_EVENT, type CoverFrame } from "../lib/coverstream";
+import type { CoverEvent, Dials } from "../lib/cover";
+import { createJobsApi } from "../lib/jobsapi";
+import { hudNodesOf, FROM_AD } from "../lib/spaceship/futurehud";
+import { createLookahead, dimensionOf } from "../lib/spaceship/lookahead";
+import { simParity, type ParitySources, type ReqSource } from "../lib/spaceship/parity";
+import { createReqPins, leadOfLine } from "../lib/spaceship/reqpins";
+import { storyLayoutOf } from "../lib/spaceship/storylayout";
+
+const BASE: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
+const LETTER = "I build feature stores in Go at Kestrel. I ran Kubernetes in production for two years. I would like to talk.";
+
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>;
+  p.setPointerCapture ??= () => {};
+  p.releasePointerCapture ??= () => {};
+  p.hasPointerCapture ??= () => false;
+});
+
+/** Requirement 0 is shown by the first sentence, requirement 1 by none. */
+const fakeReqs = () => vi.fn<ReqSource>(async (sentences) => ({
+  reqs: ["Feature stores", "Rust"],
+  hits: sentences.flatMap(({ i }) => [{ req: 0, i, p: i === 0 ? 0.95 : 0.2 }, { req: 1, i, p: 0.1 }]),
+}));
+
+describe("W1 requirement pins", () => {
+  it("scores the shown sentences once after the text holds, and pins each requirement shown at 0.8 or more", async () => {
+    const layer = document.createElement("div");
+    const source = fakeReqs();
+    const changed = vi.fn();
+    const pins = createReqPins({ source, layer, onChange: changed });
+    const story = storyLayoutOf([LETTER], LETTER);
+    pins.follow(story);
+    pins.follow(story);
+    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(source.mock.calls[0][0].map((s) => s.text)).toEqual(["I build feature stores in Go at Kestrel.", "I ran Kubernetes in production for two years.", "I would like to talk."]);
+    await vi.waitFor(() => expect(pins.pins()).toHaveLength(1));
+    expect(pins.pins()[0]).toMatchObject({ label: "Feature stores", sentence: { start: 0 } });
+    expect(pins.covers()).toMatchObject({ covered: 1, total: 2 });
+    expect(layer.querySelectorAll(".req-pin")).toHaveLength(1);
+    // The same text again asks nothing: every sentence is scored.
+    pins.follow(story);
+    await new Promise((r) => setTimeout(r, 900));
+    expect(source).toHaveBeenCalledTimes(1);
+    pins.dispose();
+    expect(layer.querySelector(".req-pin")).toBeNull();
+  });
+
+  it("takes scores that rode on a control's realize call, so the pass end asks nothing more", async () => {
+    const listen: NonNullable<ParitySources["onReqs"]> = new Set();
+    const source = fakeReqs();
+    const pins = createReqPins({ source, listen, layer: document.createElement("div"), onChange: () => {} });
+    const story = storyLayoutOf([LETTER], LETTER);
+    const sentences = ["I build feature stores in Go at Kestrel.", "I ran Kubernetes in production for two years.", "I would like to talk."].map((text, i) => ({ i, text }));
+    for (const f of listen) f({ reqs: ["Kubernetes"], hits: [{ req: 0, i: 1, p: 0.9 }] }, sentences);
+    pins.follow(story);
+    await new Promise((r) => setTimeout(r, 900));
+    expect(source).not.toHaveBeenCalled();
+    expect(pins.pins().map((p) => p.label)).toEqual(["Kubernetes"]);
+    pins.dispose();
+  });
+});
+
+describe("W2 evidence", () => {
+  it("leads with a CV line's longest word and the words around it", () => {
+    expect(leadOfLine("Built a self-hosted feature store in Go and PostgreSQL serving models")).toEqual({
+      before: "Built a ", keyword: "self-hosted", after: " feature store in Go" });
+    expect(leadOfLine("   ")).toBeUndefined();
+  });
+
+  it("reads each hit's CV line from the realize answer, and asks reqs in the same call", async () => {
+    const call = vi.fn(async () => ({
+      hits: [{ control: 0, i: 0, p: 0.9, evidence: { bullet_id: "b1", text: "Built a feature store." } }],
+      reqs: ["Python"], req_hits: [{ req: 0, i: 0, p: 0.7, evidence: null }],
+    }));
+    const api = createJobsApi(call as never);
+    const got = await api.coverParity!.realize("e1", [{ dimension: "tone", value: "plain", strength: "moderate" }], [{ i: 0, text: "x." }], true);
+    expect(call).toHaveBeenCalledWith("POST", "/cover/e1/realize", expect.objectContaining({ reqs: true }));
+    expect(got.hits[0].evidence).toEqual({ bullet_id: "b1", text: "Built a feature store." });
+    expect(got.req_hits![0]).toEqual({ req: 0, i: 0, p: 0.7 });
+  });
+});
+
+describe("W4 job axes first in the fan", () => {
+  it("keeps a job axis a choice, puts job axes first, and tags them in the fan", async () => {
+    expect(dimensionOf({ name: "warmth", options: ["Feature stores", "Kubernetes"], source: "job" })).toEqual({ name: "warmth", source: "job", kind: "choice", options: ["Feature stores", "Kubernetes"] });
+    const la = createLookahead(async () => ({ phrases: [], dims: [
+      { name: "tone", options: ["formal", "plain"], source: "catalogue" },
+      { name: "emphasis", options: ["feature stores", "model serving"], source: "job" },
+    ] }), () => []);
+    const names: string[] = [];
+    for await (const d of la.dimensions({ text: "One. Two.", leads: [], taken: [] }, new AbortController().signal)) names.push(d.name);
+    expect(names).toEqual(["emphasis", "tone"]);
+    const nodes = hudNodesOf({ center: { x: 0, y: 0 }, rimRadius: 60, axis: 0, view: { phase: "choosing", names, fromAd: [true, false] }, readout: [], knob: { swing: 0, distance: 80, radius: 8 } });
+    const tagged = nodes.filter((n) => n.querySelector?.("tspan[data-tag]"));
+    expect(tagged).toHaveLength(1);
+    expect(tagged[0].textContent).toBe(`emphasis ${FROM_AD}`);
+  });
+});
+
+describe("W1, W3, W5 in the writer", () => {
+  it("shows the requirement count, keeps passes as versions to restore, and says when a pass was trimmed", async () => {
+    let pass = 0;
+    const write = async function* (_d: Dials, prefix: string): AsyncGenerator<CoverEvent> {
+      pass += 1;
+      if (pass === 1) { yield { type: "token", text: LETTER }; yield { type: "done" }; return; }
+      // A steered pass the server cut before an invented number: the trimmed frame, then the text it kept.
+      const frames = (async function* (): AsyncGenerator<CoverFrame> {
+        yield { event: "trimmed", data: { reason: "40% is not in the CV" } };
+        yield { event: "chunk", data: { text: " I keep runbooks short.", para: 0 } };
+        yield { event: "done", data: {} };
+      })();
+      yield* coverEvents(frames, prefix);
+    };
+    const reqs = fakeReqs();
+    render(<SpaceshipWriter write={write} base={BASE} parity={{ ...simParity, reqs, onReqs: new Set(), evidence: new Map() }} />);
+    expect(await screen.findByTestId("cover-covers", {}, { timeout: 4000 })).toHaveTextContent("Covers 1 of 2 requirements");
+    expect(screen.queryByText("Stopped before an unsupported claim")).toBeNull();
+    // Back four words, then write on from the knob: a second pass, trimmed.
+    const knob = document.querySelector<HTMLElement>(".sp-main")!;
+    act(() => { knob.focus(); });
+    fireEvent.keyDown(knob, { key: "End" });
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
+    fireEvent.keyDown(knob, { key: "w" });
+    await screen.findByText("Stopped before an unsupported claim", {}, { timeout: 4000 });
+    const strip = screen.getByRole("navigation", { name: "Versions" });
+    const buttons = strip.querySelectorAll("button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[1]).toHaveAttribute("aria-current", "true");
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(screen.getByTestId("cover-text").textContent!.replace(/\s+/g, " ").trim()).toBe(LETTER));
+    expect(buttons[0]).toHaveAttribute("aria-current", "true");
+  }, 15000);
+
+  it("a trimmed frame becomes the window event the notice listens to", async () => {
+    const heard = vi.fn();
+    addEventListener(TRIMMED_EVENT, heard);
+    for await (const _ of coverEvents((async function* () { yield { event: "trimmed", data: { reason: "x" } } as CoverFrame; })())) { /* none */ }
+    removeEventListener(TRIMMED_EVENT, heard);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+});

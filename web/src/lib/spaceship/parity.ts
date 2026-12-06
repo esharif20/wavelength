@@ -1,7 +1,7 @@
 // Wavelength's: where the cover writer's Spaceship-parity calls come from. Live, they are the tailor's four routes
 // (the server holds the keys, as upstream's live-mode.ts holds them in the browser); in sample mode they are random,
 // like upstream's simulated-*.ts, with upstream's latencies. Each call is counted by mode (spaceship-parity §7 #8).
-import type { CoverParityApi } from "../jobsapi"
+import type { CoverEvidence, CoverParityApi } from "../jobsapi"
 import type { InfluenceSource } from "./influence"
 import type { RelevanceSource } from "./keywordrelevance"
 import { leadPhrase } from "./steerwire"
@@ -17,11 +17,33 @@ export function wireControlOf(line: string): WireControl {
   return { dimension: m[1].trim().slice(0, 32), value: m[2].slice(0, 32), strength: m[3] as WireControl["strength"] }
 }
 
+export type Sentence = { i: number; text: string }
+/** Cover release 2 W1: the job's top requirements as labels, and how surely each sentence shows each one. */
+export type ReqScores = { reqs: string[]; hits: { req: number; i: number; p: number }[] }
+export type ReqSource = (sentences: Sentence[], signal: AbortSignal) => Promise<ReqScores>
+
 export type ParitySources = {
   lookahead: LookaheadFetch
   influence: InfluenceSource
   relevance: RelevanceSource
   realize: RealizeSource
+  /** W1: requirement scores for sentences (a realize call with no controls and `reqs`). */
+  reqs?: ReqSource
+  /** W2: the CV bullet each scored sentence draws on, by the sentence's text; filled by every realize answer. */
+  evidence?: Map<string, CoverEvidence>
+  /** Requirement scores that came back on a control realize call (it asks `reqs` too: one call, I2). */
+  onReqs?: Set<(scores: ReqScores, sentences: Sentence[]) => void>
+}
+
+const MAX_EVIDENCE = 200
+function keep(evidence: Map<string, CoverEvidence>, sentences: Sentence[], hits: { i: number; evidence?: CoverEvidence }[]) {
+  const textOf = new Map(sentences.map(({ i, text }) => [i, text]))
+  for (const { i, evidence: e } of hits) {
+    const text = textOf.get(i)
+    if (!e || !text) continue
+    evidence.set(text.trim(), e)
+    if (evidence.size > MAX_EVIDENCE) evidence.delete(evidence.keys().next().value!)
+  }
 }
 
 /** Calls made, by mode, since the page opened (read by qa/spaceship-ours.mjs for the cost tally). */
@@ -32,7 +54,11 @@ function count(mode: string) {
 }
 
 export function liveParity(api: CoverParityApi, eventId: string): ParitySources {
+  const evidence = new Map<string, CoverEvidence>()
+  const onReqs = new Set<(scores: ReqScores, sentences: Sentence[]) => void>()
   return {
+    evidence,
+    onReqs,
     lookahead: (text, taken) => (count("lookahead"), api.lookahead(eventId, text, taken)),
     // The server splits `text` into complete sentences as ours are split: `i` counts them from the start.
     influence: async function* (sentences, focus) {
@@ -45,7 +71,19 @@ export function liveParity(api: CoverParityApi, eventId: string): ParitySources 
       const scores = await api.relevance(eventId, story, tip, leads.map(leadPhrase))
       for (const [index, relevance] of scores.entries()) if (index < leads.length) yield { index, relevance }
     },
-    realize: (controls, sentences) => (count("realize"), api.realize(eventId, controls.map(wireControlOf), sentences)),
+    realize: async (controls, sentences) => {
+      count("realize")
+      const got = await api.realize(eventId, controls.map(wireControlOf), sentences, true)
+      keep(evidence, sentences, [...got.hits, ...(got.req_hits ?? [])])
+      if (got.reqs) for (const f of onReqs) f({ reqs: got.reqs, hits: got.req_hits ?? [] }, sentences)
+      return got.hits.map(({ control, i, p }) => ({ control, i, p }))
+    },
+    reqs: async (sentences) => {
+      count("realize")
+      const got = await api.realize(eventId, [], sentences, true)
+      keep(evidence, sentences, got.req_hits ?? [])
+      return { reqs: got.reqs ?? [], hits: (got.req_hits ?? []).map(({ req, i, p }) => ({ req, i, p })) }
+    },
   }
 }
 
@@ -59,19 +97,43 @@ function delay(ms: number, signal?: AbortSignal) {
 const randomInt = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1))
 
 /** Sample mode's menu: the letter catalogue with fictional focus and emphasis options. */
-const SIM_DIMS = [
+const SIM_DIMS: { name: string; options: string[]; source?: "job" | "catalogue" }[] = [
+  // W4: two axes from the ad's evidenced themes, as the server sends them: first, tagged "job".
+  { name: "emphasis", options: ["feature stores", "model serving", "Kubernetes"], source: "job" },
+  { name: "company", options: ["the open-source tool", "the data team"], source: "job" },
   { name: "tone", options: ["formal", "friendly", "plain", "upbeat"] },
   { name: "warmth", options: ["reserved", "warm"] },
   { name: "focus", options: ["the ledger work", "the data team", "the open-source tool"] },
   { name: "confidence", options: ["modest", "assured"] },
-  { name: "emphasis", options: ["reliability", "mentoring", "speed"] },
   { name: "specificity", options: ["general", "specific"] },
   { name: "pace", options: ["brisk", "measured"] },
   { name: "formality", options: ["casual", "formal"] },
   { name: "enthusiasm", options: ["restrained", "eager"] },
 ]
 
+/** Sample mode's job: fictional requirements, the last two seldom or never shown (so the count is not always full). */
+const SIM_REQS = ["Python", "Feature stores", "Kubernetes", "Model serving", "Mentoring", "Rust"]
+const SIM_REACH = [1, 1, 0.95, 0.9, 0.7, 0.3]
+/** Fictional CV bullets the sample's sentences draw on. */
+const SIM_BULLETS = [
+  { bullet_id: "s1", text: "Built a self-hosted feature store in Go and PostgreSQL serving 40 models over gRPC." },
+  { bullet_id: "s2", text: "Trained a PyTorch classifier that triages support tickets at 91% accuracy." },
+  { bullet_id: "s3", text: "Ran the team's Kubernetes clusters in production for two years." },
+  { bullet_id: "s4", text: "Wrote PostgreSQL migrations and query tuning that cut report time by half." },
+]
+const simEvidence = new Map<string, CoverEvidence>()
+const simBullet = (text: string) => SIM_BULLETS[[...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % SIM_BULLETS.length]
+
 export const simParity: ParitySources = {
+  evidence: simEvidence,
+  onReqs: new Set(),
+  /** W1 in sample mode: 300 ms, a random score per requirement and sentence, capped by how often the CV shows it. */
+  async reqs(sentences, signal) {
+    count("realize")
+    await delay(300, signal)
+    keep(simEvidence, sentences, sentences.map(({ i, text }) => ({ i, evidence: simBullet(text) })))
+    return { reqs: SIM_REQS, hits: SIM_REQS.flatMap((_, req) => sentences.map(({ i }) => ({ req, i, p: Math.random() * SIM_REACH[req] }))) }
+  },
   /** simulated-attention.ts (3 to 5 boxes, 3 words each side) and simulated-dimension.ts (150 ms, the first 5 free). */
   async lookahead(text, taken): Promise<LookaheadResult> {
     count("lookahead")
@@ -85,7 +147,7 @@ export const simParity: ParitySources = {
       return words.slice(from, to + 1).map((w, j) => (from + j === k ? `[${text.slice(w.start, w.end)}]` : text.slice(w.start, w.end))).join(" ")
     })
     const free = SIM_DIMS.filter((d) => !taken.includes(d.name))
-    return { phrases, dims: (free.length ? free : SIM_DIMS).slice(0, 5) }
+    return { phrases, dims: (free.length ? free : SIM_DIMS).slice(0, 5).map((d) => ({ ...d, source: d.source ?? "catalogue" as const })) }
   },
   /** simulated-influence.ts: 300 ms, a random strength per sentence. */
   async *influence(sentences, _focus, signal) {
@@ -103,6 +165,7 @@ export const simParity: ParitySources = {
   async realize(controls, sentences, signal) {
     count("realize")
     await delay(300, signal)
+    keep(simEvidence, sentences, sentences.map(({ i, text }) => ({ i, evidence: simBullet(text) })))
     return controls.flatMap((_, control) => sentences.map(({ i }) => ({ control, i, p: Math.random() })))
   },
 }

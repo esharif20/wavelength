@@ -6,7 +6,7 @@ import type { AttentionBox, AttentionSource } from "./attention"
 import type { Dimension, DimensionSource } from "./dimension"
 import { wordSpans } from "./segments"
 
-export type LookaheadDim = { name: string; options: string[] }
+export type LookaheadDim = { name: string; options: string[]; source?: "job" | "catalogue" }
 export type LookaheadResult = { phrases: string[]; dims: LookaheadDim[] }
 export type LookaheadFetch = (text: string, taken: string[], signal: AbortSignal) => Promise<LookaheadResult>
 
@@ -22,10 +22,12 @@ export function completeSentences(text: string) {
   return m ? m[0] : ""
 }
 
-export function dimensionOf({ name, options }: LookaheadDim): Dimension | undefined {
+export function dimensionOf({ name, options, source }: LookaheadDim): Dimension | undefined {
   if (options.length < 2) return
-  if (SCALES.has(name) && options.length === 2) return { name, kind: "scale", low: options[0], high: options[1] }
-  return { name, kind: "choice", options: options.slice(0, 5) }
+  const from = source ? { source } : {}
+  // A job axis is the ad's themes to choose between, never a two-pole scale, whatever its name.
+  if (source !== "job" && SCALES.has(name) && options.length === 2) return { name, ...from, kind: "scale", low: options[0], high: options[1] }
+  return { name, ...from, kind: "choice", options: options.slice(0, 5) }
 }
 
 /**
@@ -68,7 +70,9 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
     if (signal.aborted) return
     const lower = new Set(takenNames.map((n) => n.toLowerCase()))
     let n = 0
-    for (const d of got.dims) {
+    // W4: the ad's axes first (the server sends them first; kept first whatever the order).
+    const dims = [...got.dims.filter((d) => d.source === "job"), ...got.dims.filter((d) => d.source !== "job")]
+    for (const d of dims) {
       const dim = dimensionOf(d)
       if (!dim || lower.has(dim.name.toLowerCase())) continue
       yield dim

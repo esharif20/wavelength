@@ -156,9 +156,15 @@ export function jobHandlers(base: string, store: () => JobsApi, log?: (m: string
       return { scores: (b?.leads ?? []).map(() => Math.random()) };
     }); }),
     http.post(`${base}/cover/:id/realize`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/realize`, b, async () => {
-      await new Promise((r) => setTimeout(r, 300));
-      const sents: { i: number }[] = b?.sentences ?? [];
-      return { hits: (b?.controls ?? []).flatMap((_: unknown, control: number) => sents.map(({ i }) => ({ control, i, p: Math.random() }))) };
+      const sents: { i: number; text: string }[] = b?.sentences ?? [];
+      const signal = new AbortController().signal;
+      // As the server: controls x sentences, and with `reqs` the job's requirements x sentences in the same answer,
+      // every hit carrying the CV line its sentence draws on (I2, I4).
+      const hits = await simParity.realize((b?.controls ?? []).map((c: { dimension: string }) => c.dimension), sents, signal);
+      const ev = (i: number) => simParity.evidence?.get(String(sents.find((x) => x.i === i)?.text ?? "").trim());
+      const req = b?.reqs ? await simParity.reqs!(sents, signal) : undefined;
+      return { hits: hits.map((h) => ({ ...h, evidence: ev(h.i) ?? null })),
+        ...(req ? { reqs: req.reqs, req_hits: req.hits.map((h) => ({ ...h, evidence: ev(h.i) ?? null })) } : {}) };
     }); }),
     http.post(`${base}/cover/:id/axes`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/axes`, b, () => store().coverAxes(String(params.id), b.text)); }),
     http.post(`${base}/cover/:id/check`, async ({ request, params }) => { const b = await json(request); return run("POST", `/cover/${params.id}/check`, b, () => store().checkCover(String(params.id), b.text)); }),
