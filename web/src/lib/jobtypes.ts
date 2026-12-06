@@ -231,6 +231,8 @@ export interface SteerResult {
   provider: string;
   /** A steer shown after the local guard: claim_ok is null until the same call is made again (lib/tailorv2 steerChecked). */
   pending?: boolean;
+  /** Each bullet's cosine to every requirement, when the tailoring lacked them and the tailor computed them now. */
+  covers?: Record<string, number[]>;
   guard: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; reasons: string[]; unsupported?: string[] };
 }
 

@@ -130,6 +130,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const inflight = useRef(new Map<string, { key: string; p: Promise<{ draft: string; why: string | null } | null> }>());
   // The chip whose requirement no bullet carries evidence for: it says so and asks the gap question, no model call.
   const [noEvidence, setNoEvidence] = useState<number | null>(null);
+  // Cosines the tailor computed for a tailoring made before they were kept (first steer), used for ranking after.
+  const [covers, setCovers] = useState<Record<string, number[]>>({});
+  const learn = (r: { covers?: Record<string, number[]> }) => { if (r.covers) setCovers((c) => ({ ...c, ...r.covers })); };
   const steerCache = useRef(new Map<string, { draft: string; why: string | null }>());
   const live_ = useRef({ order, cur, steered: false });
   live_.current = { order, cur, steered: Object.keys(steered).length > 0 };
@@ -189,7 +192,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   // The bullets with evidence for requirement k (a shared term, or a cosine at the bar), best first, undecided ones only.
   const steerToward = (k: number) => {
     const seq = ++steerSeq.current;
-    const near = steerTargets(rows.filter((r) => r.c === undefined).map((r) => ({ id: r.b.bullet_id, text: r.b.original, cos: r.b.ladder[0]?.cover?.[k] ?? -1 })), reqs[k] ?? "");
+    const near = steerTargets(rows.filter((r) => r.c === undefined).map((r) => ({ id: r.b.bullet_id, text: r.b.original, cos: covers[r.b.bullet_id]?.[k] ?? r.b.ladder[0]?.cover?.[k] })), reqs[k] ?? "");
     want.current = Object.fromEntries(near.map((id) => [id, `${id}:${k}`]));
     if (!near.length) { setSteered({}); setNoEvidence(k); snd(sounds.rejected); return; }
     setNoEvidence(null);
@@ -208,11 +211,13 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       let run = inflight.current.get(id);
       if (run?.key !== key) {
         const p = steerChecked(api, eventId, id, k, (res) => {
+          learn(res);
           if (!current()) return;
           setSteered((q) => ({ ...q, [id]: { req: k, busy: false, draft: res.draft, checking: true } }));
           snd(sounds.landed);
         }, current).then((res) => {
           if (!res) return null;
+          learn(res);
           const v = { draft: res.draft, why: draftBlocked(res.guard) };
           if (!v.why) steerCache.current.set(key, v);
           return v;

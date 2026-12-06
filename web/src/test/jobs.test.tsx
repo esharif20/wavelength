@@ -718,7 +718,7 @@ describe("Tailor editor", () => {
     localStorage.clear();
     const FICTION = "Fluent Mandarin negotiation with zoological suppliers";
     const reqs = ["Kubernetes in production", "Webhook delivery retries", FICTION];
-    const targets = (k: number) => steerTargets(t.bullets.map((b) => ({ id: b.bullet_id, text: b.original, cos: b.ladder[0]?.cover?.[k] ?? -1 })), reqs[k]!);
+    const targets = (k: number) => steerTargets(t.bullets.map((b) => ({ id: b.bullet_id, text: b.original, cos: 0.3 })), reqs[k]!);
     const k = reqs.findIndex((_, i) => targets(i).length > 0);
     expect(k).toBeGreaterThanOrEqual(0);
     const asked: string[] = [];
@@ -727,7 +727,9 @@ describe("Tailor editor", () => {
     const seen = new Map<string, number>();
     await at(`#/tailor/${id}`, async (s) => {
       const get = s.tailoring.bind(s);
-      s.tailoring = async (x) => { const r = await get(x); return x !== id ? r : { ...r, requirements: reqs }; };
+      // Cosines under the floor everywhere, so shared terms decide which chips have evidence.
+      s.tailoring = async (x) => { const r = await get(x); return x !== id ? r : { ...r, requirements: reqs,
+        bullets: r.bullets.map((b) => ({ ...b, ladder: b.ladder.map((l, i) => (i ? l : { ...l, cover: reqs.map(() => 0.3) })) })) }; };
       s.steer = async (_e, bid, r, mode) => {
         const key = `${bid}:${r}`;
         const n = (seen.get(key) ?? 0) + 1;
