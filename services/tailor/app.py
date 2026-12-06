@@ -421,8 +421,8 @@ class RealizeIn(BaseModel):
 @app.post("/cover/lookahead")
 def cover_lookahead(body: LookaheadIn, d: tailoring.Deps = Depends(get_deps)):
     """Spaceship parity: the phrases the next words depend on and the menu of 5 dimensions, in one Cerebras call."""
-    if not body.text.strip():
-        return error(400, "invalid", "text is the letter so far")
+    if not body.text.strip():  # nothing written yet: an empty menu, not an error (live 2026-12-06 a 400 at empty text)
+        return {"phrases": [], "dims": []}
     return _parity_with(d, body, lambda n: parity.lookahead(n, body.text, body.taken))
 
 

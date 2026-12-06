@@ -344,3 +344,57 @@ def test_requirement_pins_stay_inside_the_meter(env):
     except parity.Unavailable:
         pass
     assert d.calls == []  # the cap refused it before any call
+
+
+# pfix (live 2026-12-06: /cover/lookahead gave 0 phrases on every call, dims only from the catalogue fill): the model wrote
+# 'P: [care]' (the keyword alone), 'P: platform team' (no brackets) and 'D: confidence: assured' (one option).
+LIVE_LETTER = ("I cut p99 latency of the ledger API by 38 percent by adding a Redis read-through cache. "
+               "That work taught me to measure before changing anything, and I bring the same habit to payments. "
+               "At Meridian Pay I built a Go service that reconciled 2k card payments per second with exactly-once writes. "
+               "I would like to bring that care to your platform team.")
+LIVE_RAW = ("P: [care]\nP: platform team\nP: exactly-once writes\n\nD: focus: Meridian Pay | ledger API | Go service\n"
+            "D: emphasis: Go services for card payments | Redis cache\nD: confidence: assured\nD: tone: plain\nD: pace: brisk")
+
+
+def test_parse_lookahead_reads_what_the_live_model_actually_writes():
+    out = parity.parse_lookahead(LIVE_RAW, LIVE_LETTER, [])
+    assert len(out["phrases"]) == 3, out
+    assert "[care]" in out["phrases"][0] and "care" in out["phrases"][0].replace("[care]", "care")
+    for ph in out["phrases"]:
+        assert "[" in ph and "]" in ph
+        plain = parity._words(ph.replace("[", " ").replace("]", " "))
+        assert 2 <= len(plain) <= 8
+        assert " ".join(plain) in " ".join(parity._words(LIVE_LETTER))
+    # a catalogue axis the model named with one option keeps its place with the catalogue's own options
+    conf = next(d for d in out["dims"] if d["name"] == "confidence")
+    assert conf["options"] == ["modest", "assured"]
+    assert [d["name"] for d in out["dims"]][:3] == ["focus", "emphasis", "confidence"]
+    assert next(d for d in out["dims"] if d["name"] == "emphasis")["options"] == ["Go services for", "Redis cache"]
+
+
+def test_the_lookahead_prompt_shows_the_line_format_with_brackets():
+    assert "P: I built a [Go] service" in parity.LOOKAHEAD_SYSTEM
+
+
+def test_lookahead_route_answers_empty_text_with_an_empty_menu_not_a_400(env):
+    c = TestClient(appmod.app)
+    r = c.post("/cover/lookahead", json={"uid": UID, "event_id": EID, "text": "  ", "taken": []})
+    assert r.status_code == 200 and r.json() == {"phrases": [], "dims": []}
+
+
+def test_a_phrase_longer_than_eight_words_is_cut_to_eight_around_its_keyword():
+    out = parity.parse_lookahead("P: I would like to bring that care to your [platform] team", LIVE_LETTER, [])
+    assert len(out["phrases"]) == 1
+    ph = out["phrases"][0]
+    assert "[platform]" in ph and len(ph.replace("[", "").replace("]", "").split()) == 8
+
+
+def test_realize_logs_the_p_distribution_per_control_without_any_text(env, caplog):
+    # pfix: "why did no pin appear" needs the p values Decisions returned, 0.8 being the pin line; never the sentences.
+    import logging
+    with_decisions(env, FakeDecisions())
+    with caplog.at_level(logging.INFO, logger="tailor.parity"):
+        parity.realize(note(env), CONTROLS, SENTS)
+    line = next(r.getMessage() for r in caplog.records if "cover realize" in r.getMessage())
+    assert "controls=2" in line and "rows=2" in line and "c1 n=2 max=0.9 min=0.9 pins=2" in line, line
+    assert "I build systems" not in line and "me@example.org" not in line
