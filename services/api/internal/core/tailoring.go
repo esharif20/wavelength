@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/esharif20/wavelength/services/api/internal/store"
@@ -88,6 +89,15 @@ func (s *Service) GetTailoring(ctx context.Context, uid, eventID string) (store.
 	t, err := s.Store.GetTailoring(ctx, store.UserDocID(uid, eventID))
 	if errors.Is(err, store.ErrNotFound) {
 		return t, errf("not_found", "no tailoring for job %s", eventID)
+	}
+	// A ready tailoring with no requirements was made before tailor read them from a pasted ad's text (live
+	// 2026-12-06: no chips, ever, since only the first shortlist publishes). Opening it asks tailor to rebuild; tailor
+	// skips the rebuild when the ad still yields none, so a repeat ask costs one message and no model call.
+	if err == nil && t.Status == "ready" && len(t.Requirements) == 0 && s.TailorReq != nil {
+		b, _ := json.Marshal(tailorRequest{UID: uid, EventID: eventID})
+		if perr := s.TailorReq.Publish(ctx, b); perr != nil {
+			slog.WarnContext(ctx, "tailoring rebuild request", "id", t.ID, "err", perr)
+		}
 	}
 	return t, err
 }
@@ -180,6 +190,17 @@ func (s *Service) SteerBullet(ctx context.Context, uid, eventID, bulletID string
 	known := false
 	for _, b := range t.Bullets {
 		known = known || b.BulletID == bulletID
+	}
+	// A CV bullet outside the tailoring may be steered too (tailor takes it in), but only one of this owner's own
+	// profile bullets: an id from anyone else's CV is not_found, so no other user's text reaches the rewrite.
+	if !known && mode == "steer" {
+		p, err := s.Store.GetProfile(ctx, uid)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		for _, b := range p.Bullets {
+			known = known || b.ID == bulletID
+		}
 	}
 	if !known {
 		return nil, errf("not_found", "no bullet %s", bulletID)

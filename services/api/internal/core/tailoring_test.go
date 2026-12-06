@@ -323,3 +323,49 @@ func TestGapAnswersUseEvidenceWhenStoreIsWrapped(t *testing.T) {
 		t.Fatalf("answers outlived the profile: %v", got)
 	}
 }
+
+// A CV bullet outside the tailoring may be steered, but only one from the requesting owner's own profile: another
+// user's bullet id is not_found and never reaches tailor.
+func TestSteerBulletAcceptsOnlyTheOwnersProfileBullets(t *testing.T) {
+	e := testutil.New()
+	readyTailoring(t, e, "ready")
+	f := &steerFake{CoverFake: e.Cover}
+	e.Core.Cover = f
+	for uid, b := range map[string]store.Bullet{"alice": {ID: "a2", Section: "Projects", Text: "Built a Go router"},
+		"mallory": {ID: "m1", Section: "Experience", Text: "Ran payments at a bank"}} {
+		if err := e.Store.PutProfile(ctx, store.Profile{UID: uid, Bullets: []store.Bullet{b}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", "m1", 0, "steer"); code(err) != "not_found" {
+		t.Fatalf("another user's bullet: %v", err)
+	}
+	if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", "a2", 0, "shorten"); code(err) != "not_found" {
+		t.Fatalf("shorten of an untailored bullet: %v", err)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("tailor called: %v", f.calls)
+	}
+	if _, err := e.Core.SteerBullet(ctx, "alice", "ev1", "a2", 0, "steer"); err != nil || f.calls[0] != "alice/ev1/a2/steer" {
+		t.Fatalf("own untailored bullet: %v %v", err, f.calls)
+	}
+}
+
+// Opening a ready tailoring with no requirements asks tailor to rebuild it; one with requirements does not.
+func TestGetTailoringWithNoRequirementsAsksForARebuild(t *testing.T) {
+	e := testutil.New()
+	readyTailoring(t, e, "ready")
+	if _, err := e.Core.GetTailoring(ctx, "alice", "ev1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.TailorReq.Msgs) != 1 || !strings.Contains(string(e.TailorReq.Msgs[0]), `"event_id":"ev1"`) {
+		t.Fatalf("rebuild requests: %q", e.TailorReq.Msgs)
+	}
+	if err := e.Store.CreateTailoring(ctx, store.Tailoring{ID: store.UserDocID("alice", "ev2"), UID: "alice", EventID: "ev2",
+		Status: "ready", Requirements: []string{"Go"}, Bullets: []store.TailoredBullet{{BulletID: "b1", Original: "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Core.GetTailoring(ctx, "alice", "ev2"); err != nil || len(e.TailorReq.Msgs) != 1 {
+		t.Fatalf("%v, %d requests", err, len(e.TailorReq.Msgs))
+	}
+}

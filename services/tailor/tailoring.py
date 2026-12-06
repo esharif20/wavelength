@@ -635,17 +635,19 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
         return fail("job_missing")
     if tex_raw is None:
         return fail("cv_missing")
-    prev = d.store.get_tailoring(did)
-    # A ready tailoring with no requirements predates reading them from the ad's text: it is rebuilt so it gets chips.
-    if prev and prev.get("status") == "ready" and prev.get("cv_hash") == base["cv_hash"] \
-            and prev.get("job_hash") == base["job_hash"] and prev.get("requirements"):
-        d.store.set_application_state(did, {"shortlist", "tailoring"}, "ready")
-        return "unchanged"
     try:
         job = json.loads(job_raw)
         tex = tex_raw.decode()
     except (ValueError, UnicodeDecodeError):
         return fail("bad_input")
+    prev = d.store.get_tailoring(did)
+    # A ready tailoring with no requirements predates reading them from the ad's text: it is rebuilt so it gets chips,
+    # unless the ad still yields none (then a rebuild would only spend the same calls again). The api asks for this
+    # rebuild when such a tailoring is opened, so old pasted jobs heal without a manual republish.
+    if prev and prev.get("status") == "ready" and prev.get("cv_hash") == base["cv_hash"] \
+            and prev.get("job_hash") == base["job_hash"] and (prev.get("requirements") or not screen_job(job)[0]):
+        d.store.set_application_state(did, {"shortlist", "tailoring"}, "ready")
+        return "unchanged"
 
     claim = d.store.claim_tailoring(uid, did, {**base, "status": "pending"}, d.now(), LEASE)
     if claim == "no_profile":
