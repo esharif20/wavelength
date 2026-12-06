@@ -279,6 +279,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       realization: parity.realize,
       textElement: element,
       columnRight: () => metricsOf().left + columnWidth(),
+      // The frame (.sp) holds the letter and the aside that yields its room to pins.
+      bounds: () => { const r = (root.closest(".sp") ?? root).getBoundingClientRect(); return { left: r.left + pageScroll().x, right: r.right + pageScroll().x } },
     }),
     onChange: invalidateFuture,
     toLayer,
@@ -657,7 +659,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     return stream.text
   }
 
-  /** The chips ride under the playhead: shown or hidden by state, moved by transform only (no layout read). */
+  /** The chips sit in the tray: shown or hidden by state only (under the playhead they covered pins and took knob presses). */
   function placeChips() {
     const c = el.chips
     if (!c) return
@@ -666,9 +668,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating && !endingsOff)
     if (chipClear) chipClear.hidden = futureKnobs.count() === 0
     c.hidden = !!scrub || [chipEndings, chipClear].every((b) => !b || b.hidden)
-    if (c.hidden) return
-    const at = toLayer({ x: mainAt.x, y: mainAt.y })
-    c.style.transform = `translate(${Math.round(at.x - KNOB_PX / 2)}px, ${Math.round(at.y + KNOB_PX / 2 + 6)}px)`
   }
 
   function detachAll() {

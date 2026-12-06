@@ -13,7 +13,7 @@ import { GapQuestion } from "./GapQuestion";
 export const MAX_ROWS = 6;
 const ROW_GAP = 48; // px between rows that would otherwise overlap
 const SETTLE_MS = 250;
-const PIN_H = 84; // the "Why here" pin's room at the top of the column // a selection in the ad's words steers once it is still this long
+const PIN_H = 84; // the "Why here" pin's least room at the top of the column (its measured height wins) // a selection in the ad's words steers once it is still this long
 
 export interface MapRow { id: number; label: string; text: string; covers: string[]; value: number; evidence: string | null; gap: boolean }
 
@@ -109,6 +109,7 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
   // map follows the letter as it scrolls; a scroll frame then reads four boxes and does arithmetic, nothing more).
   const geo = useRef<{ id: number; spans: Geo[] }[]>([]);
   const frame = useRef(0);
+  const pin = useRef<HTMLDivElement>(null);
 
   /** Rows level with their sentences in view; rows whose sentences are all off screen go to the edge as markers. */
   const place = () => {
@@ -118,8 +119,10 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
     // Reads first, then writes (one layout per frame at most).
     const er = el.getBoundingClientRect(), mb = b.getBoundingClientRect(), lay = svg.current?.getBoundingClientRect();
     const sc = b.closest(".stage-body")?.getBoundingClientRect();
+    // The pin wraps to three lines plus its label in a narrow aside: rows start below what it really takes (final-2).
+    const pinH = data?.why_here ? Math.max(PIN_H, (pin.current?.offsetHeight ?? 0) + 12) : 0;
     const vt = Math.max(0, (sc?.top ?? 0) - mb.top, -mb.top), vb = Math.min(mb.height, (sc?.bottom ?? innerHeight) - mb.top, innerHeight - mb.top);
-    const { rowsAt, links } = layoutRows(geo.current, er.top - mb.top, vt, vb, data?.why_here ? PIN_H : 0);
+    const { rowsAt, links } = layoutRows(geo.current, er.top - mb.top, vt, vb, pinH);
     for (const [id, at] of rowsAt) {
       const n = rowEls.current.get(id);
       if (!n) continue;
@@ -227,7 +230,7 @@ export function RequirementMap({ data, textEl, layer, version, deltas, onSteer }
           {rows.map((r) => <path key={r.id} ref={(n) => { if (n) pathEls.current.set(r.id, n); else pathEls.current.delete(r.id); }} data-lit={on(r.id) || undefined} />)}
         </svg>, L)}
       {data?.why_here && (
-        <div className="rm-pin" data-testid="why-here">
+        <div ref={pin} className="rm-pin" data-testid="why-here">
           <span className="rm-pin-k t-meta">Why here</span>
           <p className="rm-ad rm-pin-t" onMouseUp={() => {
             const s = getSelection()?.toString().trim() ?? "";

@@ -41,7 +41,7 @@ await pg.addInitScript(() => {
   const tick = (t) => { w.__lag.frames.push(t); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 });
-await pg.goto(`${site}/mock.html?jobs=sample&theme=light#/jobs`);
+await pg.goto(`${site}/mock.html?jobs=sample&full=1&theme=light#/jobs`);
 await pg.waitForTimeout(2500);
 await pg.getByRole("button", { name: "Write note" }).first().click();
 const knobEl = pg.locator(".sp-main").first();
@@ -62,11 +62,11 @@ const LH = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySel
 async function dragKnob(to, steps = 25) { const k = await knob(); await pg.mouse.move(k.x, k.y); await pg.mouse.down(); await pg.mouse.move(to.x, to.y, { steps }); await pg.mouse.up(); }
 log("letter", (await shownText()).split(/\s+/).length, "words;", await st());
 
-// The sample letter's body is a few lines: drags go back two lines at most, or the knob lands before it.
+// ?full=1: a sample letter of about 200 words, as long as a real one, so the rail and boxes compare with upstream's.
 // 1. Scrub back, then forward: the same text (it is kept); back and rest: fresh text past the rest point.
 let k = await knob(), t = await textBox();
 const full = await shownText();
-await dragKnob({ x: t.x + 200, y: k.y - LH * 2 });
+await dragKnob({ x: t.x + 200, y: k.y - LH * 4 });
 await pg.waitForTimeout(150);
 log("after back (pre-rest)", await st());
 await pg.screenshot({ path: `${OUT}/final-1a-back.png` });
@@ -149,7 +149,7 @@ async function spawnVector(angleDeg, dist, tuneAngle, tuneDist, name) {
 const knobStates = () => pg.evaluate(() => [...document.querySelectorAll(".future")].map((f) => (f.textContent || "").trim() + ["tuned", "tracking", "parked", "pinned"].filter((a) => f.hasAttribute("data-" + a)).map((a) => ` [${a}]`).join("")));
 // Back into the letter first, so the steered passes write past the knobs.
 k = await knob(); t = await textBox();
-await dragKnob({ x: t.x + 200, y: k.y - LH * 2 });
+await dragKnob({ x: t.x + 200, y: k.y - LH * 4 });
 await pg.waitForTimeout(400);
 await spawnVector(0, 160, -30, 150, "v1");
 await spawnVector(40, 160, 50, 110, "v2");
@@ -163,6 +163,7 @@ await pg.screenshot({ path: `${OUT}/final-4-three-vectors.png` });
 
 // 5. Move the knob on: realisation pins knobs beside the sentences that deliver them.
 const seen = [];
+let lost = 0;
 for (let i = 1; i <= 6; i++) {
   const kk = await knob(), tt = await textBox();
   await dragKnob({ x: tt.x + 380, y: Math.min(kk.y + LH * 2, tt.y + tt.height - 4) }, 15);
@@ -170,10 +171,36 @@ for (let i = 1; i <= 6; i++) {
   const states = await knobStates();
   seen.push(...states);
   log("scan step", i, await st(), JSON.stringify(states));
-  if (seen.length && states.length <= 1) log("note: every future knob went at this step");
+  // Moving the knob on never removes a knob (only moving back before a pin's sentence does).
+  if (states.filter((v) => v.includes("[tuned]")).length < vectors.filter((v) => v.includes("[tuned]")).length) lost += 1;
 }
+check(!lost, "5 moving the knob on keeps every future knob");
+// Pins and labels stay in the panel, clear of the text column and of the tray's chips.
+const placement = await pg.evaluate(() => {
+  const panel = document.querySelector(".sp").getBoundingClientRect();
+  const col = document.querySelector(".sp-text").getBoundingClientRect();
+  const chips = [...document.querySelectorAll(".sp-chip")].filter((c) => !c.closest("[hidden]") && !c.hidden).map((c) => c.getBoundingClientRect());
+  const out = [];
+  const pins = [...document.querySelectorAll(".future[data-pinned]")].map((f) => { const k = f.getBoundingClientRect(), l = f.querySelector("span").getBoundingClientRect(); return { top: Math.min(k.top, l.top), bottom: Math.max(k.bottom, l.bottom) }; });
+  const pinsOverlap = pins.some((a, i) => pins.some((b, j) => i < j && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+  for (const f of document.querySelectorAll(".future")) {
+    const k = f.getBoundingClientRect(), l = f.querySelector("span")?.getBoundingClientRect();
+    if (!k.width) continue;
+    const box = l && l.width ? { left: Math.min(k.left, l.left), right: Math.max(k.right, l.right), top: Math.min(k.top, l.top), bottom: Math.max(k.bottom, l.bottom) } : k;
+    const hits = (r) => r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+    out.push({ label: f.textContent.trim().slice(0, 30), pinned: f.hasAttribute("data-pinned"), inPanel: box.left >= panel.left - 1 && box.right <= panel.right + 1,
+      clearOfColumn: !f.hasAttribute("data-pinned") || k.left >= col.right - 1,
+      clearOfChips: !chips.some(hits) });
+  }
+  return { out, pinsOverlap };
+});
+log("placement", JSON.stringify(placement));
+check(!placement.pinsOverlap, "5 pins stack without overlapping");
+check(placement.out.every((p) => p.inPanel), "5 knob labels stay inside the panel");
+check(placement.out.every((p) => p.clearOfColumn), "5 pins sit right of the text column");
+check(placement.out.every((p) => p.clearOfChips), "5 no knob under a chip");
 check((await parity()).realize > 0, "5 realisation is scored");
-check(seen.some((v) => /\[(tracking|pinned)\]/.test(v)), "5 dropped knobs track or pin");
+check(seen.some((v) => /\[pinned\]/.test(v)) || seen.some((v) => /\[(tracking|pinned)\]/.test(v)), "5 dropped knobs track or pin");
 await pg.screenshot({ path: `${OUT}/final-5-realized.png`, fullPage: true });
 log("parity calls", JSON.stringify(await parity()));
 

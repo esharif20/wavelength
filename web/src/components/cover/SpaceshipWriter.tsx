@@ -1245,10 +1245,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           </svg>
           <div className="sp-scrub" hidden aria-live="polite" />
           {/* Cover v3 C: one visible control per action, under the playhead (the writer shows the ones that apply). */}
-          <div className="sp-chips" hidden>
-            <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
-            <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
-          </div>
           {margin && lean && !empty && plan && (
             <MarginHandles paras={margin.paras} column={margin.column} width={margin.width} top={axesData?.axes[0] ?? null}
               away={(i) => { const t = axesData?.axes[0]; return !!t && t.para === i && canLeanAway(t, axesData!.dead_band); }}
@@ -1302,6 +1298,12 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       {/* QA final P1 9: the page sound toggle went (the top bar has one); the readings are 13 px. */}
       <footer className="sp-tray">
         <output className="sp-status" aria-live="off" />
+        {/* Endings and Clear dials sit in the tray, not under the playhead: there they covered pinned knobs and took
+            presses meant for the knob (spaceship-parity review, final-5). */}
+        <div className="sp-chips" hidden>
+          <button type="button" className="sp-chip" data-chip="endings" hidden aria-label="Other endings for this sentence">Endings</button>
+          <button type="button" className="sp-chip" data-chip="clear" hidden aria-label="Remove the dial knobs">Clear dials</button>
+        </div>
       </footer>
       {/* final-4 N3: the readings beside the letter on a wide column, below it otherwise (index.css .cover-col). */}
       <div className="sp-aside" data-yield={gutter || undefined}>

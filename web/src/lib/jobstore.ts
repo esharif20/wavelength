@@ -113,6 +113,9 @@ function sampleNote(j: InboxItem | undefined, p: Profile, warmth = 0.5): { text:
     // ?heavy=1 (a dense profile): a letter as long as a real one, five paragraphs of 400 to 500 words, so focus mode
     // and the fact-check boxes are seen at full length.
     ...(p.bullets.length >= 20 ? p.bullets.slice(2, 22).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
+    // ?full (spaceship parity replay): a letter of about 200 words from the sample CV, so the rail and boxes are
+    // compared with upstream at a real letter's length.
+    ...(p.bullets.length < 20 && new URLSearchParams(globalThis.location?.search ?? "").has("full") ? p.bullets.slice(2, 9).map((b, i) => ({ text: `${i % 4 === 0 ? "\n\n" : ""}Alongside that, I ${lower(b.text)}. ` })) : []),
     { text: warmth < 0.34 ? `I would welcome the opportunity to discuss the role. ` : warmth > 0.66 ? `I would enjoy bringing that to ${co} and learning from your team. ` : `I would like to bring that to ${co} and learn from your team. ` },
   ];
 }
