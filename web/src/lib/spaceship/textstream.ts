@@ -1,6 +1,7 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/text-stream.ts), MIT License,
-// Copyright (c) 2026 Sun. See web/NOTICE. Changes: Steering is Wavelength's (controls only, no key phrases yet); no console logging; `restore` sets a
+// Copyright (c) 2026 Sun. See web/NOTICE. Changes: no console logging; `restore` sets a
 // saved text without generating.
+import type { Lead } from "./attention"
 import type { Control } from "./dimension"
 import { countWords, firstWords } from "./words"
 
@@ -10,7 +11,7 @@ export type GenerationTrigger = "buffer low" | "steering changed"
 export type GenerationOutcome = "busy" | "aborted" | "done"
 
 /** What leads a continuation: key phrases from the text, and dimensions tuned for what comes next. Either may be empty. */
-export type Steering = { controls: Control[] }
+export type Steering = { leads: Lead[]; controls: Control[] }
 
 export type TextSource = {
   /** May rewrite the text before completion starts, e.g. to a full known opening. */

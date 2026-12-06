@@ -6,6 +6,7 @@ import { CompanyBrief } from "./CompanyBrief";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
 import { createWriter, type Paragraph } from "../../lib/spaceship/writer";
+import { steerWire, type WireSteering } from "../../lib/spaceship/steerwire";
 import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHandles";
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
@@ -81,7 +82,7 @@ export function sentenceSpans(text: string): Span[] {
 }
 
 /** `fresh`: a Regenerate. The first draft of a letter with nothing saved asks without it (the api then serves a stored one). */
-type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean, fast?: boolean) => AsyncIterable<CoverEvent>;
+type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean, fast?: boolean, steer?: WireSteering) => AsyncIterable<CoverEvent>;
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
@@ -969,7 +970,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
             return t;
           };
           try {
-            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh, fast || undefined)) {
+            for await (const e of write(dialsOf(baseRef.current, steering.controls), prefix, signal, fresh, fast || undefined, steerWire(steering))) {
               if (signal.aborted) return;
               if (e.type === "token") {
                 measureLive();

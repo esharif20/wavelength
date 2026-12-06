@@ -1,4 +1,5 @@
 import { ApiRequestError } from "./api";
+import type { WireSteering } from "./spaceship/steerwire";
 import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
@@ -126,7 +127,7 @@ export interface JobsApi {
   /** JR-26: kept vs skipped per dial, with proposed weight changes. */
   taste(): Promise<TasteResult>;
   /** JR-24: the cover note for a job, streamed from `fromSentence` (the shown text is kept). */
-  cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh?: boolean, fast?: boolean): AsyncIterable<CoverEvent>;
+  cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh?: boolean, fast?: boolean, steer?: WireSteering): AsyncIterable<CoverEvent>;
   /** Spaceship batch 2: rewrite one sentence, restore a text (no model call), or pre-write a band (not stored). */
   coverEdit(eventId: string, dials: Dials, edit: CoverEdit, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-52: GET/PUT /profile/cover and the paste-back claim check. */
@@ -278,9 +279,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     deleteEmailIngestToken: () => call("DELETE", "/email-ingest/token"),
     whatIf: (skills) => call<WhatIfResult>("POST", "/whatif", { skills }).then((r) => ({ ...r, skills: list(r.skills) })),
     taste: () => call<TasteResult>("GET", "/taste").then(normTaste),
-    cover: (id, dials, shown, from, signal, fresh, fast) => {
+    cover: (id, dials, shown, from, signal, fresh, fast, steer) => {
       if (!open) throw new Error("No stream opener for the cover note.");
-      return coverSource(open, id, dials, shown, from, signal, fresh, fast);
+      return coverSource(open, id, dials, shown, from, signal, fresh, fast, steer);
     },
     coverEdit: (id, dials, edit, signal) => {
       if (!open) throw new Error("No stream opener for the cover note.");

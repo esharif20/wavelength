@@ -669,7 +669,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
 
   function steering(): Steering {
-    return { controls: futureKnobs.controls() }
+    return { leads: [], controls: futureKnobs.controls() }
   }
 
   function scheduleTopUp() {
