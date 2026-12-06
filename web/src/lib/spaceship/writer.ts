@@ -11,7 +11,8 @@ import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
 import { createAttentionKnobs } from "./attentionknobs"
 import { createConnections, type Connection } from "./connections"
-import { linkBetween, pathOf } from "./links"
+import { clearOfText, textBoxes } from "./leaders"
+import { linkBetween, pathOf, type Segment } from "./links"
 import { createKeywordRelevance } from "./keywordrelevance"
 import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
@@ -1116,7 +1117,13 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     lit = { attr, elements: found.flatMap((w) => (w.element ? [w.element] : [])) }
     for (const e of lit.elements) e.setAttribute(attr, "")
     const main = mainCircle()
-    traceLinks.setAttribute("d", pathOf(found.map((w) => linkBetween({ center: toLayer(main.center), radius: main.radius }, { center: toLayer(w.at), radius: 3 }))))
+    // A leader to a vector's label or an ad chip never crosses the text (leaders.ts); one to a box ends in it.
+    const text = textBoxes(el.text)
+    traceLinks.setAttribute("d", pathOf(found.map((w) => {
+      const seg = linkBetween({ center: main.center, radius: main.radius }, { center: w.at, radius: 3 })
+      const shown = w.element ? clearOfText(seg, text) : seg
+      return shown && ([toLayer(shown[0]), toLayer(shown[1])] as Segment)
+    })))
     traceLinks.toggleAttribute("data-on", found.length > 0)
     traceLinks.toggleAttribute("data-steady", attr === "data-traced")
   }

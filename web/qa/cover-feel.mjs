@@ -384,6 +384,36 @@ for (const width of [1512, 1280]) {
   await pg.close();
 }
 
+/**
+ * Cover feel 3 (Lead): the leader segments (to vector labels, the tuned vector, and the trace's labels) that cross a
+ * word's box on the page. Each path's coordinates are the SVG's; a word box is a pixel inside its glyphs.
+ */
+function leadersOverText(pg) {
+  return pg.evaluate(() => {
+  const svg = document.querySelector(".sp-links"), text = document.querySelector(".sp-text");
+  if (!svg || !text?.firstChild) return { segments: 0, over: [] };
+  const o = svg.getBoundingClientRect();
+  const segs = [...svg.querySelectorAll(".sp-future-links, .sp-tuned-link:not([data-choosing]), .sp-trace-links[data-on]")]
+    .flatMap((p) => [...(p.getAttribute("d") ?? "").matchAll(/M([-\d.e]+),([-\d.e]+)L([-\d.e]+),([-\d.e]+)/g)]
+      .map((m) => ({ kind: p.getAttribute("class"), a: { x: o.left + +m[1], y: o.top + +m[2] }, b: { x: o.left + +m[3], y: o.top + +m[4] } })));
+  const node = text.firstChild, t = node.textContent, words = [];
+  for (const m of t.matchAll(/\S+/g)) {
+    const r = document.createRange(); r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length);
+    for (const b of r.getClientRects()) if (b.width > 2) words.push({ w: m[0], l: b.left + 1, r: b.right - 1, t: b.top + 1, b: b.bottom - 1 });
+  }
+  const hits = (a, b, k) => {
+    let e = 0, x = 1; const dx = b.x - a.x, dy = b.y - a.y;
+    for (const [p, q] of [[-dx, a.x - k.l], [dx, k.r - a.x], [-dy, a.y - k.t], [dy, k.b - a.y]]) {
+      if (p === 0) { if (q < 0) return false; continue; }
+      const u = q / p; if (p < 0) e = Math.max(e, u); else x = Math.min(x, u); if (e > x) return false;
+    }
+    return x > e;
+  };
+  const over = segs.flatMap((s) => words.filter((k) => hits(s.a, s.b, k)).map((k) => `${s.kind}: ${k.w}`));
+  return { segments: segs.length, over };
+  });
+}
+
 /** Opens the first letter at 1512, puts the knob `frac` of the way in, and steers: a held vector carried out and let go. */
 async function steered(frac) {
   const pg = await openPage(1512);
@@ -574,6 +604,8 @@ async function traceCheck() {
   await knob.focus();
   const seen = { link: 0, pulse: 0, tick: 0, rail: 0 };
   let shot = false;
+  const crossed = new Set();
+  let leaderSegs = 0;
   for (let i = 0; i < 60; i++) {
     await pg.keyboard.press("End");
     const now = await pg.evaluate(() => ({
@@ -585,12 +617,16 @@ async function traceCheck() {
     }));
     for (const k of ["link", "pulse", "tick", "rail"]) seen[k] = Math.max(seen[k], now[k]);
     if (now.link && !shot) { shot = true; await pg.screenshot({ path: join(OUT, "e-mid-stream-trace.png") }); }
+    const lead = await leadersOverText(pg);
+    leaderSegs += lead.segments;
+    for (const o of lead.over) crossed.add(o);
     if (!now.generating && i > 10) break;
     await pg.waitForTimeout(150);
   }
   console.log(`     E while streaming: line ${seen.link}, pulsing ${seen.pulse}, label ticks ${seen.tick}, rail cells ${seen.rail}`);
   check(seen.link > 0, "E a finished sentence lights a line from the knob to what it answers to, while the pass streams");
   check(seen.rail > 0, "E the rail's meters fill while the pass streams");
+  check(leaderSegs > 0 && crossed.size === 0, `E no leader crosses a word while the pass streams (${leaderSegs} segments read${crossed.size ? `; over: ${[...crossed].slice(0, 4).join(" | ")}` : ""})`);
   // After the pass: point at each line until one lights its sources steadily.
   await pg.waitForTimeout(1600);
   const lines = await pg.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector(".sp-text")); return [...r.getClientRects()].filter((x) => x.width > 40 && x.top > 0 && x.bottom < innerHeight).map((x) => ({ x: x.left + x.width / 2, y: x.top + x.height / 2 })); });
@@ -601,6 +637,8 @@ async function traceCheck() {
     if (await pg.evaluate(() => !!document.querySelector(".sp-trace-links[data-on][data-steady]"))) { steady = true; await pg.screenshot({ path: join(OUT, "e-hover-trace.png") }); break; }
   }
   check(steady, "E after the pass, pointing at a sentence lights what it answered to");
+  const hoverLead = await leadersOverText(pg);
+  check(!hoverLead.over.length, `E no leader crosses a word on the hover trace (${hoverLead.segments} segments${hoverLead.over.length ? `; over: ${hoverLead.over.slice(0, 4).join(" | ")}` : ""})`);
   await pg.close();
 }
 
@@ -688,6 +726,8 @@ async function layoutCheck(width, height) {
   await pg.screenshot({ path: join(OUT, `3d-parked-${width}x${height}.png`) });
   check(labels.n > 0 && !labels.over.length, `${tag}: no vector label over a text line (${labels.n} parts${labels.over.length ? `; over: ${labels.over.join(" | ")}` : ""})`);
   check(!ruleAfter, `${tag}: no rule crosses text after the fan closes`);
+  const parkedLead = await leadersOverText(pg);
+  check(parkedLead.segments > 0 && !parkedLead.over.length, `${tag}: no leader to a parked label crosses a word (${parkedLead.segments} segments${parkedLead.over.length ? `; over: ${parkedLead.over.slice(0, 4).join(" | ")}` : ""})`);
   await pg.close();
 }
 await layoutCheck(1280, 720);

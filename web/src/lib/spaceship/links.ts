@@ -4,7 +4,7 @@ import type { Point } from "./point"
 import { pageScroll } from "./boxes"
 
 type Circle = { center: Point; radius: number }
-type Segment = [Point, Point]
+export type Segment = [Point, Point]
 
 export function circleOf(element: Element): Circle {
   const { x, y, width, height } = element.getBoundingClientRect()

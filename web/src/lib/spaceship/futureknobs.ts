@@ -12,7 +12,8 @@ import { strengthLevelOf, optionIndexAt, poleOf, NEUTRAL, valueOf, type Control,
 import { makeDraggable } from "./drag"
 import { axisFor, visibleViewport } from "./fanaxis"
 import { GRADUATIONS, hudNodesOf, NUMBERED_EVERY, RULER_STEPS, STRENGTH_RANGE_PX, SWING_RADIANS, type ReadoutPart } from "./futurehud"
-import { linkBetween, pathOf } from "./links"
+import { clearOfText, textBoxes } from "./leaders"
+import { linkBetween, pathOf, type Segment } from "./links"
 import { sounds, type DragBed } from "./sounds"
 import type { Sound } from "../sound/engine"
 import { pageScroll } from "./boxes"
@@ -595,11 +596,17 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       hadPinned = hoveredPins.length > 0
     }
     const at = (p: Point) => toLayer(p)
-    const linksOf = (linked: FutureKnob[]) =>
-      pathOf(linked.map((knob) => linkBetween({ center: at(main.center), radius: main.radius }, { center: at(knob.point), radius: knob.size / 2 })))
+    // A leader to a label never crosses the text (leaders.ts); the fan's link while choosing follows the hand as upstream.
+    const text = textBoxes(textElement)
+    const linksOf = (linked: FutureKnob[], clear = true) =>
+      pathOf(linked.map((knob) => {
+        const seg = linkBetween({ center: main.center, radius: main.radius }, { center: knob.point, radius: knob.size / 2 })
+        const shown = clear ? clearOfText(seg, text) : seg
+        return shown && ([at(shown[0]), at(shown[1])] as Segment)
+      }))
     linkPath.setAttribute("d", linksOf(knobs.filter((knob) => knob !== tuned && !knob.pinned)))
     linkPath.toggleAttribute("data-dimmed", tuned !== undefined)
-    tunedLinkPath.setAttribute("d", linksOf(tuned ? [tuned] : []))
+    tunedLinkPath.setAttribute("d", linksOf(tuned ? [tuned] : [], !!tuned?.dimension))
     tunedLinkPath.toggleAttribute("data-choosing", tuned !== undefined && !tuned.dimension)
     // Cover feel C: while a fan is choosing, the requirement pins (and the map beside the letter, by CSS) step aside: they
     // sat under the fan's labels in the same gutter.
