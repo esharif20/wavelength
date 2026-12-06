@@ -13,7 +13,6 @@ import { GhostPanel, MarginHandles, keepPointer, type Ghost } from "./MarginHand
 import { CoverAxes } from "./CoverAxes";
 import { createSplice } from "../../lib/spaceship/splice";
 import { sounds as cues } from "../../lib/spaceship/sounds";
-import { restAt, spokeKey, withSpoke, type Rest, type Spoke } from "../../lib/coverspokes";
 import { SentenceMenu } from "./SentenceMenu";
 import { GapQuestion } from "./GapQuestion";
 import { RequirementMap } from "./RequirementMap";
@@ -108,10 +107,6 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean
 const SETTLE_CHECK_MS = 3000;
 /** W3: passes kept as versions. */
 const VERSIONS = 5;
-/** Cover v6 fan status lines (owner 03:50: a hold never does nothing). */
-const FINDING = "Finding spokes…";
-const NOTHING_NEW = "Nothing new to bring in here: add a gap answer";
-const NO_REST = "Move the knob into a paragraph to steer it";
 /** No verdict (a spent cap, a busy counter): neither a flag nor a green mark; counted as not checked yet. */
 const unchecked = isUnchecked;
 /** A flag's reason: the claim words the check could not find (cover v4: never "not checked" as a reason). */
@@ -127,7 +122,7 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, parity, writeOn, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, parity, writeOn, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** Spaceship parity's look-ahead, links, relevance and realisation (default: simulated, as in sample mode). */
   parity?: ParitySources;
@@ -147,8 +142,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   aim?: (dials: Dials, before: string, span: string, after: string, evidence: string, signal: AbortSignal) => Promise<{ text?: string; refused?: string; checks?: { supported: boolean; unsupported: string[] }[] }>;
   /** The bar #5: up to three versions of one paragraph (one call, only when the owner asks). */
   alts?: (dials: Dials, before: string, para: string, after: string, signal: AbortSignal) => Promise<{ alts: string[]; refused?: string }>;
-  /** Cover v6: the fan's spokes for the rest of the paragraph after the knob (one call per rest). */
-  spokes?: (dials: Dials, before: string, rest: string, after: string, signal: AbortSignal) => Promise<{ spokes: Spoke[]; best?: string; refused?: string }>;
   /** Cover v7: select to steer. The sentences at a selection (or, for an ad phrase, the nearest ones) re-written, streamed. */
   select?: (dials: Dials, edit: SelectEdit, signal: AbortSignal) => AsyncIterable<CoverEvent>;
   /** F emphasis: a highlighted span's gist and meter anchors (one short call), and the meters of a letter (embedder). */
@@ -552,19 +545,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       if (selCtl.current === ac) selCtl.current = null;
     }
   };
-  /** The owner's letter highlights as fan spokes (at most 3, newest first), named by their words. */
-  const ownSpokes = () => emphNow.current.filter((e) => e.source === "letter").slice(-3).reverse()
-    .map((e) => ({ id: e.id, name: `More: ${e.span.trim().split(/\s+/).slice(0, 3).join(" ")}` }));
-  /** A highlight chosen in the fan: one size stronger, and the sentence at it rewritten around it now. */
-  const leanOnHighlight = (id: string) => {
-    const e = emphNow.current.find((x) => x.id === id);
-    if (!e) return;
-    const n = Math.min(3, e.strength + 1);
-    setEmph((l) => l.map((x) => (x.id === id ? { ...x, strength: n, revs: 0 } : x)));
-    cues.variantFlip(n, xOfEl(root.current));
-    const at = spanOfLoose(writer.current?.text() ?? "", e.span);
-    if (at) window.setTimeout(() => void steerBySelection(e.span, "letter", at[0], at[1]), 0);
-  };
   const restoreTo = (full: string) => { const w = writer.current; w?.showText(full, w.knobOffset() >= w.text().trimEnd().length); clearNew(); };
   const undoSelection = () => {
     const u = selUndo.current, w = writer.current;
@@ -683,18 +663,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const plan = view === "plan";
   const [menuAt, setMenuAt] = useState<{ x: number; y: number; i: number } | null>(null);
   const demoRoot = useCallback(() => frame.current, []);
-  /** Cover v6: the spokes for the knob's current rest (the letter they were written for, and the span they replace). */
-  const fan = useRef<{ key: string; rest: Rest; base: string; list: Spoke[]; best?: string; ac: AbortController; previewing: boolean;
-    state: "pending" | "ready" | "empty"; line?: string } | null>(null);
-  const askSpokesNow = useRef<() => void>(() => {});
-  /** The spokes key for the knob's rest now (null: no rest), to tell a pending call for this rest from a stale one. */
-  const spokeKeyNow = () => {
-    const ww = writer.current, full = ww?.text() ?? "";
-    const r = ww ? restAt(full, ww.knobOffset()) : null;
-    return r ? spokeKey(full, r) : null;
-  };
-  const fanTimer = useRef(0);
-  const [fanReady, setFanReady] = useState(0);
   const axesBusy = useRef(false);
   const lastLive = useRef(0);
   const askAxes = (after?: (got: CoverAxesData) => void) => {
@@ -917,49 +885,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           }, (err) => { if (err instanceof ApiRequestError && err.status === 429) pw.off = true; }).finally(() => { if (pw.flying.get(key) === ac) pw.flying.delete(key); });
         });
       }),
-      fan: spokes && {
-        // Owner 03:50: a hold always opens the fan. With no spokes for this rest yet it asks at once and shows that it is
-        // finding them (filled in when they arrive); with none to offer it says why in one line.
-        dimensions: () => {
-          const f = fan.current;
-          // Cover v7: the owner's own highlights are spokes too, for strength only (choose one: lean on it harder).
-          const own = ownSpokes().map((o) => ({ name: o.name, kind: "scale" as const, low: "", high: "more" }));
-          if (!f || f.list.length === 0) {
-            // Asked again unless this rest's call is in flight (askSpokes keeps a pending call with the same key; a
-            // pending call for another rest is stale and is replaced, so the fan cannot wait on an answer it drops).
-            if (!f || f.state !== "pending" || f.key !== spokeKeyNow()) askSpokesNow.current();
-            const g = fan.current;
-            return [{ name: g?.state === "empty" ? g.line ?? NOTHING_NEW : g ? FINDING : NO_REST, kind: "scale" as const, low: "", high: "" }, ...own];
-          }
-          return [...f.list.map((s) => ({ name: s.label, kind: "scale" as const, low: "less", high: "more" })), ...own];
-        },
-        best: () => { const f = fan.current; const i = f?.list.findIndex((s) => s.id === f.best) ?? -1; return i >= 0 ? i : undefined; },
-        preview: (d) => {
-          const f = fan.current, ww = writer.current;
-          if (!f || !ww) return;
-          const s = d && f.list.find((x) => x.label === d.name);
-          f.previewing = !!s;
-          ww.showText(s ? withSpoke(f.base, f.rest, s.text) : f.base);
-          if (s) cues.variantFlip(f.list.indexOf(s), xOfEl(root.current));
-        },
-        choose: (d) => {
-          const mine = ownSpokes().find((o) => o.name === d.name);
-          if (mine) { leanOnHighlight(mine.id); return true; }
-          const f = fan.current, ww = writer.current;
-          const s = f?.list.find((x) => x.label === d.name);
-          if (!f || !ww || !s) return true; // a status line, not a spoke: the knob goes and nothing changes
-          const next = ww.showText(withSpoke(f.base, f.rest, s.text));
-          fan.current = null;
-          setFanReady(0);
-          saveLetter(next);
-          cues.rewriteLanded(xOfEl(root.current));
-          settleRef.current(); // the claim check runs on the kept letter once it settles
-          w.mark();
-          measureMargin();
-          measureAxes();
-          return true;
-        },
-      },
       variants: variants && ((before, ending, signal) => variants(dialsOf(baseRef.current, []), before, ending, signal)),
       // The tailor's sums at the length dial: at the target the letter has ended, and it is not topped up.
       length: () => letterLength(baseRef.current.length),
@@ -1085,42 +1010,6 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       },
     });
     writer.current = w;
-    // Cover v6: one spokes call per knob rest, at the sentence boundary at or before the knob; kept until the letter
-    // or the rest moves. Never while a pass is written, and never over a locked sentence.
-    const askSpokes = (held = false) => {
-      // A hold asks even while a stopped pass left the writer mid-sentence (the rest timer only runs on text changes).
-      if (!spokes || writer.current !== w || (w.generating() && !held)) return;
-      // Owner 12:05Z: while the fan is open the page may show a previewed spoke. A rest timer that fired then asked
-      // for the preview's text: the new call replaced the pending one (its answer was dropped, so the fan sat on
-      // "Finding spokes…") and the next preview was stacked on the last. An open fan keeps the call it has.
-      if (fan.current?.previewing || (fan.current && w.fanOpen())) return;
-      const full = w.text();
-      const rest = restAt(full, w.knobOffset());
-      // Nothing after the knob (it is at the letter's end): no text ahead to steer, so no call.
-      if (!rest || !full.slice(rest.start, rest.end).trim() || lockedSpans(full).some((sp) => sp.end > rest.start && sp.start < rest.end)) return;
-      const key = spokeKey(full, rest);
-      if (fan.current?.key === key) return;
-      fan.current?.ac.abort();
-      const ac = new AbortController();
-      fan.current = { key, rest, base: full, list: [], ac, previewing: false, state: "pending" };
-      setFanReady(0);
-      spokes(dialsOf(baseRef.current, []), full.slice(0, rest.start), full.slice(rest.start, rest.end), full.slice(rest.end), ac.signal).then((got) => {
-        if (fan.current?.key !== key) return;
-        fan.current.list = got.spokes;
-        fan.current.best = got.best;
-        fan.current.state = got.spokes.length ? "ready" : "empty";
-        fan.current.line = got.spokes.length ? undefined : got.refused === "cap" ? PAUSED : NOTHING_NEW;
-        setFanReady(got.spokes.length);
-        if (got.refused === "cap") setFastSpent(true);
-        w.refreshFan();
-      }, () => {
-        if (fan.current?.key !== key || ac.signal.aborted) return;
-        fan.current.state = "empty";
-        fan.current.line = "No spokes this time: try again in a moment";
-        w.refreshFan();
-      });
-    };
-    askSpokesNow.current = () => { window.clearTimeout(fanTimer.current); askSpokes(true); };
     settleRef.current = () => { window.clearTimeout(settle.current); if (check) settle.current = window.setTimeout(() => void settleCheck(), SETTLE_CHECK_MS); };
     const settleCheck = async () => {
       const text = w.text();
@@ -1310,9 +1199,9 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
               onLean={(i, pull, preview) => { const top = axesData?.axes[0]; if (top) void leanPara(i, top.id, pull, preview); }}
               onUndo={() => void undoLean()} onClose={() => setGhost(null)} />
           )}
-          <button type="button" className="knob sp-main" data-fan={fanReady || undefined}
+          <button type="button" className="knob sp-main"
             onKeyDown={(e) => { if (e.key === "l" || e.key === "L") { const i = sentenceAtKnob(); if (i >= 0) { e.preventDefault(); setPicked(i); toggleLock(i); } } }}
-            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back discards the text past the knob and it is written again when you stop; W writes on from the knob. Hold for spokes; double click to show the key phrases; double click and hold for a future knob. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
+            aria-label="Drag to read the letter forward or back; arrow keys move a word, End shows it all. Dragging back discards the text past the knob and it is written again when you stop; W writes on from the knob. Hold for a future knob (a direction to steer what comes next); double click to show the key phrases. Press V for other endings of this sentence, L to lock or unlock it."><span className="sp-hit" aria-hidden="true" /></button>
         </div>
         <template>
           <button className="knob future" type="button" aria-label="future knob, double click to delete"><span>…</span></button>
