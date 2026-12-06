@@ -148,6 +148,11 @@ export type WriterOptions = {
   fan?: { dimensions(): Dimension[]; best(): number | undefined; preview(d: Dimension | undefined): void; choose(d: Dimension): boolean }
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
+  /**
+   * Lane clen: the letter's length target and cap in words. At the target the letter has ended: it is not topped up
+   * (a drag back, Write on or a steer still rewrites the text past the knob, and the tailor caps that pass).
+   */
+  length?: () => { target: number; cap: number } | undefined
   /** W1: the requirement pins changed: how many of the job's top requirements the letter shows, and their labels. */
   onCovers?: (covers: { covered: number; total: number; labels: string[] }) => void
   /** W3: a pass ended with new words: the letter it left, the boxes' keywords and the controls that led it. */
@@ -902,10 +907,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   function report() {
     const activity = stream.activity()
-    const buffer = Math.max(0, countWords(stream.text) - (shownCount ?? 0))
+    const total = countWords(stream.text)
+    const buffer = Math.max(0, total - (shownCount ?? 0))
     handle.toggleAttribute("data-generating", activity.isGenerating)
     handle.style.setProperty("--buffer", `${isComplete && !activity.isGenerating ? 1 : Math.min(1, buffer / BUFFER_WORDS)}`)
-    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, boxes: attention.leads().length + evidenceLeads.length, steering: futureKnobs.controls().length, pinned: futureKnobs.pinnedCount(), calls: opts.calls?.() })
+    const l = opts.length?.()
+    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, ...(l ? { length: { total, ...l } } : {}), boxes: attention.leads().length + evidenceLeads.length, steering: futureKnobs.controls().length, pinned: futureKnobs.pinnedCount(), calls: opts.calls?.() })
     const gutter = futureKnobs.inGutter()
     if (gutter !== inGutter) { inGutter = gutter; opts.onGutter?.(gutter) }
   }
@@ -951,8 +958,15 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     })
   }
 
+  /** The letter has reached its length target (live wl-e2e: top-ups past it grew a letter to 794 words). */
+  function isFull() {
+    const l = opts.length?.()
+    return !!l && countWords(stream.text) >= l.target
+  }
+
   function topUp() {
     if (disposed || isComplete || isRegenerationHeld || stream.activity().isGenerating || performance.now() < retryAt) return
+    if (isFull()) { isComplete = true; return report() }
     const words = countWords(stream.text)
     if (words - (shownCount ?? 0) >= BUFFER_WORDS) return
     settle(stream.generate("buffer low", steering()), words)
@@ -1011,6 +1025,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           opts.onPass?.({ text: stream.text, leads: leads.map((l) => l.keyword), controls: steerWire({ leads: [], controls }).controls.map(controlLine) })
           return render()
         }
+        // The tailor writes nothing past a full letter: it has ended, which is not a failure.
+        if (isFull()) { isComplete = true; return report() }
         // A pass that ended with no words failed too (review cover-v3-B #5: it was retried for ever, a full pass each).
         failures += 1
         if (failures >= MAX_FAILURES) { retryAt = Infinity; opts.onGiveUp?.(new Error("The writer sent no words")); return report() }

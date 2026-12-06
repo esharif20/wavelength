@@ -1137,6 +1137,8 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-tray .sp-more { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-inline: var(--gap); border: var(--hair) solid var(--ink-4); border-radius: 50%; font-size: 11px; line-height: 1; color: var(--ink-2); cursor: help; }
 .sp-status { display: contents; }
 .sp-status[data-streaming] [data-field="words"] b { color: var(--hot); }
+/* Lane clen: the letter is near its length (90% of the target) or at its cap: the count turns amber, nothing else. */
+.sp-status [data-field="words"][data-length] b { color: #d29922; }
 .sp-tray button {
   padding: 0 var(--gap); border: none; background: none; font: inherit; text-align: start; cursor: pointer;
   color: color-mix(in srgb, var(--ink-1) calc(var(--near, 0) * 100%), var(--ink-2));

@@ -2,7 +2,7 @@ import { Help } from "../bits/Help";
 import { TRIMMED_EVENT } from "../../lib/coverstream";
 import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant, COVER_VIEW_KEY, readCoverView } from "../../lib/cover";
+import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant, COVER_VIEW_KEY, letterLength, readCoverView } from "../../lib/cover";
 import { CompanyBrief } from "./CompanyBrief";
 import type { CompanyFact, CoverLetterFrame } from "../../lib/jobtypes";
 import type { Control, Dimension } from "../../lib/spaceship/dimension";
@@ -939,6 +939,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         },
       },
       variants: variants && ((before, ending, signal) => variants(dialsOf(baseRef.current, []), before, ending, signal)),
+      // The tailor's sums at the length dial: at the target the letter has ended, and it is not topped up.
+      length: () => letterLength(baseRef.current.length),
       onVariant: (at, v) => {
         // The taken ending's own claim check marks its sentence (no new call).
         const spans = sentenceSpans(writer.current?.text() ?? "");
