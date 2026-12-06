@@ -17,6 +17,7 @@ import logging
 import re
 import threading
 
+import axes as axes_mod
 import cover
 import fast as fastmod
 import letter
@@ -178,9 +179,42 @@ def _lookahead_prompt(note: cover.Note, text: str, taken: list[str]) -> str:
             f"\n\nAxes:\n{axes}\nPick {size}.")
 
 
+def job_axes(note: cover.Note, taken: list[str]) -> list[dict]:
+    """Up to 2 axes from the job itself (cover improve I1), from the job's cached axes: `emphasis` offers the
+    requirements a CV line evidences, `company` the researched company facts a CV line evidences. A theme with no
+    evidence (a gap) is never an option, so a steer cannot ask for what the CV cannot back. No model call."""
+    try:
+        themes = axes_mod.cached(note).get("themes") or []
+    except Exception as e:  # the embedder is busy: the menu still has its catalogue
+        log.warning("cover job axes: %s", type(e).__name__)
+        return []
+    out = []
+    for name, source in (("emphasis", "requirement"), ("company", "research")):
+        opts: list[str] = []
+        for t in themes:
+            lab = _flat(t.get("label"))[:32]
+            if t.get("source") == source and t.get("evidence") and lab and lab not in opts:
+                opts.append(lab)
+        if name not in taken and len(opts) >= 2:
+            out.append({"name": name, "options": opts[:5], "source": "job"})
+    return out[:2]
+
+
+def _menu(model: dict, jobs: list[dict]) -> dict:
+    """The model's phrases and the menu: job axes first, then the catalogue picks, at most 5 in all."""
+    names = {d["name"] for d in jobs}
+    rest = [{**d, "source": "catalogue"} for d in model["dims"] if d["name"] not in names]
+    return {"phrases": model["phrases"], "dims": (jobs + rest)[:MENU_SIZE]}
+
+
 def lookahead(note: cover.Note, text: str, taken: list[str]) -> dict:
-    """{phrases, dims} for the letter up to the knob. One Cerebras call (redacted, temperature 0.3), cached."""
+    """{phrases, dims} for the letter up to the knob: the job's own axes first (no model), then one Cerebras call
+    (redacted, temperature 0.3, cached) for the phrases and the catalogue picks."""
     taken = sorted({_flat(t).lower()[:32] for t in taken[:9]})
+    return _menu(_lookahead_model(note, text, taken), job_axes(note, taken))
+
+
+def _lookahead_model(note: cover.Note, text: str, taken: list[str]) -> dict:
     k = _h(note.uid, note.event_id, _flat(text), *taken)
     hit = _LOOK.get(k)
     if hit is not None:
@@ -327,59 +361,145 @@ def parse_realize(raw: str, n_controls: int, indices: list[int]) -> dict[tuple[i
     return out
 
 
-def realize(note: cover.Note, controls: list[dict], sentences: list[dict]) -> dict:
-    """{hits: [{control, i, p}]}: for each control x sentence the probability the sentence delivers the control. One
-    batched call for the pairs not seen before (Decisions noul; Cerebras when Decisions is off or refuses)."""
+_EVID = _Lru(2000)
+
+
+def _evidence(note: cover.Note, rows: list[tuple[int, str]]) -> dict[int, dict | None]:
+    """Cover improve I4: per sentence index, the CV bullet nearest to it by bge ({bullet_id, text <= 160}), no model
+    call. None where the embedder has nothing (no CV lines) or is busy."""
+    out: dict[int, dict | None] = {}
+    todo = []
+    for i, t in rows:
+        v = _EVID.get(_h(note.uid, note.event_id, t))
+        if v is None:
+            todo.append((i, t))
+        else:
+            out[i] = v or None
+    if todo:
+        try:
+            drawn = note.draws_on([t for _, t in todo])
+        except Exception as e:
+            log.warning("cover evidence: %s", type(e).__name__)
+            drawn = []
+        for (i, t), d in zip(todo, drawn or [None] * len(todo)):
+            near = (d or {}).get("near") or []
+            v = {"bullet_id": near[0]["bullet_id"], "text": _flat(near[0]["text"])[:160]} if near else None
+            _EVID.put(_h(note.uid, note.event_id, t), v or {})
+            out[i] = v
+        for i, _ in todo:
+            out.setdefault(i, None)
+    return out
+
+
+MAX_REQS = 6
+
+
+def req_labels(note: cover.Note) -> list[tuple[str, str]]:
+    """The job's top requirements as (label of at most 3 words, text): the label from the job's built axes when they
+    exist, else the requirement's first words."""
+    from tailoring import doc_id
+    stored = (note.d.store.get_tailoring(doc_id(note.uid, note.event_id)) or {}).get("cover_axes") or {}
+    by_text = {_flat(t.get("text")): _flat(t.get("label")) for t in stored.get("themes") or [] if t.get("source") == "requirement"}
+    out = []
+    for r in (note.reqs or [])[:MAX_REQS]:
+        r = _flat(r)[:300]
+        out.append((" ".join((by_text.get(r) or " ".join(r.split()[:3])).split()[:3])[:32], r))
+    return out
+
+
+def realize(note: cover.Note, controls: list[dict], sentences: list[dict], reqs: bool = False) -> dict:
+    """{hits: [{control, i, p, evidence}]}: for each control x sentence the probability the sentence delivers the
+    control. With `reqs`, also {reqs: [label], req_hits: [{req, i, p, evidence}]} for the job's top 6 requirements, in
+    the same batched call. One call for the pairs not seen before (Decisions noul; Cerebras for the controls when
+    Decisions is off or refuses)."""
     controls = cover.clean_controls(controls)
     rows = [(int(s["i"]), _flat(s["text"])) for s in sentences[:MAX_SENTENCES] if _flat(s.get("text"))]
-    if not controls or not rows:
-        return {"hits": []}
-    keyed = {(c, i): _h("r", _control_text(controls[c]), t) for c in range(len(controls)) for i, t in rows}
+    labelled = req_labels(note) if reqs else []
+    empty = {"hits": [], **({"reqs": [lab for lab, _ in labelled], "req_hits": []} if reqs else {})}
+    if not rows or not (controls or labelled):
+        return empty
+    ckey = {(c, i): _h("r", _control_text(controls[c]), t) for c in range(len(controls)) for i, t in rows}
+    rkey = {(r, i): _h("q", labelled[r][1], t) for r in range(len(labelled)) for i, t in rows}
     got: dict[tuple[int, int], float] = {}
-    for pair, k in keyed.items():
-        v = _REAL.get(k)
-        if v is not None:
-            got[pair] = v
-    todo_rows = [(i, t) for i, t in rows if any((c, i) not in got for c in range(len(controls)))]
+    rgot: dict[tuple[int, int], float] = {}
+    for keyed, dest in ((ckey, got), (rkey, rgot)):
+        for pair, k in keyed.items():
+            v = _REAL.get(k)
+            if v is not None:
+                dest[pair] = v
+    todo_rows = [(i, t) for i, t in rows if any((c, i) not in got for c in range(len(controls)))
+                 or any((r, i) not in rgot for r in range(len(labelled)))]
     if todo_rows:
-        fresh = _realize_call(note, controls, todo_rows)
+        fresh, rfresh = _realize_call(note, controls, [t for _, t in labelled], todo_rows, got, rgot)
         for pair, p in fresh.items():
             got[pair] = p
-            _REAL.put(keyed[pair], p)
-    return {"hits": [{"control": c, "i": i, "p": got[(c, i)]} for c in range(len(controls)) for i, _ in rows if (c, i) in got]}
+            _REAL.put(ckey[pair], p)
+        for pair, p in rfresh.items():
+            rgot[pair] = p
+            _REAL.put(rkey[pair], p)
+    ev = _evidence(note, rows)
+    out = {"hits": [{"control": c, "i": i, "p": got[(c, i)], "evidence": ev.get(i)}
+                    for c in range(len(controls)) for i, _ in rows if (c, i) in got]}
+    if reqs:
+        out["reqs"] = [lab for lab, _ in labelled]
+        out["req_hits"] = [{"req": r, "i": i, "p": rgot[(r, i)], "evidence": ev.get(i)}
+                           for r in range(len(labelled)) for i, _ in rows if (r, i) in rgot]
+    return out
 
 
-def _realize_call(note, controls: list[dict], rows: list[tuple[int, str]]) -> dict[tuple[int, int], float]:
+def _realize_call(note, controls: list[dict], reqs: list[str], rows: list[tuple[int, str]], have: dict, rhave: dict):
+    """(control answers, requirement answers) for the rows. One Decisions call asks every missing pair; if it fails or
+    leaves a control pair unanswered, one Cerebras call answers the controls (never the requirements)."""
     indices = [i for i, _ in rows]
     cand = "CANDIDATE SENTENCES\n" + "\n".join(f"[{n + 1}] {t}" for n, (_, t) in enumerate(rows))
+    ctl_block = "\n\nCONTROLS\n" + "\n".join(f"[{c + 1}] {_control_text(x)}" for c, x in enumerate(controls)) if controls else ""
+    out: dict[tuple[int, int], float] = {}
+    rout: dict[tuple[int, int], float] = {}
     meter = getattr(note.d, "decisions", None)
     if meter is not None:
-        # Controls are numbered in the input, and each question names its own control and sentence.
-        body = cand + "\n\nCONTROLS\n" + "\n".join(f"[{c + 1}] {_control_text(x)}" for c, x in enumerate(controls))
-        qs = {f"c{c + 1}s{n + 1}": {
-                  "type": "noul", "instructions": f"Does sentence [{n + 1}] deliver what CONTROL [{c + 1}] asks for?",
-                  "criteria": {"true_description": "The sentence clearly shows the control's value.",
-                               "false_description": "The sentence does not show it, or shows the opposite."}}
-              for c in range(len(controls)) for n in range(len(rows))}
+        body = cand + ctl_block
+        qs = {}
+        for c in range(len(controls)):
+            for n, i in enumerate(indices):
+                if (c, i) not in have:
+                    qs[f"c{c + 1}s{n + 1}"] = {
+                        "type": "noul", "instructions": f"Does sentence [{n + 1}] deliver what CONTROL [{c + 1}] asks for?",
+                        "criteria": {"true_description": "The sentence clearly shows the control's value.",
+                                     "false_description": "The sentence does not show it, or shows the opposite."}}
+        for r, req in enumerate(reqs):
+            for n, i in enumerate(indices):
+                if (r, i) not in rhave:
+                    qs[f"r{r + 1}s{n + 1}"] = {
+                        "type": "noul",
+                        "instructions": f"Does sentence [{n + 1}] show the candidate meets: {_red(note, req)}?",
+                        "criteria": {"true_description": "The sentence shows the candidate meets the requirement.",
+                                     "false_description": "The sentence does not show it."}}
         try:
             answers = meter.ask(note.uid, _red(note, body), qs)
-            out = {}
-            for c in range(len(controls)):
-                for n, i in enumerate(indices):
-                    a = answers.get(f"c{c + 1}s{n + 1}")
-                    if isinstance(a, dict) and a.get("type") == "noul" and isinstance(a.get("noul"), (int, float)):
-                        out[(c, i)] = _unit(a["noul"])
-            if len(out) == len(controls) * len(rows):
-                return out
+            for k in qs:
+                a = answers.get(k)
+                if isinstance(a, dict) and a.get("type") == "noul" and isinstance(a.get("noul"), (int, float)):
+                    n = int(k.split("s")[1]) - 1
+                    idx = int(k[1:].split("s")[0]) - 1
+                    (out if k[0] == "c" else rout)[(idx, indices[n])] = _unit(a["noul"])
         except fastmod.Fallback:
             pass
+    missing = [(c, i) for c in range(len(controls)) for i in indices if (c, i) not in have and (c, i) not in out]
+    if not missing:
+        if not controls and not rout and reqs and meter is None:
+            raise Unavailable("off")
+        return out, rout
     gate = getattr(note.d, "fast", None)
     if gate is None:
+        if rout or out:
+            return out, rout
         raise Unavailable("off")
-    prompt = _red(note, cand + "\n\nCONTROLS\n" + "\n".join(f"[{c + 1}] {_control_text(x)}" for c, x in enumerate(controls)))
+    prompt = _red(note, cand + ctl_block)
     try:
         raw = "".join(gate.stream(prompt, REALIZE_SYSTEM, REALIZE_TOKENS, uid=note.uid, priority="live", temperature=0.0))
     except (fastmod.Fallback, LLMError) as e:
         raise Unavailable(getattr(e, "reason", "error")) from None
     log.info("cover fast call mode=realize kind=realize in_bytes=%d out_bytes=%d", len(prompt.encode()), len(raw.encode()))
-    return parse_realize(raw, len(controls), indices)
+    for pair, p in parse_realize(raw, len(controls), indices).items():
+        out.setdefault(pair, p)
+    return out, rout

@@ -36,6 +36,7 @@ import fast as fastmod
 import selectsteer
 import ukenglish
 import spokes
+import factcheck
 import copy
 import os
 import time
@@ -362,6 +363,13 @@ class Note:
         self.fast_cost: dict = {}
         self._req_vecs: list[list[float]] | None = None  # self.reqs embedded, on first use
         self.mark("setup")
+
+    def fact_corpus(self) -> str:
+        """Everything a steered sentence may take a number or a name from: the CV lines, the ad, the company facts and
+        the letter so far (cover improve I3)."""
+        parts = [self.prefix, self.job_text, str(self.job.get("title") or ""), str(self.job.get("company") or "")]
+        parts += self.bullets + [f["text"] for f in (self.facts or []) if isinstance(f, dict) and f.get("text")]
+        return "\n".join(parts)
 
     def mark(self, hop: str, ms: int | None = None):
         """Records `hop` as ms since arrival (or `ms` as given, for a duration)."""
@@ -1492,13 +1500,25 @@ def stream(note: Note) -> Iterator[str]:
             if any(key(s) not in note.known for s in p):
                 yield _sse("check", {"para": i, "sentences": note.check(p)})
 
+        # Cover improve I3: a steered continuation (leads or controls) is cut back before the first sentence that adds a
+        # number or name the CV, the ad, the facts and the letter so far lack.
+        steered = note.mode == "note" and bool(note.prefix.strip()) and bool(note.leads or note.controls)
+        corpus = note.fact_corpus() if steered else ""
+        trimmed: list[str] = []
+
         def emit(ready):
             nonlocal para, current, lead
             batch: list[str] = []
             for n, (s, end) in enumerate(ready):
-                s = _guard(note, letter.clean(s), seen)
+                s = None if trimmed else _guard(note, letter.clean(s), seen)
                 if s is not None:
                     s = _unslop(note, s)
+                    why = factcheck.unsupported(s, corpus) if steered else None
+                    if why:
+                        trimmed.append(why)
+                        note.guard["invented"] = note.guard.get("invented", 0) + 1
+                        s = None
+                if s is not None:
                     seen.add(letter.norm(s))
                     batch.append(s)
                     current.append(s)
@@ -1527,17 +1547,22 @@ def stream(note: Note) -> Iterator[str]:
             buf += piece
             ready, buf = split_ready(buf)
             yield from emit(ready)
+            if trimmed:
+                break
         ready, rest = split_ready(buf.rstrip() + "\n\nX")
         # A pass cut off inside its last sentence (the output cap, or a model that stopped) ends at the sentence
         # before: the half sentence is never sent, so there is nothing for the writer to take out (owner 10:50).
         if ready and not letter.ended(ready[-1][0]):
             note.guard["half"] = note.guard.get("half", 0) + 1
             ready = ready[:-1]
-        yield from emit([(s, True) for s, _ in ready])
+        if not trimmed:
+            yield from emit([(s, True) for s, _ in ready])
         yield from draws(wait=True)
         t_wait = time.monotonic()
         yield from checks(wait=True, deadline=t_wait + CHECK_TAIL_S)
         note.mark("checks_tail", int((time.monotonic() - t_wait) * 1000))
+        if trimmed:
+            yield _sse("trimmed", {"reason": trimmed[0]})
     except LLMError as e:
         yield _sse("error", {"code": "error", "message": "the model stopped part-way; try again"})
         log.warning("cover %s__%s: %s", note.uid, note.event_id, e)
