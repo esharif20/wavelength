@@ -313,3 +313,22 @@ def test_a_long_retry_after_is_not_waited_out_inside_a_request(env):
     with pytest.raises(fast.Fallback) as e:
         env.fast.stream("p", "s", 10, uid="u", wait=True)
     assert e.value.reason == "rate_limited" and len(f.prompts) == 1
+
+
+def test_a_reserve_that_aborts_on_contention_is_tried_again(env):
+    f = FastLLM()
+    with_fast(env, f, rpm=60)
+    env.fast.sleep = lambda s: None
+    real, fails = env.store.reserve, {"n": 2}
+
+    def reserve(*a):
+        if fails["n"]:
+            fails["n"] -= 1
+            raise RuntimeError("Aborted")
+        return real(*a)
+    env.store.reserve = reserve
+    assert "".join(env.fast.stream("p", "s", 10, uid="u", wait=True))
+    fails["n"] = 99
+    with pytest.raises(fast.Fallback) as e:
+        env.fast.stream("p", "s", 10, uid="u", wait=True)
+    assert e.value.reason == "error"
