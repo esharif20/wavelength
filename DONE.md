@@ -338,3 +338,10 @@ The 6x-CPU scrub A/B against release 1 shows no regression.
 - A single retry that names the late term.
 
 The live keepable-rate gate waits for the e2e Gemini claim-check share to reset at 00:10Z.
+
+**Fix f41ea32 (live):**
+- **Letter length.** A live letter had grown to 794 words with no sign-off. Letters now stop at the structure's target (about 380, 500 or 620 words including the header lines), with a 15% cap:
+  - the server makes no call once the letter is full;
+  - a continuation closes with the sign-off;
+  - the word count turns amber from 90% of the target.
+- **Double-click reveal.** When the request is refused, the reveal waits for any call still in flight, then shows the newest earlier phrases that are still in the text.
