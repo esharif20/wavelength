@@ -266,6 +266,19 @@ export function placeOf(raw: string): string {
  * today's date, the company, the place and the role. The name and contact lines are kept as blank lines, so the body
  * starts where it will stay when the real frame arrives with the stream (final-4 N2: a 262 px jump at about 3.5 s).
  */
+/**
+ * Lane clen: the body's length target and cap at a length dial value, as the tailor's letter.target and letter.cap work
+ * them out (500 words at 0.5, scaled 0.75 to 1.25, to the nearest 10 rounding halves to even; the cap 15% over). Used
+ * until a done event brings the tailor's own numbers.
+ */
+export function letterLength(length: number): { target: number; cap: number } {
+  const x = (500 * (0.75 + 0.5 * Math.min(1, Math.max(0, length)))) / 10;
+  let r = Math.round(x);
+  if (Math.abs(x - Math.trunc(x)) === 0.5 && r % 2) r -= 1;
+  const target = r * 10;
+  return { target, cap: Math.floor(target * 1.15) };
+}
+
 export function draftFrame(job: JobEvent, today = new Date()): Pick<CoverLetterFrame, "header" | "salutation" | "sign_off"> {
   const one = (v: unknown) => String(v ?? "").split(/\s+/).filter(Boolean).join(" ");
   const loc = job.location;

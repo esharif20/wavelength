@@ -24,6 +24,9 @@ PARAS = (
 )
 
 TOTAL = (400, 500)  # the body, at length 0.5
+# A letter is finite (live wl-e2e: top-ups grew one to 794 words). A continuation may run this far past the target, to
+# finish its closing paragraph, and no further.
+OVER = 1.15
 
 STOCK = ("delve", "tapestry", "passionate about leveraging", "fast-paced world", "testament to")
 
@@ -77,6 +80,16 @@ def scale(length: float) -> float:
     return 0.75 + 0.5 * min(1.0, max(0.0, length))
 
 
+def target(length: float) -> int:
+    """The body's word target at this length: the top of the range structure() asks for."""
+    return int(round(TOTAL[1] * scale(length) / 10) * 10)
+
+
+def cap(length: float) -> int:
+    """No pass writes the body past this many words."""
+    return int(target(length) * OVER)
+
+
 def ranges(length: float) -> list[tuple[str, int, int]]:
     f = scale(length)
     return [(n, int(round(lo * f / 5) * 5), int(round(hi * f / 5) * 5)) for n, lo, hi in PARAS]
@@ -85,7 +98,7 @@ def ranges(length: float) -> list[tuple[str, int, int]]:
 def structure(length: float) -> str:
     """The built-in letter instructions (used unless the owner saved their own prompt)."""
     r = ranges(length)
-    lo, hi = (int(round(x * scale(length) / 10) * 10) for x in TOTAL)
+    lo, hi = int(round(TOTAL[0] * scale(length) / 10) * 10), target(length)
     # Cover v4 C: the owner's five-part structure, kept; what changed is that no paragraph restates research on its
     # own and the letter never opens with a stock line. Each company fact used is tied to the applicant's evidence.
     what = (

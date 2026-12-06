@@ -203,6 +203,9 @@ export interface CoverLetterFrame {
   sign_off: string[];
   words: number;
   lint: string[];
+  /** Lane clen: the body's length target in words and the cap no pass writes past (the tailor's letter.target, cap). */
+  target?: number;
+  cap?: number;
   /** Each body paragraph against the owner's word range (absent when their own prompt sets the structure). */
   lengths?: { para: number; name: string; words: number; min: number; max: number; ok: boolean }[];
   /** The company facts the letter could use, listed after it with their sources. */

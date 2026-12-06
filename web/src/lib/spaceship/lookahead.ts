@@ -13,6 +13,8 @@ export type LookaheadFetch = (text: string, taken: string[], signal: AbortSignal
 const MAX_BOXES = 3
 const MENU_SIZE = 5
 const CACHE_SIZE = 50
+/** Phrases kept for a refused reveal: a few answers' worth (each sends at most 3). */
+const RECENT_PHRASES = 12
 /** The letter catalogue's two-pole axes (spaceship-parity brief override 2); tone, focus and emphasis are choices. */
 const SCALES = new Set(["warmth", "confidence", "specificity", "pace", "formality", "enthusiasm"])
 
@@ -37,10 +39,13 @@ export function dimensionOf({ name, options, source }: LookaheadDim): Dimension 
 export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
   const cache = new Map<string, Promise<LookaheadResult>>()
   /**
-   * The last phrases that came back. A reveal whose own call fails (live: the fast model refused it, 429, while a pass
-   * streamed) shows these instead, as upstream reveals what it prefetched; each is kept only where it is still in the text.
+   * Phrases that came back, newest first. A reveal whose own call fails (live: the fast model refused it, 429, while a
+   * pass streamed) shows the newest of these still in the text, as upstream reveals what it prefetched. Older answers
+   * are kept too: the newest one may be about text the knob has since been dragged back over.
    */
-  let lastPhrases: string[] = []
+  let recent: string[] = []
+  /** Calls not answered yet: a refusal comes back at once, often before the rest prefetch it should fall back to. */
+  const inflight = new Set<Promise<LookaheadResult>>()
 
   /** `reveal` goes with a fresh call only: a cached answer costs nothing to show. */
   function get(text: string, takenNames: string[], reveal = false) {
@@ -50,7 +55,9 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
     if (!hit) {
       if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
       hit = fetch(text, names, new AbortController().signal, reveal)
-      hit.then((r) => { if (r.phrases.length) lastPhrases = r.phrases }, () => {})
+      const call = hit
+      inflight.add(call)
+      call.then((r) => { recent = [...new Set([...r.phrases, ...recent])].slice(0, RECENT_PHRASES) }, () => {}).finally(() => inflight.delete(call))
       cache.set(key, hit)
       hit.catch(() => cache.delete(key))
     }
@@ -58,7 +65,10 @@ export function createLookahead(fetch: LookaheadFetch, taken: () => string[]) {
   }
 
   const attention: AttentionSource = async function* (text, signal, options) {
-    const got = await get(text, taken(), options?.reveal).catch(() => ({ phrases: lastPhrases, dims: [] }))
+    const got = await get(text, taken(), options?.reveal).catch(async () => {
+      await Promise.allSettled([...inflight])
+      return { phrases: recent, dims: [] }
+    })
     if (signal.aborted) return
     const textWords = wordsOf(text)
     const yielded = new Set<number>()

@@ -157,9 +157,12 @@ export const simParity: ParitySources = {
     return { reqs: SIM_REQS, hits: SIM_REQS.flatMap((_, req) => sentences.map(({ i }) => ({ req, i, p: Math.random() * SIM_REACH[req] }))) }
   },
   /** simulated-attention.ts (3 to 5 boxes, 3 words each side) and simulated-dimension.ts (150 ms, the first 5 free). */
-  async lookahead(text, taken): Promise<LookaheadResult> {
+  async lookahead(text, taken, _signal, reveal): Promise<LookaheadResult> {
     count("lookahead")
     await delay(150)
+    // QA: window.__spSim429 = true refuses a reveal's call as the tailor does once the fast share is spent.
+    if (reveal && typeof window !== "undefined" && (window as unknown as { __spSim429?: boolean }).__spSim429)
+      throw Object.assign(new Error("the fast model's share for today is spent"), { status: 429, code: "fast_unavailable" })
     const words = wordSpans(text)
     const picks = new Set<number>()
     const want = Math.min(words.length, randomInt(3, 5))

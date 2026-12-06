@@ -316,6 +316,7 @@ class Note:
         self.answers = answers_of(d.store, uid)
         self.bullets += [a["text"] for a in self.answers]
         self.dials = snap({k: _clamp((dials or {}).get(k, 0.5)) for k in ("warmth", "technical", "length")})
+        self.target, self.cap = letter.target(self.dials["length"]), letter.cap(self.dials["length"])
         self.mode = mode if mode in MODES else "note"
         # Restore and meter carry the whole letter (live 2026-12-04: a 4.2 KB letter could not be kept).
         cap = MAX_LETTER if mode in ("restore", "meter", "select") else MAX_PREFIX
@@ -564,6 +565,12 @@ class Note:
             p += steering_block(self.leads, self.controls)
             p += ("\n\nThe note so far (JSON string). Continue it from exactly where it stops, in "
                   "the style above; do not repeat or change it:\n" + json.dumps(self.prefix))
+            # After the prefix, so the bytes before it stay the same between passes. The body is finite: a continuation
+            # closes the letter within the words left rather than adding paragraphs to one that has ended.
+            n = letter.words(self.prefix)
+            p += (f"\n\nThe letter's body is about {self.target} words and the note so far has {n}. Write at most "
+                  f"{max(0, self.target - n)} more words, and end the letter there with its closing paragraph (the "
+                  "greeting and sign-off are added for the applicant).")
         return p
 
     def check(self, para: list[str], strict: bool = False) -> list[dict]:
@@ -632,6 +639,11 @@ def _take_letter(note: Note):
         note.d = replace(note.d, cover_llm=llm.letter())
 
 
+def _full(note: Note) -> bool:
+    """The text kept has reached the letter's target: there is nothing left to continue."""
+    return bool(note.prefix.strip()) and letter.words(note.prefix) >= note.target
+
+
 def _done(note: Note, text: str) -> str:
     checks = [{**note.known.get(key(s), {"supported": False, "unsupported": ["not checked"]}), "text": s}
               for p in sentences(text) for s in p]
@@ -639,6 +651,8 @@ def _done(note: Note, text: str) -> str:
     model = fast_model if note.provider == "cerebras" and fast_model else note.d.cover_llm.model
     out = {"text": text, "dials": note.dials, "checks": checks, "model": model, "cap": _cap(note),
            "letter": _letter(note, text), "provider": note.provider}
+    # At its target the letter has ended: the web stops topping it up (a drag back or a steer still rewrites it).
+    out["full"] = letter.words(text) >= note.target
     if note.fallback:
         out["fallback"] = note.fallback
     if note.fast_draft:
@@ -826,6 +840,9 @@ def _prewrite(note: Note) -> Iterator[str]:
     k = _cache_key(note, prompt, MAX_OUTPUT_TOKENS)
     if not note.prefix.strip():
         yield _sse("done", {"prewritten": False, "reason": "nothing kept"})
+        return
+    if _full(note):
+        yield _sse("done", {"prewritten": False, "reason": "full"})
         return
     if gate is None:
         yield _sse("done", {"prewritten": False, "reason": "off"})
@@ -1219,7 +1236,8 @@ def _letter(note: Note, text: str) -> dict:
     structure) each paragraph's length against its range."""
     out = {**letter.frame(note._cv_tex, note.job, dt.date.today()), "words": letter.words(text), "lint": letter.lint(text),
            # Cover v4, the bar #6: the owner's example letter set the voice (the web says "In your style").
-           "style": "example" if note.example.strip() else "prompt" if note.owner_prompt.strip() else "default"}
+           "style": "example" if note.example.strip() else "prompt" if note.owner_prompt.strip() else "default",
+           "target": note.target, "cap": note.cap}
     if not note.owner_prompt.strip() and note.mode != "sentence":
         out["lengths"] = letter.lengths(text, note.dials["length"])
     if note.facts is not None:
@@ -1412,6 +1430,11 @@ def stream(note: Note) -> Iterator[str]:
     if note.mode == "meter":
         yield _sse("done", {"meters": meters(note, note.prefix, note.themes)})
         return
+    if note.mode in ("note", "prefetch") and _full(note):
+        # Live wl-e2e: each top-up of an ended letter added a paragraph (794 words, no closing). No call, no change.
+        log.info("cover full mode=%s words=%d target=%d", note.mode, letter.words(note.prefix), note.target)
+        yield _done(note, _tidy(note.prefix))
+        return
     if note.mode == "note" and not note.prefix.strip():
         if not note.fresh and str(note.saved.get("text") or "").strip():
             yield from _serve_saved(note)
@@ -1505,12 +1528,19 @@ def stream(note: Note) -> Iterator[str]:
         steered = note.mode == "note" and bool(note.prefix.strip()) and bool(note.leads or note.controls)
         corpus = note.fact_corpus() if steered else ""
         trimmed: list[str] = []
+        # Words in the letter so far; a sentence that would take it past the cap is not sent, and the pass ends there.
+        total = letter.words(note.prefix)
+        over: list[bool] = []
 
         def emit(ready):
-            nonlocal para, current, lead
+            nonlocal para, current, lead, total
             batch: list[str] = []
             for n, (s, end) in enumerate(ready):
-                s = None if trimmed else _guard(note, letter.clean(s), seen)
+                s = None if trimmed or over else _guard(note, letter.clean(s), seen)
+                if s is not None and total + letter.words(s) > note.cap:
+                    over.append(True)
+                    note.guard["over"] = note.guard.get("over", 0) + 1
+                    s = None
                 if s is not None:
                     s = _unslop(note, s)
                     why = factcheck.unsupported(s, corpus) if steered else None
@@ -1519,6 +1549,7 @@ def stream(note: Note) -> Iterator[str]:
                         note.guard["invented"] = note.guard.get("invented", 0) + 1
                         s = None
                 if s is not None:
+                    total += letter.words(s)
                     seen.add(letter.norm(s))
                     batch.append(s)
                     current.append(s)
@@ -1547,7 +1578,7 @@ def stream(note: Note) -> Iterator[str]:
             buf += piece
             ready, buf = split_ready(buf)
             yield from emit(ready)
-            if trimmed:
+            if trimmed or over:
                 break
         ready, rest = split_ready(buf.rstrip() + "\n\nX")
         # A pass cut off inside its last sentence (the output cap, or a model that stopped) ends at the sentence
@@ -1555,7 +1586,7 @@ def stream(note: Note) -> Iterator[str]:
         if ready and not letter.ended(ready[-1][0]):
             note.guard["half"] = note.guard.get("half", 0) + 1
             ready = ready[:-1]
-        if not trimmed:
+        if not trimmed and not over:
             yield from emit([(s, True) for s, _ in ready])
         yield from draws(wait=True)
         t_wait = time.monotonic()

@@ -217,6 +217,7 @@ export function letterOf(v: unknown): CoverLetterFrame | null {
     ...(Array.isArray(l.facts) ? { facts: factsOf(l.facts) } : {}),
     ...(l.style === "example" || l.style === "prompt" || l.style === "default" ? { style: l.style } : {}),
     ...(l.fast_draft === true ? { fast_draft: true } : {}),
+    ...(Number(l.target) > 0 && Number(l.cap) > 0 ? { target: Number(l.target), cap: Number(l.cap) } : {}),
     ...(Array.isArray(l.lengths) ? { lengths: l.lengths.map((x) => ({ para: Number(x.para), name: String(x.name), words: Number(x.words), min: Number(x.min), max: Number(x.max), ok: !!x.ok })) } : {}) };
 }
 
