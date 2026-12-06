@@ -3,7 +3,8 @@ import type { WireControl, WireSteering } from "./spaceship/steerwire";
 import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
-import type { CoverAxes, CoverOutline, CoverEvent, Dials } from "./cover";
+import { sentences, type CoverAxes, type CoverOutline, type CoverEvent, type Dials } from "./cover";
+import { tidyLetter } from "./lettertidy";
 import { coverEditSource, coverSource, type CoverEdit } from "./coverstream";
 import type { TasteResult, WhatIfResult } from "./whatif";
 import type { SubDots } from "./rescore";
@@ -219,10 +220,20 @@ export const normMarketNext = (m: MarketNext): MarketNext => ({ ...m, skills: li
 /** A bullet with no versions (a null ladder) has nothing to dial through, so it is left as written; while pending,
  *  though, the bullets as written are the rows the editor fills in (Tailor v2), so they stay. */
 export const normTailoring = (t: Tailoring): Tailoring => ({
-  ...t, cover: t.cover?.text ? { ...t.cover, checks: list(t.cover.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) } : null,
+  ...t, cover: t.cover?.text ? tidyCover({ ...t.cover, checks: list(t.cover.checks).map((c) => ({ ...c, unsupported: list(c.unsupported) })) }) : null,
   ...(t.progress ? { progress: { ...t.progress, written: list(t.progress.written) } } : {}),
   bullets: list(t.bullets).filter((b) => t.status === "pending" || b.ladder?.length).map((b) => ({ ...b, ladder: list(b.ladder).map((l) => ({ ...orNone(l, "addresses"), alternatives: list(l.alternatives), ...(l.guard ? { guard: { ...l.guard, new_tokens: list(l.guard.new_tokens) } } : {}) })) })),
 });
+/** Cover feel D: the stored letter as the tailor would serve it (lettertidy). Its checks are by sentence, in order, so a
+ *  letter that lost a sentence keeps only the checks of the sentences it kept (each once), in their order. */
+function tidyCover<C extends NonNullable<Tailoring["cover"]>>(c: C): C {
+  const text = tidyLetter(c.text);
+  if (text === c.text) return c;
+  const left = new Map<string, number>();
+  for (const s of sentences(text)) left.set(s.trim(), (left.get(s.trim()) ?? 0) + 1);
+  const checks = c.checks.filter((k) => { const n = left.get(String(k.text ?? "").trim()) ?? 0; if (n) left.set(String(k.text).trim(), n - 1); return n > 0; });
+  return { ...c, text, checks };
+}
 export const normTaste = (t: TasteResult): TasteResult => ({ ...t, proposals: list(t.proposals).map((p) => ({ ...p, add: list(p.add), drop: list(p.drop) })) });
 export const normBaselines = (b: Baselines): Baselines => ({ ...b, recent: list(b.recent), missed_companies: list(b.missed_companies) });
 

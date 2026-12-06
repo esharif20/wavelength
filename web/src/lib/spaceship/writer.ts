@@ -50,11 +50,10 @@ const MAX_RETRY_MS = 16000
 /** Failed passes in a row (not a 429: those are final at once) before the writer stops asking: each pass may have
  *  spent model calls (cover-spend: an endless 1 to 16 s loop). A new ask (a steer, a release) starts again. */
 const MAX_FAILURES = 2
-/** Double click and hold: the second press, if it starts within `DOUBLE_PRESS_MS` of the first and is held still, opens the fan menu after 100 ms plus this sweep (500 ms in all). */
+/** Press and hold: a press held still opens the fan menu after 100 ms plus this sweep (500 ms in all). */
 const HOLD_MS = 400
 /** Room below the letter's last line for the playhead's chips (28 px tall, 6 px under the knob), past the spare line. */
 const CHIP_ROOM_PX = 16
-const DOUBLE_PRESS_MS = 400
 /** Horizontal travel per scrubber slot. */
 const SLOT_PX = 56
 /** Drag speed, in px per ms, at which the word tick is softest. */
@@ -66,6 +65,11 @@ export const STALL_MS = 20000
 
 /** Autoplay's pace: a quick reader's (about 420 words a minute). */
 export const AUTOPLAY_WPS = 7
+/**
+ * Cover feel B (owner 2026-12-06: a prewritten letter "to a user shouldn't seem like that"): a stored letter is written
+ * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
+ */
+export const REVEAL_WPS = 50
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
 /** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
@@ -102,6 +106,8 @@ export type WriterOptions = {
   dimensions: Dimension[]
   /** Text already written (a saved note): shown in full, with the knob at its end, and complete. */
   initial?: string
+  /** With `initial`: the knob starts at the letter's start and writes it on at REVEAL_WPS (cover feel B). */
+  reveal?: boolean
   /**
    * A new draft plays itself: the knob moves forward at reading speed as the words arrive, until the owner grabs it
    * or presses a key on it (final-3 F1: a fresh draft looked blank, the knob still at its start).
@@ -140,12 +146,6 @@ export type WriterOptions = {
   /** A variant was taken: the sentence starting at or before `at` (a character offset) now ends with `variant`. */
   onVariant?: (at: number, variant: Variant) => void
   calls?: () => string | undefined
-  /**
-   * Cover v6: the fan held open at the knob offers these spokes (the job's material for the text ahead, cached when the
-   * knob rested). Moving toward one previews its text at once; carrying it through the gate, or releasing on it, takes
-   * it (choose returns true and no dial knob stays). With none ready the hold says so with the menu-failed sound.
-   */
-  fan?: { dimensions(): Dimension[]; best(): number | undefined; preview(d: Dimension | undefined): void; choose(d: Dimension): boolean }
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
   /**
@@ -211,6 +211,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let isFutureStale = false
   /** The letter ended on its own: nothing more is generated until something past the knob is discarded. */
   let isComplete = false
+  /**
+   * Cover feel B: the letter on the page is the stored one, not yet written again. Dragging back over it rewinds
+   * (the text past the knob is kept, as a reveal's is); only a steer or W writes from the knob, so opening a stored
+   * letter costs no call however it is read.
+   */
+  let isStored = !!opts.initial
   let prepared: { text: string; layout: Prepared } | undefined
   let holdSound: Sound | undefined
   let lastDrag: { point: Point; at: number } | undefined
@@ -308,8 +314,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     linkPath: el.futureLinks,
     tunedLinkPath: el.tunedLink,
     hud: el.hud,
-    dimensions: opts.fan ? () => opts.fan!.dimensions() : opts.dimensions,
-    ...(opts.fan ? { best: () => opts.fan!.best(), onCandidate: (d: Dimension | undefined) => opts.fan!.preview(d), onChoose: (d: Dimension) => opts.fan!.choose(d) } : {}),
+    dimensions: opts.dimensions,
     // Upstream's vectors: the menu is the look-ahead's dimensions for the text at the knob and the boxes' leads.
     ...(opts.dimensions.length ? {} : {
       source: lookahead.dimensions,
@@ -427,7 +432,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
     onSweepEnd: (completed: boolean) => completed || holdSound?.stop(),
   }
-  // Upstream: double press and hold opens a future knob (a vector: dimension, direction and strength).
+  // Upstream: press and hold opens a future knob (a vector: dimension, direction and strength). Cover feel C (owner
+  // 2026-12-06: "it's not using the vector stuff"): a single hold opens it too, as the double one does; the cover's
+  // spokes fan, which a single hold used to open, is retired.
   onPressAndHold(
     handle,
     HOLD_MS,
@@ -435,18 +442,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       didHold = true
       futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, opts.dimensions.length ? "spoke" : "vector")
     },
-    { ...holdSweep, secondPressWithin: DOUBLE_PRESS_MS },
-  )
-  // Cover v6 spokes (owner 03:50: a single press held still opens the fan), re-homed beside upstream's gesture: a
-  // single hold, never the second press of a double one.
-  if (opts.fan) onPressAndHold(
-    handle,
-    HOLD_MS,
-    ({ pageX, pageY, pointerId }) => {
-      didHold = true
-      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, "spoke")
-    },
-    { ...holdSweep, notSecondPressWithin: DOUBLE_PRESS_MS },
+    holdSweep,
   )
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
@@ -536,16 +532,19 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }, { capture: true, passive: true, signal: listeners.signal })
 
   if (opts.initial) {
-    // A saved letter: all of it shown, the knob at its end, nothing to generate.
+    // A saved letter: all of it there, nothing to generate; the knob at its end, or at its start to write it on.
     stream.restore(opts.initial)
     isComplete = true
-    const end = caretAfterWords(countWords(opts.initial))
+    const end = caretAfterWords(opts.reveal ? 0 : countWords(opts.initial))
     if (end) caret = end
   }
   moveTo(pointAt(caret, metricsOf()))
 
-  // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound.
-  let autoplay = opts.autoplay === true && !opts.initial
+  // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound. A
+  // stored letter's reveal (cover feel B) takes the same path at stream pace, with the word ticks.
+  const revealing = !!opts.initial && opts.reveal === true
+  let autoplay = (opts.autoplay === true && !opts.initial) || revealing
+  const pace = revealing ? REVEAL_WPS : AUTOPLAY_WPS
   let autoFrame = 0, autoLast = 0, autoCarry = 0, autoText = "", autoTotal = 0
   const stopAutoplay = () => { autoplay = false; cancelAnimationFrame(autoFrame); handle.removeAttribute("data-autoplay") }
   // final-4 N10: the knob's gestures (drag, hold, V) had only its aria-label to say so. When a draft has played to its
@@ -558,7 +557,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function autoStep(t: number) {
     autoFrame = 0
     if (!autoplay || disposed) return
-    autoCarry += autoLast ? Math.min(100, t - autoLast) * AUTOPLAY_WPS / 1000 : 0
+    autoCarry += autoLast ? Math.min(100, t - autoLast) * pace / 1000 : 0
     autoLast = t
     if (autoText !== stream.text) { autoText = stream.text; autoTotal = countWords(autoText) }
     const now = shownCount ?? 0
@@ -569,7 +568,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       const n = Math.min(autoTotal - now, Math.floor(autoCarry))
       autoCarry -= n
       const next = caretAfterWords(now + n)
-      if (next) moveTo(pointAt(next, metricsOf()))
+      if (next) {
+        const point = pointAt(next, metricsOf())
+        moveTo(point)
+        if (revealing) sounds.word(1, n, 0.5, point.x)
+      }
     }
     autoFrame = requestAnimationFrame(autoStep)
   }
@@ -591,10 +594,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     mark: paintMarks,
     /** Adds a knob already tuned to `dimension`, midway at half strength, beside the main knob (the tray's buttons). */
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
-    /** Cover v6: the fan's spokes changed (they arrived while it was open): an open fan shows them. */
-    refreshFan: () => futureKnobs.refresh(),
-    /** Cover v6: a fan knob is out (choosing or previewing a spoke): the letter shown may be a preview, not the letter. */
-    fanOpen: () => futureKnobs.count() > 0,
     /** Starts the first draft. */
     start: () => topUp(),
     /**
@@ -726,6 +725,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const count = shownCount ?? 0
     if (count >= restCount) return
     restCount = count
+    if (isStored) return
     const from = Math.max(count, lockFloor(), firstSentenceWords())
     if (from >= countWords(stream.text)) return
     stream.truncate(from)
@@ -751,6 +751,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     steered()
     stream.truncate(count)
     isComplete = false
+    isStored = false
     isFutureStale = false
     failures = 0
     retryAt = 0
@@ -944,6 +945,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (from >= countWords(stream.text) && isComplete) return // everything past the knob is locked
     failures = 0 // a new ask from the owner gets its own try
     isComplete = false
+    isStored = false
     settle(stream.regenerate(from, "steering changed", steering()))
   }
 
@@ -969,6 +971,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (isFull()) { isComplete = true; return report() }
     const words = countWords(stream.text)
     if (words - (shownCount ?? 0) >= BUFFER_WORDS) return
+    isStored = false
     settle(stream.generate("buffer low", steering()), words)
   }
 

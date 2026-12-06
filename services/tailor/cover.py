@@ -906,7 +906,7 @@ def _lean(note: Note) -> Iterator[str]:
         return
     text = letter.unlabel(unwrap(text, "paragraph"))
     para = next((p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()), "")
-    para = " ".join(g for p in sentences(para) for x in p if (g := _guard(note, letter.clean(x), None, fix=False)))
+    para = " ".join(_guard_all(note, [x for p in sentences(para) for x in p]))
     if not para:
         yield refuse("empty")
         return
@@ -988,6 +988,18 @@ def _guard(note: Note, s: str, seen: set | None, fix: bool = True) -> str | None
             return got
     g["restated"] = g.get("restated", 0) + 1
     return None
+
+
+def _guard_all(note: Note, sents: list[str]) -> list[str]:
+    """`sents` through _guard without a rewrite, none of them nearly repeating one kept before it (cover feel D)."""
+    seen: set = set()
+    out = []
+    for x in sents:
+        g = _guard(note, letter.clean(x), seen, fix=False)
+        if g:
+            seen.add(letter.norm(g))
+            out.append(g)
+    return out
 
 
 def _tidy(text: str) -> str:
@@ -1178,7 +1190,7 @@ def _alts(note: Note) -> Iterator[str]:
     for part in letter.versions(raw):
         if _echoes(part, note):
             continue
-        kept = (_guard(note, letter.clean(s), None, fix=False) for p in sentences(part) for s in p)
+        kept = _guard_all(note, [s for p in sentences(part) for s in p])
         t = " ".join(_unslop(note, s) for s in kept if s).strip()
         if t and t != current and t not in out and len(t) <= 1.6 * len(note.para) + 80:
             out.append(t)
@@ -1246,7 +1258,36 @@ def _letter(note: Note, text: str) -> dict:
 
 
 def _restore(note: Note) -> Iterator[str]:
-    yield _done(note, note.before.strip())
+    # Cover feel D: a kept letter is stored without labels, notes about the draft or a repeated sentence, as it is served.
+    yield _done(note, tidy(note.before.strip()))
+
+
+def tidy_paras(text: str) -> list[list[str]]:
+    """A stored letter's paragraphs of sentences without label lines, notes about the draft, or a sentence that nearly
+    repeats one before it in its paragraph or the one just before it (cover feel D: "I developed X... I developed X...")."""
+    paras: list[list[str]] = []
+    last = None
+    for p in sentences(text):
+        kept: list[str] = []
+        seen: list[str] = []
+        for x in p:
+            s = re.sub(r"\s*\n\s*", " ", letter.unlabel(x)).strip()
+            if not s or letter.is_meta(s):
+                continue
+            n = letter.norm(s)
+            if any(letter.near(n, y) for y in seen) or (last is not None and letter.near(n, last)):
+                continue
+            kept.append(s)
+            seen.append(n)
+            last = n
+        if kept:
+            paras.append(kept)
+    return paras
+
+
+def tidy(text: str) -> str:
+    """`text` as tidy_paras keeps it, paragraphs one blank line apart."""
+    return "\n\n".join(" ".join(p) for p in tidy_paras(text))
 
 
 RESTATED_NOTE = "This paragraph repeats the ad, rewrite it?"
@@ -1274,11 +1315,7 @@ def _serve_saved(note: Note) -> Iterator[str]:
     # Owner 10:50: a letter saved before the guards can carry a label or the model's note about its draft. Those are
     # left out when it is served; a paragraph that restates the ad is kept and flagged, since it may hold the owner's
     # own edits, and the web offers to redraft it (mode alts on that paragraph).
-    paras = []
-    for p in sentences(text):
-        kept = [y for y in (re.sub(r"\s*\n\s*", " ", letter.unlabel(x)).strip() for x in p) if y and not letter.is_meta(y)]
-        if kept:
-            paras.append(kept)
+    paras = tidy_paras(text)
     flags = [{"para": i, "kind": "restates_ad", "message": RESTATED_NOTE} for i, p in enumerate(paras) if restates(note, p)]
     text = "\n\n".join(" ".join(p) for p in paras)
     for i, p in enumerate(paras):

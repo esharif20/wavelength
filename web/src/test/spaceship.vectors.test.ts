@@ -1,8 +1,9 @@
 // Spaceship parity §7 #6: a double press and hold on the knob opens a future knob whose menu is the look-ahead's
-// dimensions; carrying it through the gate chooses one, and its setting steers the next pass. A single hold is the
-// cover's spokes fan, never the second press of a double.
+// dimensions; carrying it through the gate chooses one, and its setting steers the next pass. Cover feel C: a single
+// hold opens the same knob (the cover's spokes fan is retired), and its menu never waits past MENU_WAIT_MS.
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import { createWriter } from "../lib/spaceship/writer"
+import { MENU_WAIT_MS, NO_OPTIONS } from "../lib/spaceship/futureknobs"
 import { simParity, type ParitySources } from "../lib/spaceship/parity"
 import type { Steering, TextSource } from "../lib/spaceship/textstream"
 
@@ -16,7 +17,7 @@ beforeAll(() => {
 
 const LETTER = "I build payment systems at a small bank. Last year I moved our ledger onto streams. It cut settlement time by a third."
 
-function mount(fan?: Parameters<typeof createWriter>[1]["fan"], realize?: ParitySources["realize"]) {
+function mount(realize?: ParitySources["realize"], slow?: ParitySources["lookahead"]) {
   document.body.innerHTML = `<div class="sp-root"><div class="sp-page"><div class="sp-text"></div></div>
     <div class="sp-layer"><svg><path class="fl"/><path class="tl"/><g class="hud"/></svg><button class="sp-main"></button><template><button class="future knob"><span></span></button></template></div>
     <div class="sp-cursor"></div><div class="sp-status"></div></div>`
@@ -24,10 +25,10 @@ function mount(fan?: Parameters<typeof createWriter>[1]["fan"], realize?: Parity
   const handle = q<HTMLButtonElement>(".sp-main")
   const calls: Steering[] = []
   const source: TextSource = { async *complete(prefix, steering) { calls.push(steering); yield prefix ? " More." : LETTER } }
-  const lookahead = vi.fn(async () => ({ phrases: [], dims: [{ name: "warmth", options: ["reserved", "warm"] }, { name: "tone", options: ["formal", "plain"] }] }))
+  const lookahead = vi.fn(slow ?? (async () => ({ phrases: [], dims: [{ name: "warmth", options: ["reserved", "warm"] }, { name: "tone", options: ["formal", "plain"] }] })))
   const parity: ParitySources = { ...simParity, lookahead, ...(realize ? { realize } : {}) }
   const w = createWriter({ root: q(".sp-root"), text: q(".sp-text"), handle, futureLinks: q(".fl"), tunedLink: q(".tl"), hud: q(".hud"), knobLayer: q(".sp-layer"), template: q("template"), cursor: q(".sp-cursor"), status: q(".sp-status") },
-    { source, dimensions: [], parity, ...(fan ? { fan } : {}) })
+    { source, dimensions: [], parity })
   return { w, handle, calls, lookahead }
 }
 
@@ -67,28 +68,36 @@ describe("vectors", () => {
     w.dispose()
   })
 
-  it("a single hold opens the spokes fan, and the second press of a double does not", async () => {
-    const spokes = { dimensions: vi.fn(() => [{ name: "Go scheduler", kind: "scale" as const, low: "less", high: "more" }]), best: () => undefined, preview: () => {}, choose: () => true }
-    const { w, handle } = mount(spokes)
+  it("cover feel C: a single press held still opens a vector knob from the look-ahead, as the double one does", async () => {
+    const { w, handle, lookahead } = mount()
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))
     ev(handle, "pointerdown", 0, 0, 5000)
-    await vi.waitFor(() => expect(spokes.dimensions).toHaveBeenCalled(), { timeout: 2000 })
-    ev(handle, "pointerup", 0, 0, 5800)
-    document.querySelectorAll(".knob.future").forEach((k) => k.remove())
-    spokes.dimensions.mockClear()
-    ev(handle, "pointerdown", 0, 0, 9000)
-    ev(handle, "pointerup", 0, 0, 9050)
-    ev(handle, "pointerdown", 0, 0, 9200)
-    await wait(800)
-    expect(spokes.dimensions).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
+    expect(lookahead).toHaveBeenCalled()
+    const future = document.querySelector<HTMLElement>(".knob.future")!
+    await vi.waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false))
     w.dispose()
   })
+
+  it("cover feel C: a look-ahead that never answers ends in 3 s on a plain 'No options yet', never a stuck fan", async () => {
+    const { w, handle, lookahead } = mount(undefined, () => new Promise(() => {}))
+    w.start()
+    await vi.waitFor(() => expect(w.text()).toBe(LETTER))
+    ev(handle, "pointerdown", 0, 0, 5000)
+    await vi.waitFor(() => expect(document.querySelector(".knob.future")).not.toBeNull(), { timeout: 2000 })
+    expect(lookahead).toHaveBeenCalled()
+    const future = document.querySelector<HTMLElement>(".knob.future")!
+    expect(future.hasAttribute("data-loading")).toBe(true)
+    await vi.waitFor(() => expect(future.hasAttribute("data-loading")).toBe(false), { timeout: MENU_WAIT_MS + 1000, interval: 100 })
+    expect(document.querySelector(".hud")!.textContent).toContain(NO_OPTIONS)
+    w.dispose()
+  }, 8000)
 
   it("a dropped knob tracks; one batched realize per pass end; it pins beside the sentence and goes when the knob moves back", async () => {
     const realize = vi.fn(async (controls: string[], sentences: { i: number; text: string }[]) =>
       controls.flatMap((_, control) => sentences.map(({ i }) => ({ control, i, p: 0.95 }))))
-    const { w, handle, calls } = mount(undefined, realize)
+    const { w, handle, calls } = mount(realize)
     const status = document.querySelector(".sp-status")!
     w.start()
     await vi.waitFor(() => expect(w.text()).toBe(LETTER))

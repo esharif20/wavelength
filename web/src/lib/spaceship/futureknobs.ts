@@ -36,6 +36,12 @@ const DOUBLE_CLICK_MS = 500
 const KEY_STEP = 0.05
 /** A menu that arrives sooner than this was already on its way, so the knob neither sounds loading nor ready. */
 const MENU_LOADING_GRACE_MS = 60
+/**
+ * Cover feel C (owner 2026-12-06: the fan sat on "Finding spokes…"): a vector knob waits at most this long for its
+ * menu, then offers the last menu it had, or says NO_OPTIONS on the fan. A fan never waits on a call.
+ */
+export const MENU_WAIT_MS = 3000
+export const NO_OPTIONS = "No options yet"
 /** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
 const PINNED_HIGHLIGHT = "pinned-sentence"
 
@@ -145,6 +151,8 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   let knobs: FutureKnob[] = []
   let axis = 0
   let preloaded: Menu | undefined
+  /** The last menu a vector knob got (MENU_WAIT_MS): offered when the next one is slow or fails. */
+  let lastMenu: Dimension[] | undefined
   let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
   const tracker = realization ? createRealizationTracker(realization, () => follow(story)) : undefined
   let hadPinned = false
@@ -355,12 +363,21 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   }
 
   async function receiveMenu(knob: FutureKnob, { dimensions }: Menu) {
-    const menu = await dimensions
+    let timer = 0
+    const late = new Promise<"late">((done) => { timer = window.setTimeout(() => done("late"), MENU_WAIT_MS) })
+    // An answer after the wait is kept for the next knob.
+    void dimensions.then((got) => { if (got) lastMenu = got })
+    const got = await Promise.race([dimensions, late])
+    clearTimeout(timer)
     if (knob.controller.signal.aborted) return
     const wasLoading = stopLoadingSound(knob)
+    const menu = got !== "late" && got ? got : lastMenu
     if (!menu) {
       sounds.menuFailed(knob.point.x)
-      return remove(knob, { silent: true })
+      // Said on the fan, as a status line: choosing it removes the knob.
+      knob.menu = [{ name: NO_OPTIONS, kind: "scale", low: "", high: "" }]
+      updateCandidate(knob)
+      return layout()
     }
     if (wasLoading) sounds.menuReady(knob.point.x)
     knob.menu = menu
@@ -664,6 +681,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
   }
 
   function choose(knob: FutureKnob, dimension: Dimension) {
+    if (isStatus(dimension)) return remove(knob, { silent: true })
     if (knob.kind === "spoke" && onChoose?.(dimension)) {
       sounds.take(knob.point.x)
       remove(knob, { silent: true })
