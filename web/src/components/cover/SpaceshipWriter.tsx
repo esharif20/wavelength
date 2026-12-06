@@ -1169,7 +1169,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     URL.revokeObjectURL(a.href);
   };
   return (
-    <section ref={frame} className={`sp${focus ? " sp-focus" : ""}`} aria-label="Cover note">
+    <section ref={frame} className={`sp${focus ? " sp-focus" : ""}`} data-gutter={gutter || undefined} aria-label="Cover note">
       <div className="sp-head">
         <h2 className="t-panel m-0">Cover note{(frameOf?.style === "example" || frameOf?.style === "prompt") && (
           <span className="pill match ml-2" title={frameOf.style === "example" ? "Your example letter sets the voice and structure; none of its facts are used." : "Your own instructions set the structure and style."}>In your style</span>)}{frameOf?.fast_draft && <FastDraftPill />}</h2>

@@ -196,6 +196,17 @@ const placement = await pg.evaluate(() => {
 });
 log("placement", JSON.stringify(placement));
 check(!placement.pinsOverlap, "5 pins stack without overlapping");
+const overRows = await pg.evaluate(() => {
+  const rows = [...document.querySelectorAll(".sp-trimmed, .sp-versions, .sp-flagline")].flatMap((row) => { const r = document.createRange(); r.selectNodeContents(row); return [...r.getClientRects()].filter((x) => x.width); });
+  const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  return [...document.querySelectorAll(".future")].flatMap((f) => {
+    const k = f.getBoundingClientRect(), l = f.querySelector("span")?.getBoundingClientRect();
+    if (!k.width) return [];
+    const parts = [k, ...(l && l.width ? [l] : [])];
+    return parts.some((p) => rows.some((r) => hit(p, r))) ? [f.textContent.trim().slice(0, 40)] : [];
+  });
+});
+check(!overRows.length, `5 no knob or label lies over the rows under the letter${overRows.length ? `: ${overRows.join(", ")}` : ""}`);
 check(placement.out.every((p) => p.inPanel), "5 knob labels stay inside the panel");
 check(placement.out.every((p) => p.clearOfColumn), "5 pins sit right of the text column");
 check(placement.out.every((p) => p.clearOfChips), "5 no knob under a chip");

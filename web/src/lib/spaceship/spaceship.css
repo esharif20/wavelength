@@ -195,3 +195,6 @@
 .sp-version:hover, .sp-version:focus-visible { border-color: var(--ink-2); color: var(--ink-1); }
 .sp-version[aria-current] { border-color: var(--ink-1); color: var(--ink-1); }
 .sp-trimmed { color: var(--ink-3); padding: 4px 16px; }
+/* The requirement map's links run to its rows in the aside: drawn to nothing while the aside yields to pins. An
+   attribute on the frame, not :has(): a :has() rule was matched again on every change inside the cover while scrubbing. */
+.sp[data-gutter] .rm-links { visibility: hidden; }
