@@ -509,8 +509,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       else if (event.key === "Escape") { event.preventDefault(); closeScrub(false) }
       return
     }
-    if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
-    if (event.key === "w") { event.preventDefault(); return writeOn() }
     if (event.key === " ") { event.preventDefault(); return togglePlay() }
     keyScrub(event)
   })
@@ -961,22 +959,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function firstSentenceWords() {
     const m = stream.text.match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
     return countWords(m ? m[0] : stream.text)
-  }
-
-  /** "W": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
-  function writeOn() {
-    const count = Math.max(shownCount ?? 0, lockFloor())
-    if (count >= countWords(stream.text) || stream.activity().isGenerating) return
-    steered()
-    ghostFrom(count)
-    stream.truncate(count)
-    isComplete = false
-    isStored = false
-    isFutureStale = false
-    failures = 0
-    retryAt = 0
-    settle(stream.regenerate(count, "steering changed", steering()))
-    placeChips()
   }
 
   /** The first steer that did something ends the ghost hint, for good. */

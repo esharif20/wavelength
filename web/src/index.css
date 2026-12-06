@@ -865,7 +865,7 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 .focus-row .meter > b { position: absolute; inset: 0; background: var(--active); transform-origin: left center; }
 /* The gaps between the 10 segments (5px each, 2px apart), drawn over the bar in the panel colour. */
 .focus-row .meter::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 5px, var(--panel) 5px 7px); }
-::highlight(cover-focus) { background-color: color-mix(in srgb, var(--active) 18%, transparent); }
+::highlight(cover-focus) { background-color: color-mix(in srgb, var(--ink-strong) 10%, transparent); }
 
 /* Spaceship batch 2a: a cover sentence can be picked for a rewrite; the one being rewritten pulses its wash. */
 .cover-editable [data-sentence] { cursor: pointer; }
@@ -911,6 +911,9 @@ ins.added { text-decoration: none; background: var(--match-tint); color: var(--m
 /* The writer's first frame: its card, empty, at the height the writer opens to (head, frame and page). */
 .sp-shell { min-height: 560px; }
 .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; font-family: var(--font-text); }
+/* Cover feel 3: the sentence tools (off the letter now) are a row of their own under the head, so the head is as it
+   was at every width. */
+.sp-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 4px 16px 0; }
 .sp-page { position: relative; height: 460px; flex-shrink: 0; padding: 0 16px; overflow: visible; touch-action: none; contain: size layout style; transition: height 240ms var(--ease-out, ease-out); }
 /* The page grows a line as the stream writes one (R3): the sign-off and facts below glide down with it rather than
    jump (final-6). The letter's final length is known only when the stream ends, so it cannot be reserved. */
@@ -962,13 +965,11 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-paraflag { position: absolute; z-index: 2; max-width: 60ch; color: var(--ink-2); pointer-events: auto; }
 /* Cover v6: the endings for the sentence at the knob are cached: a second dot, left, says V or a press is instant. */
 .sp-main[data-endings]::before { content: ""; position: absolute; top: -2px; left: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3, #888); pointer-events: none; }
-/* Cover v6: the right-click sentence menu, at the pointer. */
-.sp-ctx { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 4px; min-width: 150px; background: var(--bg); box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); }
 /* Cover v6 word boxes: small, medium and big emphasis (touch, thread, motif). Owner 10:40: outlines broken at each
    line read as stray brackets; a soft fill per line, darker with size, reads as one highlight across a wrap. */
-.sp-boxes > i[data-kind="emph"] { border: 0; border-radius: 3px; background: color-mix(in srgb, var(--accent, #6b7cff) 14%, transparent); }
-.sp-boxes > i[data-kind="emph"][data-size="2"] { background: color-mix(in srgb, var(--accent, #6b7cff) 22%, transparent); }
-.sp-boxes > i[data-kind="emph"][data-size="3"] { background: color-mix(in srgb, var(--accent, #6b7cff) 32%, transparent); }
+.sp-boxes > i[data-kind="emph"] { border: 0; border-radius: 3px; background: color-mix(in srgb, var(--ink-strong) 10%, transparent); }
+.sp-boxes > i[data-kind="emph"][data-size="2"] { background: color-mix(in srgb, var(--ink-strong) 14%, transparent); }
+.sp-boxes > i[data-kind="emph"][data-size="3"] { background: color-mix(in srgb, var(--ink-strong) 18%, transparent); }
 /* The variant scrubber: under the knob, a slot strip and the chosen ending diffed against the current one. */
 .sp-scrub { position: absolute; left: 0; top: 0; z-index: 3; width: min(46ch, 70vw); padding: 6px 8px; background: var(--bg); border: var(--hair) solid var(--ink-4); box-shadow: 0 6px 18px rgb(0 0 0 / 0.12); font: var(--hud-size)/var(--hud-line) var(--font-data); color: var(--ink-2); pointer-events: none; will-change: transform; }
 .sp-scrub[hidden] { display: none; }
@@ -1002,7 +1003,7 @@ pre.sp-frame { white-space: pre-wrap; }
 .sp-hud text[data-numeral] { fill: var(--ink-3); font-size: var(--numeral-size); }
 .sp-hud text[data-selected] { fill: var(--bg); stroke: none; }
 /* Cover v6: the spoke that fixes the letter's weakest point, marked before anything is chosen. */
-.sp-hud text[data-best]:not([data-selected]) { fill: var(--accent, currentColor); font-weight: 600; }
+.sp-hud text[data-best]:not([data-selected]) { fill: var(--hot); font-weight: 600; }
 /* Cover v6: the knob's spokes are cached for this rest: a small dot says holding it is instant. */
 .sp-main[data-fan]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--match, #2a7); pointer-events: none; }
 .sp-hud text[data-readout] { fill: var(--ink-1); }
@@ -1016,7 +1017,7 @@ pre.sp-frame { white-space: pre-wrap; }
   color: inherit; font: inherit; cursor: grab; user-select: none; touch-action: none;
   transition: opacity var(--fast), border-color var(--settle);
 }
-.sp .knob:focus-visible { outline: 2px solid var(--active); outline-offset: 3px; }
+.sp .knob:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
 .sp .sp-main {
   --arc: var(--ink-1);
   --gap-bar: transparent calc(50% - 0.75px), var(--bg) 0 calc(50% + 0.75px), transparent 0;
@@ -1660,20 +1661,10 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 }
 
 /* ---- QA fixes (2026-12-04, .tsf/briefs/qa-fixes.md): first-time-user clarity on Cover and Tailor. ---- */
-/* Sentence tools: beside the sentence under the pointer (or picked), in the left gutter the lean handles leave free. */
-.sp-tools { position: absolute; left: 0; top: 0; z-index: 4; display: flex; gap: 2px; padding: 2px; background: var(--panel); border: var(--hair) solid var(--ink-4);
-  border-radius: 4px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); pointer-events: auto; animation: sp-tools-in var(--d-fast) var(--ease-out) both; }
-.sp-tools[data-side="gutter"] { flex-direction: column; width: 108px; }
-.sp-tools button { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 0 8px;
-  border-radius: 3px; font: 500 13px/1.3 var(--font-text); color: var(--ink-strong); cursor: pointer; white-space: nowrap; }
-.sp-tools button:hover:not(:disabled), .sp-tools button:focus-visible { background: var(--select); }
-.sp-tools button:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
-.sp-tools button:disabled { color: var(--ink-4); cursor: default; }
-.sp-tools button[aria-pressed="true"] { color: var(--active); }
-.sp-tools kbd, .sp-tip kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: var(--hair) solid var(--ink-4); border-radius: 3px;
+.sp-tip kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: var(--hair) solid var(--ink-4); border-radius: 3px;
   font: 600 11px/1 var(--font-data); color: var(--ink-2); background: transparent; }
-@keyframes sp-tools-in { from { opacity: 0; transform-origin: right center; } to { opacity: 1; } }
-.sp-picked { position: absolute; left: 0; top: 0; z-index: 0; background: color-mix(in srgb, var(--active) 16%, transparent); box-shadow: inset 0 -2px 0 var(--active); border-radius: 2px; pointer-events: none; }
+/* The sentence the toolbar last acted on. Cover feel 3 G5: ink, not the blue of --active. */
+.sp-picked { position: absolute; left: 0; top: 0; z-index: 0; background: color-mix(in srgb, var(--ink-strong) 8%, transparent); box-shadow: inset 0 -1px 0 var(--ink-3); border-radius: 2px; pointer-events: none; }
 .sp-tip { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s3) 16px 0; padding: 6px 6px 6px 12px;
   border-left: 3px solid var(--active); background: var(--select); color: var(--ink); }
 .sp-tip b { font-weight: 600; color: var(--ink-strong); }
@@ -1743,8 +1734,8 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .sp-demo { position: fixed; inset: 0; z-index: 35; pointer-events: none; }
 .sp-demo > i { position: fixed; left: 0; top: 0; display: block; }
 .sp-demo-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: color-mix(in srgb, var(--ink-1, #222) 35%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg, #fff) 80%, transparent); animation: sp-demo-dot 4s ease-in-out both; }
-.sp-demo-spoke { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--accent, #6b7cff) 70%, transparent); transform: translate(var(--ox), var(--oy)); animation: sp-demo-spoke 4s ease-in-out both; }
-.sp-demo-box { width: var(--bw); height: var(--bh); border: 2px solid color-mix(in srgb, var(--accent, #6b7cff) 60%, transparent); border-radius: 2px; transform-origin: left center; animation: sp-demo-box 4s ease-out both; }
+.sp-demo-spoke { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--hot) 70%, transparent); transform: translate(var(--ox), var(--oy)); animation: sp-demo-spoke 4s ease-in-out both; }
+.sp-demo-box { width: var(--bw); height: var(--bh); border: 2px solid color-mix(in srgb, var(--hot) 60%, transparent); border-radius: 2px; transform-origin: left center; animation: sp-demo-box 4s ease-out both; }
 @keyframes sp-demo-dot {
   0% { opacity: 0; transform: translate(var(--kx), var(--ky)) scale(1); }
   10% { opacity: 1; transform: translate(var(--kx), var(--ky)) scale(1); }
@@ -1845,6 +1836,5 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .sp-adlead > small { color: var(--ink-3); font-size: 0.85em; }
 .sp-adlead > button { padding: 0 4px; color: var(--ink-3); }
 .sp-links .sp-adlead-links { stroke: var(--ink-3); stroke-width: var(--hair, 1px); fill: none; stroke-dasharray: var(--dash); }
-.sp-rewrite { position: absolute; z-index: 4; }
 /* Cover feel 2: the research hook is not the ad and does not lead a letter, so it is not selectable. */
 .sp-reqmap .rm-pin-t { user-select: none; cursor: default; }

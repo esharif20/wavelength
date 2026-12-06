@@ -98,6 +98,21 @@ async function polishCheck() {
   check(g.brackets > 0 && g.ledger.some((t) => /^\d\s*(\.\d\d|··|\.\.)$/.test(t)), "G3 the rail shows each box's bracket, rank and relevance");
   check(/translate/.test(glide) && /0\.6s/.test(glide), "G4 a parked label glides to its line over 600 ms");
   check(!/59, 130, 246|0, 120, 215|181, 195, 222/.test(sel), "G5 no native selection blue on the letter");
+  // The controls are Spaceship's (owner override; Lead: the Cover-only ones move to the toolbar): a right-click or a
+  // hover on the letter opens nothing, and the toolbar's Lock locks the sentence at the knob.
+  const word = await pg.evaluate(() => { const n = document.querySelector(".sp-text").firstChild; const r = document.createRange(); r.setStart(n, 20); r.setEnd(n, 24); const b = r.getClientRects()[0]; return { x: b.left + 2, y: b.top + b.height / 2 }; });
+  await pg.mouse.move(word.x, word.y); await pg.waitForTimeout(500);
+  const hoverTools = await pg.locator(".sp-tools").count();
+  await pg.mouse.click(word.x, word.y, { button: "right" }); await pg.waitForTimeout(300);
+  const menu = await pg.locator('[role="menu"]').count();
+  const bar = pg.getByRole("toolbar", { name: "Sentence tools" });
+  await knob.focus(); await pg.keyboard.press("End"); await pg.keyboard.press("ArrowLeft"); await pg.waitForTimeout(200);
+  await bar.getByRole("button", { name: "Lock" }).click(); await pg.waitForTimeout(200);
+  const locked = await bar.getByRole("button", { name: "Unlock" }).count();
+  await pg.screenshot({ path: join(OUT, "g-toolbar-lock.png") });
+  if (locked) await bar.getByRole("button", { name: "Unlock" }).click();
+  check(!hoverTools && !menu, `controls: nothing opens on the letter by hover or right-click (tools ${hoverTools}, menu ${menu})`);
+  check(locked === 1, "controls: the toolbar's Lock locks the sentence at the knob");
   await pg.close();
 }
 
@@ -442,7 +457,7 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
 }
 
 // Cover feel 2 D: a selection in the letter is an emphasis box (shaded, keyword underlined, a line to the knob) with
-// Rewrite offered beside it and nothing rewritten; a selection in the ad's words is a chip "from the ad" with a line
+// Rewrite offered in the toolbar (cover feel 3: not on the letter) and nothing rewritten; a selection in the ad's words is a chip "from the ad" with a line
 // to the knob; hovering a dropped vector turns the rail to it.
 {
   const pg = await openPage(1512);
@@ -458,11 +473,11 @@ const ghostNow = (pg) => pg.evaluate(() => [4, 3, 2, 1].map((l) => CSS.highlight
   await pg.mouse.move(r.x1, r.y); await pg.mouse.down(); await pg.mouse.move(r.x2, r.y, { steps: 6 }); await pg.mouse.up();
   await pg.waitForTimeout(800);
   const sel = await pg.evaluate(() => ({ shade: CSS.highlights.get("attention-shade-1")?.size ?? 0, kw: CSS.highlights.get("attention-word")?.size ?? 0,
-    link: document.querySelector(".sp-attention-links")?.getAttribute("d") ?? "", rewrite: !!document.querySelector(".sp-rewrite"), text: document.querySelector(".sp-text")?.textContent ?? "" }));
+    link: document.querySelector(".sp-attention-links")?.getAttribute("d") ?? "", rewrite: [...document.querySelectorAll('[role="toolbar"][aria-label="Sentence tools"] button')].some((b) => b.textContent === "Rewrite" && !b.disabled), text: document.querySelector(".sp-text")?.textContent ?? "" }));
   await pg.screenshot({ path: join(OUT, "d-select-letter.png") });
   console.log(`     D letter selection "${r.words}": shade ${sel.shade}, keyword ${sel.kw}, Rewrite ${sel.rewrite}`);
   check(sel.shade > 0 && sel.kw > 0 && sel.link.length > 0, "D a selection in the letter is a box with its keyword underlined and a line to the knob");
-  check(sel.rewrite, "D Rewrite is offered beside the selection");
+  check(sel.rewrite, "D Rewrite is offered in the toolbar for the selection");
   check(sel.text === before, "D the selection rewrites nothing by itself");
 
   // Each origin outside the letter, tagged by where it came from (Lead review): the requirement map's ad words are

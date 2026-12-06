@@ -10,15 +10,15 @@ const read = (rel: string): string => [`${cwd}/${rel}`, `${cwd}/web/${rel}`].map
 const spaceship = read("src/lib/spaceship/spaceship.css")
 const index = read("src/index.css")
 
-/** The rules of index.css that style the cover's letter and its layers. */
-const coverRules = index.split("}").filter((r: string) => /\.sp[-\s.[:]|::highlight\(cover-|\.sp-cursor/.test(r)).join("}")
+/** The rules of index.css that draw on the letter: its highlights, boxes, demo, HUD, knobs and crosshair (chrome focus rings keep --active). */
+const coverRules = index.split("}").filter((r: string) => /::highlight\(|\.sp-boxes|\.sp-demo|\.sp-hud|\.knob|\.sp-cursor|\.sp-picked|\.sp-text/.test(r)).join("}")
 
 describe("the cover's palette", () => {
   it("reads the stylesheets", () => expect(spaceship.length * index.length).toBeGreaterThan(0))
 
   it("has no hue but the accent on the letter, its highlights, knobs and crosshair", () => {
     for (const css of [spaceship, coverRules]) {
-      expect(css).not.toMatch(/#3b82f6|#a855f7|#2ea043/i)
+      expect(css).not.toMatch(/#3b82f6|#a855f7|#2ea043|#6b7cff|var\(--active\)|var\(--accent/i)
       expect(css).not.toMatch(/::highlight\([^)]*\)\s*\{[^}]*fault/)
     }
   })

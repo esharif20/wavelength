@@ -1,7 +1,7 @@
 // Cover v7: select to steer, and cover feel 2 D: a selection offers Rewrite and never rewrites by itself. Pressed, it
 // re-writes the sentence at the selection in place as tokens stream; Esc puts the letter back; a phrase with no
 // evidence asks the gap question.
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, within, fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { reformTail, SpaceshipWriter, SELECT_SETTLE_MS, type SelectEdit } from "../components/cover/SpaceshipWriter";
 import type { CoverEvent, Dials } from "../lib/cover";
@@ -35,7 +35,8 @@ describe("cover v7: select to steer", () => {
     selectWords(el, "Redis cache");
     await act(async () => { await new Promise((r) => setTimeout(r, SELECT_SETTLE_MS + 50)); });
     expect(select).not.toHaveBeenCalled();
-    fireEvent.click(getByRole("button", { name: /^Rewrite the sentence at “Redis cache”/ }));
+    // Cover feel 3: Rewrite is in the toolbar, for the selection.
+    fireEvent.click(within(getByRole("toolbar", { name: "Sentence tools" })).getByRole("button", { name: "Rewrite" }));
     await waitFor(() => expect(flat(el.textContent)).toContain("Redis read-through cache that cut ledger latency."));
     expect(calls[0].para.trim()).toBe("I built a Redis cache for the ledger.");
     expect(calls[0].themes).toEqual([{ span: "Redis cache", source: "letter" }]);
@@ -50,7 +51,8 @@ describe("cover v7: select to steer", () => {
     const { container, getByRole } = render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} select={select} />);
     const el = await waitFor(() => container.querySelector<HTMLElement>(".sp-text")!);
     selectWords(el, "Go services");
-    fireEvent.click(getByRole("button", { name: /^Rewrite the sentence at “Go services”/ }));
+    // Cover feel 3: Rewrite is in the toolbar, for the selection.
+    fireEvent.click(within(getByRole("toolbar", { name: "Sentence tools" })).getByRole("button", { name: "Rewrite" }));
     await waitFor(() => expect(container.querySelector(".sp-sel")?.textContent).toMatch(/doesn't show “Kotlin apps” yet/));
     expect(flat(el.textContent)).toBe(flat(LETTER));
   });

@@ -2,6 +2,11 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
+import { steerByAdPhrase } from "./knobgesture";
+
+/** Cover feel 3: the sentence tools are in the toolbar (no keys on the knob) and act on the sentence at the knob. */
+const tool = (u: { click(e: Element): Promise<void> }, name: string) =>
+  u.click(within(screen.getByRole("toolbar", { name: "Sentence tools" })).getByRole("button", { name }));
 import { ApiRequestError } from "../lib/api";
 import { claimReason } from "../lib/cover";
 import { coverEvents, type CoverFrame } from "../lib/coverstream";
@@ -152,10 +157,10 @@ describe("the bar #1: Lock", () => {
     render(<SpaceshipWriter write={write} base={BASE} initial={LETTER} axes={axes} filename="lock-test" />);
     const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
-    // Back to inside the second sentence, then L locks it.
+    // Back to inside the second sentence, then the toolbar's Lock locks it.
     const u = (await import("@testing-library/user-event")).default.setup();
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
-    await u.keyboard("l");
+    await tool(u, "Lock");
     const pick = await screen.findByRole("region", { name: "Selected sentence" });
     expect(within(pick).getByText(LOCKED)).toBeInTheDocument();
     expect(within(pick).getByRole("button", { name: "Unlock" })).toHaveAttribute("aria-pressed", "true");
@@ -163,7 +168,8 @@ describe("the bar #1: Lock", () => {
     await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     for (let i = 1; i <= 5; i++) {
       knob.focus();
-      await u.keyboard("w");
+      // A stored letter is the owner's: a steer (a phrase from the ad) writes on from the knob.
+      await steerByAdPhrase(`steer ${i}`);
       await waitFor(() => expect(prefixes).toHaveLength(i));
       await waitFor(() => expect(seen.at(-1)).toContain(`Take ${i}`), { timeout: 6000 });
       // To the end (18 words), then back into the first sentence again.
@@ -205,7 +211,9 @@ describe("the bar #2: Aim", () => {
     const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
     const u = (await import("@testing-library/user-event")).default.setup();
     knob.focus();
-    await u.keyboard("{ArrowLeft}".repeat(6) + "l" + "l"); // pick the middle sentence (lock, then unlock)
+    await u.keyboard("{ArrowLeft}".repeat(6));
+    await tool(u, "Lock"); // marks the middle sentence (lock, then unlock)
+    await tool(u, "Unlock");
     const pick = await screen.findByRole("region", { name: "Selected sentence" });
     const option = await within(pick).findByRole("button", { name: /Moved billing to queues/ });
     await u.click(option);
@@ -284,9 +292,10 @@ describe("cover v4 Sound: each cover action calls cue()", () => {
     const u = (await import("@testing-library/user-event")).default.setup();
     const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
-    await u.keyboard("{ArrowLeft}".repeat(5) + "l");
+    await u.keyboard("{ArrowLeft}".repeat(5));
+    await tool(u, "Lock");
     await pause();
-    await u.keyboard("l");
+    await tool(u, "Unlock");
     await pause();
     const pick = await screen.findByRole("region", { name: "Selected sentence" });
     await u.click(await within(pick).findByRole("button", { name: /Moved billing to queues/ }));
@@ -296,11 +305,13 @@ describe("cover v4 Sound: each cover action calls cue()", () => {
     await pause();
     // A rewrite past the knob lands; the next one hits the letters limit.
     knob.focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}w");
+    await u.keyboard("{ArrowLeft}{ArrowLeft}");
+    await steerByAdPhrase("queues");
     await waitFor(() => expect(heard).toContain("rewriteLanded"), { timeout: 4000 });
     await pause();
     knob.focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}w");
+    await u.keyboard("{ArrowLeft}{ArrowLeft}");
+    await steerByAdPhrase("billing");
     await waitFor(() => expect(heard).toContain("limitReached"), { timeout: 4000 });
     const got = heard.filter((n) => n !== "word"); for (const name of ["lock", "unlock", "evidenceSwap", "reject", "claimFlagged", "rewriteLanded", "limitReached"]) expect(got).toContain(name);
   }, 20000);
@@ -325,8 +336,9 @@ describe("the bar #5: paragraph versions in place", () => {
     const u = (await import("@testing-library/user-event")).default.setup();
     const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}l");
-    await u.keyboard("l");
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await tool(u, "Lock");
+    await tool(u, "Unlock");
     const pick = await screen.findByRole("region", { name: "Selected sentence" });
     await u.click(within(pick).getByRole("button", { name: "Other versions of this paragraph" }));
     const group = await within(pick).findByRole("group", { name: "Paragraph versions" });
@@ -447,8 +459,9 @@ describe("cover v4 F: emphasis", () => {
     const u = (await import("@testing-library/user-event")).default.setup();
     const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
-    await u.keyboard("{End}" + "{ArrowLeft}".repeat(3) + "l");
-    await u.keyboard("l");
+    await u.keyboard("{End}" + "{ArrowLeft}".repeat(3));
+    await tool(u, "Lock");
+    await tool(u, "Unlock");
     const pick = await screen.findByRole("region", { name: "Selected sentence" });
     await u.click(within(pick).getByRole("button", { name: "Emphasise" }));
     const panel = await screen.findByRole("region", { name: "Emphasis" });
@@ -485,8 +498,9 @@ describe("live 2026-12-04: a refused save is said, not dropped", () => {
     const u = (await import("@testing-library/user-event")).default.setup();
     const knob = await screen.findByRole("button", { name: /^Drag to read the letter/ });
     knob.focus();
-    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}l");
-    await u.keyboard("l");
+    await u.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await tool(u, "Lock");
+    await tool(u, "Unlock");
     const pick = await screen.findByRole("region", { name: "Selected sentence" });
     await u.click(within(pick).getByRole("button", { name: "Other versions of this paragraph" }));
     const group = await within(pick).findByRole("group", { name: "Paragraph versions" });
