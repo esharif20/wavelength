@@ -1,5 +1,5 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/future-hud.ts), MIT License,
-// Copyright (c) 2026 Sun. See web/NOTICE. Unchanged but for import paths.
+// Copyright (c) 2026 Sun. See web/NOTICE. Changes: import paths; a "from the ad" tag after a job axis's name.
 import type { Point } from "./point"
 import { pathOf } from "./links"
 import { optionIndexAt, type Dimension } from "./dimension"
@@ -32,9 +32,12 @@ const SVG_NS = "http://www.w3.org/2000/svg"
 
 let context: CanvasRenderingContext2D | undefined
 
+/** The tag on a fan name from the job ad (W4). */
+export const FROM_AD = "from the ad"
+
 type HudView =
   /** Tier 1: the menu's dimension names, none while it loads. */
-  | { phase: "choosing"; names: string[]; candidate?: number; best?: number }
+  | { phase: "choosing"; names: string[]; candidate?: number; best?: number; fromAd?: boolean[] }
   /** Tier 2: `swing` is the knob's angle from the axis, clamped to the fan. */
   | { phase: "tuning"; dimension: Dimension; swing: number }
 
@@ -75,11 +78,19 @@ export function hudNodesOf({ center, rimRadius, axis, view, readout, knob }: Hud
     return { text, x, y, anchor, baseline }
   }
   /** A selected label sits on a filled plate, measured here since the nodes are not on the page yet. */
-  const labelAt = (swing: number, content: string, isSelected = false): SVGElement[] => {
+  const labelAt = (swing: number, content: string, isSelected = false, fromAd = false): SVGElement[] => {
     const { text, x, y, anchor, baseline } = textAt(swing, rimRadius + LABEL_GAP_PX, content, true)
+    // Cover release 2 W4: an axis from the ad carries a small tag after its name.
+    if (fromAd) {
+      const tag = svg("tspan", {})
+      tag.dataset.tag = ""
+      tag.textContent = ` ${FROM_AD}`
+      text.append(tag)
+      text.dataset.source = "job"
+    }
     if (!isSelected) return [text]
     text.dataset.selected = ""
-    const width = widthOf(content) + 2 * LABEL_PADDING_PX
+    const width = widthOf(fromAd ? `${content} ${FROM_AD}` : content) + 2 * LABEL_PADDING_PX
     const height = LABEL_LINE_HEIGHT_PX + LABEL_PADDING_PX
     const left = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width + LABEL_PADDING_PX : x - LABEL_PADDING_PX
     const top = baseline === "hanging" ? y - LABEL_PADDING_PX / 2 : baseline === "text-after-edge" ? y - height + LABEL_PADDING_PX / 2 : y - height / 2
@@ -113,7 +124,7 @@ export function hudNodesOf({ center, rimRadius, axis, view, readout, knob }: Hud
     rim.dataset.dashed = ""
     const { names, candidate } = view
     const labels = names.flatMap((name, i) => {
-      const nodes = labelAt(sectorStart(names.length, i + 0.5), name, i === candidate)
+      const nodes = labelAt(sectorStart(names.length, i + 0.5), name, i === candidate, view.fromAd?.[i] ?? false)
       // Cover v6: the spoke that fixes the letter's weakest point is marked before anything is chosen.
       if (i === view.best) for (const n of nodes) n.dataset.best = ""
       return nodes
@@ -207,8 +218,11 @@ function widthOf(content: string) {
   if (w !== undefined) return w
   context ??= document.createElement("canvas").getContext("2d")!
   if (!hudFont) {
-    const style = getComputedStyle(document.documentElement)
-    hudFont = `${style.getPropertyValue("--hud-size")} ${style.fontFamily}`
+    // The HUD's own font (monospace in the cover), not the page's: a plate measured in the page font was too narrow
+    // for a long name, and the end of "emphasis from the ad" sat off it.
+    const hud = document.querySelector(".sp-hud")
+    const style = getComputedStyle(hud ?? document.documentElement)
+    hudFont = hud ? `${style.fontSize} ${style.fontFamily}` : `${style.getPropertyValue("--hud-size")} ${style.fontFamily}`
   }
   context.font = hudFont
   w = context.measureText(content).width

@@ -244,11 +244,21 @@ export function normProfile(p: Profile): Profile {
 const GOOGLE_OFF = "wl.google.off";
 
 /** Spaceship parity calls, as the tailor's contract has them (the api adds uid and event_id). */
+/** Cover release 2 I4: the CV bullet a sentence draws on most (bge top-1, no model call). */
+export type CoverEvidence = { bullet_id: string; text: string };
+export type CoverRealized = {
+  hits: { control: number; i: number; p: number; evidence?: CoverEvidence }[];
+  /** With `reqs`: the job's top requirements as short labels, and how surely each sentence shows each one (I2). */
+  reqs?: string[];
+  req_hits?: { req: number; i: number; p: number; evidence?: CoverEvidence }[];
+};
+
 export interface CoverParityApi {
-  lookahead(eventId: string, text: string, taken: string[]): Promise<{ phrases: string[]; dims: { name: string; options: string[] }[] }>;
+  /** I1: `source` "job" for an axis from the ad's evidenced themes (sent first), "catalogue" for the letter catalogue. */
+  lookahead(eventId: string, text: string, taken: string[]): Promise<{ phrases: string[]; dims: { name: string; options: string[]; source?: "job" | "catalogue" }[] }>;
   links(eventId: string, text: string, focus: { kind: "tip" | "box"; text: string }): Promise<{ i: number; s: number }[]>;
   relevance(eventId: string, text: string, tip: string, leads: string[]): Promise<number[]>;
-  realize(eventId: string, controls: WireControl[], sentences: { i: number; text: string }[]): Promise<{ control: number; i: number; p: number }[]>;
+  realize(eventId: string, controls: WireControl[], sentences: { i: number; text: string }[], reqs?: boolean): Promise<CoverRealized>;
 }
 
 export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {
@@ -316,11 +326,12 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     setCoverExample: (file) => call("PUT", `/profile/cover/example?name=${encodeURIComponent(file.name)}`, file),
     deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
     coverParity: {
-      lookahead: (id, text, taken) => call<{ phrases?: string[]; dims?: { name: string; options?: string[] }[] }>("POST", `/cover/${enc(id)}/lookahead`, { text, taken })
-        .then((r) => ({ phrases: list(r.phrases), dims: list(r.dims).map((d) => ({ name: d.name, options: list(d.options) })) })),
+      lookahead: (id, text, taken) => call<{ phrases?: string[]; dims?: { name: string; options?: string[]; source?: string }[] }>("POST", `/cover/${enc(id)}/lookahead`, { text, taken })
+        .then((r) => ({ phrases: list(r.phrases), dims: list(r.dims).map((d) => ({ name: d.name, options: list(d.options), ...(d.source === "job" || d.source === "catalogue" ? { source: d.source } : {}) })) })),
       links: (id, text, focus) => call<{ scores?: { i: number; s: number }[] }>("POST", `/cover/${enc(id)}/links`, { text, focus }).then((r) => list(r.scores)),
       relevance: (id, text, tip, leads) => call<{ scores?: number[] }>("POST", `/cover/${enc(id)}/relevance`, { text, tip, leads }).then((r) => list(r.scores)),
-      realize: (id, controls, sentences) => call<{ hits?: { control: number; i: number; p: number }[] }>("POST", `/cover/${enc(id)}/realize`, { controls, sentences }).then((r) => list(r.hits)),
+      realize: (id, controls, sentences, reqs) => call<CoverRealized>("POST", `/cover/${enc(id)}/realize`, { controls, sentences, ...(reqs ? { reqs: true } : {}) })
+        .then((r) => ({ hits: list(r.hits).map(withEvidence), ...(reqs ? { reqs: list(r.reqs).map(String), req_hits: list(r.req_hits).map(withEvidence) } : {}) })),
     },
     coverAxes: (id, text) => call<CoverAxes>("POST", `/cover/${enc(id)}/axes`, { text }).then((r) => ({
       axes: list(r.axes).map((a) => ({ ...a, evidence: list(a.evidence) })), gaps: list(r.gaps), dead_band: Number(r.dead_band) || 0 })),
@@ -378,3 +389,10 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
  *  never empties the results; confirmed: a guess the owner confirmed. applied is false when a guess was dropped. */
 export interface SearchChip { kind: "company" | "city" | "country" | "work_mode" | "role_type"; value: string; source: "explicit" | "inferred" | "confirmed"; applied: boolean }
 export interface SearchReadAnswer { read: { text: string; chips?: SearchChip[]; note?: string; role_type?: string }; suggestions: string[] }
+
+/** A pin's evidence as sent, or none: a bullet id and its text, at most 160 characters. */
+function withEvidence<T extends { evidence?: unknown }>(h: T): T {
+  const e = h.evidence as { bullet_id?: unknown; text?: unknown } | null | undefined;
+  const { evidence: _drop, ...rest } = h;
+  return (e && typeof e.text === "string" && e.text.trim() ? { ...rest, evidence: { bullet_id: String(e.bullet_id ?? ""), text: e.text.slice(0, 160) } } : rest) as T;
+}

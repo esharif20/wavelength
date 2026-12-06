@@ -24,7 +24,10 @@ import { centeredAt, type Point } from "./point"
 import { createPointer, type Aim, type PointerTarget, type SelectionPreview, type Zone } from "./pointer"
 import { wordSpans, type Span } from "./segments"
 import { showStatus } from "./statusline"
-import { storyLayoutOf, type StoryLayout } from "./storylayout"
+import { sentenceAt, storyLayoutOf, type StoryLayout } from "./storylayout"
+import { createReqPins, leadOfLine } from "./reqpins"
+import type { Lead } from "./attention"
+import { controlLine, steerWire } from "./steerwire"
 import { domPointAt, textOffsetOf } from "./textoffsets"
 import { createTextStream, type GenerationOutcome, type Steering, type TextSource } from "./textstream"
 import { countWords, firstWords } from "./words"
@@ -144,6 +147,10 @@ export type WriterOptions = {
   fan?: { dimensions(): Dimension[]; best(): number | undefined; preview(d: Dimension | undefined): void; choose(d: Dimension): boolean }
   /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
   parity?: ParitySources
+  /** W1: the requirement pins changed: how many of the job's top requirements the letter shows, and their labels. */
+  onCovers?: (covers: { covered: number; total: number; labels: string[] }) => void
+  /** W3: a pass ended with new words: the letter it left, the boxes' keywords and the controls that led it. */
+  onPass?: (pass: { text: string; leads: string[]; controls: string[] }) => void
   /** Future knobs started or stopped using the right gutter (tracking, parked or pinned): an aside there yields it. */
   onGutter?: (busy: boolean) => void
 }
@@ -306,11 +313,59 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       columnRight: () => metricsOf().left + columnWidth(),
       // The frame (.sp) holds the letter and the aside that yields its room to pins.
       bounds: () => { const r = (root.closest(".sp") ?? root).getBoundingClientRect(); return { left: r.left + pageScroll().x, right: r.right + pageScroll().x } },
+      extraPins: () => reqPins?.pins() ?? [],
+      onPinHover: (sentence: Span | undefined, at: HTMLElement) => showEvidence(sentence && sentenceAt(story.combined, sentence), at),
+      onPinPick: (sentence: Span) => leadWithEvidence(sentenceAt(story.combined, sentence)),
     }),
     onChange: invalidateFuture,
     toLayer,
     mainCircle,
   })
+
+  // Cover release 2 W1: the job's requirements pinned beside the sentences that show them, in the same gutter.
+  const reqPins = !opts.dimensions.length && parity.reqs ? createReqPins({
+    source: parity.reqs,
+    listen: parity.onReqs,
+    layer: el.knobLayer,
+    onChange: () => { futureKnobs.layout(); report(); opts.onCovers?.(reqPins!.covers()) },
+    onHover: (pin) => showEvidence(pin?.text, pin?.element),
+    onPick: (pin) => leadWithEvidence(pin.text),
+  }) : undefined
+  // W2: a pin's CV line, shown beside it while it is pointed at or focused.
+  const evidenceTip = Object.assign(document.createElement("div"), { className: "sp-evidence", hidden: true })
+  evidenceTip.setAttribute("role", "tooltip")
+  el.knobLayer.append(evidenceTip)
+  /** W2: CV lines picked from pins, leading the next pass as attention boxes (after the boxes in the text). */
+  let evidenceLeads: Lead[] = []
+
+  function evidenceOf(sentence: string | undefined) {
+    return sentence ? parity.evidence?.get(sentence.trim()) : undefined
+  }
+
+  function showEvidence(sentence: string | undefined, at: HTMLElement | undefined) {
+    const e = evidenceOf(sentence)
+    if (!e || !at) { evidenceTip.hidden = true; return }
+    evidenceTip.replaceChildren(Object.assign(document.createElement("b"), { textContent: "From your CV " }), e.text)
+    evidenceTip.hidden = false
+    const r = at.getBoundingClientRect(), s = pageScroll()
+    // Below the pin, or above it when it would run past the bottom of the view.
+    const above = r.bottom + 6 + evidenceTip.offsetHeight > innerHeight
+    const p = toLayer({ x: r.left + s.x, y: (above ? r.top - 6 - evidenceTip.offsetHeight : r.bottom + 6) + s.y })
+    evidenceTip.style.translate = `${Math.round(p.x)}px ${Math.round(p.y)}px`
+    at.setAttribute("aria-describedby", evidenceTipId)
+  }
+  const evidenceTipId = (evidenceTip.id = `sp-evidence-${Math.random().toString(36).slice(2, 8)}`)
+
+  /** W2: the CV line behind a pin's sentence leads the next pass, as an attention box does. */
+  function leadWithEvidence(sentence: string) {
+    const e = evidenceOf(sentence)
+    if (!e) return
+    const lead = leadOfLine(e.text)
+    if (!lead || evidenceLeads.some((l) => l.keyword === lead.keyword && l.before === lead.before)) return
+    evidenceLeads = [...evidenceLeads, lead].slice(-3)
+    sounds.pin(mainAt.x)
+    invalidateFuture()
+  }
 
   const listeners = new AbortController()
   const on = <K extends keyof HTMLElementEventMap>(target: HTMLElement, type: K, f: (e: HTMLElementEventMap[K]) => void) =>
@@ -433,6 +488,22 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   resize.observe(element)
   // Boxes are kept until one of these changes size (or the page scrolls): the writer, its section, the document.
   const unwatch = [watchBoxes(root), watchBoxes(root.parentElement), watchBoxes(document.documentElement)]
+  // The cover scrolls inside the stage, not the window: page points (the knob's, the future knobs') moved with the
+  // letter, and a double press after a scroll spawned its knob past the menu's gate. They follow the caret again.
+  let scrollFrame = 0
+  addEventListener("scroll", (event) => {
+    if (scrollFrame || !(event.target instanceof Node) || !event.target.contains(root)) return
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0
+      if (disposed || shownCount === undefined) return
+      const next = pointAt(caret, metricsOf())
+      const dx = next.x - mainAt.x, dy = next.y - mainAt.y
+      if (!dx && !dy) return
+      mainAt = next
+      laidAt = { ...next }
+      futureKnobs.shift(dx, dy)
+    })
+  }, { capture: true, passive: true, signal: listeners.signal })
 
   if (opts.initial) {
     // A saved letter: all of it shown, the knob at its end, nothing to generate.
@@ -564,6 +635,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       pointer.dispose()
       resize.disconnect()
       futureKnobs.dispose()
+      reqPins?.dispose()
+      evidenceTip.remove()
       attention.dispose()
       cancelAnimationFrame(railFrame)
       railElement.remove()
@@ -706,6 +779,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     sounds.collapse(mainAt.x)
     attention.collapse()
     futureKnobs.clear()
+    evidenceLeads = []
   }
 
   /** The continuation generated alongside the prefetched boxes was not led by them, so it is replaced as soon as they are all shown. */
@@ -775,6 +849,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       followedSentences = story.sentences.length
       futureKnobs.follow(story)
     }
+    // W1: requirements are scored once the text holds after a pass (one call per pass end, never mid-stream).
+    if (!stream.activity().isGenerating) reqPins?.follow(story)
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
     if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
       laidAt = { ...mainAt }
@@ -804,7 +880,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const buffer = Math.max(0, countWords(stream.text) - (shownCount ?? 0))
     handle.toggleAttribute("data-generating", activity.isGenerating)
     handle.style.setProperty("--buffer", `${isComplete && !activity.isGenerating ? 1 : Math.min(1, buffer / BUFFER_WORDS)}`)
-    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, boxes: attention.leads().length, steering: futureKnobs.controls().length, pinned: futureKnobs.pinnedCount(), calls: opts.calls?.() })
+    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, boxes: attention.leads().length + evidenceLeads.length, steering: futureKnobs.controls().length, pinned: futureKnobs.pinnedCount(), calls: opts.calls?.() })
     const gutter = futureKnobs.inGutter()
     if (gutter !== inGutter) { inGutter = gutter; opts.onGutter?.(gutter) }
   }
@@ -840,7 +916,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
 
   function steering(): Steering {
-    return { leads: attention.leads(), controls: futureKnobs.controls() }
+    return { leads: [...attention.leads(), ...evidenceLeads], controls: futureKnobs.controls() }
   }
 
   function scheduleTopUp() {
@@ -905,6 +981,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
           failures = 0
           isComplete = true
           if (rollBack()) opts.onStopped?.("ended")
+          // W3: the pass is kept as a version, with what steered it.
+          const { leads, controls } = steering()
+          opts.onPass?.({ text: stream.text, leads: leads.map((l) => l.keyword), controls: steerWire({ leads: [], controls }).controls.map(controlLine) })
           return render()
         }
         // A pass that ended with no words failed too (review cover-v3-B #5: it was retried for ever, a full pass each).

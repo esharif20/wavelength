@@ -1,4 +1,5 @@
 import { Help } from "../bits/Help";
+import { TRIMMED_EVENT } from "../../lib/coverstream";
 import { ApiRequestError } from "../../lib/api";
 import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { canLeanAway, claimReason, isUnchecked, nextStop, sentences, snapDials, toTex, toTxt, type Cap, type CoverAxes as CoverAxesData, type CoverEvent, type CoverSource, type Dials, type Variant, COVER_VIEW_KEY, readCoverView } from "../../lib/cover";
@@ -87,6 +88,8 @@ type Write = (dials: Dials, prefix: string, signal: AbortSignal, fresh?: boolean
 
 /** A rewrite is claim-checked once the letter has settled this long (cover v3: never per pass). */
 const SETTLE_CHECK_MS = 3000;
+/** W3: passes kept as versions. */
+const VERSIONS = 5;
 /** Cover v6 fan status lines (owner 03:50: a hold never does nothing). */
 const FINDING = "Finding spokes…";
 const NOTHING_NEW = "Nothing new to bring in here: add a gap answer";
@@ -789,6 +792,19 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   const [focus, setFocus] = useState(false);
   /** Spaceship parity: future knobs are tracked or pinned in the right gutter; the aside yields it meanwhile. */
   const [gutter, setGutter] = useState(false);
+  /** Cover release 2 W1: how many of the job's top requirements the letter shows (requirement pins). */
+  const [covers, setCovers] = useState<{ covered: number; total: number; labels: string[] } | null>(null);
+  /** W3: the last passes, newest last, each with what steered it; one is restored by a click. */
+  const [versions, setVersions] = useState<{ text: string; leads: string[]; controls: string[] }[]>([]);
+  const [shownText, setShownText] = useState("");
+  /** W5: the pass (by count) a steered continuation was cut short in, before an unsupported claim. */
+  const passes = useRef(0);
+  const [trimmedIn, setTrimmedIn] = useState(-1);
+  useEffect(() => {
+    const on = () => setTrimmedIn(passes.current + 1);
+    addEventListener(TRIMMED_EVENT, on);
+    return () => removeEventListener(TRIMMED_EVENT, on);
+  }, []);
   // Owner 10:40 item 6: the tour, once on the first written letter, and again from "?".
   const [tour, setTour] = useState<{ asked: boolean } | null>(null);
   useEffect(() => {
@@ -826,6 +842,8 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       dimensions: [],
       parity,
       onGutter: setGutter,
+      onCovers: (c) => setCovers(c.total ? c : null),
+      onPass: (p) => { passes.current += 1; setVersions((v) => [...v.filter((x) => x.text !== p.text), p].slice(-VERSIONS)); setShownText(p.text); },
       initial,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
@@ -1193,6 +1211,15 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
           {sel.state === "gap" && <><span>Your CV doesn't show “{clip(sel.requirement ?? "")}” yet. </span><GapQuestion requirement={sel.requirement ?? ""} /></>}
         </p>
       )}
+      {/* The line's room is kept from the start: appearing above the letter after the first pass moved the letter
+          under a writer that still had the knob's old place (a double press then landed past the menu's gate). */}
+      {!empty && (
+        covers ? (
+          <p className="sp-covers t-meta m-0" data-testid="cover-covers" title={covers.labels.join(", ")}>
+            Covers {covers.covered} of {covers.total} requirements
+          </p>
+        ) : <p className="sp-covers t-meta m-0" aria-hidden="true">&nbsp;</p>
+      )}
       {(frameOf ?? draftFrame) && (
         <div className="sp-frame" data-testid="cover-header" data-draft={frameOf ? undefined : ""}>
           <pre>{(frameOf ?? draftFrame)!.header.join("\n")}</pre>
@@ -1291,6 +1318,18 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
         )}
       </div>
       {(frameOf ?? draftFrame) && <pre className="sp-frame sp-signoff">{(frameOf ?? draftFrame)!.sign_off.join("\n")}</pre>}
+      {trimmedIn === passes.current && trimmedIn > 0 && !empty && <p className="sp-trimmed t-meta m-0" role="status">Stopped before an unsupported claim</p>}
+      {versions.length > 1 && !empty && (
+        <nav className="sp-versions t-meta" aria-label="Versions">
+          <span>Versions</span>
+          {versions.map((v, i) => (
+            <button key={i} type="button" className="sp-version" aria-current={v.text === shownText || undefined}
+              title={[v.controls.join(", "), v.leads.length ? `led by ${v.leads.join(", ")}` : ""].filter(Boolean).join("; ") || "no steering"}
+              aria-label={`Version ${i + 1} of ${versions.length}${v.controls.length ? `, ${v.controls.join(", ")}` : ""}${v.leads.length ? `, led by ${v.leads.join(", ")}` : ""}`}
+              onClick={() => { writer.current?.showText(v.text, true); setShownText(v.text); }}>{i + 1}</button>
+          ))}
+        </nav>
+      )}
       {/* QA final P1 7: a flagged claim was a red underline with no word on the page. Said here, with a way to it. */}
       {flagged.length > 0 && !empty && (
         <p className="sp-flagline t-meta m-0">

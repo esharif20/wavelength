@@ -3,7 +3,8 @@
 import type { Lead } from "./attention"
 
 /** An aspect of the upcoming text that a future knob tunes: a two-pole scale, or a choice among options. */
-export type Dimension = { name: string } & ({ kind: "scale"; low: string; high: string } | { kind: "choice"; options: string[] })
+/** `source` (cover release 2 W4): "job" for an axis from the ad's evidenced themes, shown first and tagged. */
+export type Dimension = { name: string; source?: "job" | "catalogue" } & ({ kind: "scale"; low: string; high: string } | { kind: "choice"; options: string[] })
 
 /** A dimension with the knob's position across the fan (0 is the low pole or first option, 1 the high pole or last) and its strength of influence, both from 0 to 1. */
 export type Control = { dimension: Dimension; position: number; strength: number }
