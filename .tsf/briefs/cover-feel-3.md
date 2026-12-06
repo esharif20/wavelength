@@ -61,3 +61,10 @@ Every cover-feel-2 shot reads "Sample note, no model", so nothing tested the fai
 - `qa/cover-feel.mjs`, normal and with lookahead refused (A to E).
 - Parity replay, the cost tally (no new metered calls; links and axes only), and the 6x scrub p95.
 - Shots under `.tsf/review/cover-feel-3/`.
+
+## G. Premium polish (from .tsf/research/cover-vs-spaceship-premium.md; read it for upstream values)
+1. A 1px ink-2 line runs from each box's underlined keyword to the knob, in orange for the box under the hand. Verify this against upstream `connections.ts` before building.
+2. Rail meters flash the gained or lost segment in #ff5a1f, then fade it to grey over 450 ms (`data-gained`/`data-lost`, as upstream).
+3. The rail box ledger: a bracket for each box, then rank and relevance (`1 .36`), with ".." pulsing while it measures.
+4. Parked labels sit by the knob, then glide to the realising line over 600 ms (upstream `margin-pins.ts`).
+5. Orange discipline: one accent (orange) for the active element and ink greys for the rest. No red or blue sentence tints, and no native selection blue.
