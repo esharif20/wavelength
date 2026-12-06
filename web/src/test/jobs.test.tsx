@@ -717,7 +717,7 @@ describe("Tailor editor", () => {
   it("Tailor v4: a chip steers the bullets with evidence; the draft shows before its claim check; one ask per bullet; no evidence asks the gap question", async () => {
     localStorage.clear();
     const FICTION = "Fluent Mandarin negotiation with zoological suppliers";
-    const reqs = ["Kubernetes in production", "Webhook delivery retries", FICTION];
+    const reqs = ["Kubernetes in production", "Webhook delivery retries", "MSc degree in a STEM field", "Confident in Rust and Terraform", FICTION];
     const targets = (k: number) => steerTargets(t.bullets.map((b) => ({ id: b.bullet_id, text: b.original, cos: 0.3 })), reqs[k]!);
     const k = reqs.findIndex((_, i) => targets(i).length > 0);
     expect(k).toBeGreaterThanOrEqual(0);
@@ -752,6 +752,14 @@ describe("Tailor editor", () => {
     await u.click(chips()[reqs.length - 1]!);
     expect(within(stage).getByText(/^No evidence in your CV for “Fluent Mandarin/)).toBeInTheDocument();
     expect(within(stage).getByRole("button", { name: /^Answer: Have you done fluent Mandarin/ })).toBeInTheDocument();
+    expect(asked).toEqual([]);
+    // A background ask is an info chip read against the CV; a skill no bullet names says so; neither calls the model.
+    await u.click(chips()[2]!);
+    expect(within(stage).getByText(/A background ask: no bullet is rewritten for it/)).toBeInTheDocument();
+    expect(chips()[2]!.dataset.kind).toBe("background");
+    await u.click(chips()[3]!);
+    expect(within(stage).getByText(/^Not in your CV: Rust, Terraform\./)).toBeInTheDocument();
+    expect(within(stage).queryByText(/A background ask/)).toBeNull();
     expect(asked).toEqual([]);
     // The draft shows once the local guard passes; Keep waits for the claim check (the same call, made again).
     let open = () => {};

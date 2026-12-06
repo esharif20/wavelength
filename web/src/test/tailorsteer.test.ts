@@ -1,7 +1,7 @@
 // Tailor chip steer (brief tailor-steer-0015): the evidence rule that picks which bullets a chip rewrites (the same
 // rule as services/tailor/steer.py), and the two calls of a steer: the draft first, then its claim check.
 import { describe, expect, it } from "vitest";
-import { hasEvidence, steerChecked, steerTargets, termsOf } from "../lib/tailorv2";
+import { backgroundOf, hasEvidence, kindOf, namesSkill, skillsIn, steerChecked, steerTargets, termsOf } from "../lib/tailorv2";
 import type { SteerResult } from "../lib/jobtypes";
 
 const res = (over: Partial<SteerResult>): SteerResult => ({ text: "a", draft: "b", mode: "steer", provider: "cerebras", guard: { ok: true, claim_ok: true, reasons: [] }, ...over });
@@ -49,5 +49,31 @@ describe("steerChecked", () => {
     expect(n).toBe(1);
     const once = { steer: async () => res({ guard: { ok: false, claim_ok: null, reasons: ["no_evidence"] } }) };
     expect((await steerChecked(once, "e", "b", 0, () => { throw new Error("shown"); }))!.guard.reasons).toEqual(["no_evidence"]);
+  });
+});
+
+describe("requirement kinds (the same rule as steer.py kind)", () => {
+  it("reads background, skill and other asks", () => {
+    for (const r of ["A recent graduate with a background in STEM", "3–5 years of professional software development experience.",
+      "MSc degree in a STEM field.", "Strong academic background in a quantitative discipline", "Right to work in the UK"]) expect(kindOf(r)).toBe("background");
+    expect(kindOf("Confident in Python and excited to develop skills in PyTorch or TensorFlow")).toBe("skill");
+    expect(kindOf("Go services for card payments")).toBe("skill");
+    expect(kindOf("Eager to go the extra mile with ownership")).toBe("other");
+    expect(kindOf("A problem-solver who thrives in collaborative teams")).toBe("other");
+    expect(skillsIn("Led 6 students building a ROS 2 navigation stack in C++")).toEqual(new Set(["c++"]));
+    expect(skillsIn("Wrote pytest suites for the fraud rules engine").has("python")).toBe(true);
+  });
+
+  it("never steers a C++ bullet toward Python", () => {
+    expect(namesSkill("Led 6 students building a ROS 2 navigation stack in C++", "Confident in Python and PyTorch")).toBe(false);
+    expect(namesSkill("Trained a PyTorch classifier", "Confident in Python and PyTorch")).toBe(true);
+  });
+
+  it("reads a background ask against the CV: met, not met or unclear", () => {
+    const cv = "BSc Computer Science, University of Leeds";
+    expect(backgroundOf("A recent graduate with a background in STEM", cv)).toBe("met");
+    expect(backgroundOf("MSc degree in a STEM field.", cv)).toBe("not met");
+    expect(backgroundOf("3–5 years of professional software development experience.", cv)).toBe("unclear");
+    expect(backgroundOf("A recent graduate with a background in STEM", "Built things")).toBe("unclear");
   });
 });

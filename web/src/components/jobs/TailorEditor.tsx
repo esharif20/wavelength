@@ -11,7 +11,7 @@ import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { altsFor, cycleAlt, refusedWhy, rungAt, shownRung, type Alts } from "../../lib/spider";
 import { ApiRequestError } from "../../lib/api";
-import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerChecked, steerTargets, steerWhy, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerChecked, steerTargets, steerWhy, backgroundOf, kindOf, namesSkill, skillLabels, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
 import { GapQuestion } from "../cover/GapQuestion";
 import { LiveRow } from "./LiveRow";
 
@@ -130,6 +130,8 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const inflight = useRef(new Map<string, { key: string; p: Promise<{ draft: string; why: string | null } | null> }>());
   // The chip whose requirement no bullet carries evidence for: it says so and asks the gap question, no model call.
   const [noEvidence, setNoEvidence] = useState<number | null>(null);
+  // A background chip pressed: its met / not met / unclear note (no model call).
+  const [infoChip, setInfoChip] = useState<number | null>(null);
   // Cosines the tailor computed for a tailoring made before they were kept (first steer), used for ranking after.
   const [covers, setCovers] = useState<Record<string, number[]>>({});
   const learn = (r: { covers?: Record<string, number[]> }) => { if (r.covers) setCovers((c) => ({ ...c, ...r.covers })); };
@@ -168,6 +170,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   if (tb.length === 0) return <p className="t-body m-0 p-4">No tailored bullets this time: none of your bullets matched this job's requirements. Your CV stays as it is.</p>;
 
   const reqs = t.requirements?.length ? t.requirements : requirements;
+  const cvText = tex ?? bullets.map((b) => b.text).join("\n");
   const doRender = async () => {
     setRender({ busy: true });
     try {
@@ -192,7 +195,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   // The bullets with evidence for requirement k (a shared term, or a cosine at the bar), best first, undecided ones only.
   const steerToward = (k: number) => {
     const seq = ++steerSeq.current;
-    const near = steerTargets(rows.filter((r) => r.c === undefined).map((r) => ({ id: r.b.bullet_id, text: r.b.original, cos: covers[r.b.bullet_id]?.[k] ?? r.b.ladder[0]?.cover?.[k] })), reqs[k] ?? "");
+    setInfoChip(null);
+    const skill = kindOf(reqs[k] ?? "") === "skill";
+    const near = steerTargets(rows.filter((r) => r.c === undefined && (!skill || namesSkill(r.b.original, reqs[k] ?? ""))).map((r) => ({ id: r.b.bullet_id, text: r.b.original, cos: covers[r.b.bullet_id]?.[k] ?? r.b.ladder[0]?.cover?.[k] })), reqs[k] ?? "");
     want.current = Object.fromEntries(near.map((id) => [id, `${id}:${k}`]));
     if (!near.length) { setSteered({}); setNoEvidence(k); snd(sounds.rejected); return; }
     setNoEvidence(null);
@@ -251,6 +256,17 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         {nReq > 0 && (
           <ul className="tv3-chips m-0 list-none p-0" aria-label="What the job asks for">
             {reqs.map((r, k) => {
+              if (kindOf(r) === "background") {
+                const met = backgroundOf(r, cvText);
+                return (
+                  <li key={k}>
+                    <button type="button" className="pill t-meta tv3-chip" data-kind="background" data-met={met} aria-pressed={infoChip === k}
+                      title={`${r} (from your CV: ${met})`} onClick={() => { snd(sounds.unlock); setInfoChip(infoChip === k ? null : k); }}>
+                      <span className="sr-only">Background, from your CV {met}: </span>{r}
+                    </button>
+                  </li>
+                );
+              }
               const state = (cov!.now[k] ?? 0) >= REQ_BAR ? "covered" : (preview!.now[k] ?? 0) >= REQ_BAR ? "soon" : "open";
               return (
                 <li key={k}>
@@ -264,9 +280,15 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
             })}
           </ul>
         )}
+        {infoChip !== null && reqs[infoChip] && (
+          <p className="tv3-noev t-meta m-0" role="status"><span aria-hidden="true">ⓘ </span>
+            {{ met: "Met, from your CV", "not met": "Not met, from your CV", unclear: "Unclear from your CV" }[backgroundOf(reqs[infoChip]!, cvText)]}: “{reqs[infoChip]}”. A background ask: no bullet is rewritten for it.</p>
+        )}
         {noEvidence !== null && reqs[noEvidence] && (
           <div className="tv3-noev" role="status">
-            <p className="t-meta m-0"><span aria-hidden="true">ⓘ </span>No evidence in your CV for “{reqs[noEvidence]}”, so nothing is rewritten.</p>
+            <p className="t-meta m-0"><span aria-hidden="true">ⓘ </span>{kindOf(reqs[noEvidence]!) === "skill"
+              ? <>Not in your CV: {skillLabels(reqs[noEvidence]!).join(", ")}. No bullet is rewritten toward a skill it does not name.</>
+              : <>No evidence in your CV for “{reqs[noEvidence]}”, so nothing is rewritten.</>}</p>
             <GapQuestion requirement={reqs[noEvidence]!} api={api} />
           </div>
         )}
