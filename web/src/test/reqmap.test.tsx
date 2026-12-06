@@ -81,4 +81,30 @@ describe("cover v7: the Requirement map", () => {
     expect(later.rowsAt.get(0)).toEqual({ top: 198 });
     expect(later.links.get(0)).toEqual([{ y: 2030, rowTop: 198 }]);
   });
+
+  // Lead review (cover feel 2): with an empty body the "Why here" pin overlapped the rows: they stood at fixed 48 px
+  // steps from the top. They are laid out from measured heights: below the pin as it is, each below the one before.
+  it("an empty letter: rows start below the pin's measured height and stack by their own heights", () => {
+    const data = { ...DATA, why_here: { text: "Acme competes with Feast by running fully self-hosted, and its platform team is small." } };
+    const heights: Record<string, number> = { "rm-pin": 130, "rm-row": 70 };
+    const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return heights[(this as HTMLElement).className.split(" ")[0]] ?? 0; } });
+    const empty = document.createElement("div");
+    try {
+      const { container } = render(<RequirementMap data={data} textEl={() => empty} layer={() => null} version="1" deltas={{}} />);
+      const tops = [...container.querySelectorAll<HTMLElement>(".rm-row")].map((r) => Number(/translateY\((-?[\d.]+)px\)/.exec(r.style.transform)?.[1]));
+      expect(tops[0]).toBeGreaterThanOrEqual(130);
+      for (let i = 1; i < tops.length; i++) expect(tops[i] - tops[i - 1]).toBeGreaterThanOrEqual(70);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", had);
+    }
+  });
+
+  it("rows placed by their sentences keep clear of a taller row above", () => {
+    const geo = [{ id: 0, spans: [{ top: 100, bottom: 120, y: 110 }] }, { id: 1, spans: [{ top: 120, bottom: 140, y: 130 }] }, { id: 2, spans: [] }];
+    const { rowsAt } = layoutRows(geo, 0, 0, 800, 0, new Map([[0, 90], [1, 30]]));
+    expect(rowsAt.get(1)!.top - rowsAt.get(0)!.top).toBeGreaterThanOrEqual(90);
+    expect(rowsAt.get(2)!.top - rowsAt.get(1)!.top).toBeGreaterThanOrEqual(48);
+  });
 });
+
