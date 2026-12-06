@@ -3,6 +3,7 @@
 - `POST /parse {tex}`: CV source to bullets and profile fields. TeX is never run.
 - `POST /push/tailor`: the `tailor.requests` consumer. It rewrites the bullets that best match a shortlisted job.
 - `POST /cover/stream {uid, event_id, dials, prefix}`: a cover note as Server-Sent Events. See Cover notes below.
+- `POST /cover/lookahead`, `/cover/links`, `/cover/relevance`, `/cover/realize`: the rail, key phrases, dimension menu and steering checks of the Spaceship-parity Cover. See `parity.py`. `/cover/stream` mode `note` also takes `leads` and `controls`.
 - `POST /render {uid, event_id, choices}`: the tailored CV as a PDF. The response headers `X-Pages` and `X-Overflow-Lines` give the page count and overflow.
 
 Environment variables:
@@ -19,6 +20,10 @@ Environment variables:
 | `GEMINI_THINKING` | `LOW` | Thinking level |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `4096` | Output cap per call |
 | `GCS_BUCKET` | (none) | Bucket holding CVs and job text |
+| `AI_STUDIO_KEY` | (none) | Gemini Decisions key (secret `wl-ai-studio-key`). Without it, links and relevance use bge and realize uses Cerebras |
+| `DECISIONS_MONTHLY_MICRO_USD` | `500000` | Monthly spend ceiling on Decisions, in micro-USD (USD 0.50) |
+| `DECISIONS_USER_DAILY_SHARE` | `0.115` | A user's day, as a share of the monthly ceiling |
+| `DECISIONS_MICRO_USD_PER_MTOKEN` | `300000` | Assumed price, USD 0.30 per million tokens, until the real price is known (not measured) |
 | `EMBEDDER_URL` | `http://embedder:8001` | Embedder service |
 | `LATEX_URL` | `http://latex:8006` | latex service |
 

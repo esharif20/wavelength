@@ -126,7 +126,8 @@ deploy_service() {
       # Cover v2 live rewrites go to Cerebras only once its key is a secret
       # (owner-approved; redacted CV text). The model is config, so a swap
       # is a redeploy; the caps keep it inside the free credit.
-      fast=()
+      # One --set-secrets flag: a repeated flag replaces the earlier one, so the secrets are joined into one list.
+      tailor_secrets=""
       if g secrets describe CEREBRAS_API_KEY >/dev/null 2>&1; then
         # Money binds, not rate (450/min): USD 3.00 a month (~£2.40; owner raised it from USD 1 on
         # 2026-12-04 19:10Z), a user's day 11.5% of it (~USD 0.35); 60/min and 5/s as ceilings.
@@ -134,14 +135,23 @@ deploy_service() {
         ENV_EXTRA+="|FAST_MONTHLY_MICRO_USD=3000000|FAST_USER_DAILY_SHARE=0.115"
         # Tailor v2 live rows (steer and shorten) on Cerebras: owner said yes on 2026-12-04 about 22:30Z.
         ENV_EXTRA+="|TAILOR_FAST=1"
-        fast=(--set-secrets CEREBRAS_API_KEY=CEREBRAS_API_KEY:latest)
+        tailor_secrets="CEREBRAS_API_KEY=CEREBRAS_API_KEY:latest"
       else
         # Said out loud: a deployer that cannot see the secret's metadata
         # (bootstrap.sh grants it) left the tailor on Gemini without a word.
         log "tailor: CEREBRAS_API_KEY not visible to this deployer; live rewrites stay on Gemini"
       fi
+      # Cover parity (owner OK 2026-12-06): Gemini Decisions for the rail, keyword relevance and realisation. The key is
+      # the secret wl-ai-studio-key, read by the tailor service account; without it those calls use bge and Cerebras.
+      # USD 0.50 a month; a user's day 11.5% of it; priced at an assumed USD 0.30 per million tokens until known.
+      if g secrets describe wl-ai-studio-key >/dev/null 2>&1; then
+        ENV_EXTRA+="|DECISIONS_MONTHLY_MICRO_USD=500000|DECISIONS_USER_DAILY_SHARE=0.115"
+        tailor_secrets+="${tailor_secrets:+,}AI_STUDIO_KEY=wl-ai-studio-key:latest"
+      else
+        log "tailor: wl-ai-studio-key not visible to this deployer; rail, relevance and realisation use bge and Cerebras"
+      fi
       deploy tailor --port 8005 --cpu 1 --memory 1Gi --max-instances 2 --concurrency 4 --timeout 300 \
-        ${fast[@]+"${fast[@]}"}
+        ${tailor_secrets:+--set-secrets "$tailor_secrets"}
       invoker tailor "$(sa api)"
       invoker embedder "$(sa tailor)"
       ;;

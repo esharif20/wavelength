@@ -32,8 +32,9 @@ class FastLLM:
         self.pieces, self.status, self.prompts, self.systems = list(pieces), status, [], []
         self.limits = limits or {}
 
-    def stream(self, prompt, system="", max_output=1024, usage=None):
+    def stream(self, prompt, system="", max_output=1024, usage=None, temperature=0.7):
         self.prompts.append(prompt)
+        self.temps = getattr(self, "temps", []) + [temperature]
         self.systems.append(system)
         if usage is not None and self.limits:
             usage["limits"] = dict(self.limits)
