@@ -229,6 +229,8 @@ export interface SteerResult {
   draft: string;
   mode: "steer" | "shorten";
   provider: string;
+  /** A steer shown after the local guard: claim_ok is null until the same call is made again (lib/tailorv2 steerChecked). */
+  pending?: boolean;
   guard: { ok: boolean; claim_ok: boolean | null; new_tokens?: string[]; reasons: string[]; unsupported?: string[] };
 }
 

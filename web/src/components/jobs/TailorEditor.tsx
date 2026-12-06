@@ -11,7 +11,8 @@ import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { altsFor, cycleAlt, refusedWhy, rungAt, shownRung, type Alts } from "../../lib/spider";
 import { ApiRequestError } from "../../lib/api";
-import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerWhy, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerChecked, steerTargets, steerWhy, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { GapQuestion } from "../cover/GapQuestion";
 import { LiveRow } from "./LiveRow";
 
 /**
@@ -118,11 +119,17 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   // What the choices were before "Keep all", so one press puts them back.
   const [undoAll, setUndoAll] = useState<Record<string, Choice> | null>(null);
   const [skim, setSkim] = useState(false);
-  // Select-to-steer: picking a requirement chip re-forms the one or two bullets nearest it, in place, on the fast model.
-  // A draft shows only while it is the latest ask and passed both checks; Esc or another chip clears it.
-  type Steered = { req: number; busy: boolean; draft?: string; why?: string };
+  // Select-to-steer: picking a requirement chip re-forms the one or two bullets with the best evidence for it, in place,
+  // on the fast model. A draft shows once the local guard passes (`checking` while the claim check runs, Keep disabled)
+  // and reverts with the reason if the check fails. Esc or another chip clears it.
+  type Steered = { req: number; busy: boolean; draft?: string; why?: string; checking?: boolean };
   const [steered, setSteered] = useState<Record<string, Steered>>({});
   const steerSeq = useRef(0);
+  // One steer in flight per bullet: the ask each bullet should show (`id:k`), and the request already running for it.
+  const want = useRef<Record<string, string>>({});
+  const inflight = useRef(new Map<string, { key: string; p: Promise<{ draft: string; why: string | null } | null> }>());
+  // The chip whose requirement no bullet carries evidence for: it says so and asks the gap question, no model call.
+  const [noEvidence, setNoEvidence] = useState<number | null>(null);
   const steerCache = useRef(new Map<string, { draft: string; why: string | null }>());
   const live_ = useRef({ order, cur, steered: false });
   live_.current = { order, cur, steered: Object.keys(steered).length > 0 };
@@ -131,7 +138,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable]")) return;
       // Esc reverts a steered draft first; with none showing it passes on (it closes the panel).
-      if (e.key === "Escape") { if (live_.current.steered) { e.stopPropagation(); steerSeq.current++; setSteered({}); } return; }
+      if (e.key === "Escape") { if (live_.current.steered) { e.stopPropagation(); steerSeq.current++; want.current = {}; setSteered({}); } return; }
       const k = e.key.toLowerCase();
       const { order: o, cur: c } = live_.current;
       if (k === "j" || k === "k") {
@@ -179,26 +186,42 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const nReq = reqs.length;
   const nowCovered = coveredCount(cov!.before), thenCovered = coveredCount(preview!.now);
   const snd = (play: (x: number) => void) => tailorSound(play, root.current);
-  // The bullets nearest requirement k: by the cosine of their own wording, best first, undecided ones only.
+  // The bullets with evidence for requirement k (a shared term, or a cosine at the bar), best first, undecided ones only.
   const steerToward = (k: number) => {
     const seq = ++steerSeq.current;
-    const near = rows.filter((r) => r.c === undefined).map((r) => ({ id: r.b.bullet_id, c: r.b.ladder[0]?.cover?.[k] ?? -1 }))
-      .sort((a, b) => b.c - a.c).slice(0, 2).map((x) => x.id);
+    const near = steerTargets(rows.filter((r) => r.c === undefined).map((r) => ({ id: r.b.bullet_id, text: r.b.original, cos: r.b.ladder[0]?.cover?.[k] ?? -1 })), reqs[k] ?? "");
+    want.current = Object.fromEntries(near.map((id) => [id, `${id}:${k}`]));
+    if (!near.length) { setSteered({}); setNoEvidence(k); snd(sounds.rejected); return; }
+    setNoEvidence(null);
     snd(sounds.spawn);
     setSteered(Object.fromEntries(near.map((id) => [id, { req: k, busy: !steerCache.current.has(`${id}:${k}`) }])));
     for (const id of near) {
-      const hit = steerCache.current.get(`${id}:${k}`);
+      const key = `${id}:${k}`;
+      const current = () => want.current[id] === key;
       const settle = (v: { draft: string; why: string | null }) => {
-        if (seq !== steerSeq.current) return;
+        if (seq !== steerSeq.current || !current()) return;
         setSteered((q) => ({ ...q, [id]: { req: k, busy: false, ...(v.why ? { why: v.why } : { draft: v.draft }) } }));
         snd(v.why ? sounds.rejected : sounds.landed);
       };
+      const hit = steerCache.current.get(key);
       if (hit) { settle(hit); continue; }
-      api.steer(eventId, id, k, "steer").then((res) => {
-        const v = { draft: res.draft, why: draftBlocked(res.guard) };
-        if (!v.why) steerCache.current.set(`${id}:${k}`, v);
-        settle(v);
-      }, (e) => settle({ draft: "", why: steerWhy(e instanceof ApiRequestError ? e.code : "") }));
+      let run = inflight.current.get(id);
+      if (run?.key !== key) {
+        const p = steerChecked(api, eventId, id, k, (res) => {
+          if (!current()) return;
+          setSteered((q) => ({ ...q, [id]: { req: k, busy: false, draft: res.draft, checking: true } }));
+          snd(sounds.landed);
+        }, current).then((res) => {
+          if (!res) return null;
+          const v = { draft: res.draft, why: draftBlocked(res.guard) };
+          if (!v.why) steerCache.current.set(key, v);
+          return v;
+        }, (e) => ({ draft: "", why: steerWhy(e instanceof ApiRequestError ? e.code : "") }))
+          .finally(() => { if (inflight.current.get(id)?.p === p) inflight.current.delete(id); });
+        run = { key, p };
+        inflight.current.set(id, run);
+      }
+      void run.p.then((v) => { if (v) settle(v); });
     }
   };
   const toggle = (k: keyof typeof fold) => { snd((x) => sounds.sector(["how", "reqs", "tex"].indexOf(k), x)); setFold((f) => ({ ...f, [k]: !f[k] })); };
@@ -227,13 +250,20 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               return (
                 <li key={k}>
                   <button type="button" className="pill t-meta tv3-chip" data-state={state} aria-pressed={lit === k} title={r}
-                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); if (lit === k) { steerSeq.current++; setSteered({}); } else steerToward(k); }}>
+                    data-noev={noEvidence === k ? "" : undefined}
+                    onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); if (lit === k) { steerSeq.current++; want.current = {}; setSteered({}); setNoEvidence(null); } else steerToward(k); }}>
                     <span className="sr-only">{state === "covered" ? "Covered: " : state === "soon" ? "Covered with your changes: " : "Not covered: "}</span>{r}
                   </button>
                 </li>
               );
             })}
           </ul>
+        )}
+        {noEvidence !== null && reqs[noEvidence] && (
+          <div className="tv3-noev" role="status">
+            <p className="t-meta m-0"><span aria-hidden="true">ⓘ </span>No evidence in your CV for “{reqs[noEvidence]}”, so nothing is rewritten.</p>
+            <GapQuestion requirement={reqs[noEvidence]!} api={api} />
+          </div>
         )}
         <div className="tv3-acts">
           <button type="button" className={`btn t-tab${open.length ? " primary" : ""}`} disabled={!open.length}
@@ -309,7 +339,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
                       <div className="tv3-act">
                         {c === undefined ? (
                           <>
-                            <button type="button" className="btn t-tab" onClick={keep} aria-label={`Keep bullet ${i + 1}`} title="Keep this rewrite (Y)">✓ Keep</button>
+                            <button type="button" className="btn t-tab" onClick={keep} aria-label={`Keep bullet ${i + 1}`} disabled={!!(drafted && st?.checking)}
+                              title={drafted && st?.checking ? "Checking the claims against your CV" : "Keep this rewrite (Y)"}>
+                              {drafted && st?.checking ? <><span className="tv3-spin" aria-hidden="true" /> Keep</> : "✓ Keep"}</button>
                             <button type="button" className="btn ghost t-tab" aria-label={`Drop bullet ${i + 1}, keep your wording`} title="Keep your wording (N)"
                               onClick={() => { snd(sounds.reject); setChoice({ ...choice, [b.bullet_id]: null }); }}>✕</button>
                           </>
