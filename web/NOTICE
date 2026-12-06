@@ -10,6 +10,10 @@ storylayout, textstream, drag, hold, dimension, fanaxis, futurehud, futureknobs,
 writer) are ported from the files of the same names under src/text/ (writer.ts from main.ts, layout.ts in place
 of @chenglou/pretext), and the .sp styles in web/src/index.css from index.html. Each file's header says what
 changed.
+Spaceship parity adds, from the same tree: attention, attentionknobs, connections, influence, keywordrelevance,
+leftrail, realization (from realization-tracker.ts) and marginpins (from margin-pins.ts) under web/src/lib/spaceship/;
+lookahead.ts after live-attention.ts and live-dimension.ts, the sample sources in parity.ts after the simulated-*.ts
+files, and web/src/lib/spaceship/spaceship.css from index.html.
 
 MIT License
 
