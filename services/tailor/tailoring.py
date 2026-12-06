@@ -153,6 +153,7 @@ class Deps:
     now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC)
     cover_llm: LLM | None = None  # cover notes have their own daily cap
     fast: object | None = None  # Cover v2: fast.Gate for live rewrites, or None
+    decisions: object | None = None  # Cover parity: decisions.Meter (Gemini Decisions behind its caps), or None
 
     def for_uid(self, uid: str) -> "Deps":
         """These deps with the daily Gemini caps counted for uid (Budgeted.for_uid)."""

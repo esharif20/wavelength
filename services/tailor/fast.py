@@ -131,9 +131,10 @@ class Cerebras:
         except Exception as e:
             log.warning("cerebras warm: %s", type(e).__name__)
 
-    def stream(self, prompt: str, system: str = "", max_output: int = 1024, usage: dict | None = None) -> Iterator[str]:
+    def stream(self, prompt: str, system: str = "", max_output: int = 1024, usage: dict | None = None,
+               temperature: float = 0.7) -> Iterator[str]:
         """Opens the request here, so a 429 or a refusal raises before any text; then yields text pieces."""
-        body = {"model": self.model, "stream": True, "max_completion_tokens": max_output, "temperature": 0.7,
+        body = {"model": self.model, "stream": True, "max_completion_tokens": max_output, "temperature": temperature,
                 "reasoning_effort": self.effort, "stream_options": {"include_usage": True},
                 "messages": ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]}
         client = self._http()
@@ -308,7 +309,7 @@ class Gate:
             log.info("cerebras limits %s", json.dumps({k: v for k, v in sorted(limits.items()) if k.startswith("limit-")}))
 
     def stream(self, prompt: str, system: str = "", max_output: int = 1024, uid: str = "", priority: str = "live",
-               cost: dict | None = None, wait: bool = False):
+               cost: dict | None = None, wait: bool = False, temperature: float | None = None):
         """`cost`, if given, gains each settled call's micro-USD under "micro_usd" (a fast draft reports its own).
         `wait` queues for a slot and retries one 429 inside the call (live calls the owner is watching)."""
         if self.model not in PRICES:
@@ -348,10 +349,18 @@ class Gate:
             self._release(held, call_id)
             raise Fallback("error") from None
         usage: dict = {}
+        extra = {} if temperature is None else {"temperature": temperature}  # fakes without the argument still work
+        streamed = [0]  # characters yielded so far, for the estimate when a stream is closed before its usage chunk
 
         def settle():
             self._record(usage.get("limits") or {})
-            actual = cost_micro_usd(self.model, usage["in"], usage["out"]) if "in" in usage and "out" in usage else worst
+            if "in" in usage and "out" in usage:
+                actual = cost_micro_usd(self.model, usage["in"], usage["out"])
+            else:
+                # Closed early (a scrub cancels often): charge an estimate, ~4 bytes a token in and ~4 characters a
+                # token out, never more than the reserved worst case. The worst case billed a cancelled rewrite
+                # about 3x what it used.
+                actual = min(worst, cost_micro_usd(self.model, math.ceil(tokens_in / 4), math.ceil(streamed[0] / 4)))
             if cost is not None:
                 cost["micro_usd"] = cost.get("micro_usd", 0) + actual
             for key in held:
@@ -361,7 +370,7 @@ class Gate:
                     log.warning("fast settle: %s", type(e).__name__)
         try:
             try:
-                it = self.llm.stream(prompt, system, max_output, usage=usage)
+                it = self.llm.stream(prompt, system, max_output, usage=usage, **extra)
             except RateLimited as e:
                 delay = _retry_after(str(e), None)
                 if not wait or (delay is not None and delay > RETRY_CAP):
@@ -370,7 +379,7 @@ class Gate:
                 self.sleep(delay if delay is not None else self.jitter())
                 with self._lock:
                     self._window.append(self.clock())
-                it = self.llm.stream(prompt, system, max_output, usage=usage)
+                it = self.llm.stream(prompt, system, max_output, usage=usage, **extra)
         except RateLimited as e:
             usage.update({"in": 0, "out": 0})  # refused: nothing billed
             settle()
@@ -386,7 +395,9 @@ class Gate:
 
         def gen():
             try:
-                yield from it
+                for piece in it:
+                    streamed[0] += len(piece)
+                    yield piece
             finally:
                 settle()
         return gen()
