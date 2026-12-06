@@ -1,7 +1,7 @@
-// Cover v6: the fan's spokes. The knob's rest snaps to a sentence boundary; one call per rest asks for the rest of
-// that paragraph's continuations; the knob says when they are cached.
+// Cover v6: the fan's spokes. The knob's rest snaps to a sentence boundary; the hold that opens the fan asks for the
+// rest of that paragraph's continuations, once.
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
 import type { Dials } from "../lib/cover";
 import { restAt, spokeKey, withSpoke } from "../lib/coverspokes";
@@ -9,6 +9,12 @@ import { spokesOf } from "../lib/coverstream";
 
 const LETTER = "I am applying for the Platform role.\n\nIn my last role I ran Go services. I would like a chat.\n\nBest wishes.";
 const BASE: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>;
+  p.setPointerCapture ??= () => {};
+  p.releasePointerCapture ??= () => {};
+  p.hasPointerCapture ??= () => false;
+});
 
 describe("cover v6 spokes", () => {
   it("snaps the knob back to a sentence boundary and spans the rest of its paragraph", () => {
@@ -29,7 +35,7 @@ describe("cover v6 spokes", () => {
       .toEqual([{ id: "b1", kind: "cv", label: "Go services", text: "x", values: { 0: 0.2 } }]);
   });
 
-  it("asks once per rest, with the kept text, the rest and what follows, then marks the knob ready", async () => {
+  it("asks nothing on rest; the hold that opens the fan asks once", async () => {
     const spokes = vi.fn(async () => ({ spokes: [{ id: "b2", kind: "cv" as const, label: "Go scheduler", text: "I also built a Go scheduler.", values: {} }], best: "b2" }));
     // eslint-disable-next-line require-yield
     const write = async function* () { throw new Error("no write in this test"); };
@@ -38,13 +44,15 @@ describe("cover v6 spokes", () => {
     const knob = await waitFor(() => container.querySelector<HTMLButtonElement>(".sp-main")!);
     knob.focus();
     for (let i = 0; i < 6; i++) fireEvent.keyDown(knob, { key: "ArrowLeft" });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(spokes).not.toHaveBeenCalled(); // spaceship-parity §5 step 0: never on a rest
+    fireEvent.pointerDown(knob, { pointerId: 1, clientX: 10, clientY: 10, pageX: 10, pageY: 10 });
     await waitFor(() => expect(spokes).toHaveBeenCalledTimes(1), { timeout: 3000 });
     const [, before, rest, after] = spokes.mock.calls[0] as unknown as [Dials, string, string, string];
     expect(before + rest + after).toBe(LETTER);
     expect(before.trim().length).toBeGreaterThan(0);
-    await waitFor(() => expect(container.querySelector(".sp-main")).toHaveAttribute("data-fan", "1"));
     await new Promise((r) => setTimeout(r, 900));
-    expect(spokes).toHaveBeenCalledTimes(1); // the same rest is not asked again
+    expect(spokes).toHaveBeenCalledTimes(1);
   });
 });
 

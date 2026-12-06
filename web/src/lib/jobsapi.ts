@@ -1,4 +1,5 @@
 import { ApiRequestError } from "./api";
+import type { WireControl, WireSteering } from "./spaceship/steerwire";
 import { NO_FACTS, type CompanyFacts, type EmailAccount, type EmailAccounts, type Facts, type MailProposals, type MarketFamilies } from "./jobtypes";
 import type { GoogleConnection, GoogleConnections, ActivityEvent, ActivitySummary, LabelVerdict, SpokePreview, AimProposal } from "./jobtypes";
 import type { Call, OpenStream } from "./api";
@@ -126,7 +127,7 @@ export interface JobsApi {
   /** JR-26: kept vs skipped per dial, with proposed weight changes. */
   taste(): Promise<TasteResult>;
   /** JR-24: the cover note for a job, streamed from `fromSentence` (the shown text is kept). */
-  cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh?: boolean, fast?: boolean): AsyncIterable<CoverEvent>;
+  cover(eventId: string, dials: Dials, shownText: string, fromSentence: number, signal: AbortSignal, fresh?: boolean, fast?: boolean, steer?: WireSteering): AsyncIterable<CoverEvent>;
   /** Spaceship batch 2: rewrite one sentence, restore a text (no model call), or pre-write a band (not stored). */
   coverEdit(eventId: string, dials: Dials, edit: CoverEdit, signal: AbortSignal): AsyncIterable<CoverEvent>;
   /** JR-52: GET/PUT /profile/cover and the paste-back claim check. */
@@ -142,6 +143,8 @@ export interface JobsApi {
   checkCover(eventId: string, text: string): Promise<{ checks: SentenceCheck[] }>;
   /** Cover v3 C2+C3: the job's axes and the letter's place on each (the embedder only). */
   coverAxes(eventId: string, text: string): Promise<CoverAxes>;
+  /** Spaceship parity (the tailor's /cover/lookahead, links, relevance, realize). Absent for the sample store, which simulates them. */
+  coverParity?: CoverParityApi;
   /** Cover v4 D1: the outline before a letter is written (the same axes, no text, no model call). */
   coverOutline?(eventId: string): Promise<CoverOutline>;
   /** JR-20: skills asked for in scope, ranked by companies asking, with CV coverage. */
@@ -240,6 +243,14 @@ export function normProfile(p: Profile): Profile {
 /** Session flag: Google connections are not set up on this api (see googleConnections). */
 const GOOGLE_OFF = "wl.google.off";
 
+/** Spaceship parity calls, as the tailor's contract has them (the api adds uid and event_id). */
+export interface CoverParityApi {
+  lookahead(eventId: string, text: string, taken: string[]): Promise<{ phrases: string[]; dims: { name: string; options: string[] }[] }>;
+  links(eventId: string, text: string, focus: { kind: "tip" | "box"; text: string }): Promise<{ i: number; s: number }[]>;
+  relevance(eventId: string, text: string, tip: string, leads: string[]): Promise<number[]>;
+  realize(eventId: string, controls: WireControl[], sentences: { i: number; text: string }[]): Promise<{ control: number; i: number; p: number }[]>;
+}
+
 export function createJobsApi(call: Call, open?: OpenStream, base?: string): JobsApi {
   return {
     base,
@@ -278,9 +289,9 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     deleteEmailIngestToken: () => call("DELETE", "/email-ingest/token"),
     whatIf: (skills) => call<WhatIfResult>("POST", "/whatif", { skills }).then((r) => ({ ...r, skills: list(r.skills) })),
     taste: () => call<TasteResult>("GET", "/taste").then(normTaste),
-    cover: (id, dials, shown, from, signal, fresh, fast) => {
+    cover: (id, dials, shown, from, signal, fresh, fast, steer) => {
       if (!open) throw new Error("No stream opener for the cover note.");
-      return coverSource(open, id, dials, shown, from, signal, fresh, fast);
+      return coverSource(open, id, dials, shown, from, signal, fresh, fast, steer);
     },
     coverEdit: (id, dials, edit, signal) => {
       if (!open) throw new Error("No stream opener for the cover note.");
@@ -304,6 +315,13 @@ export function createJobsApi(call: Call, open?: OpenStream, base?: string): Job
     coverResearch: (id) => call<{ state: string }>("POST", `/cover/${encodeURIComponent(id)}/research`).then((r) => r.state, () => "error"),
     setCoverExample: (file) => call("PUT", `/profile/cover/example?name=${encodeURIComponent(file.name)}`, file),
     deleteCoverExample: () => call("DELETE", "/profile/cover/example"),
+    coverParity: {
+      lookahead: (id, text, taken) => call<{ phrases?: string[]; dims?: { name: string; options?: string[] }[] }>("POST", `/cover/${enc(id)}/lookahead`, { text, taken })
+        .then((r) => ({ phrases: list(r.phrases), dims: list(r.dims).map((d) => ({ name: d.name, options: list(d.options) })) })),
+      links: (id, text, focus) => call<{ scores?: { i: number; s: number }[] }>("POST", `/cover/${enc(id)}/links`, { text, focus }).then((r) => list(r.scores)),
+      relevance: (id, text, tip, leads) => call<{ scores?: number[] }>("POST", `/cover/${enc(id)}/relevance`, { text, tip, leads }).then((r) => list(r.scores)),
+      realize: (id, controls, sentences) => call<{ hits?: { control: number; i: number; p: number }[] }>("POST", `/cover/${enc(id)}/realize`, { controls, sentences }).then((r) => list(r.hits)),
+    },
     coverAxes: (id, text) => call<CoverAxes>("POST", `/cover/${enc(id)}/axes`, { text }).then((r) => ({
       axes: list(r.axes).map((a) => ({ ...a, evidence: list(a.evidence) })), gaps: list(r.gaps), dead_band: Number(r.dead_band) || 0 })),
     coverOutline: (id) => call<CoverOutline>("POST", `/cover/${enc(id)}/axes`, { outline: true }).then((r) => ({

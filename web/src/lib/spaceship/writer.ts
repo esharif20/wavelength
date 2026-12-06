@@ -2,14 +2,21 @@
 // Copyright (c) 2026 Sun. See web/NOTICE. Spaceship's page wiring as a function over the cover writer's elements.
 // Changes: everything is created inside `root` and placed relative to it (Spaceship places on the body); the text is
 // a cover letter, so it is finite: a finished generation completes it and the buffer is no longer topped up, rather
-// than kept 300 words ahead; no attention boxes, keyword relevance or left rail yet; the future knobs offer the
-// writer's tone dimensions; claim-check marks are drawn on the shown text; keyboard scrubbing on the main knob; and
-// `dispose`. The rest (rest and dwell timing, the discard on a drag back, top-up retries, pull steering, word ticks)
-// is Spaceship's, line for line where it could be.
+// than kept 300 words ahead; a drag back never discards the first sentence or a locked one (an empty prefix would be
+// a new, metered letter); claim-check marks are drawn on the shown text; keyboard scrubbing on the main knob reads
+// only (W writes on from it); and `dispose`. The rest (rest and dwell timing, the discard on a drag back, top-up
+// retries, pull steering, word ticks) is Spaceship's, line for line where it could be.
 import { caretAt, isAhead, pointAt, type Caret, type TextMetrics } from "./caret"
 import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
+import { createAttentionKnobs } from "./attentionknobs"
+import { createConnections } from "./connections"
+import { createKeywordRelevance } from "./keywordrelevance"
+import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
+import { createLookahead } from "./lookahead"
+import { simParity, type ParitySources } from "./parity"
+import "./spaceship.css"
 import { onPressAndHold } from "./hold"
 import { layoutLines, layoutNextLine, prepare, type Prepared } from "./layout"
 import { box, clearBoxes, watchBoxes, pageScroll } from "./boxes"
@@ -26,8 +33,11 @@ import type { Variant } from "../cover"
 import type { Sound } from "../sound/engine"
 
 const DWELL_MS = 100
-/** Cover v6: the knob rests this long before the endings at it are asked for (once per sentence). */
-const ENDINGS_REST_MS = 1200
+/** Cost (spaceship-parity §5 step 3): the look-ahead (boxes and menu) is asked once the knob has rested this long in a
+ *  new sentence, not on every dwell; its cache is keyed by the complete sentences before the knob and the axes taken. */
+const LOOKAHEAD_REST_MS = 600
+/** Between the rail and the text column. */
+const RAIL_GAP_PX = 12
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 16000
@@ -75,9 +85,8 @@ export type WriterElements = {
   /** Wavelength's: the variant scrubber's panel, inside the knob layer. */
   scrub?: HTMLElement
   /**
-   * Cover v3 C: the playhead's chips, inside the knob layer: buttons marked data-chip="write" (write on from the knob,
-   * shown when it is behind the end), "endings" (other endings for its sentence) and "clear" (drop the dial knobs).
-   * One gesture per control: dragging the knob only reads, it never discards text.
+   * Cover v3 C: the playhead's chips, inside the knob layer: buttons marked data-chip="endings" (other endings for its
+   * sentence) and "clear" (drop the dial knobs).
    */
   chips?: HTMLElement
 }
@@ -130,6 +139,10 @@ export type WriterOptions = {
    * it (choose returns true and no dial knob stays). With none ready the hold says so with the menu-failed sound.
    */
   fan?: { dimensions(): Dimension[]; best(): number | undefined; preview(d: Dimension | undefined): void; choose(d: Dimension): boolean }
+  /** Spaceship parity: where the look-ahead, links, relevance and realisation come from (sample mode: simulated). */
+  parity?: ParitySources
+  /** Future knobs started or stopped using the right gutter (tracking, parked or pinned): an aside there yields it. */
+  onGutter?: (busy: boolean) => void
 }
 
 export function createWriter(el: WriterElements, opts: WriterOptions) {
@@ -170,6 +183,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let shownText = ""
   let story: StoryLayout = { content: "", text: "", combined: "", sentences: [] }
   let shownCount: number | undefined
+  /** Words shown where the knob last rested, or where a drag back last discarded the text past it. */
+  let restCount = 0
   let restTimer: number | undefined
   let isRegenerationHeld = false
   let dwellTimer: number | undefined
@@ -186,9 +201,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let disposed = false
   /** Cover v4 E3: today's fast share is spent, so the endings are not offered until the page is opened again. */
   let endingsOff = false
-  /** Cover v6: endings asked for ahead, by the text before the sentence and the sentence (at most 16 kept). */
-  const endings = new Map<string, Promise<{ variants: Variant[]; reason?: string }>>()
-  let endingsTimer = 0
   /** When the generated text last grew (the stall watch). */
   let grewAt = 0
   let grownTo = 0
@@ -208,6 +220,49 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** Set while showText swaps the text in: the move that follows draws it once. */
   let quiet = false
   const stream = createTextStream(opts.source, render)
+  const parity = opts.parity ?? simParity
+  const svg = el.futureLinks.ownerSVGElement
+  /** Upstream's #attention-links and #attention-active-link, made in the writer's links layer. */
+  const pathIn = (cls: string) => {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path")
+    p.setAttribute("class", cls)
+    svg?.prepend(p)
+    return p
+  }
+  const attentionActiveLink = pathIn("sp-attention-active-link")
+  const attentionLinks = pathIn("sp-attention-links")
+  const lookahead = createLookahead(parity.lookahead, () => futureKnobs.controls().map((c) => c.dimension.name))
+  const attention = createAttentionKnobs({
+    source: lookahead.attention,
+    textElement: element,
+    mainCircle: () => mainCircle(),
+    toLayer: (p) => toLayer(p),
+    linkPath: attentionLinks,
+    activeLinkPath: attentionActiveLink,
+    isPastEnd: (point) => isAhead(caretAt(point, metricsOf()), caret),
+    onChange: invalidateFuture,
+    onHover: (phrase) => {
+      connections.focusPhrase(phrase)
+      refreshRail()
+    },
+    onPaint: () => refreshRail(),
+  })
+  /** Upstream's #rail: a ruler row per line beside the column, drawn once per frame (refreshRail). */
+  const railElement = Object.assign(document.createElement("div"), { className: "sp-rail" })
+  railElement.setAttribute("aria-hidden", "true")
+  root.append(railElement)
+  const rail = createLeftRail(railElement, () => lineHeightOf())
+  const connections = createConnections({ source: parity.influence, onChange: () => refreshRail() })
+  const relevance = createKeywordRelevance(parity.relevance, () => refreshRail())
+  let railFrame = 0
+  /** Whether future knobs are tracked, parked or pinned in the right gutter (the caller's aside yields it). */
+  let inGutter = false
+  /** How many sentences the realisation last saw, so a streamed pass is followed once per new sentence. */
+  let followedSentences = 0
+  let railWidth = 0
+  let lookaheadTimer = 0
+  /** Whether the current press opened the fan menu, so its double click does not also expand or collapse. */
+  let didHold = false
   const futureKnobs = createFutureKnobs({
     template: el.template,
     layer: el.knobLayer,
@@ -217,6 +272,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     hud: el.hud,
     dimensions: opts.fan ? () => opts.fan!.dimensions() : opts.dimensions,
     ...(opts.fan ? { best: () => opts.fan!.best(), onCandidate: (d: Dimension | undefined) => opts.fan!.preview(d), onChoose: (d: Dimension) => opts.fan!.choose(d) } : {}),
+    // Upstream's vectors: the menu is the look-ahead's dimensions for the text at the knob and the boxes' leads.
+    ...(opts.dimensions.length ? {} : {
+      source: lookahead.dimensions,
+      context: () => ({ text: shownText, leads: attention.leads() }),
+      realization: parity.realize,
+      textElement: element,
+      columnRight: () => metricsOf().left + columnWidth(),
+    }),
     onChange: invalidateFuture,
     toLayer,
     mainCircle,
@@ -230,7 +293,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   // the "clear" chip does. A second press held still still opens the fan (onPressAndHold below).
   on(handle, "pointerenter", ({ buttons, pageX }) => buttons || sounds.knobHover(pageX))
   // Holding still no longer opens the endings (it collided with resting after a drag): the "endings" chip and V do.
-  on(handle, "pointerdown", ({ pageX }) => sounds.knobGrab(pageX))
+  on(handle, "pointerdown", ({ pageX }) => { didHold = false; sounds.knobGrab(pageX) })
+  // A quick double click expands or collapses; one whose second press was held opened the fan menu instead.
+  on(handle, "dblclick", () => (didHold ? (didHold = false) : detachAllOrExpand()))
   on(handle, "pointermove", ({ pageX }) => { if (scrub) pickAt(pageX) })
   on(handle, "pointerup", () => {
     if (scrub && !scrub.keyboard) closeScrub(true)
@@ -245,22 +310,34 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       return
     }
     if (event.key === "v" && opts.variants && !endingsOff) { event.preventDefault(); return openScrub(mainAt.x, true) }
+    if (event.key === "w") { event.preventDefault(); return writeOn() }
     keyScrub(event)
   })
   // Cover v4: with no dimensions (the cover surface steers by the job's axes and Style) the dial-knob fan never opens.
-  if (opts.dimensions.length || opts.fan) onPressAndHold(
+  const holdSweep = {
+    onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
+    onSweepEnd: (completed: boolean) => completed || holdSound?.stop(),
+  }
+  // Upstream: double press and hold opens a future knob (a vector: dimension, direction and strength).
+  onPressAndHold(
     handle,
     HOLD_MS,
     ({ pageX, pageY, pointerId }) => {
-      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId)
+      didHold = true
+      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, opts.dimensions.length ? "spoke" : "vector")
     },
-    {
-      onSweep: () => (holdSound = sounds.holdSweep(mainAt.x, HOLD_MS / 1000)),
-      onSweepEnd: (completed) => completed || holdSound?.stop(),
-      // Owner 03:50: on the cover a single press held still opens the fan (the double press-and-hold read as "hold
-      // does nothing"). The dial-knob writer keeps the double press.
-      ...(opts.fan ? {} : { secondPressWithin: DOUBLE_PRESS_MS }),
+    { ...holdSweep, secondPressWithin: DOUBLE_PRESS_MS },
+  )
+  // Cover v6 spokes (owner 03:50: a single press held still opens the fan), re-homed beside upstream's gesture: a
+  // single hold, never the second press of a double one.
+  if (opts.fan) onPressAndHold(
+    handle,
+    HOLD_MS,
+    ({ pageX, pageY, pointerId }) => {
+      didHold = true
+      futureKnobs.spawn({ x: pageX, y: pageY }, pointerId, "spoke")
     },
+    { ...holdSweep, notSecondPressWithin: DOUBLE_PRESS_MS },
   )
   // Dragging scrubs at once, forward or back.
   makeDraggable(handle, {
@@ -268,8 +345,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (scrub) return // scrubbing variants, not words
       handle.toggleAttribute("data-dragging", true)
       const before = shownCount
-      // Cover v3 C: dragging back only reads. The text ahead stays until the owner presses "write on".
       moveTo(point)
+      discardIfBehindRest()
       soundWordsCrossed(before, point)
     },
     onDrop: () => {
@@ -283,7 +360,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     root,
     layer: el.cursor,
     targets: pointerTargets,
-    isDragging: () => handle.hasAttribute("data-dragging") || root.querySelector(".future[data-dragging]") !== null,
+    isDragging: () => handle.hasAttribute("data-dragging") || root.querySelector(".future[data-dragging]") !== null || attention.isDragging(),
     zoneAt,
     caretAt: caretBoxAt,
     selection: selectionPreview,
@@ -293,10 +370,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   // Cover v3 C: the playhead's chips, one control per action.
   const chip = (name: string) => el.chips?.querySelector<HTMLButtonElement>(`[data-chip="${name}"]`) ?? null
-  const chipWrite = chip("write"), chipEndings = chip("endings"), chipClear = chip("clear")
+  const chipEndings = chip("endings"), chipClear = chip("clear")
   // The page's drag and pull handlers sit on the root: a press on a chip is the chip's alone.
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.chips?.addEventListener(t, (e) => e.stopPropagation(), { signal: listeners.signal })
-  chipWrite?.addEventListener("click", () => writeOn(), { signal: listeners.signal })
   chipEndings?.addEventListener("click", () => { if (scrub) return closeScrub(false); openScrub(mainAt.x, true); handle.focus({ preventScroll: true }) }, { signal: listeners.signal })
   for (const t of ["pointerdown", "pointermove", "pointerup"] as const) el.scrub?.addEventListener(t, (e) => { if (scrub?.keyboard) e.stopPropagation() }, { signal: listeners.signal })
   el.scrub?.addEventListener("keydown", (e) => { if (scrub && e.key === "Escape") { e.preventDefault(); closeScrub(false); handle.focus({ preventScroll: true }) } }, { signal: listeners.signal })
@@ -461,11 +537,16 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       pointer.dispose()
       resize.disconnect()
       futureKnobs.dispose()
+      attention.dispose()
+      cancelAnimationFrame(railFrame)
+      railElement.remove()
+      attentionLinks.remove()
+      attentionActiveLink.remove()
       cancelAnimationFrame(boxFrame)
       unwatch.forEach((f) => f())
       scrub?.ctrl.abort()
       stream.truncate(countWords(stream.text)) // aborts a running generation
-      for (const t of [restTimer, dwellTimer, topUpTimer, endingsTimer]) clearTimeout(t)
+      for (const t of [restTimer, dwellTimer, topUpTimer, lookaheadTimer]) clearTimeout(t)
     },
   }
 
@@ -497,6 +578,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function restartRest() {
     clearTimeout(restTimer)
     restTimer = window.setTimeout(() => {
+      restCount = shownCount ?? 0
       isRegenerationHeld = false
       boxesHeld = false
       scheduleBoxes()
@@ -505,7 +587,34 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     }, DWELL_MS)
   }
 
-  /** "Write on": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
+  /**
+   * Dragging back far enough to hide the word the knob rested on means the reader wants another continuation, so the
+   * text past the knob is discarded at once. Never below the first sentence or a locked one: a draft from an empty
+   * prefix is a new letter, metered as one.
+   */
+  function discardIfBehindRest() {
+    const count = shownCount ?? 0
+    if (count >= restCount) return
+    restCount = count
+    const from = Math.max(count, lockFloor(), firstSentenceWords())
+    if (from >= countWords(stream.text)) return
+    stream.truncate(from)
+    isRegenerationHeld = true
+    isComplete = false
+    isFutureStale = false
+    failures = 0
+    retryAt = 0
+    retryMs = RETRY_MS
+    steered()
+  }
+
+  /** Words through the end of the letter's first sentence (all of them while it has none). */
+  function firstSentenceWords() {
+    const m = stream.text.match(/^[\s\S]*?[.!?]["')\]]*(?=\s|$)/)
+    return countWords(m ? m[0] : stream.text)
+  }
+
+  /** "W": everything past the knob is written again from it (the old rest after a drag back, now asked for). */
   function writeOn() {
     const count = Math.max(shownCount ?? 0, lockFloor())
     if (count >= countWords(stream.text) || stream.activity().isGenerating) return
@@ -553,12 +662,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const c = el.chips
     if (!c) return
     const total = countWords(stream.text)
-    const now = shownCount ?? 0
     const generating = stream.activity().isGenerating
-    if (chipWrite) chipWrite.hidden = !(now < total && now > 0 && !generating)
     if (chipEndings) chipEndings.hidden = !(opts.variants && total > 0 && !generating && !endingsOff)
     if (chipClear) chipClear.hidden = futureKnobs.count() === 0
-    c.hidden = !!scrub || [chipWrite, chipEndings, chipClear].every((b) => !b || b.hidden)
+    c.hidden = !!scrub || [chipEndings, chipClear].every((b) => !b || b.hidden)
     if (c.hidden) return
     const at = toLayer({ x: mainAt.x, y: mainAt.y })
     c.style.transform = `translate(${Math.round(at.x - KNOB_PX / 2)}px, ${Math.round(at.y + KNOB_PX / 2 + 6)}px)`
@@ -568,6 +675,50 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!futureKnobs.count()) return
     sounds.collapse(mainAt.x)
     futureKnobs.clear()
+  }
+
+  function detachAllOrExpand() {
+    if (!attention.isExpanded() && !futureKnobs.count()) return void revealAttention()
+    sounds.collapse(mainAt.x)
+    attention.collapse()
+    futureKnobs.clear()
+  }
+
+  /** The continuation generated alongside the prefetched boxes was not led by them, so it is replaced as soon as they are all shown. */
+  async function revealAttention() {
+    await attention.expand()
+    if (disposed) return
+    regenerateFuture()
+    stream.streaming().then(() => { if (!disposed) futureKnobs.preload() })
+  }
+
+  /** Redraws the rail beside the text once per frame, however many changes ask for it. */
+  function refreshRail() {
+    if (railFrame || disposed) return
+    railFrame = requestAnimationFrame(() => {
+      railFrame = 0
+      if (disposed) return
+      const leads = attention.leads()
+      relevance.update(story, leads)
+      railWidth ||= railElement.offsetWidth || 144
+      const at = toLayer({ x: metricsOf().left, y: metricsOf().top })
+      railElement.style.translate = `${Math.round(at.x - railWidth - RAIL_GAP_PX)}px ${Math.round(at.y)}px`
+      rail.show({
+        lines: lineSpansOf(story.content),
+        boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
+        connection: connections.current(),
+      })
+    })
+  }
+
+  /** After a rest of LOOKAHEAD_REST_MS, once the continuation is streaming (it is what the reader waits for). */
+  function restartLookahead() {
+    clearTimeout(lookaheadTimer)
+    lookaheadTimer = window.setTimeout(() => stream.streaming().then(() => {
+      if (disposed) return
+      attention.prefetch()
+      futureKnobs.preload()
+    }), LOOKAHEAD_REST_MS)
   }
 
   function render() {
@@ -585,7 +736,15 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       element.textContent = story.content
       paintMarks()
     }
+    connections.update(story)
     shownText = text
+    attention.update(text)
+    // Cost (spaceship-parity §5 step 2): realisation is scored when nothing streams (a pass end, a knob move) or when a
+    // streamed sentence is new, never per token; the tracker batches every tracked knob's new sentences into one call.
+    if (!stream.activity().isGenerating || story.sentences.length !== followedSentences) {
+      followedSentences = story.sentences.length
+      futureKnobs.follow(story)
+    }
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
     if (mainAt.x !== laidAt.x || mainAt.y !== laidAt.y) {
       laidAt = { ...mainAt }
@@ -598,6 +757,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** The text after the knob was steered by the previous future knobs, so it is regenerated once they settle. */
   function invalidateFuture() {
+    refreshRail()
     isFutureStale = true
     if (futureKnobs.count()) steered()
     placeChips()
@@ -614,7 +774,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const buffer = Math.max(0, countWords(stream.text) - (shownCount ?? 0))
     handle.toggleAttribute("data-generating", activity.isGenerating)
     handle.style.setProperty("--buffer", `${isComplete && !activity.isGenerating ? 1 : Math.min(1, buffer / BUFFER_WORDS)}`)
-    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, steering: futureKnobs.controls().length, calls: opts.calls?.() })
+    showStatus(el.status, { ...activity, words: shownCount ?? 0, buffer, boxes: attention.leads().length, steering: futureKnobs.controls().length, pinned: futureKnobs.pinnedCount(), calls: opts.calls?.() })
+    const gutter = futureKnobs.inGutter()
+    if (gutter !== inGutter) { inGutter = gutter; opts.onGutter?.(gutter) }
   }
 
   function restartDwell() {
@@ -623,11 +785,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (isFutureStale) regenerateFuture()
       else topUp()
     }, DWELL_MS)
-    // Cover v6: endings wait for a real rest, not the 100 ms dwell (live gate 2026-12-05: a fan sweep's previews each
-    // changed the sentence at the knob, and 10 endings calls went out in one session).
-    clearTimeout(endingsTimer)
-    endingsTimer = window.setTimeout(prefetchEndings, ENDINGS_REST_MS)
-    handle.removeAttribute("data-endings")
+    restartLookahead()
   }
 
   /** Words up to the end of the last locked sentence: no rewrite starts before it (the bar #1). */
@@ -643,6 +801,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (!stream.text && !stream.activity().isGenerating) { isFutureStale = false; return }
     if (isComplete && (shownCount ?? 0) >= countWords(stream.text)) return
     isFutureStale = false
+    restCount = shownCount ?? 0
     const from = Math.max(shownCount ?? 0, lockFloor())
     if (from >= countWords(stream.text) && isComplete) return // everything past the knob is locked
     failures = 0 // a new ask from the owner gets its own try
@@ -651,7 +810,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }
 
   function steering(): Steering {
-    return { controls: futureKnobs.controls() }
+    return { leads: attention.leads(), controls: futureKnobs.controls() }
   }
 
   function scheduleTopUp() {
@@ -775,6 +934,16 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       { rects: [mainRect()], pad: 5, wake: handle, label: () => `<b>${shownCount ?? 0}</b> words`,
         labelAt: () => { const r = mainRect(); return { x: box(element).right + 12, y: r.top + r.height / 2 - 9 } } },
       ...futureKnobs.rects().map((r) => ({ rects: [r], pad: 5 })),
+      ...attention.spans().map(({ phrase }, i) => ({
+        rects: clientRectsOf(phrase),
+        pad: 3,
+        label: () => {
+          const lead = attention.leads()[i]
+          if (!lead) return "box"
+          const { relevance: value, isMeasuring } = relevance.relevanceOf(lead)
+          return isMeasuring ? "box <b>··</b>" : value === undefined ? "box" : `box <b>${value >= 1 ? "1.0" : value.toFixed(2).replace(/^0/, "")}</b>`
+        },
+      })),
       ...[...(root.parentElement ?? root).querySelectorAll<HTMLElement>("[data-sp-tray]")].map((b) => ({ rects: [box(b)], pad: -1, isHotOnHover: true, wake: b })),
     ]
   }
@@ -789,11 +958,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   /** Knobs and controls have gestures of their own; past the main knob the page is where a press steers; before it, the shown text selects. */
   function zoneAt(target: Element, x: number, y: number): Zone {
     const point = { x: x + pageScroll().x, y: y + pageScroll().y }
+    if (attention.isDragging()) return "box"
     if (target.closest(".knob, button, a, select, input, [data-sp-tray]")) return "other"
     if (!target.closest(".sp-page")) return "other"
     if (isAhead(caretAt(point, metricsOf()), caret)) return "ahead"
     if (!target.closest(".sp-text")) return "other"
-    return "text"
+    return attention.isOverBox(point) ? "box" : "text"
   }
 
   function caretBoxAt(x: number, y: number) {
@@ -1006,39 +1176,6 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     return { before, lead, ending, after }
   }
 
-  /**
-   * Cover v6: the endings for the sentence at the knob, asked for once when the knob rests on a finished letter (not
-   * while a pass is written), so a press opens the scrubber from the cache. The knob wears a dot while they are ready.
-   */
-  function prefetchEndings() {
-    if (!opts.variants || endingsOff || disposed || stream.activity().isGenerating || !isComplete || futureKnobs.count() > 0) return
-    const at = endingAtKnob()
-    if (!at) return
-    const key = `${at.before + at.lead}|${at.ending}`
-    if (!endings.has(key)) {
-      if (endings.size >= 16) endings.delete(endings.keys().next().value!)
-      const got = opts.variants(at.before + at.lead, at.ending, new AbortController().signal).catch(() => ({ variants: [] as Variant[], reason: "failed" }))
-      endings.set(key, got)
-      got.then((r) => {
-        if (!r.variants.length) endings.delete(key)
-        if (r.reason === "cap") { endingsOff = true; opts.onFastSpent?.(); placeChips() }
-        markEndings()
-      })
-    }
-    markEndings()
-  }
-  /** The ready dot: on while the endings for the sentence at the knob are cached and came back with some. */
-  function markEndings() {
-    const at = endingAtKnob()
-    const key = at && `${at.before + at.lead}|${at.ending}`
-    const p = key ? endings.get(key) : undefined
-    if (!p) { handle.removeAttribute("data-endings"); return }
-    p.then((r) => {
-      const now = endingAtKnob()
-      handle.toggleAttribute("data-endings", !!now && `${now.before + now.lead}|${now.ending}` === key && r.variants.length > 0)
-    })
-  }
-
   function openScrub(x: number, keyboard = false) {
     if (scrub || !opts.variants || !el.scrub || stream.activity().isGenerating) return
     const at = endingAtKnob()
@@ -1048,8 +1185,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     scrub = { before: before + lead, ending, rest: after.slice(lead.length + ending.length), x0: x, list: null, index: 0, ctrl, keyboard, original: stream.text, caret }
     handle.toggleAttribute("data-scrubbing", true)
     drawScrub("asking for endings…")
-    const cached = endings.get(`${scrub.before}|${ending}`)
-    ;(cached ?? opts.variants(scrub.before, ending, ctrl.signal)).then(({ variants, reason }) => {
+    // Cost (spaceship-parity §5): endings are asked for only here, on the chip or V, never on a rest.
+    opts.variants(scrub.before, ending, ctrl.signal).then(({ variants, reason }) => {
       if (!scrub || scrub.ctrl !== ctrl) return
       scrub.list = variants
       if (!variants.length) {
@@ -1168,6 +1305,16 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const { left, top } = box(element)
     return { left: left + pageScroll().x + cssOf().padL, top: top + pageScroll().y + cssOf().padT, lineHeight: lineHeightOf() }
   }
+}
+
+/** Each line's span of the text, where lines are joined by single spaces. */
+function lineSpansOf(content: string): Span[] {
+  let start = 0
+  return content.split("\n").map((line) => {
+    const span = { start, end: start + line.length }
+    start = span.end + 1
+    return span
+  })
 }
 
 /** `caretPositionFromPoint` where the browser has it, else WebKit's `caretRangeFromPoint`. */

@@ -1,5 +1,6 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/dimension.ts), MIT License,
-// Copyright (c) 2026 Sun. See web/NOTICE. Changes: no Lead import (no attention boxes yet).
+// Copyright (c) 2026 Sun. See web/NOTICE. Unchanged but for import paths.
+import type { Lead } from "./attention"
 
 /** An aspect of the upcoming text that a future knob tunes: a two-pole scale, or a choice among options. */
 export type Dimension = { name: string } & ({ kind: "scale"; low: string; high: string } | { kind: "choice"; options: string[] })
@@ -7,7 +8,7 @@ export type Dimension = { name: string } & ({ kind: "scale"; low: string; high: 
 /** A dimension with the knob's position across the fan (0 is the low pole or first option, 1 the high pole or last) and its strength of influence, both from 0 to 1. */
 export type Control = { dimension: Dimension; position: number; strength: number }
 
-export type DimensionContext = { text: string; taken: Dimension[] }
+export type DimensionContext = { text: string; leads: Lead[]; taken: Dimension[] }
 
 /** Streams the dimensions offered for `context.text`, most relevant first: each differs from the others and from every one in `context.taken`. Must stop (by throwing or returning) once `signal` aborts. */
 export type DimensionSource = (context: DimensionContext, signal: AbortSignal) => AsyncIterable<Dimension>
