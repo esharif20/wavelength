@@ -1,3 +1,8 @@
+lane psrv: SP-srv (server half of .tsf/briefs/spaceship-parity.md)
+lane pweb: SP-web (web half of .tsf/briefs/spaceship-parity.md)
+seat psrv: lane-builder-standard
+seat pweb: lane-builder (60 FPS imperative port, hard logic)
+skills pweb: frontend motion
 lane go: GH-8 GH-12 GH-14 GH-3 GH-16 GH-25
 lane api: GH-6 GH-9 GH-13 GH-24 GH-20
 lane ml: GH-5 GH-7 GH-10 GH-11 GH-21
@@ -440,5 +445,5 @@ lane search (v3): .tsf/briefs/search-v3.md. Seat: lane-builder (Opus).
 lane research: .tsf/briefs/research-v2.md. Owns services/tailor/research.py, cover/CompanyBrief.tsx (new). Seat: lane-builder-standard.
 lane search: .tsf/briefs/search-v4.md (Opus). Owns services/api/internal/search/**, web/src/components/jobs/SearchView.tsx (+ its tests in jobs.test.tsx).
 lane tailor: .tsf/briefs/tailor-v4.md. Owns TailorEditor.tsx, BulletDiff.tsx, LiveRow.tsx, lib/tailorv2.ts, tailoring.py, steer.py.
-lane radar (queued; starts when tailor finishes): .tsf/briefs/radar-v2.md (Opus). Owns api steer/core/fill/jobs/gate/deliver, web lib/live.ts, rescore.ts, the Steer view.
+lane radar (t1gq, Opus): .tsf/briefs/radar-v2.md. Owns api internal/steer/**, core/{core,profile,jobs,deliver,spokes}.go, spokes/spokes.go, fill/fill.go, verdict/gate.go, web lib/{live,rescore}.ts (+tests), InboxView steer parts.
 lane coverage (queued): .tsf/briefs/coverage-v2.md. Owns services/ingest/**, seed/graduate-employers.json.
