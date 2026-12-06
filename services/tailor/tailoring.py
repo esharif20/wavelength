@@ -229,7 +229,56 @@ def screen_job(job: dict, limit: int | None = JOB_CHARS) -> tuple[list[str], str
             flags.append(f"job text line dropped: {why}")
             continue
         lines.append(line)
+    if not reqs:
+        reqs = requirements_from_text(lines, str(job.get("title") or ""))
     return reqs, "\n".join(lines)[:limit], flags
+
+
+_BULLET = re.compile(r"^\s*(?:[-*•·▪◦‣–]|\d{1,2}[.)])\s+")
+_SENTENCE = re.compile(r"(?<=[.!?;])\s+(?=[A-Z(])")
+# A sentence that asks something of the candidate or names the work; an ad's opening line about the company has none.
+_ASKS = re.compile(r"\b(?:you|your|we're looking|looking for|must|required|requires|essential|experience|knowledge|"
+                   r"skills?|familiar\w*|proficien\w*|ability|able to|comfortable|understanding|background|degree|"
+                   r"engineer|developer|role|will|ideally|bonus|plus)\b", re.I)
+
+
+def _clauses(sentence: str) -> list[str]:
+    """A long sentence listing several tasks becomes one chip per task, so each can be steered toward on its own."""
+    if len(sentence.split()) <= 12:
+        return [sentence.rstrip(".")]
+    parts = [re.sub(r"^(?:and|or)\s+", "", p.strip()).rstrip(".") for p in re.split(r",\s+", sentence)]
+    out: list[str] = []
+    for p in parts:
+        if out and len(p.split()) < 3:
+            out[-1] += ", " + p  # a short list item stays with its neighbour
+        elif p:
+            out.append(p)
+    return out
+
+
+def requirements_from_text(lines: list[str], title: str = "") -> list[str]:
+    """Requirements read from the ad itself when it carries no list (a pasted job: live 2026-12-06, two pasted jobs had
+    a ready tailoring with no requirements, so the editor showed no chips at all). Bullet lines are taken as they are;
+    prose is cut into sentences and a sentence counts when it asks something of the candidate or names the work."""
+    out: list[str] = []
+    prose: list[str] = []
+    for line in lines:
+        t = _one_line(line)
+        if not t or t.casefold() == title.strip().casefold():
+            continue
+        if _BULLET.match(line):
+            out.append(_BULLET.sub("", line).strip())
+        else:
+            prose.extend(x.strip() for x in _SENTENCE.split(t))
+    if not out:
+        out = [c for x in prose if len(x.split()) >= 4 and _ASKS.search(x) for c in _clauses(x)]
+    seen, reqs = set(), []
+    for r in out:
+        r = r.rstrip(" ;:")[:300]
+        if len(r.split()) >= 2 and r.casefold() not in seen:
+            seen.add(r.casefold())
+            reqs.append(r)
+    return reqs[:MAX_REQUIREMENTS]
 
 
 def select(bullets: list[dict], reqs: list[str], job_text: str, embedder: Embedder):
@@ -587,8 +636,9 @@ def handle(d: Deps, uid: str, event_id: str, attempt: int) -> str:
     if tex_raw is None:
         return fail("cv_missing")
     prev = d.store.get_tailoring(did)
+    # A ready tailoring with no requirements predates reading them from the ad's text: it is rebuilt so it gets chips.
     if prev and prev.get("status") == "ready" and prev.get("cv_hash") == base["cv_hash"] \
-            and prev.get("job_hash") == base["job_hash"]:
+            and prev.get("job_hash") == base["job_hash"] and prev.get("requirements"):
         d.store.set_application_state(did, {"shortlist", "tailoring"}, "ready")
         return "unchanged"
     try:
