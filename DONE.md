@@ -345,3 +345,34 @@ The live keepable-rate gate waits for the e2e Gemini claim-check share to reset 
   - a continuation closes with the sign-off;
   - the word count turns amber from 90% of the target.
 - **Double-click reveal.** When the request is refused, the reveal waits for any call still in flight, then shows the newest earlier phrases that are still in the text.
+
+## Cover feel 3, live 51205f5 (2026-12-06)
+
+This release fixes the problems in the owner's live recording (`.tsf/research/cover-recording-1206.md`).
+
+**Controls**
+- Spaceship's exact gestures, including the double press-hold for vectors, with a test that the constants match.
+- Dragging no longer selects page text.
+
+**Working without the look-ahead model call**
+- The vector fan and boxes work when the look-ahead is refused (job axes and catalogue dims; links-scored boxes; back-off after a refusal).
+
+**Fixes**
+- Dragging forward after a drag-back writes again.
+- Labels, leaders and the fan stay clear of the text, and the view follows the knob.
+
+**Showing what drives the text**
+- Each new sentence shows what it answers to while it streams.
+- The steer's changed words are now underlined on the live site.
+
+**Letter quality**
+- The prompt lists what's already been said.
+- Seams join cleanly.
+- Paragraphs are capped at about 90 words.
+
+**Spaceship polish**
+- The rail ledger, ink lines and one accent colour.
+- Sentence tools are in the toolbar.
+
+**Testing**
+- QA passes in normal mode and with the look-ahead refused.
