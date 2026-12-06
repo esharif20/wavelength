@@ -1,6 +1,7 @@
 // Ported from Spaceship by Sun (github.com/chuanqisun/spaceship, src/text/left-rail.ts), MIT License,
 // Copyright (c) 2026 Sun. See web/NOTICE. Changes: litOf and withContrast are exported for tests; timers on window; the row height is given
-// (`lineHeight`, the text's), not read from the first row, so a frame lays nothing out to draw the rail.
+// (`lineHeight`, the text's), not read from the first row, so a frame lays nothing out to draw the rail; a meter set back
+// to what it shows stops moving (cover feel 3).
 import type { Connection } from "./connections"
 import type { LeadRelevance } from "./keywordrelevance"
 import type { Span } from "./segments"
@@ -134,7 +135,10 @@ export function createLeftRail(element: HTMLElement, rowHeight: () => number) {
       row.shown = lit
       return moving.delete(row)
     }
-    if (row.shown !== lit) moving.add(row)
+    // Back to what it shows before a step ran: nothing to step (it stayed in `moving` upstream, and its next step read
+    // the cell before the first at 0 lit).
+    if (row.shown === lit) return moving.delete(row)
+    moving.add(row)
     frame ??= requestAnimationFrame(step)
   }
 

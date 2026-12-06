@@ -1,6 +1,6 @@
 // Spaceship parity §7 #5: the left rail, its connections to the sentence at the knob, and keyword relevance.
 import { describe, expect, it, vi } from "vitest"
-import { litOf, withContrast } from "../lib/spaceship/leftrail"
+import { createLeftRail, litOf, withContrast } from "../lib/spaceship/leftrail"
 import { createWriter } from "../lib/spaceship/writer"
 import { simParity, type ParitySources } from "../lib/spaceship/parity"
 import type { TextSource } from "../lib/spaceship/textstream"
@@ -21,6 +21,28 @@ describe("rail meters (upstream left-rail)", () => {
     const narrow = withContrast([0.5, 0.55])
     expect(narrow[0]).toBeCloseTo(0.5)
     expect(narrow[1]).toBeGreaterThan(0.55)
+  })
+})
+
+describe("rail meters step only while they have somewhere to go", () => {
+  // Cover feel 3 (make test-web, 9 uncaught errors): a row sent back to the segment it shows stayed in the moving
+  // set, and its next step read the cell before the first, undefined at 0 lit. Upstream has the same step.
+  it("a meter set back to what it shows before a step does not step", () => {
+    const frames: FrameRequestCallback[] = []
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb))
+    const el = document.createElement("div")
+    const rail = createLeftRail(el, () => 22)
+    const lines = [{ start: 0, end: 10 }, { start: 11, end: 20 }]
+    const scored = { kind: "tip" as const, focus: { start: 11, end: 20 }, strengths: [{ span: { start: 0, end: 10 }, strength: 0.2 }, { span: { start: 11, end: 20 }, strength: 0.9 }] }
+    try {
+      rail.show({ lines, boxes: [] })
+      rail.show({ lines, boxes: [], connection: scored })
+      rail.show({ lines, boxes: [] })
+      expect(() => { for (let t = 1000; frames.length; t += 50) frames.shift()!(t) }).not.toThrow()
+      expect(el.querySelectorAll(".meter i[data-on]")).toHaveLength(0)
+    } finally {
+      raf.mockRestore()
+    }
   })
 })
 

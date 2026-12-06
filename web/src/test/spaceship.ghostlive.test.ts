@@ -22,14 +22,25 @@ function mount() {
 }
 const flush = async () => { for (let i = 0; i < 80; i++) await Promise.resolve() }
 const highlights = new Map<string, { size: number }>()
+let stubbedRect = false
 
 describe("cover feel 3 E: the steered pass's changed words on the live path", () => {
   beforeEach(() => {
     highlights.clear()
     vi.stubGlobal("CSS", { highlights, escape: (s: string) => s })
     vi.stubGlobal("Highlight", class { size: number; constructor(...r: unknown[]) { this.size = r.length } })
+    // jsdom's Range has no boxes; the automatic boxes' underlines read one when the look-ahead answers.
+    if (!Range.prototype.getBoundingClientRect) {
+      Range.prototype.getBoundingClientRect = () => new DOMRect()
+      stubbedRect = true
+    }
   })
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    if (stubbedRect) Reflect.deleteProperty(Range.prototype, "getBoundingClientRect")
+    stubbedRect = false
+  })
 
   it("a steer that sends a second pass after the first ended still underlines what the steer changed", async () => {
     vi.useFakeTimers()
