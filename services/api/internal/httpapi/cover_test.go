@@ -147,6 +147,27 @@ func TestCoverStreamPassesLeadsAndControlsToTailor(t *testing.T) {
 	}
 }
 
+// Cover feel 2 D: a lead's source (letter or ad) rides through to tailor; any other source is refused.
+func TestCoverStreamPassesLeadSource(t *testing.T) {
+	h := newHarness(t, "dev")
+	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "alice"}), 200, &store.Profile{})
+	body := map[string]any{"from": "I build systems. ",
+		"leads": []map[string]any{{"phrase": "I [build] systems", "keyword": "build", "source": "letter"},
+			{"phrase": "on-call rota", "keyword": "on-call rota", "source": "ad"}, {"phrase": "a [b]", "keyword": "b"}}}
+	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	c := h.e.Cover.Calls[len(h.e.Cover.Calls)-1]
+	if len(c.Leads) != 3 || c.Leads[0].Source != "letter" || c.Leads[1].Source != "ad" || c.Leads[2].Source != "" {
+		t.Fatalf("leads %+v", c.Leads)
+	}
+	n := len(h.e.Cover.Calls)
+	body["leads"] = []map[string]any{{"phrase": "a [b]", "keyword": "b", "source": "cv"}}
+	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 400 || len(h.e.Cover.Calls) != n {
+		t.Fatalf("bad source: %d", w.Code)
+	}
+}
+
 // The four parity calls relay to tailor with the owner's uid and the path's event id, whatever the body says.
 func TestCoverParityRoutesInjectUIDAndEventID(t *testing.T) {
 	h := newHarness(t, "dev")

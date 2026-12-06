@@ -173,8 +173,17 @@ def clean_leads(leads) -> list[dict]:
     out = []
     for x in (leads or [])[:5]:
         if isinstance(x, dict) and _flat(x.get("phrase"), 200) and _flat(x.get("keyword"), 40):
-            out.append({"phrase": _flat(x["phrase"], 200), "keyword": _flat(x["keyword"], 40)})
+            source = "ad" if x.get("source") == "ad" else "letter"
+            out.append({"phrase": _flat(x["phrase"], 200), "keyword": _flat(x["keyword"], 40), "source": source})
     return out
+
+
+def lead_line(x: dict) -> str:
+    """A letter lead is its phrase with the keyword in brackets; an ad lead (cover feel 2 D) need not be in the letter,
+    so it is asked for in words: "emphasise: <phrase>"."""
+    if x.get("source") == "ad":
+        return "emphasise: " + " ".join(x["phrase"].replace("[", "").replace("]", "").split())
+    return x["phrase"]
 
 
 def clean_controls(controls) -> list[dict]:
@@ -197,7 +206,7 @@ def steering_block(leads: list[dict], controls: list[dict]) -> str:
     blocks = []
     if leads:
         blocks.append("KEY PHRASES (what the next sentences depend on; the keyword is in brackets)\n"
-                      + "\n".join(x["phrase"] for x in leads))
+                      + "\n".join(lead_line(x) for x in leads))
     if controls:
         blocks.append("CONTROLS (how the continuation should read; they never allow a claim the bullets do not state)\n"
                       + "\n".join(control_line(c) for c in controls))
