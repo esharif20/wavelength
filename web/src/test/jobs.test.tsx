@@ -1163,6 +1163,28 @@ describe("Search, sweep and market", () => {
     await waitFor(() => expect((sent("POST", "/search").at(-1)!.body as { confirm?: string[] }).confirm).toEqual(["role"]));
   });
 
+  // search-health-1206 problem 1: a window with no job of the query's role listed other roles and said none fit, while
+  // the role's still-open older jobs sat in a closed fold (6 of 12 graduate queries; 13 older "software engineer London").
+  it("opens the older fold when the window holds few of the role's jobs, and says they exist", async () => {
+    await at("#/search", async (s) => {
+      const search = s.search.bind(s);
+      s.search = async (b) => {
+        const r = await search(b);
+        const old = (h: (typeof r.results)[number], i: number) => ({ ...h, posted: "old" as const, published_at: new Date(Date.now() - (40 + i) * 864e5).toISOString() });
+        return { ...r, unrelated: r.results.length - 2,
+          read: { text: b.text, chips: [{ kind: "role", value: "ai engineer", source: "inferred", applied: true }] },
+          results: r.results.slice(2).map((h) => ({ ...h, other_role: true })),
+          older: r.results.slice(0, 2).map(old) } as typeof r;
+      };
+    });
+    const fold = await screen.findByRole("button", { name: "Older, still open (2)" });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("table", { name: /Older/ })).toBeInTheDocument();
+    expect(screen.getByText(/No ai engineer roles posted in this window\. 2 older ones are still open/)).toBeInTheDocument();
+    await userEvent.setup().click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false"); // the owner can still close it
+  });
+
   it("shows the query's reading and completions as it is typed, and removing a guessed place re-searches without it", async () => {
     await at("#/search", async (s) => {
       s.searchRead = async (q) => ({ read: { text: q, chips: [{ kind: "city", value: "London", source: "inferred", applied: true }] }, suggestions: ["ai engineer london", "ai engineer intern"] });

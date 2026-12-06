@@ -160,7 +160,8 @@ export function SearchView() {
   const [withEst, setWithEst] = useState(false);
   const estRef = useRef(false);
   const stageRef = useRef<HTMLElement>(null); // on a phone, Search brings the results into view (e2e-live #15)
-  const [oldFold, setOldFold] = useState(false);
+  // null: the owner has not touched the fold; it then opens by itself when the window holds few of the role's jobs.
+  const [oldFold, setOldFold] = useState<boolean | null>(null);
   const [otherFold, setOtherFold] = useState(false);
   const hb = useHideBlocked();
   // Role types for this search only; null follows the profile's list (JR-51).
@@ -276,6 +277,9 @@ export function SearchView() {
   // Jobs of the role the query names lead; other roles fold below them (search v3).
   const roleHits = hits.filter((h) => !isOther(h)), roleOlder = older.filter((h) => !isOther(h));
   const otherHits = [...hits, ...older].filter(isOther);
+  // A window with fewer than 3 jobs of the role, and more still open from before it: those are the answer, not a fold
+  // to hunt for (search-health-1206: 6 of 12 graduate queries, 13 older "software engineer London").
+  const olderOpen = oldFold ?? (roleHits.length < 3 && roleOlder.length > 0);
   // The api sends the best 200 other-role jobs per list and counts them all (unrelated).
   const otherTotal = Math.max(otherHits.length, (res.data as QueryRead | undefined)?.unrelated ?? 0);
   const chipsNow: Chip[] = (res.data as QueryRead | undefined)?.read?.chips ?? reading?.read.chips ?? [];
@@ -356,15 +360,16 @@ export function SearchView() {
                 {res.state === "loading" && !res.data && <SkeletonRows />}
                 {!(res.state === "loading" && !res.data) &&
                 <Results hits={roleHits} fresh={fresh?.ids} sel={sel} onSelect={setSel} by={sortBy} still={res.typed && !liveW} empty={res.state === "idle" ? "Nothing searched yet. Type a role or skill on the left and press Search, or set your target role on Profile and it fills in here."
-                  : otherHits.length && roleChip ? `No ${roleChip.value} roles fit in this window. Other roles are below.` : undefined} />}
+                  : otherHits.length && roleChip ? roleOlder.length ? `No ${roleChip.value} roles posted in this window. ${roleOlder.length} older ${roleOlder.length === 1 ? "one is" : "ones are"} still open, below.`
+                    : `No ${roleChip.value} roles fit in this window. Other roles are below.` : undefined} />}
                 <HiddenBy by={res.data?.hidden_by} />
                 <CantApply items={cant} onShow={hb.show} />
                 {roleOlder.length > 0 && (
                   <>
-                    <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={oldFold} aria-controls="search-older" onClick={() => setOldFold(!oldFold)}>
-                      <span aria-hidden="true" className={`inline-block transition-transform ${oldFold ? "rotate-90" : ""}`}>›</span> Older, still open ({roleOlder.length})
+                    <button type="button" className="group-row-btn t-tab mt-3" aria-expanded={olderOpen} aria-controls="search-older" onClick={() => setOldFold(!olderOpen)}>
+                      <span aria-hidden="true" className={`inline-block transition-transform ${olderOpen ? "rotate-90" : ""}`}>›</span> Older, still open ({roleOlder.length})
                     </button>
-                    {oldFold && <div id="search-older"><Results hits={roleOlder} sel={sel} onSelect={setSel} by={sortBy} older /></div>}
+                    {olderOpen && <div id="search-older"><Results hits={roleOlder} sel={sel} onSelect={setSel} by={sortBy} older /></div>}
                   </>
                 )}
                 {otherHits.length > 0 && (
