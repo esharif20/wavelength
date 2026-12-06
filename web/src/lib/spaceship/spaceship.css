@@ -20,3 +20,131 @@
 ::highlight(attention-shade-4),
 ::highlight(attention-shade-5) { background: var(--attention); }
 .sp-links .sp-attention-active-link { stroke: var(--hot); stroke-width: var(--stroke, 1.5px); }
+
+/* Left rail: a ruler row per line with each box's bracket, its keyword's rank and relevance to the tip, and a meter of the line's connection to the focus. */
+.sp-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-auto-rows: var(--line);
+  align-content: start;
+  width: var(--rail-width);
+  font-size: var(--hud-size);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+
+  .row {
+    display: grid;
+    grid-template-columns: 2ch 6px 5ch 1fr 10px;
+    column-gap: 6px;
+    align-items: center;
+  }
+  .num {
+    color: var(--ink-4);
+    font-size: var(--numeral-size);
+    text-align: end;
+  }
+  .kw {
+    display: flex;
+    justify-content: space-between;
+
+    i {
+      font-style: normal;
+      color: var(--ink-3);
+    }
+    b {
+      font-weight: inherit;
+    }
+    b[data-live] {
+      color: var(--hot);
+    }
+    .measuring {
+      color: var(--hot);
+      animation: sp-rail-pulse 0.8s ease-in-out infinite alternate;
+    }
+  }
+  .row[data-active] .kw :is(i, b) {
+    color: var(--hot);
+  }
+  /* Ten steps of strength, lit from the text outward. */
+  .meter {
+    position: relative;
+    display: flex;
+    flex-direction: row-reverse;
+    gap: 1px;
+    height: 7px;
+
+    i {
+      flex: 1;
+      background: var(--ink-5);
+      transition: background-color var(--fade) ease-out;
+    }
+    /* Gray while the meters follow the knob's text; brighter while a hovered box is the focus. */
+    i[data-on] {
+      background: var(--ink-3);
+    }
+    /* A segment turning on or off flashes orange, then fades to its new state: the diff, animated. */
+    i[data-gained],
+    i[data-lost] {
+      background: var(--hot);
+      transition: none;
+    }
+  }
+  &[data-focus="box"] .meter i[data-on]:not([data-gained], [data-lost]) {
+    background: var(--ink-2);
+  }
+  /* One unit per line against the text, every fifth longer; the spine thickens beside the focus. */
+  .tick {
+    position: relative;
+    height: 100%;
+    border-right: var(--hair) solid var(--ink-5);
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: 0;
+      width: 4px;
+      border-top: var(--hair) solid var(--ink-4);
+    }
+  }
+  .row[data-major] .tick::after {
+    width: 8px;
+    border-color: var(--ink-3);
+  }
+  .row[data-tip] .tick::after {
+    width: 8px;
+    border-top: var(--stroke) solid var(--ink-1);
+  }
+  .row[data-focus] .tick {
+    border-right: var(--stroke) solid var(--ink-1);
+  }
+  .brackets {
+    position: absolute;
+    inset: 0 auto 0 calc(2ch + 6px);
+    width: 6px;
+  }
+  .bracket {
+    position: absolute;
+    left: 0;
+    width: 4px;
+    border: var(--hair) solid var(--ink-3);
+    border-right: none;
+    transition: border-color var(--fast);
+
+    i {
+      position: absolute;
+      left: -3px;
+      width: 6px;
+      border-top: var(--stroke) solid var(--ink-1);
+    }
+    &[data-active],
+    &[data-active] i {
+      border-color: var(--hot);
+    }
+  }
+}
+@keyframes sp-rail-pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .sp-rail .kw .measuring { animation: none; } }

@@ -3,18 +3,19 @@
 // like upstream's simulated-*.ts, with upstream's latencies. Each call is counted by mode (spaceship-parity §7 #8).
 import type { CoverParityApi } from "../jobsapi"
 import type { InfluenceSource } from "./influence"
+import type { RelevanceSource } from "./keywordrelevance"
+import { leadPhrase } from "./steerwire"
 import type { LookaheadFetch, LookaheadResult } from "./lookahead"
 import type { WireControl } from "./steerwire"
 import { wordSpans } from "./segments"
 
-export type RelevanceFetch = (text: string, tip: string, leads: string[], signal: AbortSignal) => Promise<number[]>
 export type RealizeHit = { control: number; i: number; p: number }
 export type RealizeFetch = (controls: WireControl[], sentences: { i: number; text: string }[], signal: AbortSignal) => Promise<RealizeHit[]>
 
 export type ParitySources = {
   lookahead: LookaheadFetch
   influence: InfluenceSource
-  relevance: RelevanceFetch
+  relevance: RelevanceSource
   realize: RealizeFetch
 }
 
@@ -34,7 +35,11 @@ export function liveParity(api: CoverParityApi, eventId: string): ParitySources 
       const scores = await api.links(eventId, sentences.join(" "), { kind: focus.kind === "next sentence" ? "tip" : "box", text: focus.text })
       for (const { i, s } of scores) if (i >= 0 && i < sentences.length) yield { index: i, strength: s }
     },
-    relevance: (text, tip, leads) => (count("relevance"), api.relevance(eventId, text, tip, leads)),
+    relevance: async function* ({ story, tip, leads }) {
+      count("relevance")
+      const scores = await api.relevance(eventId, story, tip, leads.map(leadPhrase))
+      for (const [index, relevance] of scores.entries()) if (index < leads.length) yield { index, relevance }
+    },
     realize: (controls, sentences) => (count("realize"), api.realize(eventId, controls, sentences)),
   }
 }
@@ -84,10 +89,10 @@ export const simParity: ParitySources = {
     for (const index of sentences.keys()) yield { index, strength: Math.random() }
   },
   /** simulated-relevance.ts: 600 ms, a random relevance per lead. */
-  async relevance(_text, _tip, leads, signal) {
+  async *relevance({ leads }, signal) {
     count("relevance")
     await delay(600, signal)
-    return leads.map(() => Math.random())
+    for (const index of leads.keys()) yield { index, relevance: Math.random() }
   },
   /** simulated-realization.ts: 300 ms, a random confidence per control and sentence. */
   async realize(controls, sentences, signal) {

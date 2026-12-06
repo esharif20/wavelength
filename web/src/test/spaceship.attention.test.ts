@@ -32,7 +32,7 @@ describe("box shading (upstream attention-knobs)", () => {
 
 describe("lookahead", () => {
   it("asks once per complete-sentence prefix and taken axes, for boxes and menu alike", async () => {
-    const fetch = vi.fn(async () => ({ phrases: ["moved our [ledger] onto"], dims: [{ name: "warmth", options: ["reserved", "warm"] }, { name: "tone", options: ["formal", "plain"] }, { name: "focus", options: ["x"] }] }))
+    const fetch = vi.fn(async (_t: string, _k: string[]) => ({ phrases: ["moved our [ledger] onto"], dims: [{ name: "warmth", options: ["reserved", "warm"] }, { name: "tone", options: ["formal", "plain"] }, { name: "focus", options: ["x"] }] }))
     let taken: string[] = []
     const la = createLookahead(fetch, () => taken)
     const boxes = async (t: string) => { const out = []; for await (const b of la.attention(t, new AbortController().signal)) out.push(b); return out }
@@ -47,7 +47,7 @@ describe("lookahead", () => {
     taken = ["Warmth"]
     await boxes(TEXT + " cut settlement time. And")
     expect(fetch).toHaveBeenCalledTimes(3) // a new axis taken
-    expect(fetch.mock.calls[2][1]).toEqual(["warmth"])
+    expect(fetch.mock.calls[2]![1]).toEqual(["warmth"])
   })
 
   it("keys on complete sentences only", () => {

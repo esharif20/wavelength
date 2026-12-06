@@ -10,6 +10,9 @@ import { caretAt, isAhead, pointAt, type Caret, type TextMetrics } from "./caret
 import type { Control, Dimension } from "./dimension"
 import { makeDraggable } from "./drag"
 import { createAttentionKnobs } from "./attentionknobs"
+import { createConnections } from "./connections"
+import { createKeywordRelevance } from "./keywordrelevance"
+import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
 import { createLookahead } from "./lookahead"
 import { simParity, type ParitySources } from "./parity"
@@ -33,6 +36,8 @@ const DWELL_MS = 100
 /** Cost (spaceship-parity §5 step 3): the look-ahead (boxes and menu) is asked once the knob has rested this long in a
  *  new sentence, not on every dwell; its cache is keyed by the complete sentences before the knob and the axes taken. */
 const LOOKAHEAD_REST_MS = 600
+/** Between the rail and the text column. */
+const RAIL_GAP_PX = 12
 /** A top-up that adds no words (the source failed or said nothing) is retried after this long, doubling each time up to `MAX_RETRY_MS`. */
 const RETRY_MS = 1000
 const MAX_RETRY_MS = 16000
@@ -234,8 +239,21 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     activeLinkPath: attentionActiveLink,
     isPastEnd: (point) => isAhead(caretAt(point, metricsOf()), caret),
     onChange: invalidateFuture,
-    onHover: () => {},
+    onHover: (phrase) => {
+      connections.focusPhrase(phrase)
+      refreshRail()
+    },
+    onPaint: () => refreshRail(),
   })
+  /** Upstream's #rail: a ruler row per line beside the column, drawn once per frame (refreshRail). */
+  const railElement = Object.assign(document.createElement("div"), { className: "sp-rail" })
+  railElement.setAttribute("aria-hidden", "true")
+  root.append(railElement)
+  const rail = createLeftRail(railElement, () => lineHeightOf())
+  const connections = createConnections({ source: parity.influence, onChange: () => refreshRail() })
+  const relevance = createKeywordRelevance(parity.relevance, () => refreshRail())
+  let railFrame = 0
+  let railWidth = 0
   let lookaheadTimer = 0
   /** Whether the current press opened the fan menu, so its double click does not also expand or collapse. */
   let didHold = false
@@ -496,6 +514,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       resize.disconnect()
       futureKnobs.dispose()
       attention.dispose()
+      cancelAnimationFrame(railFrame)
+      railElement.remove()
       attentionLinks.remove()
       attentionActiveLink.remove()
       cancelAnimationFrame(boxFrame)
@@ -647,6 +667,25 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     regenerateFuture()
   }
 
+  /** Redraws the rail beside the text once per frame, however many changes ask for it. */
+  function refreshRail() {
+    if (railFrame || disposed) return
+    railFrame = requestAnimationFrame(() => {
+      railFrame = 0
+      if (disposed) return
+      const leads = attention.leads()
+      relevance.update(story, leads)
+      railWidth ||= railElement.offsetWidth || 144
+      const at = toLayer({ x: metricsOf().left, y: metricsOf().top })
+      railElement.style.translate = `${Math.round(at.x - railWidth - RAIL_GAP_PX)}px ${Math.round(at.y)}px`
+      rail.show({
+        lines: lineSpansOf(story.content),
+        boxes: attention.spans().map((spans, i) => ({ ...spans, ...relevance.relevanceOf(leads[i]) })),
+        connection: connections.current(),
+      })
+    })
+  }
+
   /** After a rest of LOOKAHEAD_REST_MS, once the continuation is streaming (it is what the reader waits for). */
   function restartLookahead() {
     clearTimeout(lookaheadTimer)
@@ -668,6 +707,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       element.textContent = story.content
       paintMarks()
     }
+    connections.update(story)
     shownText = text
     attention.update(text)
     // The future knobs hang off the main knob: laid out again only when it moved (not on every streamed token).
@@ -682,6 +722,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
 
   /** The text after the knob was steered by the previous future knobs, so it is regenerated once they settle. */
   function invalidateFuture() {
+    refreshRail()
     isFutureStale = true
     if (futureKnobs.count()) steered()
     placeChips()
@@ -856,7 +897,16 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       { rects: [mainRect()], pad: 5, wake: handle, label: () => `<b>${shownCount ?? 0}</b> words`,
         labelAt: () => { const r = mainRect(); return { x: box(element).right + 12, y: r.top + r.height / 2 - 9 } } },
       ...futureKnobs.rects().map((r) => ({ rects: [r], pad: 5 })),
-      ...attention.spans().map(({ phrase }) => ({ rects: clientRectsOf(phrase), pad: 3, label: () => "box" })),
+      ...attention.spans().map(({ phrase }, i) => ({
+        rects: clientRectsOf(phrase),
+        pad: 3,
+        label: () => {
+          const lead = attention.leads()[i]
+          if (!lead) return "box"
+          const { relevance: value, isMeasuring } = relevance.relevanceOf(lead)
+          return isMeasuring ? "box <b>··</b>" : value === undefined ? "box" : `box <b>${value >= 1 ? "1.0" : value.toFixed(2).replace(/^0/, "")}</b>`
+        },
+      })),
       ...[...(root.parentElement ?? root).querySelectorAll<HTMLElement>("[data-sp-tray]")].map((b) => ({ rects: [box(b)], pad: -1, isHotOnHover: true, wake: b })),
     ]
   }
@@ -1218,6 +1268,16 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const { left, top } = box(element)
     return { left: left + pageScroll().x + cssOf().padL, top: top + pageScroll().y + cssOf().padT, lineHeight: lineHeightOf() }
   }
+}
+
+/** Each line's span of the text, where lines are joined by single spaces. */
+function lineSpansOf(content: string): Span[] {
+  let start = 0
+  return content.split("\n").map((line) => {
+    const span = { start, end: start + line.length }
+    start = span.end + 1
+    return span
+  })
 }
 
 /** `caretPositionFromPoint` where the browser has it, else WebKit's `caretRangeFromPoint`. */
