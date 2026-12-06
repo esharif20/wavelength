@@ -59,8 +59,8 @@ describe("createRealizationTracker", () => {
     expect(source.mock.calls[0][1].map((s) => s.i)).toEqual([1])
   })
 
-  it("pins a sentence at 0.8 or more under the knob, and not below", async () => {
-    const hits = new Map([["I build payment systems in Go.", 0.8], ["My service reconciled card payments.", 0.79]])
+  it("pins a sentence at 0.7 or more under the knob (the cover's threshold), and not below", async () => {
+    const hits = new Map([["I build payment systems in Go.", 0.7], ["My service reconciled card payments.", 0.69]])
     const source: RealizeSource = async (_, sentences) => sentences.map(({ i, text }) => ({ control: 0, i, p: hits.get(text) ?? 0 }))
     const t = createRealizationTracker(source, () => {})
     const a = track("tone: warm (strong)")
@@ -69,7 +69,7 @@ describe("createRealizationTracker", () => {
     expect(t.confidenceOf(a.control, "I build payment systems in Go.")! >= REALIZED_CONFIDENCE).toBe(true)
     expect(t.confidenceOf(a.control, "My service reconciled card payments.")! >= REALIZED_CONFIDENCE).toBe(false)
     const first = storyLayoutOf(["I build payment systems in Go."], TEXT)
-    expect(t.realizedUnderKnob(a, first)?.confidence).toBe(0.8)
+    expect(t.realizedUnderKnob(a, first)).toMatchObject({ confidence: 0.7, best: true })
     expect(t.realizedUnderKnob({ ...a, origin: 5 }, first)).toBeUndefined() // the sentence starts before the origin
   })
 

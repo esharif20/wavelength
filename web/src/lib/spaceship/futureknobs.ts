@@ -189,7 +189,7 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       if (realized && realized.confidence !== knob.confidence) sounds.realized(realized.confidence, knob.point.x)
       if (realized?.confidence !== knob.confidence) changed = true
       knob.confidence = realized?.confidence
-      if (realized && realized.confidence >= REALIZED_CONFIDENCE) {
+      if (realized?.best && realized.confidence >= REALIZED_CONFIDENCE) {
         pin(knob, realized.sentence)
         newlyPinned.push(knob)
         hasPinned = true
