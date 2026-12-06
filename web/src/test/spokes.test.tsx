@@ -1,7 +1,7 @@
 // Cover v6: the fan's spokes. The knob's rest snaps to a sentence boundary; the hold that opens the fan asks for the
 // rest of that paragraph's continuations, once.
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { SpaceshipWriter } from "../components/cover/SpaceshipWriter";
 import type { Dials } from "../lib/cover";
 import { restAt, spokeKey, withSpoke } from "../lib/coverspokes";
@@ -9,6 +9,12 @@ import { spokesOf } from "../lib/coverstream";
 
 const LETTER = "I am applying for the Platform role.\n\nIn my last role I ran Go services. I would like a chat.\n\nBest wishes.";
 const BASE: Dials = { warmth: 0.5, technical: 0.5, length: 0.5 };
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>;
+  p.setPointerCapture ??= () => {};
+  p.releasePointerCapture ??= () => {};
+  p.hasPointerCapture ??= () => false;
+});
 
 describe("cover v6 spokes", () => {
   it("snaps the knob back to a sentence boundary and spans the rest of its paragraph", () => {
