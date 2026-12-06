@@ -126,12 +126,13 @@ export function WhyJob({ it, profile, busy, onKeep, onSkip, onApplied, onWeights
               {it.eligibility && <Expand label="Can you apply" summary={BAND_LABEL[it.eligibility.band]}><EligibilityBlock e={it.eligibility} onAbout={() => { location.hash = "#/profile"; }} /></Expand>}
               {(why.length > 0 || evidence.length > 0) && (
                 <Expand label="Reasons and evidence">
-                  {/* Cover feel 2 D: words selected here steer an open cover letter as an emphasis from the ad. */}
-                  <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Why this score" data-ad-text="">
+                  {/* Our own reasons, not the ad: not selectable, so they never lead a letter (cover feel 2). */}
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0 select-none" aria-label="Why this score">
                     {why.map((r) => <li key={r.text} className="ov-text"><span aria-hidden="true" className="t-data mr-1">{r.sign}</span>{r.text}</li>)}
                   </ul>
                   {evidence.length > 0 && (
-                    <ol className="steps mt-3" aria-label="Your strongest evidence">
+                    // Cover feel 2: a CV line selected here leads an open cover letter ("draw on", from your CV).
+                    <ol className="steps mt-3" aria-label="Your strongest evidence" data-lead-source="cv">
                       {evidence.map((t, i) => <li key={t} className="step" style={{ ["--i" as string]: i }}><span className="step-n" aria-hidden="true">{i + 1}</span><span className="step-s text-ink">{t}</span></li>)}
                     </ol>
                   )}

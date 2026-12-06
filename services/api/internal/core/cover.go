@@ -366,8 +366,8 @@ func checkSteering(ed CoverEdit) error {
 		if strings.TrimSpace(l.Phrase) == "" || len(l.Phrase) > 200 || strings.TrimSpace(l.Keyword) == "" || len(l.Keyword) > 40 {
 			return errf("invalid", "a lead is a phrase of at most 200 bytes and a keyword of at most 40")
 		}
-		if l.Source != "" && l.Source != "letter" && l.Source != "ad" {
-			return errf("invalid", "a lead's source is letter or ad")
+		if l.Source != "" && l.Source != "letter" && l.Source != "ad" && l.Source != "cv" {
+			return errf("invalid", "a lead's source is letter, ad or cv")
 		}
 	}
 	for _, c := range ed.Controls {

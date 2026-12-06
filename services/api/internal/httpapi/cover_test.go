@@ -147,22 +147,23 @@ func TestCoverStreamPassesLeadsAndControlsToTailor(t *testing.T) {
 	}
 }
 
-// Cover feel 2 D: a lead's source (letter or ad) rides through to tailor; any other source is refused.
+// Cover feel 2: a lead's source (letter, ad or cv) rides through to tailor; any other source is refused.
 func TestCoverStreamPassesLeadSource(t *testing.T) {
 	h := newHarness(t, "dev")
 	h.mustJSON(h.do("POST", "/profile/cv", map[string]any{"tex": "x"}, creds{user: "alice"}), 200, &store.Profile{})
 	body := map[string]any{"from": "I build systems. ",
 		"leads": []map[string]any{{"phrase": "I [build] systems", "keyword": "build", "source": "letter"},
-			{"phrase": "on-call rota", "keyword": "on-call rota", "source": "ad"}, {"phrase": "a [b]", "keyword": "b"}}}
+			{"phrase": "on-call rota", "keyword": "on-call rota", "source": "ad"}, {"phrase": "a [b]", "keyword": "b"},
+			{"phrase": "Ran Kubernetes clusters", "keyword": "Ran Kubernetes clusters", "source": "cv"}}}
 	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	c := h.e.Cover.Calls[len(h.e.Cover.Calls)-1]
-	if len(c.Leads) != 3 || c.Leads[0].Source != "letter" || c.Leads[1].Source != "ad" || c.Leads[2].Source != "" {
+	if len(c.Leads) != 4 || c.Leads[0].Source != "letter" || c.Leads[1].Source != "ad" || c.Leads[2].Source != "" || c.Leads[3].Source != "cv" {
 		t.Fatalf("leads %+v", c.Leads)
 	}
 	n := len(h.e.Cover.Calls)
-	body["leads"] = []map[string]any{{"phrase": "a [b]", "keyword": "b", "source": "cv"}}
+	body["leads"] = []map[string]any{{"phrase": "a [b]", "keyword": "b", "source": "research"}}
 	if w := h.do("POST", "/cover/ev1/stream", body, creds{user: "alice"}); w.Code != 400 || len(h.e.Cover.Calls) != n {
 		t.Fatalf("bad source: %d", w.Code)
 	}

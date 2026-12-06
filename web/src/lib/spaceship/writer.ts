@@ -30,6 +30,7 @@ import { createReqPins, leadOfLine } from "./reqpins"
 import type { Lead } from "./attention"
 import { controlLine, steerWire } from "./steerwire"
 import { domPointAt, textOffsetOf } from "./textoffsets"
+import type { LeadSource } from "./attention"
 import { changedSpans } from "./worddiff"
 import { createTextStream, type GenerationOutcome, type Steering, type TextSource } from "./textstream"
 import { countWords, firstWords } from "./words"
@@ -176,8 +177,8 @@ export type WriterOptions = {
    * and where it was on screen, so the caller can offer Rewrite beside it. A selection never rewrites by itself.
    */
   onSelect?: (selection: { text: string; start: number; end: number; rect: DOMRect }) => void
-  /** Cover feel 2 D: the phrases from the job ad steering the letter changed (the caller shows them as chips). */
-  onAdLeads?: (phrases: string[]) => void
+  /** Cover feel 2 D: the phrases from the job ad or the CV steering the letter changed (the caller shows them as chips). */
+  onAdLeads?: (phrases: { phrase: string; source: Exclude<LeadSource, "letter"> }[]) => void
   /** Future knobs started or stopped using the right gutter (tracking, parked or pinned): an aside there yields it. */
   onGutter?: (busy: boolean) => void
 }
@@ -688,14 +689,14 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
      * Cover feel 2 D: a phrase selected in the job ad leads the next text ("emphasise", source ad). At most MAX_LEADS
      * leads in all: the oldest ad phrase makes room. Returns whether it was added.
      */
-    addAdLead(phrase: string) {
+    addAdLead(phrase: string, source: Exclude<LeadSource, "letter"> = "ad") {
       const p = phrase.replace(/\s+/g, " ").trim().slice(0, 200)
       if (!p || adLeads.some((l) => l.keyword === p)) return false
       const others = attention.leads().length + evidenceLeads.length
       if (others >= MAX_LEADS) return false
-      adLeads = [...adLeads, { before: "", keyword: p, after: "", source: "ad" as const }].slice(-(MAX_LEADS - others))
+      adLeads = [...adLeads, { before: "", keyword: p, after: "", source }].slice(-(MAX_LEADS - others))
       sounds.boxCreate(mainAt.x)
-      opts.onAdLeads?.(adLeads.map((l) => l.keyword))
+      reportAdLeads()
       invalidateFuture()
       return true
     },
@@ -703,7 +704,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       if (!adLeads.some((l) => l.keyword === phrase)) return
       adLeads = adLeads.filter((l) => l.keyword !== phrase)
       sounds.remove(mainAt.x)
-      opts.onAdLeads?.(adLeads.map((l) => l.keyword))
+      reportAdLeads()
       invalidateFuture()
     },
     /** The ad chips were laid out (or moved): their lines to the knob are measured again. */
@@ -1079,6 +1080,10 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     isStored = false
     ghostFrom(from)
     settle(stream.regenerate(from, "steering changed", steering()))
+  }
+
+  function reportAdLeads() {
+    opts.onAdLeads?.(adLeads.map((l) => ({ phrase: l.keyword, source: l.source === "cv" ? "cv" as const : "ad" as const })))
   }
 
   /** A line from each ad chip to the knob (cached points: no read per frame). */

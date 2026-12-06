@@ -18,6 +18,9 @@ describe("steering on the wire", () => {
     // Cover feel 2 D: an ad phrase is sent as selected, tagged ad (the server writes "emphasise: <phrase>").
     const ad = steerWire({ leads: [{ before: "", keyword: "on-call rota for payments", after: "", source: "ad" }], controls: [] })
     expect(ad.leads).toEqual([{ phrase: "on-call rota for payments", keyword: "on-call rota for payments", source: "ad" }])
+    // A CV evidence line goes as selected too, tagged cv (the server writes "draw on: <line>").
+    const cv = steerWire({ leads: [{ before: "", keyword: "Ran Kubernetes clusters", after: "", source: "cv" }], controls: [] })
+    expect(cv.leads).toEqual([{ phrase: "Ran Kubernetes clusters", keyword: "Ran Kubernetes clusters", source: "cv" }])
     expect(w.controls.map(controlLine)).toEqual(["tone: very warm (strong)", "focus: ledger migration (slight)", "tone: midway between reserved and warm (moderate)"])
     expect(w.controls.every((c) => c.value.length <= 32)).toBe(true)
   })

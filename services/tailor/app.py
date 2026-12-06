@@ -231,8 +231,9 @@ def render_cv(body: RenderCVIn, d: tailoring.Deps = Depends(get_deps)):
 class Lead(BaseModel):
     phrase: str = Field(max_length=200)
     keyword: str = Field(max_length=40)
-    # Cover feel 2 D: "ad" for a phrase the owner selected in the job ad (written as "emphasise: <phrase>").
-    source: Literal["letter", "ad"] = "letter"
+    # Cover feel 2 D: "ad" for a phrase the owner selected in the job ad ("emphasise: <phrase>"), "cv" for a CV
+    # evidence line ("draw on: <line>").
+    source: Literal["letter", "ad", "cv"] = "letter"
 
 
 class Control(BaseModel):

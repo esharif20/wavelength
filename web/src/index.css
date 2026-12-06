@@ -1842,3 +1842,5 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
 .sp-adlead > button { padding: 0 4px; color: var(--ink-3); }
 .sp-links .sp-adlead-links { stroke: var(--ink-3); stroke-width: var(--hair, 1px); fill: none; stroke-dasharray: var(--dash); }
 .sp-rewrite { position: absolute; z-index: 4; }
+/* Cover feel 2: the research hook is not the ad and does not lead a letter, so it is not selectable. */
+.sp-reqmap .rm-pin-t { user-select: none; cursor: default; }

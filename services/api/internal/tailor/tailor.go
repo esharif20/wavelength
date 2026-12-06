@@ -93,7 +93,8 @@ type CoverRequest struct {
 type Lead struct {
 	Phrase  string `json:"phrase"`
 	Keyword string `json:"keyword"`
-	// Source (cover feel 2 D): "letter" (the default when empty) or "ad", a phrase selected in the job ad.
+	// Source (cover feel 2): "letter" (the default when empty), "ad" (a phrase selected in the job ad) or "cv" (a CV
+	// evidence line).
 	Source string `json:"source,omitempty"`
 }
 
