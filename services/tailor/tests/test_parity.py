@@ -398,3 +398,45 @@ def test_realize_logs_the_p_distribution_per_control_without_any_text(env, caplo
     line = next(r.getMessage() for r in caplog.records if "cover realize" in r.getMessage())
     assert "controls=2" in line and "rows=2" in line and "c1 n=2 max=0.9 min=0.9 pins=2" in line, line
     assert "I build systems" not in line and "me@example.org" not in line
+
+
+# plook: reveal is a watched action (double click on the knob): live priority on the user's normal share, not pre.
+def _priorities(env):
+    seen = []
+    real = env.fast.stream
+
+    def stream(*a, **k):
+        seen.append(k.get("priority"))
+        return real(*a, **k)
+    env.fast.stream = stream
+    return seen
+
+
+def test_lookahead_runs_at_pre_priority_unless_it_is_a_reveal(env, monkeypatch):
+    monkeypatch.setitem(appmod.app.dependency_overrides, appmod.get_deps, lambda: env)
+    with_fast(env, FastLLM(pieces=[LOOK]))
+    seen = _priorities(env)
+    c = TestClient(appmod.app)
+    base = {"uid": UID, "event_id": EID, "taken": []}
+    assert c.post("/cover/lookahead", json={**base, "text": LETTER}).status_code == 200
+    assert c.post("/cover/lookahead", json={**base, "text": LETTER + " A.", "reveal": True}).status_code == 200
+    assert c.post("/cover/lookahead", json={**base, "text": LETTER + " B.", "reveal": False}).status_code == 200
+    assert seen == ["pre", "live", "pre"]
+    assert c.post("/cover/lookahead", json={**base, "text": LETTER, "reveal": "yes please"}).status_code == 422
+
+
+def test_the_lookahead_prompt_asks_for_exactly_three_phrases_and_one_to_three_are_kept():
+    assert "exactly 3" in parity.LOOKAHEAD_SYSTEM
+    one = parity.parse_lookahead("P: I build [payment] systems in Go\nD: tone: formal | plain", LETTER, [])
+    assert len(one["phrases"]) == 1
+
+
+def test_lookahead_logs_phrases_written_and_kept_and_dims_without_text(env, caplog):
+    import logging
+    raw = "P: I build [payment] systems in Go\nP: made up [words] never said\nP: My service [reconciled] 2k card payments\nD: tone: formal | plain\n"
+    with_fast(env, FastLLM(pieces=[raw]))
+    with caplog.at_level(logging.INFO, logger="tailor.parity"):
+        parity.lookahead(note(env), LETTER, [])
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("cover lookahead"))
+    assert "p_written=3" in line and "p_kept=2" in line and "dims=5" in line, line
+    assert "payment" not in line
