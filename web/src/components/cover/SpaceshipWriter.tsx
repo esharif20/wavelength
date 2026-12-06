@@ -44,7 +44,25 @@ export function dialsOf(base: Dials, controls: Control[]): Dials {
   return out;
 }
 
-/** Character spans of each sentence in `text`, by the writer's own split (the one the claim check numbers). */
+/** Cover feel B: a stored letter is written on from the knob the first time it is opened in a day; opened again that
+ *  day it shows at once, the knob at its end. Kept per letter (its job and its words) on this device. */
+const seenKey = (filename: string) => `wl.cover.seen.${filename}`;
+const today = (now: Date) => now.toISOString().slice(0, 10);
+function textSum(text: string) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+export function seenToday(filename: string, text: string, now = new Date()) {
+  try {
+    const got = JSON.parse(localStorage.getItem(seenKey(filename)) ?? "null") as { day?: string; sum?: string } | null;
+    return got?.day === today(now) && got.sum === textSum(text);
+  } catch { return false; }
+}
+export function markSeen(filename: string, text: string, now = new Date()) {
+  try { localStorage.setItem(seenKey(filename), JSON.stringify({ day: today(now), sum: textSum(text) })); } catch { /* private mode: this visit only */ }
+}
+
 /** Cover v7 select to steer. */
 export interface SelectEdit { before: string; para: string; after: string; themes: { span: string; source: "letter" | "ad" | "research" }[]; locked: string[] }
 type SelState = { state: "streaming" | "done" | "refused" | "gap"; span?: string; reason?: string; requirement?: string; firstMs?: number; micro?: number };
@@ -109,7 +127,7 @@ const reasonOf = (unsupported: string[]) => claimReason(unsupported) ?? "Not in 
 const spansOf = (full: string) => [...full.matchAll(/[^\n]+(?:\n(?!\n)[^\n]*)*/g)]
   .filter((m) => m[0].trim()).map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0].trim() }));
 
-export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, parity, filename = "cover-note" }: {
+export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, lean, aim, alts, spokes, select, gist, meter, onBase, menu, draftFrame, base, initial, initialChecks, initialLetter, lastDraft, onWriteSelf, parity, writeOn, filename = "cover-note" }: {
   write: Write; base: Dials;
   /** Spaceship parity's look-ahead, links, relevance and realisation (default: simulated, as in sample mode). */
   parity?: ParitySources;
@@ -150,11 +168,14 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
   lastDraft?: string;
   /** "Write it myself" on the limit card: the menu's paste box opens (CoverNote). */
   onWriteSelf?: () => void;
-  /** A saved letter: shown in full, nothing written until the owner steers or drags back. */
+  /** A saved letter: written on from the knob at stream pace (shown at once if seen today); no call until the owner steers. */
   initial?: string; filename?: string;
+  /** Cover feel B: `initial` is written on from the knob at stream pace unless it was seen today (CoverNote sets it). */
+  writeOn?: boolean;
 }) {
   // Cover v4: the job's axes, read through one throttled, retried and cached reader per job (filename names the job).
   const readAxes = useRef(axes ? axesReader(filename, (t) => axes(t)) : null).current;
+  const [reveal] = useState(() => !!writeOn && !!initial?.trim() && !seenToday(filename, initial));
   const root = useRef<HTMLDivElement>(null);
   // The bar #1, Lock: sentences (by their words) no rewrite may touch, kept per job across visits.
   const lockKey = `wl.cover.locks.${filename}`;
@@ -847,6 +868,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
       onCovers: (c) => setCovers(c.total ? c : null),
       onPass: (p) => { passes.current += 1; setVersions((v) => [...v.filter((x) => x.text !== p.text), p].slice(-VERSIONS)); setShownText(p.text); },
       initial,
+      reveal,
       calls: () => (cap.current ? `${cap.current.left}/${cap.current.limit}` : undefined),
       locked: () => lockedSpans(writer.current?.text() ?? initial ?? ""),
       emphasised: () => boxesIn(writer.current?.text() ?? "", emphNow.current),
@@ -1122,6 +1144,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     checkNow.current = () => { window.clearTimeout(settle.current); lastChecked.current = ""; void settleCheck(); };
     // Started a tick late: StrictMode's mount, dispose, mount then costs no model call (and no aborted stream).
     const kick = initial ? 0 : window.setTimeout(() => w.start());
+    if (initial && reveal) markSeen(filename, initial);
     if (initial) measureAxes();
     const resized = new ResizeObserver(() => measureMargin());
     resized.observe(r);

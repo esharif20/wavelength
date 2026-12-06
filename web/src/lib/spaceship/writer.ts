@@ -66,6 +66,11 @@ export const STALL_MS = 20000
 
 /** Autoplay's pace: a quick reader's (about 420 words a minute). */
 export const AUTOPLAY_WPS = 7
+/**
+ * Cover feel B (owner 2026-12-06: a prewritten letter "to a user shouldn't seem like that"): a stored letter is written
+ * on from the knob at upstream's simulated stream pace (40 to 60 words a second), with the word ticks, and no call.
+ */
+export const REVEAL_WPS = 50
 /** Set once the knob has nudged (localStorage). */
 export const NUDGED_KEY = "wl.sp.nudged"
 /** Cover v3 C: set on the first steer that did something (Write on, an ending taken, a dial knob); until then the
@@ -102,6 +107,8 @@ export type WriterOptions = {
   dimensions: Dimension[]
   /** Text already written (a saved note): shown in full, with the knob at its end, and complete. */
   initial?: string
+  /** With `initial`: the knob starts at the letter's start and writes it on at REVEAL_WPS (cover feel B). */
+  reveal?: boolean
   /**
    * A new draft plays itself: the knob moves forward at reading speed as the words arrive, until the owner grabs it
    * or presses a key on it (final-3 F1: a fresh draft looked blank, the knob still at its start).
@@ -211,6 +218,12 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   let isFutureStale = false
   /** The letter ended on its own: nothing more is generated until something past the knob is discarded. */
   let isComplete = false
+  /**
+   * Cover feel B: the letter on the page is the stored one, not yet written again. Dragging back over it rewinds
+   * (the text past the knob is kept, as a reveal's is); only a steer or W writes from the knob, so opening a stored
+   * letter costs no call however it is read.
+   */
+  let isStored = !!opts.initial
   let prepared: { text: string; layout: Prepared } | undefined
   let holdSound: Sound | undefined
   let lastDrag: { point: Point; at: number } | undefined
@@ -536,16 +549,19 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   }, { capture: true, passive: true, signal: listeners.signal })
 
   if (opts.initial) {
-    // A saved letter: all of it shown, the knob at its end, nothing to generate.
+    // A saved letter: all of it there, nothing to generate; the knob at its end, or at its start to write it on.
     stream.restore(opts.initial)
     isComplete = true
-    const end = caretAfterWords(countWords(opts.initial))
+    const end = caretAfterWords(opts.reveal ? 0 : countWords(opts.initial))
     if (end) caret = end
   }
   moveTo(pointAt(caret, metricsOf()))
 
-  // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound.
-  let autoplay = opts.autoplay === true && !opts.initial
+  // Autoplay (final-3 F1): one word at a time at reading speed, through the same path as the pull, with no sound. A
+  // stored letter's reveal (cover feel B) takes the same path at stream pace, with the word ticks.
+  const revealing = !!opts.initial && opts.reveal === true
+  let autoplay = (opts.autoplay === true && !opts.initial) || revealing
+  const pace = revealing ? REVEAL_WPS : AUTOPLAY_WPS
   let autoFrame = 0, autoLast = 0, autoCarry = 0, autoText = "", autoTotal = 0
   const stopAutoplay = () => { autoplay = false; cancelAnimationFrame(autoFrame); handle.removeAttribute("data-autoplay") }
   // final-4 N10: the knob's gestures (drag, hold, V) had only its aria-label to say so. When a draft has played to its
@@ -558,7 +574,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   function autoStep(t: number) {
     autoFrame = 0
     if (!autoplay || disposed) return
-    autoCarry += autoLast ? Math.min(100, t - autoLast) * AUTOPLAY_WPS / 1000 : 0
+    autoCarry += autoLast ? Math.min(100, t - autoLast) * pace / 1000 : 0
     autoLast = t
     if (autoText !== stream.text) { autoText = stream.text; autoTotal = countWords(autoText) }
     const now = shownCount ?? 0
@@ -569,7 +585,11 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
       const n = Math.min(autoTotal - now, Math.floor(autoCarry))
       autoCarry -= n
       const next = caretAfterWords(now + n)
-      if (next) moveTo(pointAt(next, metricsOf()))
+      if (next) {
+        const point = pointAt(next, metricsOf())
+        moveTo(point)
+        if (revealing) sounds.word(1, n, 0.5, point.x)
+      }
     }
     autoFrame = requestAnimationFrame(autoStep)
   }
@@ -726,6 +746,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     const count = shownCount ?? 0
     if (count >= restCount) return
     restCount = count
+    if (isStored) return
     const from = Math.max(count, lockFloor(), firstSentenceWords())
     if (from >= countWords(stream.text)) return
     stream.truncate(from)
@@ -751,6 +772,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     steered()
     stream.truncate(count)
     isComplete = false
+    isStored = false
     isFutureStale = false
     failures = 0
     retryAt = 0
@@ -944,6 +966,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (from >= countWords(stream.text) && isComplete) return // everything past the knob is locked
     failures = 0 // a new ask from the owner gets its own try
     isComplete = false
+    isStored = false
     settle(stream.regenerate(from, "steering changed", steering()))
   }
 
@@ -969,6 +992,7 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     if (isFull()) { isComplete = true; return report() }
     const words = countWords(stream.text)
     if (words - (shownCount ?? 0) >= BUFFER_WORDS) return
+    isStored = false
     settle(stream.generate("buffer low", steering()), words)
   }
 

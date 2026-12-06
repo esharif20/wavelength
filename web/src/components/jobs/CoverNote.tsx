@@ -88,7 +88,7 @@ export function CoverNote({ eventId, job }: { eventId: string; title: string; jo
         <OutlinePanel outline={outline} onWrite={(o) => { setPlan(eventId, planOf(o)); setOutline(null); setStarted({}); }} />
       )}
       {started && (
-        <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`}
+        <SpaceshipWriter base={dials} initial={started.initial} initialChecks={started.checks} initialLetter={started.letter} filename={`cover-${eventId}`} writeOn
           menu={ownModel ? { label: "Own model", body: ownModel } : undefined}
           draftFrame={job ? draftFrame(job) : undefined}
           lastDraft={savedText ?? undefined}
