@@ -359,7 +359,7 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		out.err = err
 	default:
 		out.polled = true
-		out.roles = len(fr.Postings)
+		out.roles = max(len(fr.Postings), fr.Listed)
 		fr.FirstPoll = d.state.PolledAt.IsZero()
 		fr.CloseLimit = closeLimit(d.state)
 		rep := &sources.PollReport{}

@@ -145,11 +145,12 @@ func fetchOracle(ctx context.Context, g Getter, s Source) (Result, error) {
 	}
 
 	var out []jobs.Posting
-	fetched := 0
+	fetched, listed := 0, 0
 	for _, r := range reqs {
 		if r.ID == "" || !r.inUK() {
 			continue
 		}
+		listed++
 		key := s.ID + "/" + r.ID
 		if v, ok := oracleSeen.Load(key); ok {
 			out = append(out, v.(jobs.Posting))
@@ -173,7 +174,7 @@ func fetchOracle(ctx context.Context, g Getter, s Source) (Result, error) {
 		oracleSeen.Store(key, p)
 		out = append(out, p)
 	}
-	return Result{Postings: out, Complete: complete}, nil
+	return Result{Postings: out, Complete: complete, Listed: listed}, nil
 }
 
 func oracleDetail(ctx context.Context, g Getter, base, site, id string) (string, error) {

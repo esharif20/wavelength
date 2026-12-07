@@ -19,7 +19,9 @@ Expected effect on daily new jobs: not measured. If the 429 is a block on our eg
 
 Not a silent failure. Every lever board (binance, octoenergy, outreach, palantir, shieldai, sonarsource, spotify) polled within the last hour with `fails` 0, `last_good_at` within seconds of `polled_at` and outcome `unchanged`. The oracle board `jpmc.fa.oraclecloud.com:CX_1001` also polled at 00:15Z, good at 00:18Z, `unchanged`, `fails` 0. They are quiet, not failing. No code change.
 
-One thing to check: oracle `jobs` is 300 now against 524 in the 12-06 report. An `unchanged` outcome with a smaller count could be the UK filter or the detail cap leaving a poll incomplete (closes are not issued then); not investigated further.
+Oracle jpmc 524 to 300, checked: no open job is lost or wrongly kept. The UK filter is the same as before (location facet plus GB country). The state at 00:15Z shows `jobs` 300, `jobs_delta` 150, `opened` 0, `closed` 0, `latency_ms` 173196. The cause is the detail cap on a cold cache: `oracleSeen` is in memory, so after an instance restart each poll reads at most 150 ads (about 3 minutes), leaves the rest out and returns `Complete: false`. `jobs` was `len(Postings)`, the ads read so far (150, then 300, rising by 150 a poll until all are read), not the board's size. The ads were already stored as events, so the polls published nothing (`unchanged`). An incomplete poll closes nothing (`pipeline.go` skips absent jobs when `!Complete`) and does not count a miss, so nothing was closed or kept wrongly.
+
+Fix: `Result.Listed` (oracle sets it to the UK requisitions listed) and the tick reports `max(len(Postings), Listed)` as the board's size, so the count no longer dips after a restart. Test: `TestOracleCapAndCache`. Remaining cost, not changed: after each restart oracle takes about `ceil(listed/150)` polls to read every ad again, and a board that restarts more often than that never completes a poll, so it closes nothing in that time. Workday has the same cap and cache (not changed; its list total is also not reported as `Listed`).
 
 ## 3. Zero-job sources
 
