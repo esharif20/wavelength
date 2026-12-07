@@ -1030,6 +1030,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   async function revealAttention() {
     await attention.expand()
     if (disposed) return
+    // At the end of a finished letter no pass follows (regenerateFuture returns), and a pass is what reported: the
+    // status line counts the revealed boxes now.
+    report()
     regenerateFuture()
     stream.streaming().then(() => { if (!disposed) futureKnobs.preload() })
   }
