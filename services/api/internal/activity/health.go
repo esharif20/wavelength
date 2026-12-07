@@ -46,6 +46,7 @@ type SourceHealth struct {
 	Jobs         int        `json:"jobs"`
 	JobsDelta    int        `json:"jobs_delta"`
 	BreakerState string     `json:"breaker_state"`
+	Signal       bool       `json:"signal,omitempty"`
 }
 
 // HealthReport is GET /sources/health.
@@ -97,7 +98,7 @@ func Health(sources []Source, now time.Time) HealthReport {
 		}
 		sum += s.OKRate
 		r.PerSource = append(r.PerSource, SourceHealth{ID: s.ID, OKRate: s.OKRate, LatencyMs: s.LatencyMs,
-			LastGoodAt: good, Jobs: s.Jobs, JobsDelta: s.JobsDelta, BreakerState: st})
+			LastGoodAt: good, Jobs: s.Jobs, JobsDelta: s.JobsDelta, BreakerState: st, Signal: s.Signal})
 	}
 	if len(sources) > 0 {
 		r.OKRate = sum / float64(len(sources))

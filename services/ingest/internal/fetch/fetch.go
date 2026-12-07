@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,9 @@ type Client struct {
 	UserAgent string
 	Now       func() time.Time
 	Sleep     func(context.Context, time.Duration) error
+	// Slow holds a longer spacing for hosts by suffix. Workday's tenants answered 429 at one call a second, so
+	// *.myworkdayjobs.com gets one call per 10 s. A longer Interval still wins.
+	Slow map[string]time.Duration
 
 	mu   sync.Mutex
 	next map[string]time.Time // earliest time the next call to a host may start
@@ -44,6 +48,7 @@ func New(userAgent string) *Client {
 	return &Client{
 		HTTP:      &http.Client{Timeout: 60 * time.Second},
 		Interval:  time.Second,
+		Slow:      map[string]time.Duration{".myworkdayjobs.com": 10 * time.Second},
 		UserAgent: userAgent,
 		Now:       time.Now,
 		Sleep:     sleepCtx,
@@ -134,7 +139,13 @@ func (c *Client) wait(ctx context.Context, host string) error {
 	if start.Before(now) {
 		start = now
 	}
-	c.next[host] = start.Add(c.Interval)
+	gap := c.Interval
+	for suffix, d := range c.Slow {
+		if strings.HasSuffix(host, suffix) && d > gap {
+			gap = d
+		}
+	}
+	c.next[host] = start.Add(gap)
 	c.mu.Unlock()
 	if d := start.Sub(now); d > 0 {
 		return c.Sleep(ctx, d)
@@ -212,7 +223,7 @@ func (c *Client) Get(ctx context.Context, rawURL string, v Validators) (*Respons
 		return nil, ErrNotModified
 	case http.StatusTooManyRequests:
 		resp.Body.Close()
-		return nil, fmt.Errorf("GET %s: %w", rawURL, ErrRateLimited)
+		return nil, fmt.Errorf("GET %s: %w", rawURL, &RateLimitError{URL: rawURL, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), c.Now())})
 	default:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
@@ -263,7 +274,7 @@ func (c *Client) Post(ctx context.Context, rawURL string, body []byte) (*Respons
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests {
-			return nil, fmt.Errorf("POST %s: %w", rawURL, ErrRateLimited)
+			return nil, fmt.Errorf("POST %s: %w", rawURL, &RateLimitError{URL: rawURL, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), c.Now())})
 		}
 		return nil, fmt.Errorf("POST %s: %d %s", rawURL, resp.StatusCode, b)
 	}
@@ -272,3 +283,34 @@ func (c *Client) Post(ctx context.Context, rawURL string, body []byte) (*Respons
 
 // ErrRateLimited marks a 429 from the host: stop calling it for this poll.
 var ErrRateLimited = errors.New("rate limited")
+
+// RateLimitError is a 429 with the host's Retry-After (0 when it sent none or an unreadable one). It matches
+// ErrRateLimited under errors.Is.
+type RateLimitError struct {
+	URL        string
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitError) Error() string        { return ErrRateLimited.Error() }
+func (e *RateLimitError) Is(target error) bool { return target == ErrRateLimited }
+
+// RetryAfterOf is the Retry-After a rate-limited error carried, or 0.
+func RetryAfterOf(err error) time.Duration {
+	var rl *RateLimitError
+	if errors.As(err, &rl) {
+		return rl.RetryAfter
+	}
+	return 0
+}
+
+// parseRetryAfter reads delay-seconds or an HTTP date; anything else, or a time in the past, is 0.
+func parseRetryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if n, err := strconv.Atoi(v); err == nil {
+		return max(time.Duration(n)*time.Second, 0)
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return max(t.Sub(now), 0)
+	}
+	return 0
+}

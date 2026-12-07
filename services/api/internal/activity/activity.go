@@ -47,6 +47,8 @@ type Source struct {
 	Day          string    `firestore:"day" json:"day,omitempty"` // UTC date the two counts below belong to
 	DayOpened    int       `firestore:"day_opened" json:"day_opened,omitempty"`
 	DayClosed    int       `firestore:"day_closed" json:"day_closed,omitempty"`
+	// Signal marks a news feed or other signal source: it lists no jobs, so 0 jobs is normal for it.
+	Signal bool `firestore:"signal" json:"signal,omitempty"`
 }
 
 // Sources lists the sweep state of every polled source.

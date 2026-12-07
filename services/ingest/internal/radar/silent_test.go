@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/esharif20/wavelength/services/ingest/internal/fetch"
+	"github.com/esharif20/wavelength/services/ingest/internal/pipeline"
 	"github.com/esharif20/wavelength/services/ingest/internal/sources"
 )
 
@@ -82,18 +83,54 @@ func TestSourceWithoutAGoodPollForSixHoursWarnsOnce(t *testing.T) {
 	}
 }
 
-// A host that answers 429 is not asked again for a day, then two, then four: one polite retry per scheduled run, never
-// a loop (Workday's six tenants answered 429 from GCP on 2026-12-04, search-health-1206).
-func TestRateLimitedSourceBacksOffADayAtATime(t *testing.T) {
+// A host that answers 429 is not asked again for 1 h, then 4 h, 12 h, then a day: one polite retry per step, never a
+// loop (Workday's six tenants answered 429 from GCP on 2026-12-04, search-health-1206).
+func TestRateLimitedSourceBacksOffOnALadder(t *testing.T) {
 	tk, st, _, now := setup(t)
 	feed := sources.WorkableFeed().ID
 	tk.Getter = feedBroken{tk.Getter.(rewrite), fmt.Errorf("GET %s: %w", sources.WorkableFeed().URL, fetch.ErrRateLimited)}
-	for fails, want := range []time.Duration{24 * time.Hour, 48 * time.Hour, 96 * time.Hour, 168 * time.Hour, 168 * time.Hour} {
+	for fails, want := range []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour, 24 * time.Hour} {
 		tk.Tick(context.Background())
 		s := st.states[feed]
 		if s.Outcome != "error" || !s.NextDueAt.Equal(now.Add(want)) {
 			t.Fatalf("after %d rate-limited polls next due %v, want %v (%+v)", fails+1, s.NextDueAt.Sub(*now), want, s)
 		}
 		*now = now.Add(want)
+	}
+}
+
+// Retry-After longer than the ladder step wins; a shorter one never shortens the step.
+func TestRateLimitedSourceHonoursRetryAfter(t *testing.T) {
+	for _, c := range []struct{ after, want time.Duration }{{6 * time.Hour, 6 * time.Hour}, {time.Minute, time.Hour}} {
+		tk, st, _, now := setup(t)
+		feed := sources.WorkableFeed().ID
+		err := fmt.Errorf("GET %s: %w", sources.WorkableFeed().URL, &fetch.RateLimitError{URL: sources.WorkableFeed().URL, RetryAfter: c.after})
+		tk.Getter = feedBroken{tk.Getter.(rewrite), err}
+		tk.Tick(context.Background())
+		if got := st.states[feed].NextDueAt.Sub(*now); got != c.want {
+			t.Fatalf("Retry-After %v: next due in %v, want %v", c.after, got, c.want)
+		}
+	}
+}
+
+// A rate-limit back-off longer than the source's interval holds: Workday's interval is 6 h but its ladder reaches a
+// day, and the interval rule used to make the source due again after 6 h whatever next_due_at said.
+func TestBackoffLongerThanIntervalHolds(t *testing.T) {
+	tk, st, _, now := setup(t)
+	id := "lever:palantir"
+	held := SourceState{PolledAt: now.Add(-2 * time.Hour), Outcome: "error", NextDueAt: now.Add(10 * time.Hour), LevelV: pipeline.LevelVersion, Health: Health{Fails: 3}}
+	st.states[id] = held
+	if _, err := tk.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.states[id]; !got.PolledAt.Equal(held.PolledAt) {
+		t.Fatalf("polled during back-off: %+v", got)
+	}
+	*now = now.Add(10 * time.Hour)
+	if _, err := tk.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.states[id]; !got.PolledAt.Equal(*now) {
+		t.Fatalf("not polled when the back-off ended: %+v", got)
 	}
 }

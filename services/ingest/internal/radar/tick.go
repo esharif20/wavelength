@@ -50,15 +50,17 @@ func retryAfter(fails int, every time.Duration) time.Duration {
 	return d
 }
 
-// RateLimitRetry is how long a host that answered 429 is left alone: a day, doubling per 429 in a row up to a week. One
-// polite retry per scheduled run is all a host that does not want us gets; the hourly retry above is for faults.
-const RateLimitRetry = 24 * time.Hour
+// rateLimitLadder is how long a host that answered 429 is left alone: 1 h, 4 h, 12 h, then a day for every 429 after
+// that. A longer Retry-After from the host wins; a shorter one never shortens a step. The hourly fault retry above
+// does not apply: a host that does not want us gets one polite retry per step.
+var rateLimitLadder = []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour}
 
-func rateLimitedAfter(fails int) time.Duration {
-	if fails < 1 {
-		fails = 1
-	}
-	return min(RateLimitRetry<<min(fails-1, 3), 7*24*time.Hour)
+func rateLimitedAfter(fails int, hostAsked time.Duration) time.Duration {
+	fails = max(fails, 1)
+	// Retry-After beyond a day is read as a day: the longest step, and the longest hold the tick keeps (the old rule
+	// stored a week, which this must not extend on already stored states).
+	day := rateLimitLadder[len(rateLimitLadder)-1]
+	return max(rateLimitLadder[min(fails, len(rateLimitLadder))-1], min(hostAsked, day))
 }
 
 // SilentAfter is how long a source may go without a good poll before its next failed poll logs a warning.
@@ -99,6 +101,9 @@ type SourceState struct {
 	// polled once without validators (a 304 would skip every unchanged job), then LevelV is set: the archive
 	// learns inferred levels by itself, spread over ticks by the budget.
 	LevelV int `firestore:"level_v"`
+	// Signal marks a signal source (news feed, YC directory, Companies House, GitHub): it lists no jobs, so 0 jobs
+	// is its normal state, not a broken poll.
+	Signal bool `firestore:"signal,omitempty"`
 	Health
 }
 
@@ -143,7 +148,7 @@ var Intervals = map[string]time.Duration{
 	sources.Lever:         time.Hour,
 	sources.Ashby:         time.Hour,
 	sources.WorkableBoard: time.Hour,
-	// A Workday poll is up to 150 ad fetches, 1 s apart, on a cold start; later polls fetch only new ads.
+	// A Workday poll is up to 60 ad fetches, 10 s apart, on a cold start; later polls fetch only new ads.
 	sources.Workday: 6 * time.Hour,
 	// Careers sites without a JSON API: one page per job, so polled as
 	// rarely as Workday; the sitemap's lastmod skips unchanged pages.
@@ -212,11 +217,14 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		st := states[s.ID]
 		// Due a whole interval after its last poll, or at its next_due_at if that is sooner (a failed poll's
 		// retry, retryAfter; or an operator asking for a poll now).
-		soon := !st.NextDueAt.IsZero() && !start.Before(st.NextDueAt)
+		soon := !st.NextDueAt.IsZero() && !start.Before(st.NextDueAt) && st.NextDueAt.Sub(st.PolledAt) <= rateLimitLadder[len(rateLimitLadder)-1]
 		// A board not yet read in full under this level version is due now, whatever its interval (feeds wait for
 		// their own: they are polled without validators then).
 		stale := st.LevelV < pipeline.LevelVersion && !isFeed(s)
-		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon || stale) && !st.Health.Shut(start) {
+		// A failed poll's back-off longer than the interval (the rate-limit ladder reaches a day, Workday's interval
+		// is 6 h) holds: only next_due_at ends it.
+		backoff := st.Outcome == "error" && st.NextDueAt.After(st.PolledAt.Add(interval(s.Kind, fast[s.ID]))) && start.Before(st.NextDueAt) && st.NextDueAt.Sub(st.PolledAt) <= rateLimitLadder[len(rateLimitLadder)-1]
+		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon || stale) && !backoff && !st.Health.Shut(start) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
@@ -316,7 +324,9 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		if out.err != nil && st.Outcome == "error" {
 			st.NextDueAt = polled.Add(retryAfter(st.Health.Fails, interval(d.src.Kind, fast)))
 			if errors.Is(out.err, fetch.ErrRateLimited) {
-				st.NextDueAt = polled.Add(rateLimitedAfter(st.Health.Fails))
+				st.NextDueAt = polled.Add(rateLimitedAfter(st.Health.Fails, fetch.RetryAfterOf(out.err)))
+				// The ladder is the cool-off; the breaker (interval-long, 6 h to a day) would only lengthen it.
+				st.Health.Breaker, st.Health.Until = "", time.Time{}
 			}
 		}
 		// One clear line when a source has had no good poll for SilentAfter and this poll failed too. A source that
