@@ -126,6 +126,10 @@ func TestOracleCapAndCache(t *testing.T) {
 	if res.Complete || len(res.Postings) != 3 || *details != 3 {
 		t.Fatalf("poll 1: complete=%v n=%d details=%d", res.Complete, len(res.Postings), *details)
 	}
+	// The board lists 5 even though only 3 ads were read: the health count is the listing, not the ads read.
+	if res.Listed != 5 {
+		t.Fatalf("listed %d, want 5", res.Listed)
+	}
 	// The second poll serves three from the cache and fetches the other two.
 	res, err = Fetch(context.Background(), client(), s, fetch.Validators{}, now)
 	if err != nil {
