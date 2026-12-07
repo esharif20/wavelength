@@ -417,3 +417,17 @@ This release fixes the problems in the owner's live recording (`.tsf/research/co
 - Signal feeds are marked as signals.
 - A cold Oracle poll can close jobs from the full listing, with unread ads kept open and two misses needed before a close.
 - Source health reports the listed size.
+
+## Search precision 5, live 248930d (2026-12-07)
+
+**Role gate:** a job's title role family now decides before its vector rank (`rolefamily.go`).
+
+**Live, on the 12 health queries:**
+- Wrong-role jobs among the visible role jobs: 3 of 9 → 0 of 8.
+- Older fold: 0 wrong of 45, with 1 borderline.
+
+**Eval:** P@10 / nDCG / MRR went from 0.75 / 0.84 / 0.90 to 0.76 / 0.85 / 0.90. No query got worse.
+
+**CI:**
+- `make test-go` was skipping router, matcher and api, because the `ls` guard failed.
+- With those running again, CI turned up three tests that only fail on CI's setup: two golden files that depended on the CPU architecture, and one comparison that differed between Go versions. All three are fixed and checked on arm64, amd64 and Go 1.26.
