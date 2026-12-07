@@ -19,7 +19,7 @@ proto: ## regenerate Go code from proto/
 test: test-go test-py test-web test-deploy
 
 test-go:
-	@for m in $(GO_MODS); do if ls $$m/*.go $$m/*/*.go >/dev/null 2>&1; then echo "== go test $$m"; (cd $$m && go test ./...) || exit 1; fi; done
+	@for m in $(GO_MODS); do if [ -f $$m/go.mod ]; then echo "== go test $$m"; (cd $$m && go test ./...) || exit 1; fi; done
 
 test-py:
 	@for p in $(PY_PROJS); do if [ -f $$p/pyproject.toml ]; then echo "== pytest $$p"; (cd $$p && uv run --frozen pytest -q -m "not slow" || [ $$? = 5 ]) || exit 1; fi; done
