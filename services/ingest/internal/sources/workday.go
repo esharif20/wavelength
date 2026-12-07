@@ -22,9 +22,9 @@ const (
 	workdayPage = 20
 	// workdayMaxPages bounds one poll at 1,200 jobs; the biggest UK boards hold under 600.
 	workdayMaxPages = 60
-	// workdayDetailsPerPoll bounds the ad fetches of one poll (1 s apart on a host). Jobs not fetched yet are
+	// workdayDetailsPerPoll bounds the ad fetches of one poll (10 s apart on a host, about 10 minutes). Jobs not fetched yet are
 	// left out of the result and the poll is not Complete, so nothing closes because of the cap.
-	workdayDetailsPerPoll = 150
+	workdayDetailsPerPoll = 60
 )
 
 // Poster is the polite POST (fetch.Client). Workday's list needs one.

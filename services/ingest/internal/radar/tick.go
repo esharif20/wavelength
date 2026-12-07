@@ -98,6 +98,9 @@ type SourceState struct {
 	// polled once without validators (a 304 would skip every unchanged job), then LevelV is set: the archive
 	// learns inferred levels by itself, spread over ticks by the budget.
 	LevelV int `firestore:"level_v"`
+	// Signal marks a signal source (news feed, YC directory, Companies House, GitHub): it lists no jobs, so 0 jobs
+	// is its normal state, not a broken poll.
+	Signal bool `firestore:"signal,omitempty"`
 	Health
 }
 
@@ -142,7 +145,7 @@ var Intervals = map[string]time.Duration{
 	sources.Lever:         time.Hour,
 	sources.Ashby:         time.Hour,
 	sources.WorkableBoard: time.Hour,
-	// A Workday poll is up to 150 ad fetches, 1 s apart, on a cold start; later polls fetch only new ads.
+	// A Workday poll is up to 60 ad fetches, 10 s apart, on a cold start; later polls fetch only new ads.
 	sources.Workday: 6 * time.Hour,
 	// Careers sites without a JSON API: one page per job, so polled as
 	// rarely as Workday; the sitemap's lastmod skips unchanged pages.

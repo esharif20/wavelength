@@ -83,3 +83,15 @@ func TestSourcesHealthUsesServiceClock(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// A signal source (news feed, YC directory) lists no jobs: its row says so, so 0 jobs is not read as broken.
+func TestHealthMarksSignalSources(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	r := Health([]Source{{ID: "rss:sifted", Signal: true, LastGoodAt: now.Add(-time.Hour)}, {ID: "workday:lbg"}}, now)
+	if len(r.PerSource) != 2 || r.PerSource[0].ID != "rss:sifted" || !r.PerSource[0].Signal || r.PerSource[1].Signal {
+		t.Fatalf("%+v", r.PerSource)
+	}
+	if r.Fresh != 1 || len(r.Stale) != 1 || r.Stale[0] != "workday:lbg" {
+		t.Fatalf("%+v", r)
+	}
+}

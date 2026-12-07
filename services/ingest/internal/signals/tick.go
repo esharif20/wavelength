@@ -102,7 +102,7 @@ func (t *Ticker) Tick(ctx context.Context, deadline time.Time) (Result, error) {
 		}
 		polled := t.Now()
 		st := radar.SourceState{Validators: states[j.id].Validators, PolledAt: polled, Outcome: "unchanged",
-			NextDueAt: polled.Add(Intervals[j.kind])}
+			NextDueAt: polled.Add(Intervals[j.kind]), Signal: true, Health: states[j.id].Health}
 		sigs, v, err := t.poll(ctx, j, ws, m, states[j.id].Validators)
 		switch {
 		case errors.Is(err, fetch.ErrNotModified):
@@ -133,6 +133,8 @@ func (t *Ticker) Tick(ctx context.Context, deadline time.Time) (Result, error) {
 				st.Outcome = "published"
 			}
 		}
+		// Jobs stays 0 (notModified keeps the count); the record sets last_good_at and the fail count.
+		st.Health.Record(st.Outcome != "error", t.Now().Sub(polled), 0, true, 0, 0, Intervals[j.kind], t.Now())
 		if err := t.Store.PutSourceState(ctx, j.id, st); err != nil {
 			slog.Error("put signal source state", "source", j.id, "err", err)
 		}
