@@ -50,15 +50,14 @@ func retryAfter(fails int, every time.Duration) time.Duration {
 	return d
 }
 
-// RateLimitRetry is how long a host that answered 429 is left alone: a day, doubling per 429 in a row up to a week. One
-// polite retry per scheduled run is all a host that does not want us gets; the hourly retry above is for faults.
-const RateLimitRetry = 24 * time.Hour
+// rateLimitLadder is how long a host that answered 429 is left alone: 1 h, 4 h, 12 h, then a day for every 429 after
+// that. A longer Retry-After from the host wins; a shorter one never shortens a step. The hourly fault retry above
+// does not apply: a host that does not want us gets one polite retry per step.
+var rateLimitLadder = []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour}
 
-func rateLimitedAfter(fails int) time.Duration {
-	if fails < 1 {
-		fails = 1
-	}
-	return min(RateLimitRetry<<min(fails-1, 3), 7*24*time.Hour)
+func rateLimitedAfter(fails int, hostAsked time.Duration) time.Duration {
+	fails = max(fails, 1)
+	return max(rateLimitLadder[min(fails, len(rateLimitLadder))-1], hostAsked)
 }
 
 // SilentAfter is how long a source may go without a good poll before its next failed poll logs a warning.
@@ -316,7 +315,9 @@ func (t *Ticker) poll(ctx context.Context, d due, fast bool) (st SourceState, ou
 		if out.err != nil && st.Outcome == "error" {
 			st.NextDueAt = polled.Add(retryAfter(st.Health.Fails, interval(d.src.Kind, fast)))
 			if errors.Is(out.err, fetch.ErrRateLimited) {
-				st.NextDueAt = polled.Add(rateLimitedAfter(st.Health.Fails))
+				st.NextDueAt = polled.Add(rateLimitedAfter(st.Health.Fails, fetch.RetryAfterOf(out.err)))
+				// The ladder is the cool-off; the breaker (interval-long, 6 h to a day) would only lengthen it.
+				st.Health.Breaker, st.Health.Until = "", time.Time{}
 			}
 		}
 		// One clear line when a source has had no good poll for SilentAfter and this poll failed too. A source that
