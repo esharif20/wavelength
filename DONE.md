@@ -376,3 +376,21 @@ This release fixes the problems in the owner's live recording (`.tsf/research/co
 
 **Testing**
 - QA passes in normal mode and with the look-ahead refused.
+
+## Live checks at 00:16Z on 2026-12-07 (e2e account, 51205f5)
+
+**Tailor chip-steer gate (6 jobs, 18 chips)**
+- Chip outcomes:
+  - 6 became a rewrite;
+  - 10 showed "No evidence" without calling the model;
+  - 2 were not rewritten.
+- All 9 /steer calls returned 200.
+- Cost: Cerebras 979 micro-USD, Gemini 2,211 micro-USD (about 0.25p).
+- More than half the chips have no CV evidence. That points at chip choice, which is follow-up work.
+
+**Cover live script: FAIL**
+- Part of the failure is the script, which predates the user-driven write-on.
+- Part is real:
+  - the toolbar row overlaps the requirement map;
+  - the job axis is missing from the fan on live.
+- These are being fixed in lane clive4 (`.tsf/briefs/cover-live-4.md`).
