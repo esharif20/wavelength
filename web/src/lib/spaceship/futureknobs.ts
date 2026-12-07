@@ -44,6 +44,8 @@ const MENU_LOADING_GRACE_MS = 60
  * catalogue), so there is no empty "No options yet" fan; a knob with nothing to offer (every axis taken) goes.
  */
 export const MENU_WAIT_MS = 3000
+/** A vector menu offers at most this many dimensions (the look-ahead's MENU_SIZE). */
+const MENU_MAX = 5
 /** Must match the `::highlight(pinned-sentence)` rule in spaceship.css. */
 const PINNED_HIGHLIGHT = "pinned-sentence"
 /**
@@ -67,6 +69,11 @@ type FutureKnobsOptions = {
   dimensions: Dimension[] | (() => Dimension[])
   /** Upstream's menu for a "vector" knob: the dimensions offered for the text at the knob, most relevant first. */
   source?: DimensionSource
+  /**
+   * Cover live 4: the job's axes, put first in every vector menu when it is shown. A menu fetched before they were
+   * known (the fan opened before /cover/axes answered) still leads with them, and `refresh` redraws an open one.
+   */
+  lead?: () => Dimension[]
   /** What `source` is asked about (the text shown and the boxes' leads). */
   context?: () => { text: string; leads: Lead[] }
   /** Upstream's realisation: whether sentences deliver a dropped vector knob's control. With it, knobs track, park and pin. */
@@ -176,7 +183,7 @@ type KnobSound = {
  * Then the knob's swing around the main knob picks the value and its distance sets the strength, until it is dropped: it stays there on the page and keeps its setting when the main knob moves.
  * Double clicking a knob or dropping it onto the main knob deletes it.
  */
-export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan, onVectorHover, onPinned }: FutureKnobsOptions) {
+export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hud, dimensions: dimensionsOf, source, lead, context, realization, textElement, columnRight, bounds, avoid, isScrubbing, extraPins, onPinHover, onPinPick, best, onCandidate, onChoose, onChange, toLayer, mainCircle, below, onFan, onVectorHover, onPinned }: FutureKnobsOptions) {
   let knobSize = 0
   let fanOpen = false
   let knobs: FutureKnob[] = []
@@ -210,10 +217,20 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
     /** Knobs in the right gutter or on their way there (tracking, parked or pinned). */
     inGutter: () => knobs.some((knob) => knob.tracking || knob.pinned || knob.parkedAt !== undefined) || (extraPins?.().length ?? 0) > 0,
     dispose: () => { knobs.forEach(dispose); preloaded?.controller.abort(); tracker?.dispose() },
-    /** Cover v6: the menu changed (spokes arrived for an open fan): a spoke knob still choosing offers the new one. */
+    /**
+     * Cover v6: the menu changed (spokes arrived for an open fan): a spoke knob still choosing offers the new one.
+     * Cover live 4: a vector knob still choosing puts the job's axes (`lead`) first, if they arrived after its menu.
+     */
     refresh() {
       const all = typeof dimensionsOf === "function" ? dimensionsOf() : dimensionsOf
-      for (const k of knobs) if (!k.dimension && k.kind === "spoke") { k.menu = all; k.candidate = undefined; updateCandidate(k) }
+      for (const k of knobs) {
+        if (k.dimension) continue
+        if (k.kind === "spoke") { k.menu = all; k.candidate = undefined; updateCandidate(k); continue }
+        if (!k.menu) continue
+        const next = withLead(k.menu)
+        if (next.map((d) => d.name).join("\u0000") === k.menu.map((d) => d.name).join("\u0000")) continue
+        k.menu = next; k.candidate = undefined; updateCandidate(k)
+      }
       layout()
     },
     /** Each knob's viewport box, from where it was put (no layout read). */
@@ -453,9 +470,27 @@ export function createFutureKnobs({ template, layer, linkPath, tunedLinkPath, hu
       return remove(knob)
     }
     if (wasLoading) sounds.menuReady(knob.point.x)
-    knob.menu = menu
+    knob.menu = withLead(menu)
     updateCandidate(knob)
     layout()
+  }
+
+  /**
+   * The menu with the job's axes first: a job axis the look-ahead sent keeps its place (it is about the text at the
+   * knob), then the job's own axes, then the rest; names taken or already offered are dropped.
+   */
+  function withLead(menu: Dimension[]) {
+    const first = lead?.() ?? []
+    if (!first.length) return menu
+    const seen = new Set(takenOf().map(({ name }) => name.toLowerCase()))
+    const out: Dimension[] = []
+    for (const d of [...menu.filter((d) => d.source === "job"), ...first, ...menu.filter((d) => d.source !== "job")]) {
+      const name = d.name.toLowerCase()
+      if (seen.has(name)) continue
+      seen.add(name)
+      out.push(d)
+    }
+    return out.slice(0, Math.max(MENU_MAX, menu.length))
   }
 
   /** Returns whether the loading sound had started. */

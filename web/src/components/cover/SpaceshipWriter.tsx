@@ -695,7 +695,7 @@ export function SpaceshipWriter({ write, check, variants, prewrite, keep, axes, 
     if (!axes || !text.trim()) return;
     axesBusy.current = true;
     askMeter();
-    readAxes!(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); after?.(got); },
+    readAxes!(text).then((got) => { axesNow.current = got; setAxesData(got); setAxesFailed(false); writer.current?.jobAxesChanged(); after?.(got); },
       () => { if (!axesNow.current) setAxesFailed(true); }).finally(() => { axesBusy.current = false; });
   };
   const measureAxes = (after?: (got: CoverAxesData) => void) => {
