@@ -84,14 +84,19 @@
     {"q": "developer advocate", "kind": "unseen", "title": ["\\b(developer (advocate|relations|evangelist)|devrel|developer experience)\\b"]},
     {"q": "solutions architect graduate", "kind": "unseen", "title": ["\\bsolutions? architect\\b"]}
   ],
-  "never_doc": "Titles that must not be among a query's role jobs (the role gate, search-health-1206: wrong-role jobs seen live). Case-insensitive patterns over the title.",
+  "never_doc": "Titles that must not be among a query's role jobs (the role gate; search-health-1206 and search-precision-1207: wrong-role jobs seen live, then hard negatives), and titles that must be (keep: the role's synonyms, so the gate keeps its recall). Case-insensitive patterns over the title; ^ and $ wrap a literal title.",
   "never": [
-    {"q": "data analyst", "never": ["^data engineer$", "^platform engineer$"]},
-    {"q": "quant developer", "never": ["^data engineer$", "^backend developer$"]},
-    {"q": "frontend developer", "never": ["^servicenow developer$", "^android developer$"]},
-    {"q": "devops", "never": ["^servicenow developer$", "^cloud support associate$"]},
-    {"q": "backend go", "never": ["^frontend engineer$", "^mobile engineer$"]},
-    {"q": "data scientist manchester", "never": ["^data engineer$"]},
-    {"q": "embedded engineer", "never": ["^embedded intelligence analyst$"]}
+    {"q": "data analyst", "never": ["^data engineer$", "^platform engineer$", "^data scientist$"], "keep": ["^graduate data analyst$", "^market data analyst$", "^bi analyst$"]},
+    {"q": "quant developer", "never": ["^data engineer$", "^backend developer$", "^quantitative researcher$"], "keep": ["^quantitative developer$", "^software developer, quantitative platform$"]},
+    {"q": "frontend developer", "never": ["^servicenow developer$", "^android developer$", "^full stack software engineer - application development$", "^full stack technical developer$", "^backend developer$"], "keep": ["^frontend engineer, link$", "^front end engineer$", "^react developer$", "^ui engineer$"]},
+    {"q": "devops", "never": ["^servicenow developer$", "^cloud support associate$", "^salesforce developer$", "^sap abap developer$"], "keep": ["^graduate devops engineer, aws$", "^site reliability engineer$", "^platform engineer$", "^infrastructure engineer$"]},
+    {"q": "backend go", "never": ["^frontend engineer$", "^mobile engineer$", "^ios engineer$"], "keep": ["^backend engineer, payments experiences$", "^back end developer$"]},
+    {"q": "data scientist manchester", "never": ["^data engineer$", "^data analyst$"], "keep": ["^graduate data scientist$"]},
+    {"q": "embedded engineer", "never": ["^embedded intelligence analyst$", "^intelligence analyst$", "^full stack engineer, enterprise engineering$", "^graduate eica design engineer$"], "keep": ["^embedded software engineer$", "^firmware engineer$", "^android bsp engineer$"]},
+    {"q": "ml engineer", "never": ["^data engineer$", "^ai product manager$"], "keep": ["^ai engineer - cybersecurity$", "^machine learning engineer$", "^applied ai engineer$", "^llm engineer$"]},
+    {"q": "ai engineer", "never": ["^data engineer$"], "keep": ["^ml engineer$", "^forward deployed engineer - ml$"]},
+    {"q": "backend engineer", "never": ["^frontend engineer$"], "keep": ["^backend developer$", "^server side engineer$"]},
+    {"q": "sre", "never": ["^technical support engineer$"], "keep": ["^site reliability engineer$", "^devops engineer$", "^platform engineer$", "^infrastructure engineer$"]},
+    {"q": "software engineer", "never": [], "keep": ["^graduate software engineer$", "^software engineer, new grad$", "^junior software engineer$"]}
   ]
 }

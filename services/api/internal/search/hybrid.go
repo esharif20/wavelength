@@ -54,6 +54,8 @@ type Lexicon struct {
 
 type lexDoc struct {
 	title, company []string
+	// fams is the title's role families (rolefamily.go), read once here rather than per query.
+	fams map[string]string
 }
 
 // rrfK is the reciprocal-rank constant (the usual 60): a rank's weight is
@@ -129,6 +131,7 @@ func NewLexicon(jobs []Job) *Lexicon {
 // company and city names it added (isCompany, isCity).
 func (lx *Lexicon) add(j Job) {
 	d := lexDoc{title: tokens(j.Title), company: tokens(j.Company.Name)}
+	d.fams = titleFamilies(d.title)
 	lx.pos[j.EventID] = len(lx.jobs)
 	lx.jobs, lx.docs, lx.vecs = append(lx.jobs, j), append(lx.docs, d), append(lx.vecs, j.Vector)
 	var ids []int32
@@ -846,6 +849,9 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 		head = terms[len(terms)-1]
 	}
 	genericHead := head != nil && (slices.Contains(head, "scheme") || slices.Contains(head, "programme") || slices.Contains(head, "program"))
+	// The role phrase's own families, and the head a title of them must not contradict.
+	qf := titleFamilies(tokens(p.Role))
+	qhead := queryHeadFamily(head, qf)
 	out, near := map[string][]string{}, map[string]bool{}
 	for i, j := range lx.jobs {
 		title := lx.docs[i].title
@@ -891,7 +897,28 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 				byRank = holdsOther(title, terms[:len(terms)-1]) || (tcos != nil && tcos[i] >= headNear)
 			}
 		}
-		if hasRole || byTitle || byRank {
+		// A title near the role in meaning is not the role when its head noun is another role's: "Data Engineer"
+		// sat at title cosine .88 or more to "data analyst" (search-precision-1207).
+		if byTitle && head != nil && otherHeadNoun(title, head) {
+			byTitle = false
+		}
+		// The role family decides on titles before the vector does. A title of another family is never the role by
+		// meaning or rank; one holding the role's own words still is ("Cloud Support Engineer" for "cloud engineer",
+		// though support outranks its other families). A title of the query's family is the role when it holds a
+		// head noun of the query's kind ("ML Engineer" for "ai engineer", not "AI Product Manager" or "Tax AI
+		// Expert"). A title with no family keeps the word, meaning and rank paths above.
+		byFamily := false
+		if tf := lx.docs[i].fams; len(qf) > 0 && len(tf) > 0 {
+			if !sameFamily(qf, tf) {
+				byTitle, byRank = false, false
+			} else if holdsHeadOf(title, qhead) {
+				byFamily = true
+				if len(hit) == 0 {
+					hit = familyWords(qf, tf)
+				}
+			}
+		}
+		if hasRole || byTitle || byRank || byFamily {
 			out[j.EventID] = hit
 		}
 		if byTitle {
@@ -911,7 +938,8 @@ var abbrevHeads = map[string][]string{"dev": {"developer", "engineer"}, "swe": {
 // headFamily groups the head nouns that name one kind of role; a title with a noun of another family is another role.
 var headFamily = map[string]string{"engineer": "eng", "developer": "eng", "programmer": "eng", "analyst": "analyst", "scientist": "scientist",
 	"researcher": "researcher", "manager": "manager", "designer": "designer", "consultant": "consultant", "recruiter": "recruiter",
-	"accountant": "accountant", "technician": "technician", "administrator": "admin", "coordinator": "coordinator"}
+	"accountant": "accountant", "technician": "technician", "administrator": "admin", "coordinator": "coordinator",
+	"trader": "trader"}
 
 // otherHeadNoun reports whether title has a head noun of another family than head's, and none of head's own.
 func otherHeadNoun(title, head []string) bool {
