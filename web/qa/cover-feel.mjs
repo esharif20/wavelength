@@ -116,9 +116,10 @@ async function polishCheck() {
   await pg.close();
 }
 
-// ONLY=3d, 3e or 3g: just the cover feel 3 layout (D), trace (E) or polish (G) checks, for a quick loop.
-if (process.env.ONLY === "3d" || process.env.ONLY === "3e" || process.env.ONLY === "3g") {
-  if (process.env.ONLY === "3d") { await layoutCheck(1280, 720); await layoutCheck(1512, 900); }
+// ONLY=3d, 3e, 3g or bar: just the cover feel 3 layout (D), trace (E), polish (G) or toolbar checks, for a quick loop.
+if (["3d", "3e", "3g", "bar"].includes(process.env.ONLY)) {
+  if (process.env.ONLY === "bar") { for (const width of [1280, 1440, 1512]) await toolbarCheck(width); }
+  else if (process.env.ONLY === "3d") { await layoutCheck(1280, 720); await layoutCheck(1512, 900); }
   else if (process.env.ONLY === "3g") await polishCheck();
   else await traceCheck();
   await b.close();
@@ -730,6 +731,27 @@ async function layoutCheck(width, height) {
   check(parkedLead.segments > 0 && !parkedLead.over.length, `${tag}: no leader to a parked label crosses a word (${parkedLead.segments} segments${parkedLead.over.length ? `; over: ${parkedLead.over.slice(0, 4).join(" | ")}` : ""})`);
   await pg.close();
 }
+// Cover live 4 item 1: the sentence toolbar (Rewrite, Lock, Swap evidence, Versions) sat over the requirement map's
+// first rows on live at 1440. No toolbar button may intersect the map or any of its rows.
+async function toolbarCheck(width) {
+  const pg = await openPage(width, 900);
+  await pg.getByRole("button", { name: "Write note" }).first().click();
+  await pg.locator(".sp-main").first().waitFor({ timeout: 15000 });
+  await wholeLetter(pg);
+  await pg.locator(".sp-reqmap .rm-row").first().waitFor({ timeout: 10000 }).catch(() => {});
+  await pg.waitForTimeout(500);
+  const hits = await pg.evaluate(() => {
+    const rect = (e) => e.getBoundingClientRect();
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const tools = [...document.querySelectorAll('[role="toolbar"][aria-label="Sentence tools"] button')].filter((e) => rect(e).width);
+    const map = [...document.querySelectorAll(".sp-reqmap, .sp-reqmap .rm-row, .sp-reqmap .rm-pin")].filter((e) => rect(e).width && rect(e).height);
+    return { tools: tools.length, map: map.length, over: tools.flatMap((t) => map.filter((m) => hit(rect(t), rect(m))).map((m) => `${t.textContent} on ${(m.textContent ?? "").trim().slice(0, 30) || m.className}`)) };
+  });
+  await pg.screenshot({ path: join(OUT, `toolbar-${width}.png`) });
+  check(hits.tools > 0 && hits.map > 0 && !hits.over.length, `toolbar ${width}: no sentence tool over the requirement map (${hits.tools} tools, ${hits.map} map parts${hits.over.length ? `; ${[...new Set(hits.over)].slice(0, 3).join(" | ")}` : ""})`);
+  await pg.close();
+}
+for (const width of [1280, 1440, 1512]) await toolbarCheck(width);
 await layoutCheck(1280, 720);
 await layoutCheck(1512, 900);
 await traceCheck();
