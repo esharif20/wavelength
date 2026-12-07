@@ -533,19 +533,25 @@ func TestRelatedVectorRankAloneDoesNotAdmitAnotherRole(t *testing.T) {
 	}
 }
 
-// Each testdata "never" title, as a job whose vector is among the query's nearest, is not a related job of that query.
+// Each testdata "never" title, as a job whose vector is among the query's nearest, is not a related job of that query,
+// and each "keep" title is. Run twice: without title vectors, and with every fixture title within titleGate of the role
+// in meaning, as "Data Engineer" was of "data analyst" live (search-precision-1207).
 func TestEvalNeverShownTitlesAreNotRelated(t *testing.T) {
 	never := loadNever(t)
-	if len(never) < 6 {
+	if len(never) < 12 {
 		t.Fatalf("%d never entries", len(never))
 	}
+	lit := strings.NewReplacer("^", "", "$", "")
 	for _, n := range never {
 		q := testutil.RandUnit(2)
 		var jobs []Job
 		for i, pat := range n.Never {
-			title := strings.NewReplacer("^", "", "$", "").Replace(pat)
-			jobs = append(jobs, Job{EventID: fmt.Sprintf("n%d", i), Title: title, Vector: testutil.Toward(q, 0.95, uint64(70+i))})
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("n%d", i), Title: lit.Replace(pat), Vector: testutil.Toward(q, 0.95, uint64(70+i))})
 		}
+		for i, pat := range n.Keep {
+			jobs = append(jobs, Job{EventID: fmt.Sprintf("k%d", i), Title: lit.Replace(pat), Vector: testutil.Toward(q, 0.95, uint64(170+i))})
+		}
+		fixtures := len(jobs)
 		for i := 0; i < 12; i++ { // engineer is the archive's common noun, so the role word is the other one
 			jobs = append(jobs, Job{EventID: fmt.Sprintf("swe%d", i), Title: "Software Engineer", Vector: testutil.RandUnit(uint64(300 + i))})
 		}
@@ -555,10 +561,22 @@ func TestEvalNeverShownTitlesAreNotRelated(t *testing.T) {
 			jobs = append(jobs, Job{EventID: fmt.Sprintf("far%d", i), Title: "Office Manager", Vector: testutil.RandUnit(uint64(900 + i))})
 		}
 		lx := NewLexicon(jobs)
-		rel := lx.Related(lx.Read(n.Q), q)
-		for i := range n.Never {
-			if _, ok := rel[fmt.Sprintf("n%d", i)]; ok {
-				t.Errorf("%q lists %q", n.Q, jobs[i].Title)
+		p := lx.Read(n.Q)
+		near := make([]float64, len(jobs))
+		for i := range fixtures {
+			near[i] = 0.95
+		}
+		for _, tcos := range [][]float64{nil, near} {
+			rel, _ := lx.relatedNear(p, lx.cosines(q), tcos)
+			for i, pat := range n.Never {
+				if _, ok := rel[fmt.Sprintf("n%d", i)]; ok {
+					t.Errorf("%q lists %q (title vectors %v)", n.Q, lit.Replace(pat), tcos != nil)
+				}
+			}
+			for i, pat := range n.Keep {
+				if _, ok := rel[fmt.Sprintf("k%d", i)]; !ok {
+					t.Errorf("%q drops %q (title vectors %v)", n.Q, lit.Replace(pat), tcos != nil)
+				}
 			}
 		}
 	}

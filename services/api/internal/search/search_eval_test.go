@@ -43,10 +43,12 @@ type evalQuery struct {
 	title     []*regexp.Regexp
 }
 
-// neverShown are titles a query's role jobs must not hold (search-health-1206: a Data Engineer listed for "data analyst").
+// neverShown are titles a query's role jobs must not hold (search-health-1206: a Data Engineer listed for "data analyst"),
+// and Keep titles they must (the role's synonyms, so tightening the gate keeps its recall).
 type neverShown struct {
 	Q     string   `json:"q"`
 	Never []string `json:"never"`
+	Keep  []string `json:"keep"`
 }
 
 func loadNever(t *testing.T) []neverShown {
