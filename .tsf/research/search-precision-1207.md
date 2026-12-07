@@ -1,41 +1,44 @@
 # Search precision 5, 2026-12-07
 
-The role gate now decides by title role family before vector rank. Wrong-role jobs among the visible role jobs of the 12 health queries go from 3 of 9 to 0 of 8 (projected; see "Live after"). The live eval goes from P@10 0.75 / nDCG 0.84 / MRR 0.90 to 0.76 / 0.85 / 0.90, and no query drops.
+The role gate now decides by title role family before vector rank. Wrong-role jobs among the visible role jobs of the 12 health queries go from 3 of 9 to 0 of 8, measured live on the deployed build (248930d, revision api-00137-clv) at 12:54Z. The live eval goes from P@10 0.75 / nDCG 0.84 / MRR 0.90 to 0.76 / 0.85 / 0.90, and no query drops.
 
 ## How it was measured
 
 - **Live before:** the 12 queries of search-health-1206 were sent to `POST /search` on api-ohtclqn7eq-ew.a.run.app as wl-e2e (`{days: 30, role_types: ["graduate","junior"]}`, 8 s apart, read-only). The api image was 7243493, which already had SR-2b. There were two runs, at about 12:10Z and 12:40Z. The tables use the 12:40Z run, because the after numbers replay its rows.
-- **Live after:** this lane is not deployed. Each row of the 12:40Z responses (role and other-role, 2,832 rows) was put through the new gate (`Lexicon.RetrieveNear`) on the live archive. That run used the query and role-phrase embeddings from embedder-live and title vectors for every title of the archive (23,993 open jobs). Every row was found in the archive. This is the page the new code would show for the same rows under the same rules. Rows the live page left out (other roles past `otherShown`) were not checked, so a job the new gate newly admits from outside them is not counted. Rerun `live3.py` (the 12 queries, same body) after deploy to confirm.
+- **After, projected (before deploy):** each row of the 12:40Z responses (role and other-role, 2,832 rows) was put through the new gate (`Lexicon.RetrieveNear`) on the live archive. That run used the query and role-phrase embeddings from embedder-live and title vectors for every title of the archive (23,993 open jobs). Every row was found in the archive. This is the page the new code would show for the same rows under the same rules. Rows the live page left out (other roles past `otherShown`) were not checked, so a job the new gate newly admits from outside them is not counted.
+- **Live after (deployed):** the same 12 queries, same body, 8 s apart, as wl-e2e, read-only, at about 12:54Z. The api was at 248930d (it includes this lane's merge, 9768171). Revision api-00137-clv took 100% of traffic. Its image digest was sha256:ec2cd35d…, the image tagged 248930d.
 - **Eval:** `TestSearchEvalLive` (hybrid ranker, 104 runs: 82 queries plus their level-chip runs), on the live archive, with the same title-vector file for both. "Before" is de2b786 and "after" is lane/search5.
 - **Right role:** my reading of each title against the query, as in search-health-1206.
 
 ## Visible role jobs (the 30-day window)
 
-| Query | Before: shown (wrong) | After: shown (wrong) | Wrong jobs removed |
-|---|---|---|---|
-| software engineer London | 0 | 0 | |
-| data analyst | 1 (1) | 0 | Data Engineer (Discord) |
-| ml engineer | 1 | 1 | |
-| ai engineer | 1 | 1 | |
-| frontend developer | 3 (1) | 2 | ServiceNow Developer (Infotel) |
-| devops | 0 | 1 | |
-| cyber security | 2 | 3 | |
-| quant developer | 0 | 0 | |
-| product manager graduate | 0 | 0 | |
-| backend Go | 0 | 0 | |
-| data scientist Manchester | 0 | 0 | |
-| embedded engineer | 1 (1) | 0 | Software Engineer, Data Primitives (new since 12:10Z) |
-| **Total** | **9 (3 wrong, precision 0.67)** | **8 (0 wrong, precision 1.0)** | |
+| Query | Before: shown (wrong) | After, projected: shown (wrong) | Live after: shown (wrong) | Wrong jobs removed |
+|---|---|---|---|---|
+| software engineer London | 0 | 0 | 0 | |
+| data analyst | 1 (1) | 0 | 0 | Data Engineer (Discord) |
+| ml engineer | 1 | 1 | 1 | |
+| ai engineer | 1 | 1 | 1 | |
+| frontend developer | 3 (1) | 2 | 2 | ServiceNow Developer (Infotel) |
+| devops | 0 | 1 | 1 | |
+| cyber security | 2 | 3 | 3 | |
+| quant developer | 0 | 0 | 0 | |
+| product manager graduate | 0 | 0 | 0 | |
+| backend Go | 0 | 0 | 0 | |
+| data scientist Manchester | 0 | 0 | 0 | |
+| embedded engineer | 1 (1) | 0 | 0 | Software Engineer, Data Primitives (new since 12:10Z) |
+| **Total** | **9 (3 wrong, precision 0.67)** | **8 (0 wrong, precision 1.0)** | **8 (0 wrong, precision 1.0)** | |
 
 New right-role jobs: Cyber Defense & Response Engineer (cyber security), and "Turn Your Technical Skills into an SRE Career | Site Reliability Engineer" (devops; a training scheme for the role).
 
 ## Older, still open fold
 
-| | Before | After |
-|---|---|---|
-| Role jobs shown | 44 | 47 |
-| Wrong role | 5: Data Engineer (data analyst); Full Stack Software Engineer - Application Development and Full Stack Technical Developer (frontend developer); Full Stack Engineer, Enterprise Engineering and Graduate EICA Design Engineer (embedded engineer) | 1: Threat Intelligence Platform Engineer (devops), admitted by the platform engineer run |
-| Borderline | Forward Deployed Engineer at CloudFactory (ai engineer) | same; the title names no family, so vector rank still decides |
+| | Before | After, projected | Live after |
+|---|---|---|---|
+| Role jobs shown | 44 | 48 | 45 |
+| Wrong role | 5: Data Engineer (data analyst); Full Stack Software Engineer - Application Development and Full Stack Technical Developer (frontend developer); Full Stack Engineer, Enterprise Engineering and Graduate EICA Design Engineer (embedded engineer) | 1: Threat Intelligence Platform Engineer (devops), admitted by the platform engineer run | 0 |
+| Borderline | Forward Deployed Engineer at CloudFactory (ai engineer) | same; the title names no family, so vector rank still decides | same |
+
+The live run matched the projection for the visible jobs, job for job. In the fold, three projected rows were not in the live response: Threat Intelligence Platform Engineer (devops), Web Developer (frontend developer) and Software Developer - Market Data Integration (software engineer London). I did not check why; the archive and the rules' pool move between runs.
 
 Devops gains 6 right jobs in the fold by family: Site Reliability Engineer, three infrastructure software engineers, and Forward Deployed Infrastructure Engineer, New Grad.
 
@@ -88,4 +91,4 @@ A first version of the change dropped three queries: sre+lvl 0.7 to 0.6, cloud e
 - P@10 and nDCG at or above before: yes (0.76 ≥ 0.75, 0.85 ≥ 0.84).
 - Zero hard negatives among role jobs: yes, in the fixture test.
 - Recall of labelled positives: all 34 keep titles admitted, and no eval query lost a relevant job from its top 10.
-- Live wrong-role jobs at 0 or 1 of the shown role jobs: 0 of 8 visible, projected from the live rows. Not yet measured on a deployed build.
+- Live wrong-role jobs at 0 or 1 of the shown role jobs: 0 of 8 visible, measured live on the deployed build (12:54Z). The projection gave the same 0 of 8.
