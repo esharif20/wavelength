@@ -306,12 +306,23 @@ func (pl *Pipeline) Process(ctx context.Context, src sources.Source, res sources
 		}
 	}
 
+	unread := unreadSet(res)
 	gone := make(map[string]bool, len(res.Gone))
 	for _, id := range res.Gone {
 		gone[id] = true
 	}
 	for _, s := range inScope {
 		if present[s.EventID] || !open(s) {
+			continue
+		}
+		if unread[s.SourceID] {
+			// Listed but its ad was not read: still open, and not a miss, so misses stay consecutive.
+			if s.Missed > 0 {
+				s.Missed = 0
+				if err := pl.Store.Put(ctx, s); err != nil {
+					return n, err
+				}
+			}
 			continue
 		}
 		var reason string
@@ -442,13 +453,14 @@ func breaker(res sources.Result, inScope []Stored, batch []built) error {
 	for _, b := range batch {
 		listed[b.e.EventID] = true
 	}
+	unread := unreadSet(res)
 	nOpen, closes := 0, 0
 	for _, s := range inScope {
 		if !open(s) {
 			continue
 		}
 		nOpen++
-		if !listed[s.EventID] {
+		if !listed[s.EventID] && !unread[s.SourceID] {
 			closes++
 		}
 	}
@@ -462,6 +474,15 @@ func breaker(res sources.Result, inScope []Stored, batch []built) error {
 		return &HeldError{Closes: closes, Open: nOpen, Limit: res.CloseLimit}
 	}
 	return nil
+}
+
+// unreadSet is Result.Unread as a set of source ids.
+func unreadSet(res sources.Result) map[string]bool {
+	m := make(map[string]bool, len(res.Unread))
+	for _, id := range res.Unread {
+		m[id] = true
+	}
+	return m
 }
 
 // resolveTwins gives a posting the id of the open stored job it already

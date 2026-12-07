@@ -23,6 +23,14 @@ Oracle jpmc 524 to 300, checked: no open job is lost or wrongly kept. The UK fil
 
 Fix: `Result.Listed` (oracle sets it to the UK requisitions listed) and the tick reports `max(len(Postings), Listed)` as the board's size, so the count no longer dips after a restart. Test: `TestOracleCapAndCache`. Remaining cost, not changed: after each restart oracle takes about `ceil(listed/150)` polls to read every ad again, and a board that restarts more often than that never completes a poll, so it closes nothing in that time. Workday has the same cap and cache (not changed; its list total is also not reported as `Listed`).
 
+### Oracle closes on a cold cache (checked 2026-12-07 from logs and Firestore)
+
+Cloud Run logs for the ingest service over 48 h (2026-12-05 00:35Z to 2026-12-07 00:26Z, 2,730 log lines) show 74 distinct instances. By first to last log line: 61 lived 10 minutes or less, 13 lived 25 minutes or more, 8 an hour or more (the longest 1,448 and 1,288 minutes, both ended on 2026-12-06). So the ad cache starts empty often, and most instances end before oracle can refill it.
+
+Oracle on a cold cache reads 150 ads a poll (about 3 minutes) and polls every 5 minutes, so reading all 524 takes 4 polls (about 20 minutes), and a close needs 2 complete polls in a row (`CloseAfterMisses`). Only the 13 instances above could do that, and the logs carry no per-poll line, so how many oracle polls were complete is not measured. Firestore: all 524 oracle events (`ingest_scope` jpmc CX_1001) are `opened` (517) or `refreshed` (7), none `closed`, none has `missed` above 0, and the source holds 10 `close_shares` entries of 0 (at least 10 complete polls, none missing a job). The last close: none. The board has been ingested since 2026-12-04 16:48Z, and no evidence shows a job that should have closed; the risk is delay, not wrong closes: a job that leaves the board stays open until an instance lives long enough.
+
+Fix (test first: `TestUnreadButListedJobsStayOpenAndDroppedOnesClose`, `TestOracleCapAndCache`, `TestOracleDetailFailure`): the listing, not the ads, says a job is open. `Result.Unread` names listed jobs whose ad was not read (cap, failed ad, 429). Oracle now returns `Complete` when the whole list was read; the pipeline keeps an unread job open, resets its miss count, and leaves it out of the breaker's close count. A cold start therefore closes jobs that left the board after two polls, with nothing persisted. Not changed: new ads still take about 4 polls to be read and opened; Workday has the same cap and still marks a capped poll incomplete.
+
 ## 3. Zero-job sources
 
 `rss:sifted`, `rss:uktn` and `yc:directory` are signal feeds (news and the YC directory feeding the hiring_soon match). They list no jobs, so 0 jobs is expected. They polled with `fails` 0. They looked broken because the signal tick never recorded health, so `last_good_at` stayed unset and the health report counted them stale.

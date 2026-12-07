@@ -379,3 +379,36 @@ func TestBuildDoesNotInferFromARangeThatReachesPastEntryLevel(t *testing.T) {
 		t.Fatalf("%q %q %q", e.RoleType, e.LevelSource, e.LevelEvidence)
 	}
 }
+
+// A listing read in full but with some ads left unread (a cold ad cache after a scale-to-zero restart): the unread
+// ads are still listed, so their stored jobs stay open and their miss count resets, while a job the board dropped
+// closes after two such polls.
+func TestUnreadButListedJobsStayOpenAndDroppedOnesClose(t *testing.T) {
+	pl, pub, _ := newPL()
+	a := ghPosting("1", "Backend Engineer", "Build payments")
+	b := ghPosting("2", "Data Engineer", "Build pipelines")
+	c := ghPosting("3", "SRE", "Keep it up")
+	run(t, pl, gh, true, a, b, c)
+	pub.take()
+	poll := func(unread []string, ps ...jobs.Posting) {
+		t.Helper()
+		if _, err := pl.Process(context.Background(), gh, sources.Result{Postings: ps, Complete: true, Unread: unread}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// b is listed but unread; c is gone from the board. Three polls: b never closes, c closes at the second miss.
+	poll([]string{"2"}, a)
+	if got := pub.take(); len(got) != 0 {
+		t.Fatalf("closed after one miss: %+v", got)
+	}
+	poll([]string{"2"}, a)
+	got := pub.take()
+	if len(got) != 1 || got[0].Lifecycle != "closed" || got[0].Title != "SRE" {
+		t.Fatalf("want only SRE closed, got %+v", got)
+	}
+	poll([]string{"2"}, a)
+	poll([]string{"2"}, a)
+	if got := pub.take(); len(got) != 0 {
+		t.Fatalf("unread job closed: %+v", got)
+	}
+}

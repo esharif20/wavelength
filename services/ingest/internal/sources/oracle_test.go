@@ -123,7 +123,8 @@ func TestOracleCapAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Complete || len(res.Postings) != 3 || *details != 3 {
+	// The listing was read in full: the two ads left over are named, not a reason to call the poll incomplete.
+	if !res.Complete || len(res.Postings) != 3 || *details != 3 || len(res.Unread) != 2 {
 		t.Fatalf("poll 1: complete=%v n=%d details=%d", res.Complete, len(res.Postings), *details)
 	}
 	// The board lists 5 even though only 3 ads were read: the health count is the listing, not the ads read.
@@ -135,7 +136,7 @@ func TestOracleCapAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Complete || len(res.Postings) != 5 || *details != 5 {
+	if !res.Complete || len(res.Postings) != 5 || *details != 5 || len(res.Unread) != 0 {
 		t.Fatalf("poll 2: complete=%v n=%d details=%d", res.Complete, len(res.Postings), *details)
 	}
 }
@@ -147,8 +148,8 @@ func TestOracleDetailFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Complete || len(res.Postings) != 2 {
-		t.Fatalf("complete=%v n=%d", res.Complete, len(res.Postings))
+	if !res.Complete || len(res.Postings) != 2 || len(res.Unread) != 1 {
+		t.Fatalf("complete=%v n=%d unread=%v", res.Complete, len(res.Postings), res.Unread)
 	}
 }
 

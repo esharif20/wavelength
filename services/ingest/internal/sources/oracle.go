@@ -21,8 +21,8 @@ const (
 	oraclePage = 25
 	// oracleMaxPages bounds one poll at 2,500 listed jobs; the UK slice of the biggest site is about 530.
 	oracleMaxPages = 100
-	// oracleDetailsPerPoll bounds the ad fetches of one poll. Ads not fetched are left out and the poll is not
-	// Complete, so nothing closes because of the cap.
+	// oracleDetailsPerPoll bounds the ad fetches of one poll. Ads not fetched are named in Result.Unread: they stay
+	// open, and the poll is Complete when the listing was read in full.
 	oracleDetailsPerPoll = 150
 	oracleUKName         = "United Kingdom"
 )
@@ -144,8 +144,12 @@ func fetchOracle(ctx context.Context, g Getter, s Source) (Result, error) {
 		}
 	}
 
+	// The listing itself is what says a job is still open. An ad left unread (the per-poll cap on a cold cache, a
+	// failed ad, a 429) is named in Unread, so its stored job is kept and the poll can still be Complete.
 	var out []jobs.Posting
+	var unread []string
 	fetched, listed := 0, 0
+	limited := false
 	for _, r := range reqs {
 		if r.ID == "" || !r.inUK() {
 			continue
@@ -156,17 +160,15 @@ func fetchOracle(ctx context.Context, g Getter, s Source) (Result, error) {
 			out = append(out, v.(jobs.Posting))
 			continue
 		}
-		if fetched == oracleDetailCap {
-			complete = false
+		if limited || fetched == oracleDetailCap {
+			unread = append(unread, r.ID)
 			continue
 		}
 		html, err := oracleDetail(ctx, g, base, site, r.ID)
 		if err != nil {
-			complete = false
-			if errors.Is(err, fetch.ErrRateLimited) {
-				break
-			}
-			// One ad that will not load is left out of this poll, not the site.
+			// One ad that will not load is left unread, not the site; after a 429 the rest are.
+			unread = append(unread, r.ID)
+			limited = errors.Is(err, fetch.ErrRateLimited)
 			continue
 		}
 		fetched++
@@ -174,7 +176,7 @@ func fetchOracle(ctx context.Context, g Getter, s Source) (Result, error) {
 		oracleSeen.Store(key, p)
 		out = append(out, p)
 	}
-	return Result{Postings: out, Complete: complete, Listed: listed}, nil
+	return Result{Postings: out, Complete: complete, Listed: listed, Unread: unread}, nil
 }
 
 func oracleDetail(ctx context.Context, g Getter, base, site, id string) (string, error) {
