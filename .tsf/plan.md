@@ -1,5 +1,12 @@
-lane psrv: SP-srv (server half of .tsf/briefs/spaceship-parity.md)
-lane pweb: SP-web (web half of .tsf/briefs/spaceship-parity.md)
+lane cfeel: CF-1 (.tsf/briefs/cover-feel-1206.md); owns web/src/lib/spaceship/**, web/src/components/cover/**, web/src/components/jobs/CoverNote.tsx, services/tailor/{cover,letter}.py + tests
+lane clen: CL-1 finite letter + reveal fallback; owns web/src/lib/spaceship/**, web/src/components/cover/**, services/tailor/{cover,parity}.py + tests
+lane plook: lookahead reveal priority + 3 phrases; owns services/tailor/parity.py, app.py lookahead route, services/api cover relay + tests, builder t1gy
+lane pfix: live Cover fixes (lookahead phrases, realisation pins, Decisions meter); owns services/tailor/{parity,decisions,app}.py + tests, builder t1gy
+lane tkeep: TK-1 (Tailor steer fewer unchanged; owns services/tailor/steer.py + its tests), builder t1gy
+lane search: SR-1 (done 246357e) SR-2 (ingest silence + role gate; owns services/api/internal/search/**, services/ingest/**), builder t1gy
+lane psrv: SP-srv (server half of .tsf/briefs/spaceship-parity.md) + SP-api (services/api cover proxies) + cover-improve-1 I1-I4 (held for release 2)
+lane pins: SP-web item 7 modules, builder t1gy (owns NEW web/src/lib/spaceship/{realization,marginpins}.ts + tests only)
+lane pweb: SP-web (web half of .tsf/briefs/spaceship-parity.md; also owns web/src/lib/{coverstream,jobsapi,api}.ts and web/src/mock/jobs.ts, additive edits)
 seat psrv: lane-builder-standard
 seat pweb: lane-builder (60 FPS imperative port, hard logic)
 skills pweb: frontend motion

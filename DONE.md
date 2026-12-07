@@ -394,3 +394,26 @@ This release fixes the problems in the owner's live recording (`.tsf/research/co
   - the toolbar row overlaps the requirement map;
   - the job axis is missing from the fan on live.
 - These are being fixed in lane clive4 (`.tsf/briefs/cover-live-4.md`).
+
+## Cover live 4 and search supply 2, live 7243493 (2026-12-07)
+
+**Cover live script on the e2e account: PASS**
+- The script now drives the cover by dragging the knob.
+- Checks that pass:
+  - the count and requirement pins;
+  - the double-click reveal of boxes;
+  - pin evidence, and adding a box from a pin;
+  - the ad axis is first in the fan, and tagged;
+  - steered versions, and restoring an earlier one;
+  - no invented numbers.
+- Fixes in this release:
+  - the toolbar is kept off the requirement map;
+  - job axes lead the fan once known;
+  - the box count updates after a reveal at the letter's end;
+  - sample realisation is seeded.
+
+**Ingest**
+- A rate-limited Workday board now backs off 1 h → 4 h → 12 h → 24 h (honouring Retry-After), with 10 s spacing per host, and the back-off holds past the source interval.
+- Signal feeds are marked as signals.
+- A cold Oracle poll can close jobs from the full listing, with unread ads kept open and two misses needed before a close.
+- Source health reports the listed size.
