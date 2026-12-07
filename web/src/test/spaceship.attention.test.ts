@@ -94,3 +94,30 @@ describe("writer: a double click on the knob reveals the boxes, and they lead th
     w.dispose()
   })
 })
+
+// Cover live 4: with the knob at the end of a finished letter, a double click revealed the boxes (their links showed)
+// but no pass follows there, so the status line never counted them ("box N" stayed absent).
+describe("writer: boxes revealed at the end of a finished letter are counted", () => {
+  it("shows box N in the status line though no pass follows", async () => {
+    document.body.innerHTML = `<div class="sp-root"><div class="sp-page"><div class="sp-text"></div></div>
+      <div class="sp-layer"><svg><path class="fl"/><path class="tl"/><g class="hud"/></svg><button class="sp-main"></button><template><button class="future knob"></button></template></div>
+      <div class="sp-cursor"></div><div class="sp-status"></div></div>`
+    const q = <T extends Element>(s: string) => document.querySelector<T>(s)!
+    const handle = q<HTMLButtonElement>(".sp-main")
+    const LETTER = "I build payment systems at a small bank. Last year I moved our ledger onto streams. It cut settlement time by a third."
+    const prefixes: string[] = []
+    const source: TextSource = { async *complete(prefix) { prefixes.push(prefix); if (!prefix) yield LETTER } }
+    const lookahead = vi.fn(async () => ({ phrases: ["moved our [ledger] onto"], dims: [] }))
+    const w = createWriter({ root: q(".sp-root"), text: q(".sp-text"), handle, futureLinks: q(".fl"), tunedLink: q(".tl"), hud: q(".hud"), knobLayer: q(".sp-layer"), template: q("template"), cursor: q(".sp-cursor"), status: q(".sp-status") },
+      { source, dimensions: [], parity: { ...simParity, lookahead } })
+    w.start()
+    await vi.waitFor(() => expect(w.text()).toBe(LETTER))
+    await vi.waitFor(() => expect(handle.hasAttribute("data-generating")).toBe(false))
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
+    const asked = prefixes.length
+    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+    await vi.waitFor(() => expect(q('.sp-status [data-field="boxes"] b').textContent).toBe("1"))
+    expect(prefixes.length).toBe(asked)
+    w.dispose()
+  })
+})

@@ -1811,7 +1811,8 @@ html[data-held] .shiny, html[data-held] .cover-preview-knob { animation-play-sta
     --sp-c: calc(0.6 * var(--text-size));
     --sp-col: clamp(calc(30 * var(--sp-c)), 100% - 32px - 32 * var(--sp-c), calc(72 * var(--sp-c)));
   }
-  .cover-note .sp[data-view="letter"]:not(:popover-open) > :is(.sp-head, .sp-tip, .sp-sel, .sp-covers, .sp-trimmed, .sp-versions, .sp-flagline, .sp-tray) {
+  /* The sentence toolbar takes the text's column too: full width it sat over the map's first rows (live 1207). */
+  .cover-note .sp[data-view="letter"]:not(:popover-open) > :is(.sp-head, .sp-bar, .sp-tip, .sp-sel, .sp-covers, .sp-trimmed, .sp-versions, .sp-flagline, .sp-tray) {
     box-sizing: border-box; width: var(--sp-col); margin-inline: auto; padding-inline: 0;
   }
   .cover-note .sp[data-view="letter"]:not(:popover-open) > .sp-tip { padding-inline: 12px 6px; }

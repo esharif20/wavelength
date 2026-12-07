@@ -16,7 +16,7 @@ import { linkBetween, pathOf, type Segment } from "./links"
 import { createKeywordRelevance } from "./keywordrelevance"
 import { createLeftRail } from "./leftrail"
 import { createFutureKnobs } from "./futureknobs"
-import { createLookahead, type LookaheadDim } from "./lookahead"
+import { createLookahead, dimensionOf, type LookaheadDim } from "./lookahead"
 import { simParity, type ParitySources } from "./parity"
 import "./spaceship.css"
 import { onPressAndHold } from "./hold"
@@ -395,6 +395,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     // Upstream's vectors: the menu is the look-ahead's dimensions for the text at the knob and the boxes' leads.
     ...(opts.dimensions.length ? {} : {
       source: lookahead.dimensions,
+      // Cover live 4: the job's axes lead the fan whenever it is shown, whatever the menu was fetched with.
+      lead: () => (opts.jobDims?.() ?? []).flatMap((d) => dimensionOf(d) ?? []),
       context: () => ({ text: shownText, leads: attention.leads() }),
       realization: parity.realize,
       textElement: element,
@@ -767,6 +769,8 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
     mark: paintMarks,
     /** Adds a knob already tuned to `dimension`, midway at half strength, beside the main knob (the tray's buttons). */
     addKnob: (dimension: Dimension) => futureKnobs.addTuned(dimension)?.focus(),
+    /** Cover live 4: the job's axes arrived (or changed): a fan still choosing shows them first. */
+    jobAxesChanged: () => futureKnobs.refresh(),
     /** Cover feel 2 C: ▶ Write (plays the letter on from the knob, or pauses it). */
     play: () => togglePlay(),
     /**
@@ -1026,6 +1030,9 @@ export function createWriter(el: WriterElements, opts: WriterOptions) {
   async function revealAttention() {
     await attention.expand()
     if (disposed) return
+    // At the end of a finished letter no pass follows (regenerateFuture returns), and a pass is what reported: the
+    // status line counts the revealed boxes now.
+    report()
     regenerateFuture()
     stream.streaming().then(() => { if (!disposed) futureKnobs.preload() })
   }

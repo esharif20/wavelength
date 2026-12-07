@@ -1,0 +1,49 @@
+I indexed one million Wikipedia abstracts with BM25 in a
+four-hundred-line engine. This project demonstrates my approach to
+managing large datasets and refining search performance. I apply this
+experience to the Machine Learning Graduate position at Speechmatics. My
+technical background ensures I contribute effectively to the development
+of speech technology.
+
+Speechmatics focuses on autonomous speech recognition that prioritises
+inclusivity across diverse accents and dialects. I recognise the value
+in this mission after my work on a warehouse robot navigation stack in
+C++. I led six students to build this system and understand how to
+coordinate complex tasks within a group. My experience reconciling two
+thousand card payments per second with exactly-once writes shows how I
+handle data integrity under pressure. I bring this focus on reliability
+to the medical-grade models Speechmatics develops for clinical scribes.
+
+I enjoy digging into unfamiliar code to resolve bottlenecks and ensure
+systems remain stable. My approach involves analysing current
+performance and implementing changes that improve outcomes. I want to
+apply my skills to the speech technology challenges this team addresses.
+
+My background in system design and search optimisation directly informs
+the work I intend to perform in this role. I built a Go service that
+handled high-throughput financial transactions and maintained data
+consistency. I also cut the p99 latency of a ledger API by thirty-eight
+per cent using a Redis read-through cache. These projects provide a
+foundation for the scale and precision required here.
+
+I possess strong confidence in Python and have used it to write pytest
+suites for a fraud rules engine, raising coverage to eighty-five per
+cent. I am comfortable with data pipelines and have served queries in
+under twenty milliseconds on a five-dollar VPS using PostgreSQL
+full-text search. My work on the navigation stack for a warehouse robot
+involved C++ and collaborative development cycles. I thrive when working
+on technical problems that require careful testing and debugging. I have
+experience with the tools that underpin modern machine learning and
+distributed systems.
+
+My focus remains on achieving measurable results through rigorous
+implementation and testing. I understand how to refine codebases to
+ensure they meet high standards of performance and accuracy.
+
+I am available to discuss my background and technical projects at your
+convenience. Thank you for I completed the pytest suites for the fraud
+rules engine, which raised coverage to eighty-five per cent. This work
+demonstrates my commitment to thorough testing. I would bring this
+attention to detail to your team.
+
+Thank you for considering my application.

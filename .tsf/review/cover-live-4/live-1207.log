@@ -1,0 +1,47 @@
+[127.9s] opened with 0 words shown
+[141.5s] write on words shown after each drag [0,104,200,305,384,384]
+[141.5s] ok   dragging the knob forward writes the saved letter on
+[141.5s] first pass 384 words
+[142.5s] covers Covers 2 of 6 requirements pins ["Projects you have","Recent graduate"]
+[142.5s] ok   W1 the count shows
+[142.5s] ok   W1 requirement pins appear
+[174.5s] double click {
+  before: 0,
+  after: 0,
+  sounded: 3,
+  shown: 0,
+  phrases: [ 0, 3, 1, 3, 3 ]
+}
+[174.5s] FAIL a double click on the knob reveals the look-ahead's phrases as boxes
+[174.5s] ok   each revealed box sounds
+[175.7s] evidence From your CV Indexed 1M Wikipedia abstracts with BM25 in a 400-line engine
+[175.7s] ok   W2 hovering a pin shows its CV line
+[176.2s] ok   W2 pressing a pin adds a box
+[178.9s] menu ["emphasis from the ad","tone","warmth","confidence","specificity"]
+[178.9s] ok   W4 the ad's axes are in the menu, tagged
+[178.9s] ok   W4 an ad axis comes first
+[195.0s] read on words shown after each drag [374,414,414]
+[197.5s] pinned knobs []
+[197.5s] versions [{"current":false,"title":"no steering"},{"current":false,"title":"led by Wikipedia"},{"current":true,"title":"warmth: midway between reserved and warm (strong); led by Wikipedia"}]
+[197.5s] ok   W3 the steered pass is a version, current
+[198.1s] numbers ["25","99"] in none of the CV, the ad, the research []
+[198.1s] ok   the CV was read for the number check
+[198.1s] ok   no invented number in the letter
+[198.6s] ok   W3 clicking the first version restores it
+[198.7s] note write on: words shown after each drag [0,104,200,305,384,384]
+[198.7s] note boxes after the first pass 0
+[198.7s] note double click: boxes 0 -> 0, sounds started 3, phrases per lookahead [0,3,1,3,3]
+[198.7s] note W4 knob dragged back to 373 words
+[198.7s] note the vector drop started a pass
+[198.7s] note read on: words shown after each drag [374,414,414]
+[198.7s] note knobs pinned after reading on []
+[198.7s] note trimmed frames 0, notice not shown
+[198.7s] note realize calls 7 (7 with reqs, 183 hits with evidence)
+[198.7s] note lookahead calls 8: 0 phrases, dims ; 3 phrases, dims emphasis/job focus/catalogue confidence/catalogue specificity/catalogue pace/catalogue; 1 phrases, dims emphasis/job specificity/catalogue confidence/catalogue pace/catalogue tone/catalogue; 3 phrases, dims emphasis/job focus/catalogue tone/catalogue confidence/catalogue pace/catalogue; 3 phrases, dims emphasis/job focus/catalogue confidence/catalogue specificity/catalogue pace/catalogue; 2 phrases, dims emphasis/job focus/catalogue tone/catalogue confidence/catalogue pace/catalogue; 3 phrases, dims emphasis/job tone/catalogue confidence/catalogue specificity/catalogue pace/catalogue; 3 phrases, dims emphasis/job tone/catalogue confidence/catalogue focus/catalogue pace/catalogue
+[198.7s] note boxes at the end 1
+[198.7s] note knob pins 0, knobs ["warmth: neutral [tuned] [tracking]","…"]
+[198.7s] note job: Wavelength
+[198.7s] note axes 2: backed requirements ["Confident in Python","Projects you have"], backed research []
+[198.7s] note lookahead statuses [200,200,200,200,200,200,200,200], letter 2744 characters
+
+FAIL: a double click on the knob reveals the look-ahead's phrases as boxes; shots in /Users/eshansharif/dev/projects/wavelength/.tsf/lanes/clive4/.tsf/review/cover-live-4/live

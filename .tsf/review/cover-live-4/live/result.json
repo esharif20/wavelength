@@ -1,0 +1,46 @@
+{
+  "covers": "Covers 2 of 6 requirements",
+  "pins": [
+    "Projects you have",
+    "Recent graduate"
+  ],
+  "versions": [
+    {
+      "current": false,
+      "title": "no steering"
+    },
+    {
+      "current": false,
+      "title": "led by Wikipedia"
+    },
+    {
+      "current": true,
+      "title": "warmth: midway between reserved and warm (strong); led by Wikipedia"
+    }
+  ],
+  "nums": [
+    "25",
+    "99"
+  ],
+  "invented": [],
+  "notes": [
+    "write on: words shown after each drag [0,104,200,305,384,384]",
+    "boxes after the first pass 0",
+    "double click: boxes 0 -> 0, sounds started 3, phrases per lookahead [0,3,1,3,3]",
+    "W4 knob dragged back to 373 words",
+    "the vector drop started a pass",
+    "read on: words shown after each drag [374,414,414]",
+    "knobs pinned after reading on []",
+    "trimmed frames 0, notice not shown",
+    "realize calls 7 (7 with reqs, 183 hits with evidence)",
+    "lookahead calls 8: 0 phrases, dims ; 3 phrases, dims emphasis/job focus/catalogue confidence/catalogue specificity/catalogue pace/catalogue; 1 phrases, dims emphasis/job specificity/catalogue confidence/catalogue pace/catalogue tone/catalogue; 3 phrases, dims emphasis/job focus/catalogue tone/catalogue confidence/catalogue pace/catalogue; 3 phrases, dims emphasis/job focus/catalogue confidence/catalogue specificity/catalogue pace/catalogue; 2 phrases, dims emphasis/job focus/catalogue tone/catalogue confidence/catalogue pace/catalogue; 3 phrases, dims emphasis/job tone/catalogue confidence/catalogue specificity/catalogue pace/catalogue; 3 phrases, dims emphasis/job tone/catalogue confidence/catalogue focus/catalogue pace/catalogue",
+    "boxes at the end 1",
+    "knob pins 0, knobs [\"warmth: neutral [tuned] [tracking]\",\"…\"]",
+    "job: Wavelength",
+    "axes 2: backed requirements [\"Confident in Python\",\"Projects you have\"], backed research []",
+    "lookahead statuses [200,200,200,200,200,200,200,200], letter 2744 characters"
+  ],
+  "fails": [
+    "a double click on the knob reveals the look-ahead's phrases as boxes"
+  ]
+}

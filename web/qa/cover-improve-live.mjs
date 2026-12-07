@@ -4,6 +4,11 @@
 // and that every number in the letter is in the CV or the ad. Shots under .tsf/review/cover-improve/live/.
 //
 //   WL_E2E_PASSWORD="$(gcloud secrets versions access latest --secret wl-e2e-password)" node qa/cover-improve-live.mjs
+//   MOCK=1 SITE=http://localhost:5173 node qa/cover-improve-live.mjs   # the same steps on the mock site, no sign-in
+//
+// The flow is the owner's since cover feel 2 C and 3: a saved letter opens with the knob at the body's start and the
+// body hidden. The knob is dragged forward to write it on and let rest; it is moved only by drags (upstream has no
+// keyboard path; ours, arrows and End, is not what an owner uses).
 //
 // The password and tokens come from the env and are never printed.
 import { chromium } from "playwright-core";
@@ -11,24 +16,28 @@ import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const site = process.env.SITE ?? "https://wavelength-es01.web.app";
+const MOCK = process.env.MOCK === "1";
+const site = process.env.SITE ?? (MOCK ? "http://localhost:5173" : "https://wavelength-es01.web.app");
 const email = process.env.WL_E2E_EMAIL ?? "wl-e2e@example.com";
 const password = process.env.WL_E2E_PASSWORD;
-if (!password) throw new Error("set WL_E2E_PASSWORD");
+if (!password && !MOCK) throw new Error("set WL_E2E_PASSWORD");
 const root = dirname(execSync("git rev-parse --path-format=absolute --git-common-dir").toString().trim());
 const OUT = process.env.OUT ?? join(root, ".tsf/review/cover-improve/live");
 mkdirSync(OUT, { recursive: true });
 
+let apiKey, tok;
+if (!MOCK) {
 // The key the deployed bundle signs in with (Hosting's init.json names another web app's key).
 const html = await (await fetch(site + "/")).text();
 const bundle = html.match(/assets\/[^"]+\.js/)?.[0];
-const apiKey = process.env.WL_API_KEY ?? (await (await fetch(`${site}/${bundle}`)).text()).match(/AIza[0-9A-Za-z_-]{35}/)?.[0];
+apiKey = process.env.WL_API_KEY ?? (await (await fetch(`${site}/${bundle}`)).text()).match(/AIza[0-9A-Za-z_-]{35}/)?.[0];
 if (!apiKey) throw new Error("no web apiKey in the bundle");
 const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, returnSecureToken: true }),
 });
 if (!r.ok) throw new Error(`sign-in failed: HTTP ${r.status}`);
-const tok = await r.json();
+tok = await r.json();
+}
 
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
@@ -58,6 +67,9 @@ pg.on("response", async (res) => {
   } catch { /* a body already gone */ }
 });
 
+if (MOCK) {
+  await pg.goto(`${site}/mock.html?lookahead=refused&full=1&theme=light#/jobs`);
+} else {
 await pg.goto(site + "/");
 await pg.evaluate(({ tok, apiKey, email }) => new Promise((ok, bad) => {
   const open = indexedDB.open("firebaseLocalStorageDb", 1);
@@ -76,16 +88,17 @@ await pg.evaluate(({ tok, apiKey, email }) => new Promise((ok, bad) => {
     tx.oncomplete = () => ok(); tx.onerror = () => bad(tx.error);
   };
 }), { tok, apiKey, email });
+}
 // Set in the page, then reloaded: an init script added here never ran, as going on to /#/jobs only changes the
 // hash (no new document), so the tours' keys were never set and the cover tour opened on every run.
 await pg.evaluate(() => {
   for (const [k, v] of [["wl.jobs.tour", "done"], ["wl.cover.demo", "seen"], ["wl.cover.nudged", "1"], ["wl.sp.nudged", "1"], ["wl.cover.tour", "done"]]) localStorage.setItem(k, v);
 });
-await pg.goto(site + "/#/jobs");
+if (!MOCK) await pg.goto(site + "/#/jobs");
 await pg.reload();
 await pg.getByRole("button", { name: "Write note" }).first().waitFor({ timeout: 60000 });
 await pg.waitForTimeout(1500);
-if (await pg.getByRole("button", { name: "Sign in with Google" }).isVisible().catch(() => false)) { await b.close(); throw new Error("not signed in: the page shows the sample"); }
+if (!MOCK && await pg.getByRole("button", { name: "Sign in with Google" }).isVisible().catch(() => false)) { await b.close(); throw new Error("not signed in: the page shows the sample"); }
 for (let i = 0; i < 3 && await pg.locator(".tour-root").count(); i++) await pg.keyboard.press("Escape");
 // NEXT=n: n jobs down the list (J), for a job whose ad has two requirements the CV backs (the server's job axes).
 for (let i = 0; i < Number(process.env.NEXT ?? 0); i++) { await pg.keyboard.press("j"); await pg.waitForTimeout(600); }
@@ -102,12 +115,54 @@ async function settle(max = 120) {
     last = n; await pg.waitForTimeout(1000);
   }
 }
+const shownWords = () => pg.evaluate(() => (document.querySelector(".sp-text")?.textContent ?? "").split(/\s+/).filter(Boolean).length);
+const knob = async () => { await knobEl.evaluate((k) => k.scrollIntoView({ block: "center" })); await pg.waitForTimeout(50); const r = await knobEl.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+/** The text column's edges and its last two lines' middles (viewport). */
+const column = () => pg.evaluate(() => {
+  const el = document.querySelector(".sp-text"), r = el.getBoundingClientRect(), range = document.createRange();
+  range.selectNodeContents(el);
+  const ys = [...new Set([...range.getClientRects()].filter((q) => q.width > 2).map((q) => Math.round(q.top + q.height / 2)))].sort((a, b) => a - b);
+  return { l: r.left, r: r.right, last: ys.at(-1), before: ys.at(-2) ?? ys.at(-1) };
+});
+/** Drags the knob to `to(knob, column)` (viewport) and lets it rest there (a rest past the written text asks for more). */
+async function dragKnob(to) {
+  const k = await knob();
+  const p = to(k, await column());
+  await pg.mouse.move(k.x, k.y);
+  await pg.mouse.down();
+  await pg.mouse.move(p.x, p.y, { steps: 12 });
+  await pg.waitForTimeout(150);
+  await pg.mouse.up();
+  await pg.mouse.move(5, 5);
+}
+/**
+ * Writes the letter on to its end by dragging: each drag goes to the column's right edge, 240 px down, then rests.
+ * Stops when a drag and its rest add no words.
+ */
+async function writeOn(what) {
+  const counts = [await shownWords()];
+  for (let i = 0; i < 12; i++) {
+    await dragKnob((k, c) => ({ x: c.r - 4, y: k.y + 240 }));
+    await pg.waitForTimeout(1200);
+    await settle(90);
+    counts.push(await shownWords());
+    if (counts.at(-1) <= counts.at(-2)) break;
+  }
+  log(what, "words shown after each drag", JSON.stringify(counts));
+  notes.push(`${what}: words shown after each drag ${JSON.stringify(counts)}`);
+  return counts;
+}
 await settle();
+// Item 3: the saved letter waits with its body hidden; nothing is pinned or counted until sentences are shown.
+const waiting = await shownWords();
+log("opened with", waiting, "words shown");
+const opened = await writeOn("write on");
+// A letter written fresh (no saved one: the mock) is shown whole already; a saved one opens with its body hidden.
+if (waiting < 40) check(opened.at(-1) > waiting + 40, "dragging the knob forward writes the saved letter on");
 // With wl.cover.tour set the tour must stay closed: shown, it is a failure (and is skipped so the run goes on).
 const skipTour = async () => { const t = pg.getByRole("button", { name: "Skip tour" }); if (await t.isVisible().catch(() => false)) { check(false, "the cover tour stays closed with wl.cover.tour=done"); await t.click(); await pg.waitForTimeout(300); } };
 await skipTour();
 log("first pass", await pg.evaluate(() => document.querySelector(".sp-text").textContent.split(/\s+/).length), "words");
-const knob = async () => { await knobEl.evaluate((k) => k.scrollIntoView({ block: "center" })); await pg.waitForTimeout(50); const r = await knobEl.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
 const boxes = () => pg.evaluate(() => Number(document.querySelector('.sp-status [data-field="boxes"] b')?.textContent ?? 0));
 notes.push(`boxes after the first pass ${await boxes()}`);
 
@@ -164,10 +219,10 @@ if (pins.length) {
   check((await boxes()) === before + 1, "W2 pressing a pin adds a box");
 }
 
-// W4: back a little so a vector has text after it, then double press and hold.
-await knobEl.focus();
-await pg.keyboard.press("End"); for (let i = 0; i < 6; i++) await pg.keyboard.press("ArrowLeft");
-await pg.waitForTimeout(300);
+// W4: back a little (a drag onto the line before the last) so a vector has text after it, then double press and hold.
+await dragKnob((k, c) => ({ x: c.l + (c.r - c.l) * 0.4, y: c.before }));
+await pg.waitForTimeout(800);
+notes.push(`W4 knob dragged back to ${await shownWords()} words`);
 {
   const k = await knob();
   await pg.mouse.move(k.x, k.y);
@@ -201,7 +256,7 @@ await settle();
 await skipTour();
 await pg.waitForTimeout(3000);
 // A knob pins once the main knob reads into a sentence that delivers it: read on to the end of what was written.
-await knobEl.focus(); await pg.keyboard.press("End");
+await writeOn("read on");
 await pg.waitForTimeout(2500);
 const pinnedKnobs = await pg.evaluate(() => [...document.querySelectorAll(".future[data-pinned]")].map((f) => (f.textContent || "").trim()));
 log("pinned knobs", JSON.stringify(pinnedKnobs));
