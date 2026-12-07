@@ -101,3 +101,52 @@ func TestPostSendsBodyAndNamesRateLimit(t *testing.T) {
 		t.Fatalf("want ErrRateLimited, got %v", err)
 	}
 }
+
+func TestRateLimitCarriesRetryAfter(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		header string
+		want   time.Duration
+	}{{"120", 2 * time.Minute}, {now.Add(90 * time.Minute).Format(http.TimeFormat), 90 * time.Minute}, {"", 0}, {"soon", 0}, {"-5", 0}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c.header != "" {
+				w.Header().Set("Retry-After", c.header)
+			}
+			w.WriteHeader(429)
+		}))
+		cl := New("test")
+		cl.Interval = 0
+		cl.Now = func() time.Time { return now }
+		_, gerr := cl.Get(context.Background(), srv.URL, Validators{})
+		_, perr := cl.Post(context.Background(), srv.URL, []byte(`{}`))
+		srv.Close()
+		for _, err := range []error{gerr, perr} {
+			if !errors.Is(err, ErrRateLimited) || RetryAfterOf(err) != c.want {
+				t.Fatalf("Retry-After %q: err %v, RetryAfterOf %v, want %v", c.header, err, RetryAfterOf(err), c.want)
+			}
+		}
+	}
+}
+
+// Workday's tenants answered 429 at one call a second: their hosts get one call per 10 s, other hosts keep 1 s.
+func TestWorkdayHostsAreSpacedTenSeconds(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	var slept []time.Duration
+	c := New("test")
+	c.Now = func() time.Time { return now }
+	c.Sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
+	for _, h := range []string{"lbg.wd3.myworkdayjobs.com", "lbg.wd3.myworkdayjobs.com", "lbg.wd3.myworkdayjobs.com", "example.com", "example.com"} {
+		if err := c.wait(context.Background(), h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []time.Duration{10 * time.Second, 20 * time.Second, time.Second}
+	if len(slept) != len(want) {
+		t.Fatalf("slept %v, want %v", slept, want)
+	}
+	for i := range want {
+		if slept[i] != want[i] {
+			t.Fatalf("slept %v, want %v", slept, want)
+		}
+	}
+}

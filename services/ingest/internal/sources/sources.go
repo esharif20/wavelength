@@ -61,6 +61,12 @@ type Result struct {
 	Postings   []jobs.Posting
 	Validators fetch.Validators
 	Complete   bool
+	// Listed is how many open jobs the board listed when a capped poll read fewer ads than that (Postings is
+	// then the ads read, Complete false); 0 means len(Postings). Health reports it as the board's size.
+	Listed int
+	// Unread are SourceIDs the board listed whose ad was not read this poll (a per-poll cap, a failed ad). They
+	// are not postings, but they are open: the pipeline neither closes them nor counts a miss against them.
+	Unread []string
 	// FirstPoll is set by the ticker when the source had never been
 	// polled: everything in it is new to the radar, not new on the board.
 	FirstPoll bool

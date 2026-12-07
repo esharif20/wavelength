@@ -130,6 +130,13 @@ func TestTickJoinsSignalsAcrossSources(t *testing.T) {
 	if st.states["rss:sifted"].Outcome != "published" || st.states["github:quiet"].Outcome != "unchanged" {
 		t.Errorf("states %+v", st.states)
 	}
+	// Signal sources hold no jobs: they are marked, and a good poll is recorded so a health report does not read
+	// them as never polled well (search-health-1206 listed three of them as broken).
+	for _, id := range []string{"rss:sifted", "rss:uktn", "yc:directory", "github:quiet", "ch:12345678"} {
+		if s := st.states[id]; !s.Signal || s.Jobs != 0 || !s.LastGoodAt.Equal(now) || s.Fails != 0 {
+			t.Errorf("%s: signal %v, jobs %d, last good %v, fails %d", id, s.Signal, s.Jobs, s.LastGoodAt, s.Fails)
+		}
+	}
 
 	// Nothing is due an hour later except the feeds, which answer 304.
 	now = now.Add(time.Hour)
