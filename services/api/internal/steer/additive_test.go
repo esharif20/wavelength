@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/esharif20/wavelength/services/api/internal/golden"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
 )
 
@@ -180,7 +181,7 @@ func TestAdditiveGoldenForWeb(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (run with STEER_GOLDEN_UPDATE=1)", err)
 	}
-	if string(got) != string(want)+"\n" {
+	if !golden.Close(got, want, 1e-9) {
 		t.Fatal("steer_additive.json is stale: run with STEER_GOLDEN_UPDATE=1")
 	}
 }

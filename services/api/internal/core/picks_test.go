@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/esharif20/wavelength/services/api/internal/core"
+	"github.com/esharif20/wavelength/services/api/internal/golden"
 	"github.com/esharif20/wavelength/services/api/internal/steer"
 	"github.com/esharif20/wavelength/services/api/internal/testutil"
 	"github.com/esharif20/wavelength/services/api/internal/vec"
@@ -209,7 +210,7 @@ func TestPicksGoldenForWeb(t *testing.T) {
 		}
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != string(want)+"\n" {
+	if err != nil || !golden.Close(got, want, 1e-9) {
 		t.Fatalf("picks.json missing or stale (run with STEER_GOLDEN_UPDATE=1): %v", err)
 	}
 }

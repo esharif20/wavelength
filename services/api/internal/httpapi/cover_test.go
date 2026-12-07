@@ -191,7 +191,7 @@ func TestCoverParityRoutesInjectUIDAndEventID(t *testing.T) {
 			t.Fatalf("%s: %+v", route, c)
 		}
 		// plook: lookahead's reveal (the owner's double click) reaches tailor; no other route carries it.
-		if got := c.Body["reveal"]; (route == "lookahead") != (fmt.Sprint(got) == "true") {
+		if got := c.Body["reveal"]; (route == "lookahead") != (fmt.Sprintf("%s", got) == "true") {
 			t.Fatalf("%s: reveal %v in %+v", route, got, c.Body)
 		}
 	}
