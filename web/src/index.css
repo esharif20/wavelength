@@ -1608,6 +1608,7 @@ a.fam-chip:focus-visible { outline: 2px solid var(--active); outline-offset: 2px
 .tv3-chip { height: auto; min-height: 24px; max-width: 28ch; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 22px; }
 .tv3-chip[data-state="soon"] { border-style: dashed; border-color: var(--active); color: var(--ink); }
 .tv3-chip[data-state="covered"] { background: var(--match-tint); border-color: transparent; color: var(--match-text); }
+.tv3-chip[data-nocv] { border-style: dotted; color: var(--ink-soft); }
 .tv3-chip[aria-pressed="true"] { outline: 2px solid var(--active); outline-offset: 1px; }
 .tv3-chip[data-noev] { border-style: dotted; }
 .tv3-chip[data-kind="background"] { border-style: dotted; font-style: italic; }

@@ -11,7 +11,7 @@ import { sounds, xOf } from "../../lib/sound/sounds";
 import { useJobs } from "./JobRadar";
 import { altsFor, cycleAlt, refusedWhy, rungAt, shownRung, type Alts } from "../../lib/spider";
 import { ApiRequestError } from "../../lib/api";
-import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerChecked, steerTargets, steerWhy, backgroundOf, kindOf, namesSkill, skillLabels, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
+import { byImpact, coverage, coveredCount, draftBlocked, LIVE, loadChoices, matchOf, paperOf, REQ_BAR, saveChoices, steerChecked, steerTargets, steerWhy, backgroundOf, hasEvidence, kindOf, namesSkill, skillLabels, suggestionOf, textOf, toScore, type Choice } from "../../lib/tailorv2";
 import { GapQuestion } from "../cover/GapQuestion";
 import { LiveRow } from "./LiveRow";
 
@@ -200,6 +200,16 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
   const nReq = reqs.length;
   const nowCovered = coveredCount(cov!.before), thenCovered = coveredCount(preview!.now);
   const snd = (play: (x: number) => void) => tailorSound(play, root.current);
+  // A chip no line of the CV carries evidence for (no shared term, no named skill): marked before it is pressed and
+  // listed after the chips that can be rewritten toward, so presses go where a rewrite is possible. No model call.
+  const cvTexts = [...rows.map((r) => r.b.original), ...bullets.map((b) => b.text)];
+  const noCv = (k: number) => {
+    const r = reqs[k] ?? "";
+    if (kindOf(r) === "background" || (cov!.now[k] ?? 0) >= REQ_BAR) return false;
+    const skill = kindOf(r) === "skill";
+    return !cvTexts.some((t) => (!skill || namesSkill(t, r)) && hasEvidence(t, r));
+  };
+  const chipOrder = reqs.map((_, k) => k).sort((a, b) => Number(noCv(a)) - Number(noCv(b)));
   // One outcome per press: the best bullet with evidence for requirement k (a shared term or skill) is steered; if it
   // comes back unchanged or refused, the next best is tried; at most two. The press ends in exactly one visible result,
   // the rewrite (Keep/Undo) or one line saying why not, and clears the last press's notes.
@@ -313,7 +323,7 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
         <Help label="the match score">Out of 100: how well your CV covers this job's requirements. For each requirement, the closest line of your CV (0 is about something else, 100 says the same thing), averaged. 60 means covered, the same bar as Search. The first number is your CV as written; after the arrow, with your suggested changes.</Help>
         {nReq > 0 && (
           <ul className="tv3-chips m-0 list-none p-0" aria-label="What the job asks for">
-            {reqs.map((r, k) => {
+            {chipOrder.map((k) => { const r = reqs[k]!;
               if (kindOf(r) === "background") {
                 const met = backgroundOf(r, cvText);
                 return (
@@ -328,8 +338,9 @@ export function TailorEditor({ eventId, title, bullets, requirements = [], onApp
               const state = (cov!.now[k] ?? 0) >= REQ_BAR ? "covered" : (preview!.now[k] ?? 0) >= REQ_BAR ? "soon" : "open";
               return (
                 <li key={k}>
-                  <button type="button" className="pill t-meta tv3-chip" data-state={state} aria-pressed={lit === k} title={r}
+                  <button type="button" className="pill t-meta tv3-chip" data-state={state} aria-pressed={lit === k} title={noCv(k) ? `${r} (nothing in your CV yet)` : r}
                     data-noev={noEvidence === k ? "" : undefined}
+                    data-nocv={noCv(k) ? "" : undefined}
                     onClick={() => { snd((x) => sounds.evidence(lit !== k, x)); setLit(lit === k ? null : k); if (lit === k) { steerSeq.current++; want.current = {}; setSteered({}); setNoEvidence(null); setSteerNote(null); setOffer(null); } else steerToward(k); }}>
                     <span className="sr-only">{state === "covered" ? "Covered: " : state === "soon" ? "Covered with your changes: " : "Not covered: "}</span>{r}
                   </button>
