@@ -902,13 +902,15 @@ func (lx *Lexicon) relatedNear(p Plan, cos, tcos []float64) (map[string][]string
 		if byTitle && head != nil && otherHeadNoun(title, head) {
 			byTitle = false
 		}
-		// The role family decides on titles before the vector does: a title of another family is never the role,
-		// and a title of the query's family is when it holds a head noun of the query's kind ("ML Engineer" for "ai
-		// engineer", not "AI Product Manager" or "Tax AI Expert"). A title with no family keeps the word, meaning and rank paths above.
+		// The role family decides on titles before the vector does. A title of another family is never the role by
+		// meaning or rank; one holding the role's own words still is ("Cloud Support Engineer" for "cloud engineer",
+		// though support outranks its other families). A title of the query's family is the role when it holds a
+		// head noun of the query's kind ("ML Engineer" for "ai engineer", not "AI Product Manager" or "Tax AI
+		// Expert"). A title with no family keeps the word, meaning and rank paths above.
 		byFamily := false
 		if tf := lx.docs[i].fams; len(qf) > 0 && len(tf) > 0 {
 			if !sameFamily(qf, tf) {
-				hasRole, byTitle, byRank = false, false, false
+				byTitle, byRank = false, false
 			} else if holdsHeadOf(title, qhead) {
 				byFamily = true
 				if len(hit) == 0 {
@@ -937,7 +939,7 @@ var abbrevHeads = map[string][]string{"dev": {"developer", "engineer"}, "swe": {
 var headFamily = map[string]string{"engineer": "eng", "developer": "eng", "programmer": "eng", "analyst": "analyst", "scientist": "scientist",
 	"researcher": "researcher", "manager": "manager", "designer": "designer", "consultant": "consultant", "recruiter": "recruiter",
 	"accountant": "accountant", "technician": "technician", "administrator": "admin", "coordinator": "coordinator",
-	"tester": "tester", "trader": "trader"}
+	"trader": "trader"}
 
 // otherHeadNoun reports whether title has a head noun of another family than head's, and none of head's own.
 func otherHeadNoun(title, head []string) bool {
