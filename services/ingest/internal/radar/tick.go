@@ -57,7 +57,10 @@ var rateLimitLadder = []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, 
 
 func rateLimitedAfter(fails int, hostAsked time.Duration) time.Duration {
 	fails = max(fails, 1)
-	return max(rateLimitLadder[min(fails, len(rateLimitLadder))-1], hostAsked)
+	// Retry-After beyond a day is read as a day: the longest step, and the longest hold the tick keeps (the old rule
+	// stored a week, which this must not extend on already stored states).
+	day := rateLimitLadder[len(rateLimitLadder)-1]
+	return max(rateLimitLadder[min(fails, len(rateLimitLadder))-1], min(hostAsked, day))
 }
 
 // SilentAfter is how long a source may go without a good poll before its next failed poll logs a warning.
@@ -214,11 +217,14 @@ func (t *Ticker) Tick(ctx context.Context) (Result, error) {
 		st := states[s.ID]
 		// Due a whole interval after its last poll, or at its next_due_at if that is sooner (a failed poll's
 		// retry, retryAfter; or an operator asking for a poll now).
-		soon := !st.NextDueAt.IsZero() && !start.Before(st.NextDueAt)
+		soon := !st.NextDueAt.IsZero() && !start.Before(st.NextDueAt) && st.NextDueAt.Sub(st.PolledAt) <= rateLimitLadder[len(rateLimitLadder)-1]
 		// A board not yet read in full under this level version is due now, whatever its interval (feeds wait for
 		// their own: they are polled without validators then).
 		stale := st.LevelV < pipeline.LevelVersion && !isFeed(s)
-		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon || stale) && !st.Health.Shut(start) {
+		// A failed poll's back-off longer than the interval (the rate-limit ladder reaches a day, Workday's interval
+		// is 6 h) holds: only next_due_at ends it.
+		backoff := st.Outcome == "error" && st.NextDueAt.After(st.PolledAt.Add(interval(s.Kind, fast[s.ID]))) && start.Before(st.NextDueAt) && st.NextDueAt.Sub(st.PolledAt) <= rateLimitLadder[len(rateLimitLadder)-1]
+		if (start.Sub(st.PolledAt) >= interval(s.Kind, fast[s.ID]) || soon || stale) && !backoff && !st.Health.Shut(start) {
 			list = append(list, due{src: s, state: st, sponsor: sponsors[s.ID]})
 		}
 	}
