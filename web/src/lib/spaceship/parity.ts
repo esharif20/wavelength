@@ -6,7 +6,7 @@ import type { InfluenceSource } from "./influence"
 import type { RelevanceSource } from "./keywordrelevance"
 import { leadPhrase } from "./steerwire"
 import type { LookaheadFetch, LookaheadResult } from "./lookahead"
-import type { RealizeSource } from "./realization"
+import { REALIZED_CONFIDENCE, type RealizeSource } from "./realization"
 import type { WireControl } from "./steerwire"
 import { wordSpans } from "./segments"
 
@@ -116,6 +116,13 @@ function delay(ms: number, signal?: AbortSignal) {
   })
 }
 
+/** A number in [0, 1) fixed by `text` (FNV-1a). */
+function seeded(text: string) {
+  let h = 2166136261
+  for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 16777619) >>> 0
+  return h / 2 ** 32
+}
+
 const randomInt = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1))
 
 /** Sample mode's menu: the letter catalogue with fictional focus and emphasis options. */
@@ -186,11 +193,15 @@ export const simParity: ParitySources = {
     await delay(600, signal)
     for (const index of leads.keys()) yield { index, relevance: Math.random() }
   },
-  /** simulated-realization.ts: 300 ms, a random confidence per control and sentence. */
+  /**
+   * After simulated-realization.ts (300 ms, a confidence per control and sentence), but seeded from the sentence and the
+   * control rather than random, and always at REALIZED_CONFIDENCE or more: the cover-feel QA's "a realised vector tints
+   * its sentence" failed on runs where no sentence happened to clear it.
+   */
   async realize(controls, sentences, signal) {
     count("realize")
     await delay(300, signal)
     keep(simEvidence, sentences, sentences.map(({ i, text }) => ({ i, evidence: simBullet(text) })))
-    return controls.flatMap((_, control) => sentences.map(({ i }) => ({ control, i, p: Math.random() })))
+    return controls.flatMap((c, control) => sentences.map(({ i, text }) => ({ control, i, p: REALIZED_CONFIDENCE + (1 - REALIZED_CONFIDENCE) * seeded(`${c}\u0000${text}`) })))
   },
 }
